@@ -1,0 +1,244 @@
+package httpapi
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/Izmno/assemble/services/accounts/internal/identity" // pragma: allowlist secret
+)
+
+// Server serves the accounts API.
+type Server struct {
+	users identityAPI
+	db    *sql.DB
+	ready func() bool
+	log   *slog.Logger
+}
+
+type identityAPI interface {
+	Login(ctx context.Context, in identity.Identity) (identity.User, identity.Session, error)
+	Authenticate(ctx context.Context, sessionID string) (identity.User, identity.Session, error)
+	Logout(ctx context.Context, sessionID string) error
+	UpdateDisplayName(ctx context.Context, userID, name string) (identity.User, error)
+}
+
+// New builds the handler. ready reports whether the process should take
+// traffic; a nil ready func is treated as ready. db is pinged by /readyz.
+func New(users identityAPI, db *sql.DB, ready func() bool, log *slog.Logger) *Server {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Server{users: users, db: db, ready: ready, log: log}
+}
+
+// Router is the HTTP handler, including logging and panic recovery.
+func Router(h *Server) http.Handler {
+	r := chi.NewRouter()
+	r.Use(h.recover, h.logRequest)
+	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "not_found", "not found")
+	})
+	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+	})
+	return HandlerWithOptions(h, ChiServerOptions{BaseRouter: r, ErrorHandlerFunc: paramError})
+}
+
+// Healthz implements ServerInterface.
+func (h *Server) Healthz(w http.ResponseWriter, _ *http.Request) {
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.WriteString(w, "ok\n")
+}
+
+// Readyz implements ServerInterface.
+func (h *Server) Readyz(w http.ResponseWriter, r *http.Request) {
+	if h.ready != nil && !h.ready() {
+		http.Error(w, "not ready\n", http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if h.db == nil || h.db.PingContext(ctx) != nil {
+		http.Error(w, "not ready\n", http.StatusServiceUnavailable)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.WriteString(w, "ok\n")
+}
+
+// CreateSession implements ServerInterface.
+func (h *Server) CreateSession(w http.ResponseWriter, r *http.Request) {
+	var body CreateSessionRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	display := ""
+	if body.DisplayName != nil {
+		display = *body.DisplayName
+	}
+	user, sess, err := h.users.Login(r.Context(), identity.Identity{
+		Issuer:      body.Issuer,
+		Subject:     body.Subject,
+		Email:       body.Email,
+		DisplayName: display,
+		AvatarURL:   body.AvatarUrl,
+	})
+	if err != nil {
+		h.writeIdentityError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, SessionResponse{
+		Session: Session{Id: sess.ID, ExpiresAt: sess.ExpiresAt},
+		User:    toUser(user),
+	})
+}
+
+// GetSession implements ServerInterface.
+func (h *Server) GetSession(w http.ResponseWriter, r *http.Request, id string) {
+	user, sess, err := h.users.Authenticate(r.Context(), id)
+	if err != nil {
+		h.writeIdentityError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, SessionResponse{
+		Session: Session{Id: sess.ID, ExpiresAt: sess.ExpiresAt},
+		User:    toUser(user),
+	})
+}
+
+// DeleteSession implements ServerInterface.
+func (h *Server) DeleteSession(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.users.Logout(r.Context(), id); err != nil {
+		h.writeIdentityError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// UpdateUser implements ServerInterface.
+func (h *Server) UpdateUser(w http.ResponseWriter, r *http.Request, id string) {
+	var body UpdateUserRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	user, err := h.users.UpdateDisplayName(r.Context(), id, body.DisplayName)
+	if err != nil {
+		h.writeIdentityError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toUser(user))
+}
+
+func (h *Server) writeIdentityError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, identity.ErrInvalid):
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+	case errors.Is(err, identity.ErrUnauthenticated):
+		writeError(w, http.StatusUnauthorized, "unauthenticated", "authentication required")
+	case errors.Is(err, identity.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "not found")
+	default:
+		h.log.Error("request failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+	}
+}
+
+func toUser(u identity.User) User {
+	return User{
+		Id:          u.ID,
+		Email:       u.Email,
+		DisplayName: u.DisplayName,
+		AvatarUrl:   u.AvatarURL,
+		CreatedAt:   u.CreatedAt,
+	}
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	return nil
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		slog.Error("write json", "err", err)
+	}
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, ErrorResponse{Error: ErrorBody{Code: code, Message: message}})
+}
+
+func paramError(w http.ResponseWriter, _ *http.Request, _ error) {
+	writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+}
+
+func (h *Server) recover(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				h.log.Error("panic", "err", v)
+				writeError(w, http.StatusInternalServerError, "internal", "internal error")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (h *Server) logRequest(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(sw, r)
+		level := slog.LevelInfo
+		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
+			level = slog.LevelDebug
+		}
+		h.log.Log(r.Context(), level, "request",
+			"method", r.Method,
+			"path", r.URL.Path,
+			"status", sw.status,
+			"duration", time.Since(start).String(),
+		)
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+	wrote  bool
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	if w.wrote {
+		return
+	}
+	w.status = code
+	w.wrote = true
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	if !w.wrote {
+		w.wrote = true
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+var _ ServerInterface = (*Server)(nil)

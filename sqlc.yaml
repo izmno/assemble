@@ -1,0 +1,15 @@
+version: "2"
+sql:
+  - engine: mysql
+    schema:
+      - services/accounts/internal/store/migrations/000001_users.up.sql
+      - services/accounts/internal/store/migrations/000002_sessions.up.sql
+    queries: services/accounts/internal/store/query.sql
+    gen:
+      go:
+        package: store
+        out: services/accounts/internal/store
+        sql_package: database/sql
+        emit_pointers_for_null_types: true
+        emit_empty_slices: true
+        omit_unused_structs: false

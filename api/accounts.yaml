@@ -1,0 +1,219 @@
+openapi: 3.1.0
+info:
+  title: Assemble Accounts API
+  version: 0.1.0
+  description: |
+    Internal API of the accounts service. The gateway is the only caller.
+    This service owns users and server-side sessions. The browser does not
+    call it.
+
+    Errors use `{ "error": { "code": string, "message": string } }`.
+servers:
+  - url: /
+paths:
+  /healthz:
+    get:
+      operationId: healthz
+      summary: Liveness.
+      responses:
+        "200":
+          description: The process is running.
+  /readyz:
+    get:
+      operationId: readyz
+      summary: Readiness.
+      responses:
+        "200":
+          description: The service can reach MySQL.
+        "503":
+          description: The service is not ready to take traffic.
+  /v1/sessions:
+    post:
+      operationId: createSession
+      summary: Upsert the user by issuer and subject, then create a session.
+      description: |
+        The first login inserts the user and copies the display name from the
+        identity provider. Later logins refresh email, avatar, and last login
+        and leave displayName unchanged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSessionRequest"
+      responses:
+        "201":
+          description: Session created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+  /v1/sessions/{id}:
+    parameters:
+      - $ref: "#/components/parameters/SessionID"
+    get:
+      operationId: getSession
+      summary: Return the user for a live session.
+      responses:
+        "200":
+          description: The session is live.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+        "401":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteSession
+      summary: Delete a session.
+      responses:
+        "204":
+          description: Deleted. An unknown id also returns 204.
+  /v1/users/{id}:
+    parameters:
+      - $ref: "#/components/parameters/UserID"
+    patch:
+      operationId: updateUser
+      summary: Update a user's display name.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserRequest"
+      responses:
+        "200":
+          description: The updated user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  parameters:
+    SessionID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    UserID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    Error:
+      description: Request failed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    User:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - email
+        - displayName
+        - avatarUrl
+        - createdAt
+      properties:
+        id:
+          type: string
+          description: User id (UUID).
+        email:
+          type: string
+        displayName:
+          type: string
+        avatarUrl:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+          format: date-time
+          description: RFC3339 timestamp.
+    CreateSessionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - issuer
+        - subject
+        - email
+      properties:
+        issuer:
+          type: string
+          minLength: 1
+        subject:
+          type: string
+          minLength: 1
+        email:
+          type: string
+          minLength: 1
+        displayName:
+          type: string
+        avatarUrl:
+          type:
+            - string
+            - "null"
+    UpdateUserRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - displayName
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 255
+    Session:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - expiresAt
+      properties:
+        id:
+          type: string
+          description: Session id (UUID).
+        expiresAt:
+          type: string
+          format: date-time
+    SessionResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - session
+        - user
+      properties:
+        session:
+          $ref: "#/components/schemas/Session"
+        user:
+          $ref: "#/components/schemas/User"
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+      properties:
+        error:
+          $ref: "#/components/schemas/ErrorBody"
+    ErrorBody:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+        message:
+          type: string

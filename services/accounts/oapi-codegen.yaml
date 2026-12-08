@@ -1,0 +1,7 @@
+package: httpapi
+output: services/accounts/internal/httpapi/server.gen.go
+generate:
+  models: true
+  chi-server: true
+output-options:
+  skip-prune: true

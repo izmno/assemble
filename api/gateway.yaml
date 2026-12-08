@@ -1,0 +1,213 @@
+openapi: 3.1.0
+info:
+  title: Assemble Gateway API
+  version: 0.1.0
+  description: |
+    Public HTTP API for the Assemble dashboard. The browser talks only to the
+    gateway. Session authentication is an HttpOnly cookie set by the login
+    flow; the browser never sees OIDC tokens.
+
+    State-changing requests (POST /auth/logout and PATCH /api/me) must send
+    the header `X-Requested-With: assemble`. The session cookie is
+    SameSite=Lax, and the gateway does not enable CORS, so a cross-site page
+    cannot attach that header.
+
+    Errors use `{ "error": { "code": string, "message": string } }`.
+servers:
+  - url: /
+paths:
+  /auth/login:
+    get:
+      operationId: login
+      summary: Start the OIDC authorization code flow.
+      parameters:
+        - name: redirect
+          in: query
+          required: false
+          description: |
+            Relative path to send the browser to after login. Defaults to `/`.
+            Absolute URLs and scheme-relative URLs are ignored.
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Redirect to the identity provider.
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+        "500":
+          $ref: "#/components/responses/Error"
+  /auth/callback:
+    get:
+      operationId: callback
+      summary: Finish login, set the session cookie, and redirect.
+      parameters:
+        - name: code
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: error
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "302":
+          description: |
+            Redirect to the path captured at `/auth/login` (default `/`).
+            The session cookie is set on success. Failures still redirect, to
+            `/?error=login_failed`, and do not set a session cookie.
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+  /auth/logout:
+    post:
+      operationId: logout
+      summary: Clear the session.
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      responses:
+        "204":
+          description: Session cleared. Missing sessions also return 204.
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/me:
+    get:
+      operationId: getMe
+      summary: Return the signed-in user.
+      responses:
+        "200":
+          description: The signed-in user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateMe
+      summary: Update the signed-in user's display name.
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMeRequest"
+      responses:
+        "200":
+          description: The updated user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+components:
+  parameters:
+    CSRF:
+      name: X-Requested-With
+      in: header
+      required: true
+      description: Must be the value `assemble`.
+      schema:
+        type: string
+        enum:
+          - assemble
+  responses:
+    Error:
+      description: Request failed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    User:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - email
+        - displayName
+        - avatarUrl
+        - createdAt
+      properties:
+        id:
+          type: string
+          description: User id (UUID).
+          examples:
+            - 4f1c0b4e-6c2a-4f0a-9d1e-2b7a6c8d9e10
+        email:
+          type: string
+          examples:
+            - ada@example.com
+        displayName:
+          type: string
+          examples:
+            - Ada Lovelace
+        avatarUrl:
+          description: Avatar URL, or null when the identity provider has none.
+          type:
+            - string
+            - "null"
+          examples:
+            - https://example.com/ada.png
+            - null
+        createdAt:
+          type: string
+          format: date-time
+          description: RFC3339 timestamp.
+          examples:
+            - "2026-12-08T12:00:00Z"
+    UpdateMeRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - displayName
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 255
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+      properties:
+        error:
+          $ref: "#/components/schemas/ErrorBody"
+    ErrorBody:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          description: |
+            Stable machine-readable code. `unauthenticated` is used for 401,
+            `forbidden` for a failed CSRF check, `invalid_request` for a bad
+            body, and `internal` for an unexpected failure.
+          examples:
+            - unauthenticated
+        message:
+          type: string
+          examples:
+            - authentication required

@@ -1,0 +1,58 @@
+name: backend
+
+on:
+  pull_request:
+    paths:
+      - "api/**"
+      - "services/**"
+      - "pkg/**"
+      - "tests/**"
+      - "scripts/**"
+      - "go.mod"
+      - "go.sum"
+      - "sqlc.yaml"
+      - "Taskfile.yml"
+      - ".golangci.yml"
+      - ".github/workflows/backend.yml"
+  push:
+    branches: [main]
+    paths:
+      - "api/**"
+      - "services/**"
+      - "pkg/**"
+      - "tests/**"
+      - "scripts/**"
+      - "go.mod"
+      - "go.sum"
+      - "sqlc.yaml"
+      - "Taskfile.yml"
+      - ".golangci.yml"
+      - ".github/workflows/backend.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.x"
+      - name: Vet
+        run: go vet ./...
+      - name: Lint
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.15.0
+          args: --timeout=5m
+      - name: Test
+        run: go test ./...
+      - name: Build
+        run: go build ./...
+      - name: Generated code is current
+        run: |
+          chmod +x scripts/gen.sh
+          ./scripts/gen.sh
+          git diff --exit-code
