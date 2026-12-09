@@ -25,7 +25,7 @@ import (
 const mockImage = "ghcr.io/navikt/mock-oauth2-server:8.0.1"
 
 func TestOIDCLogin(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 
 	mysqlC, err := mysql.Run(ctx, "mysql:8.4",
@@ -86,33 +86,58 @@ func TestOIDCLogin(t *testing.T) {
 	issuer := fmt.Sprintf("http://%s:%s/assemble", host, port.Port())
 
 	root := moduleRoot(t)
-	accountsBin := build(t, root, "./services/accounts/cmd/accounts")
-	gatewayBin := build(t, root, "./services/gateway/cmd/gateway")
-
-	accountsAddr := freeAddr(t)
-	gatewayAddr := freeAddr(t)
+	bin := build(t, root, "./cmd/assemble")
 	secret := "local-dev-session-secret-32chars!"
 
-	start(t, accountsBin, []string{
-		"ACCOUNTS_HTTP_ADDR=" + accountsAddr,
-		"ACCOUNTS_DB_DSN=" + dsn,
-		"ACCOUNTS_LOG_LEVEL=info",
+	t.Run("split", func(t *testing.T) {
+		accountsAddr := freeAddr(t)
+		gatewayAddr := freeAddr(t)
+		start(t, bin, []string{"accounts"}, []string{
+			"ACCOUNTS_HTTP_ADDR=" + accountsAddr,
+			"ACCOUNTS_DB_DSN=" + dsn,
+			"ACCOUNTS_LOG_LEVEL=info",
+		})
+		waitReady(t, "http://"+accountsAddr+"/readyz")
+		start(t, bin, []string{"gateway"}, []string{
+			"GATEWAY_HTTP_ADDR=" + gatewayAddr,
+			"GATEWAY_LOG_LEVEL=info",
+			"GATEWAY_ACCOUNTS_BASE_URL=http://" + accountsAddr,
+			"GATEWAY_OIDC_ISSUER=" + issuer,
+			"GATEWAY_OIDC_CLIENT_ID=assemble",
+			"GATEWAY_OIDC_CLIENT_SECRET=assemble-dev-secret",
+			"GATEWAY_OIDC_REDIRECT_URL=http://" + gatewayAddr + "/auth/callback",
+			"GATEWAY_SESSION_SECRET=" + secret,
+			"GATEWAY_SESSION_SECURE=false",
+		})
+		waitReady(t, "http://"+gatewayAddr+"/readyz")
+		exerciseSession(t, gatewayAddr, "Ada Lovelace", "Ada King")
 	})
-	waitReady(t, "http://"+accountsAddr+"/readyz")
 
-	start(t, gatewayBin, []string{
-		"GATEWAY_HTTP_ADDR=" + gatewayAddr,
-		"GATEWAY_LOG_LEVEL=info",
-		"GATEWAY_ACCOUNTS_BASE_URL=http://" + accountsAddr,
-		"GATEWAY_OIDC_ISSUER=" + issuer,
-		"GATEWAY_OIDC_CLIENT_ID=assemble",
-		"GATEWAY_OIDC_CLIENT_SECRET=assemble-dev-secret",
-		"GATEWAY_OIDC_REDIRECT_URL=http://" + gatewayAddr + "/auth/callback",
-		"GATEWAY_SESSION_SECRET=" + secret,
-		"GATEWAY_SESSION_SECURE=false",
+	t.Run("all", func(t *testing.T) {
+		gatewayAddr := freeAddr(t)
+		start(t, bin, []string{"all"}, []string{
+			"ACCOUNTS_DB_DSN=" + dsn,
+			"ACCOUNTS_LOG_LEVEL=info",
+			"GATEWAY_HTTP_ADDR=" + gatewayAddr,
+			"GATEWAY_LOG_LEVEL=info",
+			"GATEWAY_OIDC_ISSUER=" + issuer,
+			"GATEWAY_OIDC_CLIENT_ID=assemble",
+			"GATEWAY_OIDC_CLIENT_SECRET=assemble-dev-secret",
+			"GATEWAY_OIDC_REDIRECT_URL=http://" + gatewayAddr + "/auth/callback",
+			"GATEWAY_SESSION_SECRET=" + secret,
+			"GATEWAY_SESSION_SECURE=false",
+		})
+		waitReady(t, "http://"+gatewayAddr+"/readyz")
+		// The split subtest may already have renamed this user. All-in-one
+		// mode still has to log in through the in-process accounts handler
+		// and keep a later rename.
+		exerciseSession(t, gatewayAddr, "", "Ada All")
+		assertShell(t, "http://"+gatewayAddr+"/")
 	})
-	waitReady(t, "http://"+gatewayAddr+"/readyz")
+}
 
+func exerciseSession(t *testing.T, gatewayAddr, firstName, renamed string) {
+	t.Helper()
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -125,8 +150,11 @@ func TestOIDCLogin(t *testing.T) {
 	login.Body.Close()
 
 	me := getJSON(t, client, "http://"+gatewayAddr+"/api/me")
-	if me["email"] != "ada@example.com" || me["displayName"] != "Ada Lovelace" || me["id"] == "" {
+	if me["email"] != "ada@example.com" || me["id"] == "" {
 		t.Fatalf("me %#v", me)
+	}
+	if firstName != "" && me["displayName"] != firstName {
+		t.Fatalf("display name %#v", me["displayName"])
 	}
 	if me["avatarUrl"] != "https://example.com/ada.png" {
 		t.Fatalf("avatar %#v", me["avatarUrl"])
@@ -135,7 +163,7 @@ func TestOIDCLogin(t *testing.T) {
 		t.Fatalf("createdAt %#v", me["createdAt"])
 	}
 
-	patch(t, client, "http://"+gatewayAddr+"/api/me", `{"displayName":"Ada King"}`)
+	patch(t, client, "http://"+gatewayAddr+"/api/me", `{"displayName":"`+renamed+`"}`)
 	login, err = client.Get("http://" + gatewayAddr + "/auth/login?redirect=/")
 	if err != nil {
 		t.Fatal(err)
@@ -143,8 +171,24 @@ func TestOIDCLogin(t *testing.T) {
 	login.Body.Close()
 
 	again := getJSON(t, client, "http://"+gatewayAddr+"/api/me")
-	if again["id"] != me["id"] || again["displayName"] != "Ada King" || again["email"] != "ada@example.com" {
+	if again["id"] != me["id"] || again["displayName"] != renamed || again["email"] != "ada@example.com" {
 		t.Fatalf("after second login %#v", again)
+	}
+}
+
+func assertShell(t *testing.T, url string) {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s: %d %s", url, resp.StatusCode, body)
+	}
+	if resp.Header.Get("Cache-Control") != "no-cache" || !strings.Contains(string(body), `id="root"`) {
+		t.Fatalf("shell cache %q body %s", resp.Header.Get("Cache-Control"), body)
 	}
 }
 
@@ -227,9 +271,9 @@ func freeAddr(t *testing.T) string {
 	return addr
 }
 
-func start(t *testing.T, bin string, env []string) {
+func start(t *testing.T, bin string, args []string, env []string) {
 	t.Helper()
-	cmd := exec.Command(bin)
+	cmd := exec.Command(bin, args...)
 	cmd.Env = append([]string{"PATH=" + os.Getenv("PATH")}, env...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

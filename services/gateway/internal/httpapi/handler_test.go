@@ -15,6 +15,34 @@ import (
 	"github.com/Izmno/assemble/services/gateway/internal/httpapi"  // pragma: allowlist secret
 )
 
+func TestRouterServesShellAndKeepsAPIErrors(t *testing.T) {
+	srv := httptest.NewServer(httpapi.Router(newHandler(t, &fakeOIDC{}, &fakeAccounts{})))
+	t.Cleanup(srv.Close)
+
+	home, err := http.Get(srv.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer home.Body.Close()
+	body, _ := io.ReadAll(home.Body)
+	if home.StatusCode != http.StatusOK || home.Header.Get("Cache-Control") != "no-cache" {
+		t.Fatalf("home %d cache %q", home.StatusCode, home.Header.Get("Cache-Control"))
+	}
+	if !strings.Contains(string(body), `id="root"`) {
+		t.Fatalf("body %s", body)
+	}
+
+	missing, err := http.Get(srv.URL + "/api/missing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer missing.Body.Close()
+	if missing.StatusCode != http.StatusNotFound {
+		t.Fatalf("status %d", missing.StatusCode)
+	}
+	assertErrorCode(t, missing, "not_found")
+}
+
 func TestMeRequiresSession(t *testing.T) {
 	srv := httptest.NewServer(httpapi.Router(newHandler(t, &fakeOIDC{}, &fakeAccounts{})))
 	t.Cleanup(srv.Close)

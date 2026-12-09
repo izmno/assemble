@@ -20,7 +20,9 @@ type Config struct {
 		Level slog.Level `env:"LEVEL" default:"info" desc:"Log level (debug, info, warn, error)"`
 	} `env:"LOG"`
 	Accounts struct {
-		BaseURL string `env:"BASE_URL" conf:"required,notempty" desc:"Base URL of the accounts service"`
+		// BaseURL is required for `assemble gateway`. `assemble all` calls
+		// accounts in-process and ignores it.
+		BaseURL string `env:"BASE_URL" desc:"Accounts base URL. Required for assemble gateway; ignored by assemble all"`
 	} `env:"ACCOUNTS"`
 	OIDC struct {
 		Issuer       string `env:"ISSUER" conf:"required,notempty" desc:"OIDC issuer URL"`
@@ -44,8 +46,10 @@ func Load() (Config, error) {
 // Validate checks values that the tags cannot express.
 func (c Config) Validate() error {
 	var errs []error
-	if err := absoluteURL(c.Accounts.BaseURL); err != nil {
-		errs = append(errs, conf.FieldError("Accounts.BaseURL", err))
+	if c.Accounts.BaseURL != "" {
+		if err := absoluteURL(c.Accounts.BaseURL); err != nil {
+			errs = append(errs, conf.FieldError("Accounts.BaseURL", err))
+		}
 	}
 	if err := absoluteURL(c.OIDC.Issuer); err != nil {
 		errs = append(errs, conf.FieldError("OIDC.Issuer", err))

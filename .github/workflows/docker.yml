@@ -1,37 +1,135 @@
-name: docker
+name: image
 
 on:
   pull_request:
-    paths:
-      - "deploy/docker/**"
-      - "services/**"
-      - "pkg/**"
-      - "api/**"
-      - "go.mod"
-      - "go.sum"
-      - ".dockerignore"
-      - ".github/workflows/docker.yml"
   push:
     branches: [main]
-    paths:
-      - "deploy/docker/**"
-      - "services/**"
-      - "pkg/**"
-      - "api/**"
-      - "go.mod"
-      - "go.sum"
-      - ".dockerignore"
-      - ".github/workflows/docker.yml"
+    tags: ["v*"]
 
 permissions:
   contents: read
+  packages: write
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  docker:
+  smoke:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build gateway
-        run: docker build -f deploy/docker/gateway.Dockerfile -t assemble-gateway:ci .
-      - name: Build accounts
-        run: docker build -f deploy/docker/accounts.Dockerfile -t assemble-accounts:ci .
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          provenance: false
+          sbom: false
+          tags: ghcr.io/izmno/assemble:dev # pragma: allowlist secret
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Boot the compose stack
+        run: docker compose up -d --no-build
+
+      - name: Login flow and embedded UI
+        run: |
+          set -euo pipefail
+          deadline=$((SECONDS + 180))
+          until docker compose exec -T assemble /assemble healthcheck; do
+            if (( SECONDS > deadline )); then
+              docker compose logs
+              exit 1
+            fi
+            sleep 3
+          done
+
+          curl -fsS -c /tmp/assemble.cookies -b /tmp/assemble.cookies -L \
+            -o /tmp/assemble-home.html \
+            http://localhost:8080/auth/login
+          grep -q 'id="root"' /tmp/assemble-home.html
+          grep -q '/assets/' /tmp/assemble-home.html
+          curl -fsS -b /tmp/assemble.cookies http://localhost:8080/api/me \
+            | grep -q 'ada@example.com'
+
+          curl -fsSI http://localhost:8080/ | grep -i '^cache-control: no-cache'
+          curl -fsSI http://localhost:8080/settings | grep -i '^cache-control: no-cache'
+          asset=$(grep -oE '/assets/[^" ]+' /tmp/assemble-home.html | head -1)
+          test -n "$asset"
+          curl -fsSI "http://localhost:8080${asset}" \
+            | grep -i 'cache-control: public, max-age=31536000, immutable'
+
+          code=$(curl -sS -o /tmp/assemble-missing -w '%{http_code}' \
+            http://localhost:8080/assets/does-not-exist.js)
+          test "$code" = "404"
+          if grep -q 'id="root"' /tmp/assemble-missing; then
+            echo "missing asset fell back to index.html" >&2
+            exit 1
+          fi
+          curl -sS http://localhost:8080/api/no-such | grep -q not_found
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v
+
+  publish:
+    needs: smoke
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/izmno/assemble # pragma: allowlist secret
+          labels: |
+            org.opencontainers.image.title=assemble
+            org.opencontainers.image.description=Assemble dashboard
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.licenses=FSL-1.1-ALv2
+          tags: |
+            type=raw,value=edge,enable={{is_default_branch}}
+            type=raw,value=main,enable={{is_default_branch}}
+            type=sha,format=long,prefix=,enable={{is_default_branch}}
+            type=semver,pattern={{raw}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          sbom: false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
