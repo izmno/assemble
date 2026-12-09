@@ -1,0 +1,286 @@
+package httpapi_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Izmno/assemble/services/gateway/internal/accounts" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/gateway/internal/auth"     // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/gateway/internal/httpapi"  // pragma: allowlist secret
+)
+
+func TestMeRequiresSession(t *testing.T) {
+	srv := httptest.NewServer(httpapi.Router(newHandler(t, &fakeOIDC{}, &fakeAccounts{})))
+	t.Cleanup(srv.Close)
+
+	resp, err := http.Get(srv.URL + "/api/me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	assertErrorCode(t, resp, "unauthenticated")
+}
+
+func TestLogoutRequiresCSRFHeader(t *testing.T) {
+	srv := httptest.NewServer(httpapi.Router(newHandler(t, &fakeOIDC{}, &fakeAccounts{})))
+	t.Cleanup(srv.Close)
+
+	resp, err := http.Post(srv.URL+"/auth/logout", "text/plain", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	assertErrorCode(t, resp, "forbidden")
+}
+
+func TestLogoutClearsSession(t *testing.T) {
+	users := &fakeAccounts{}
+	h := newHandler(t, &fakeOIDC{}, users)
+	srv := httptest.NewServer(httpapi.Router(h))
+	t.Cleanup(srv.Close)
+
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/auth/logout", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Requested-With", "assemble")
+	req.AddCookie(&http.Cookie{Name: "assemble_session", Value: "sess-1"})
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if users.deleted != "sess-1" {
+		t.Fatalf("deleted %q", users.deleted)
+	}
+	if cleared := resp.Header.Get("Set-Cookie"); !strings.Contains(cleared, "assemble_session=") {
+		t.Fatalf("set-cookie %q", cleared)
+	}
+}
+
+func TestLoginRedirectsAndCallbackSetsSession(t *testing.T) {
+	users := &fakeAccounts{
+		user: accounts.User{
+			ID: "user-1", Email: "ada@example.com", DisplayName: "Ada", CreatedAt: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC),
+		},
+		session: accounts.Session{ID: "sess-1", ExpiresAt: time.Now().Add(time.Hour)},
+	}
+	oidc := &fakeOIDC{redirect: "http://idp.example/authorize?state=state-1"}
+	srv := httptest.NewServer(httpapi.Router(newHandler(t, oidc, users)))
+	t.Cleanup(srv.Close)
+
+	client := &http.Client{CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp, err := client.Get(srv.URL + "/auth/login?redirect=https://evil.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != oidc.redirect {
+		t.Fatalf("login redirect %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	var txn *http.Cookie
+	for _, ck := range resp.Cookies() {
+		if ck.Name == "assemble_oidc" {
+			txn = ck
+		}
+	}
+	if txn == nil {
+		t.Fatal("missing oidc cookie")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, srv.URL+"/auth/callback?code=code-1&state="+oidc.txn.State, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.AddCookie(txn)
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/" {
+		t.Fatalf("callback %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	var session *http.Cookie
+	for _, ck := range resp.Cookies() {
+		if ck.Name == "assemble_session" && ck.Value == "sess-1" {
+			session = ck
+		}
+	}
+	if session == nil {
+		t.Fatal("missing session cookie")
+	}
+	if users.created.Email != "ada@example.com" {
+		t.Fatalf("created %+v", users.created)
+	}
+
+	me, err := http.NewRequest(http.MethodGet, srv.URL+"/api/me", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	me.AddCookie(session)
+	resp, err = client.Do(me)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("me %d", resp.StatusCode)
+	}
+	var body struct {
+		ID          string  `json:"id"`
+		Email       string  `json:"email"`
+		DisplayName string  `json:"displayName"`
+		AvatarURL   *string `json:"avatarUrl"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body.ID != "user-1" || body.Email != "ada@example.com" || body.DisplayName != "Ada" || body.AvatarURL != nil {
+		t.Fatalf("body %+v", body)
+	}
+}
+
+func TestPatchRequiresCSRFAndUpdatesName(t *testing.T) {
+	users := &fakeAccounts{
+		user: accounts.User{ID: "user-1", Email: "ada@example.com", DisplayName: "Ada", CreatedAt: time.Now().UTC()},
+	}
+	srv := httptest.NewServer(httpapi.Router(newHandler(t, &fakeOIDC{}, users)))
+	t.Cleanup(srv.Close)
+	client := &http.Client{}
+
+	noHeader, err := http.NewRequest(http.MethodPatch, srv.URL+"/api/me", strings.NewReader(`{"displayName":"Ada King"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	noHeader.Header.Set("Content-Type", "application/json")
+	noHeader.AddCookie(&http.Cookie{Name: "assemble_session", Value: "sess"})
+	resp, err := client.Do(noHeader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, srv.URL+"/api/me", strings.NewReader(`{"displayName":"Ada King"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Requested-With", "assemble")
+	req.AddCookie(&http.Cookie{Name: "assemble_session", Value: "sess"})
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status %d body %s", resp.StatusCode, b)
+	}
+	if users.renamed != "Ada King" {
+		t.Fatalf("renamed %q", users.renamed)
+	}
+}
+
+func newHandler(t *testing.T, oidc *fakeOIDC, users *fakeAccounts) *httpapi.Server {
+	t.Helper()
+	return httpapi.New(oidc, users, auth.Cookies{
+		SessionName: "assemble_session",
+		TxnName:     "assemble_oidc",
+		Secret:      []byte("0123456789abcdef0123456789abcdef"),
+		Secure:      false,
+	}, nil, nil)
+}
+
+func assertErrorCode(t *testing.T, resp *http.Response, code string) {
+	t.Helper()
+	var body struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Error.Code != code || body.Error.Message == "" {
+		t.Fatalf("error %+v", body.Error)
+	}
+}
+
+type fakeOIDC struct {
+	redirect string
+	txn      auth.Txn
+	id       auth.Identity
+}
+
+func (f *fakeOIDC) Begin() (string, auth.Txn, error) {
+	f.txn = auth.Txn{State: "state-1", Verifier: "verifier", Nonce: "nonce", Exp: time.Now().Add(time.Minute)}
+	if f.redirect == "" {
+		f.redirect = "http://idp.example/authorize"
+	}
+	if f.id.Subject == "" {
+		f.id = auth.Identity{Issuer: "https://idp", Subject: "ada", Email: "ada@example.com", DisplayName: "Ada"}
+	}
+	return f.redirect, f.txn, nil
+}
+
+func (f *fakeOIDC) Complete(_ context.Context, code string, txn auth.Txn) (auth.Identity, error) {
+	if code == "" || txn.State != f.txn.State {
+		return auth.Identity{}, context.Canceled
+	}
+	return f.id, nil
+}
+
+type fakeAccounts struct {
+	user    accounts.User
+	session accounts.Session
+	created accounts.Identity
+	deleted string
+	renamed string
+}
+
+func (f *fakeAccounts) CreateSession(_ context.Context, in accounts.Identity) (accounts.User, accounts.Session, error) {
+	f.created = in
+	return f.user, f.session, nil
+}
+
+func (f *fakeAccounts) Session(_ context.Context, id string) (accounts.User, error) {
+	if id == "" {
+		return accounts.User{}, &accounts.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated", Message: "authentication required"}
+	}
+	return f.user, nil
+}
+
+func (f *fakeAccounts) DeleteSession(_ context.Context, id string) error {
+	f.deleted = id
+	return nil
+}
+
+func (f *fakeAccounts) UpdateDisplayName(_ context.Context, _, name string) (accounts.User, error) {
+	f.renamed = name
+	f.user.DisplayName = name
+	return f.user, nil
+}
+
+func (f *fakeAccounts) Ready(context.Context) error { return nil }

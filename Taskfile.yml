@@ -1,0 +1,40 @@
+version: "3"
+
+tasks:
+  dev:
+    desc: Build and start MySQL, the mock IdP, and both services
+    cmds:
+      - docker compose up --build
+
+  dev:down:
+    desc: Stop the local stack and delete its volumes
+    cmds:
+      - docker compose down -v
+
+  gen:
+    desc: Regenerate OpenAPI servers and sqlc query code
+    cmds:
+      - ./scripts/gen.sh
+
+  gen:check:
+    desc: Fail if generated code is stale
+    cmds:
+      - task: gen
+      - git diff --exit-code
+
+  test:
+    desc: Run unit and integration tests
+    cmds:
+      - go test ./...
+
+  lint:
+    desc: Vet and lint
+    cmds:
+      - go vet ./...
+      - golangci-lint run
+
+  build:
+    desc: Build both service binaries
+    cmds:
+      - go build -o bin/gateway ./services/gateway/cmd/gateway
+      - go build -o bin/accounts ./services/accounts/cmd/accounts

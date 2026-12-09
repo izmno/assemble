@@ -1,0 +1,22 @@
+{
+  "interactiveLogin": false,
+  "tokenCallbacks": [
+    {
+      "issuerId": "assemble",
+      "tokenExpiry": 3600,
+      "requestMappings": [
+        {
+          "requestParam": "client_id",
+          "match": "assemble",
+          "claims": {
+            "sub": "ada",
+            "aud": "assemble",
+            "email": "ada@example.com",
+            "name": "Ada Lovelace",
+            "picture": "https://example.com/ada.png"
+          }
+        }
+      ]
+    }
+  ]
+}

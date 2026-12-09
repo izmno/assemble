@@ -1,0 +1,37 @@
+name: docker
+
+on:
+  pull_request:
+    paths:
+      - "deploy/docker/**"
+      - "services/**"
+      - "pkg/**"
+      - "api/**"
+      - "go.mod"
+      - "go.sum"
+      - ".dockerignore"
+      - ".github/workflows/docker.yml"
+  push:
+    branches: [main]
+    paths:
+      - "deploy/docker/**"
+      - "services/**"
+      - "pkg/**"
+      - "api/**"
+      - "go.mod"
+      - "go.sum"
+      - ".dockerignore"
+      - ".github/workflows/docker.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build gateway
+        run: docker build -f deploy/docker/gateway.Dockerfile -t assemble-gateway:ci .
+      - name: Build accounts
+        run: docker build -f deploy/docker/accounts.Dockerfile -t assemble-accounts:ci .
