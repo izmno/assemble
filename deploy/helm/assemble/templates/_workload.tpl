@@ -1,0 +1,151 @@
+{{/*
+One Deployment. Context: root, name, component.
+*/}}
+{{- define "assemble.deployment" -}}
+{{- $root := .root -}}
+{{- $name := .name -}}
+{{- $c := .component -}}
+{{- $port := $c.containerPort | default 8080 -}}
+{{- $replicas := $c.replicaCount | default 1 -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "assemble.serviceName" (dict "root" $root "name" $name) }}
+  labels:
+    {{- include "assemble.componentLabels" (dict "root" $root "name" $name) | nindent 4 }}
+spec:
+  replicas: {{ $replicas }}
+  selector:
+    matchLabels:
+      {{- include "assemble.selector" (dict "root" $root "name" $name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "assemble.selector" (dict "root" $root "name" $name) | nindent 8 }}
+        {{- with $root.Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/secret: {{ include (print $root.Template.BasePath "/secret.yaml") $root | sha256sum }}
+        {{- with $root.Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: {{ $root.Values.automountServiceAccountToken }}
+      {{- with $root.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml $root.Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: assemble
+          image: {{ include "assemble.image" $root }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          args:
+            {{- toYaml $c.args | nindent 12 }}
+          securityContext:
+            {{- toYaml $root.Values.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ $port }}
+              protocol: TCP
+          env:
+            {{- range $k, $v := $c.env }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+            {{- if and (eq $name "gateway") (not (hasKey $c.env "GATEWAY_ACCOUNTS_BASE_URL")) }}
+            - name: GATEWAY_ACCOUNTS_BASE_URL
+              value: {{ printf "http://%s:%v" (include "assemble.serviceName" (dict "root" $root "name" "accounts")) ($root.Values.services.accounts.service.port | default $root.Values.service.port) | quote }}
+            {{- end }}
+            {{- range $key := $c.secretEnv }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "assemble.secretName" $root }}
+                  key: {{ $key }}
+            {{- end }}
+            {{- with $c.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: {{ $root.Values.probes.startup.path }}
+              port: http
+            periodSeconds: {{ $root.Values.probes.startup.periodSeconds }}
+            timeoutSeconds: {{ $root.Values.probes.startup.timeoutSeconds }}
+            failureThreshold: {{ $root.Values.probes.startup.failureThreshold }}
+          livenessProbe:
+            httpGet:
+              path: {{ $root.Values.probes.liveness.path }}
+              port: http
+            periodSeconds: {{ $root.Values.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ $root.Values.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ $root.Values.probes.liveness.failureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: {{ $root.Values.probes.readiness.path }}
+              port: http
+            periodSeconds: {{ $root.Values.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ $root.Values.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ $root.Values.probes.readiness.failureThreshold }}
+          {{- $res := $c.resources | default $root.Values.resources }}
+          {{- if $res }}
+          resources:
+            {{- toYaml $res | nindent 12 }}
+          {{- end }}
+          {{- if $root.Values.securityContext.readOnlyRootFilesystem }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          {{- end }}
+      {{- if $root.Values.securityContext.readOnlyRootFilesystem }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      {{- end }}
+      {{- with $root.Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $root.Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $root.Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
+
+{{/*
+ClusterIP (or configured type) Service for one workload.
+*/}}
+{{- define "assemble.service" -}}
+{{- $root := .root -}}
+{{- $name := .name -}}
+{{- $c := .component -}}
+{{- $enabled := true -}}
+{{- $svc := $c.service | default dict -}}
+{{- if hasKey $svc "enabled" -}}
+{{- $enabled = $svc.enabled -}}
+{{- end -}}
+{{- if $enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "assemble.serviceName" (dict "root" $root "name" $name) }}
+  labels:
+    {{- include "assemble.componentLabels" (dict "root" $root "name" $name) | nindent 4 }}
+spec:
+  type: {{ $svc.type | default $root.Values.service.type }}
+  selector:
+    {{- include "assemble.selector" (dict "root" $root "name" $name) | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $svc.port | default $root.Values.service.port }}
+      targetPort: http
+      protocol: TCP
+{{- end }}
+{{- end }}

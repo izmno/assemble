@@ -1,0 +1,10 @@
+apiVersion: v2
+name: assemble
+description: Assemble dashboard and services from one image
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.25.0-0"
+home: https://github.com/izmno/assemble # pragma: allowlist secret
+sources:
+  - https://github.com/izmno/assemble # pragma: allowlist secret

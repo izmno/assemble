@@ -1,0 +1,9 @@
+{{- if eq .Values.mode "all" }}
+---
+{{ include "assemble.service" (dict "root" . "name" "all" "component" .Values.all) }}
+{{- else if eq .Values.mode "split" }}
+{{- range $name, $component := .Values.services }}
+---
+{{ include "assemble.service" (dict "root" $ "name" $name "component" $component) }}
+{{- end }}
+{{- end }}

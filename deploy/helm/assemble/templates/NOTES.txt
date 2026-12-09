@@ -1,0 +1,31 @@
+Assemble is running in {{ .Values.mode }} mode.
+{{- if eq .Values.mode "all" }}
+One Deployment runs `assemble all`. Accounts is called in-process and has no Service.
+{{- else }}
+Each entry under services is its own Deployment. The gateway calls accounts at its Service.
+{{- end }}
+
+This chart does not install MySQL. Point ACCOUNTS_DB_DSN at a database you run.
+
+{{- if not .Values.secrets.existingSecret }}
+
+A Secret named {{ include "assemble.secretName" . }} was created from secrets.stringData.
+Set GATEWAY_OIDC_CLIENT_SECRET, GATEWAY_SESSION_SECRET (at least 32 characters), and ACCOUNTS_DB_DSN.
+{{- else }}
+
+Secrets are read from {{ .Values.secrets.existingSecret }}. Keys are the environment variable names.
+{{- end }}
+
+{{- if .Values.ingress.enabled }}
+
+Ingress host:
+{{- range .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}
+{{- end }}
+{{- else }}
+
+Ingress is off. Forward the Service port with kubectl port-forward.
+{{- end }}
+
+The image tag is {{ .Values.image.tag | default .Chart.AppVersion }}.
+GATEWAY_SESSION_SECURE defaults to true. Set it to "false" only for plain HTTP.

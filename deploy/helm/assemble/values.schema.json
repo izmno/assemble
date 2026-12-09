@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "mode": { "type": "string", "enum": ["all", "split"] },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string" },
+        "pullPolicy": { "type": "string" }
+      },
+      "required": ["repository"]
+    },
+    "imagePullSecrets": { "type": "array" },
+    "nameOverride": { "type": "string" },
+    "fullnameOverride": { "type": "string" },
+    "podSecurityContext": { "type": "object" },
+    "securityContext": { "type": "object" },
+    "automountServiceAccountToken": { "type": "boolean" },
+    "service": { "type": "object" },
+    "ingress": { "type": "object" },
+    "resources": { "type": "object" },
+    "nodeSelector": { "type": "object" },
+    "tolerations": { "type": "array" },
+    "affinity": { "type": "object" },
+    "podAnnotations": { "type": "object" },
+    "podLabels": { "type": "object" },
+    "probes": { "type": "object" },
+    "secrets": { "type": "object" },
+    "all": { "$ref": "#/$defs/workload" },
+    "services": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/workload" }
+    }
+  },
+  "required": ["mode", "image"],
+  "$defs": {
+    "workload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replicaCount": { "type": "integer", "minimum": 0 },
+        "args": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "containerPort": { "type": "integer", "minimum": 1 },
+        "service": { "type": "object" },
+        "env": { "type": "object", "additionalProperties": { "type": "string" } },
+        "secretEnv": { "type": "array", "items": { "type": "string" } },
+        "extraEnv": { "type": "array" },
+        "resources": { "type": "object" }
+      },
+      "required": ["args"]
+    }
+  }
+}

@@ -17,6 +17,7 @@ One image, `ghcr.io/izmno/assemble`, contains the dashboard and every Go service
 | `pkg/inproc` | In-process HTTP transport used by `assemble all`. |
 | `pkg/runtime` | Service names and the handler map passed between services. |
 | `deploy/docker/Dockerfile` | Multi-stage image: pnpm build, Go binary, distroless. |
+| `deploy/helm/assemble` | Helm chart. One Deployment, or one per service. |
 | `deploy/oidc/mock.json` | Static user for the local mock provider. |
 
 ## Run it
@@ -195,6 +196,43 @@ Hashed files under `/assets/` are cached for a year (`public, max-age=31536000, 
 
 Shutdown waits 5 seconds in the draining state before stopping the listener, so a readiness check fails while requests are still served.
 
+## Helm
+
+The chart is `deploy/helm/assemble`. It does not install MySQL. You bring the database and set `ACCOUNTS_DB_DSN`.
+
+`mode: all` is the default: one Deployment with args `["all"]`. `mode: split` is one Deployment per key under `services`. Published charts set `appVersion` and the default image tag to the release version without the `v` (`1.2.3` when the git tag is `v1.2.3`).
+
+```bash
+helm install assemble oci://ghcr.io/izmno/charts/assemble --version 1.2.3 # pragma: allowlist secret
+```
+
+```yaml
+secrets:
+  stringData:
+    GATEWAY_OIDC_CLIENT_SECRET: replace-me
+    GATEWAY_SESSION_SECRET: replace-with-at-least-32-characters
+    ACCOUNTS_DB_DSN: assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true
+all:
+  env:
+    GATEWAY_OIDC_ISSUER: https://auth.example.com
+    GATEWAY_OIDC_CLIENT_ID: assemble
+    GATEWAY_OIDC_REDIRECT_URL: https://assemble.example.com/auth/callback
+    GATEWAY_SESSION_SECURE: "true"
+ingress:
+  enabled: true
+  className: ""
+  hosts:
+    - host: assemble.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+```
+
+`secrets.existingSecret` uses a Secret you already created. Keys are the environment variable names. `ingress.annotations` is empty unless you set some. `ingress.className` is omitted when empty. The pod runs as uid 65532 with a read-only root filesystem. Startup and liveness probes call `/healthz`. Readiness calls `/readyz`.
+
+Version tags publish the chart to `oci://ghcr.io/izmno/charts/assemble`. # pragma: allowlist secret
+Pull requests lint and render the chart. Pushes to `main` do not publish it.
+
 ## Adding a service
 
 The binary and the image pick services up from `cmd/assemble/registry.go`. No Dockerfile change.
@@ -204,6 +242,7 @@ The binary and the image pick services up from `cmd/assemble/registry.go`. No Do
 3. `Mount(ctx, app, deps) (http.Handler, error)` registers groundwork services (database pools, background workers) on the shared app and returns the HTTP handler other services call. Return nil when nothing calls it in-process. Do not listen in `Mount` unless this service is the public edge. Today only the gateway listens in `assemble all`, so the internal API is not exposed on the public port.
 4. Append the service to `serviceList`. Order is startup order. A service may call handlers registered by earlier entries: `deps.Handler(name)` with `pkg/inproc` and `inproc.BaseURL`. Keep the remote base URL for `Run`, so a compose file can still run one container per service.
 5. Add `api/<name>.yaml` and an oapi-codegen config when the service has an HTTP API. `task gen` should regenerate it.
+6. For `mode: split`, add `services.<name>` in `deploy/helm/assemble/values.yaml` with `args`, `env`, and `secretEnv`. The deployment template already ranges that map. For `mode: all`, add any new variables to `all.env` and `all.secretEnv`.
 
 `assemble <name>` and `assemble all` both start working from that registry entry. Put the new environment variables in the compose files and in the table above.
 
