@@ -1,0 +1,155 @@
+# Default is one Deployment running `assemble all`.
+# Set mode to split to run one Deployment per entry under services.
+mode: all
+
+image:
+  repository: ghcr.io/izmno/assemble # pragma: allowlist secret
+  # Empty uses Chart.appVersion. Published charts set that to the release
+  # (1.2.3 for git tag v1.2.3). Set edge to track the main branch image.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# Applied to every pod. The image user is distroless nonroot (uid 65532).
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+
+automountServiceAccountToken: false
+
+service:
+  type: ClusterIP
+  port: 8080
+
+ingress:
+  enabled: false
+  # Empty omits ingressClassName so the cluster default class is used.
+  className: ""
+  # Leave empty. Add only annotations you intend to set.
+  annotations: {}
+  hosts:
+    - host: assemble.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  # serviceName overrides which Service receives Ingress traffic.
+  # Empty uses the all-in-one Service, or the gateway Service in split mode.
+  serviceName: ""
+
+resources: {}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+podAnnotations: {}
+podLabels: {}
+
+probes:
+  startup:
+    path: /healthz
+    periodSeconds: 5
+    timeoutSeconds: 2
+    failureThreshold: 36
+  liveness:
+    path: /healthz
+    periodSeconds: 10
+    timeoutSeconds: 2
+    failureThreshold: 3
+  readiness:
+    path: /readyz
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+# Bring your own MySQL. This chart does not install a database.
+# existingSecret, when set, is used instead of stringData. Its keys are
+# environment variable names (the same names as stringData below).
+secrets:
+  existingSecret: ""
+  stringData:
+    GATEWAY_OIDC_CLIENT_SECRET: ""
+    GATEWAY_SESSION_SECRET: ""
+    ACCOUNTS_DB_DSN: ""
+
+# Non-secret environment for `assemble all`.
+all:
+  replicaCount: 1
+  args:
+    - all
+  containerPort: 8080
+  service:
+    enabled: true
+  env:
+    GATEWAY_HTTP_ADDR: ":8080"
+    GATEWAY_LOG_LEVEL: info
+    GATEWAY_OIDC_ISSUER: https://auth.example.com
+    GATEWAY_OIDC_CLIENT_ID: assemble
+    GATEWAY_OIDC_REDIRECT_URL: https://assemble.example.com/auth/callback
+    GATEWAY_SESSION_SECURE: "true"
+    ACCOUNTS_LOG_LEVEL: info
+    ACCOUNTS_SESSION_TTL: 168h
+  secretEnv:
+    - GATEWAY_OIDC_CLIENT_SECRET
+    - GATEWAY_SESSION_SECRET
+    - ACCOUNTS_DB_DSN
+  extraEnv: []
+  resources: {}
+
+# Used only when mode is split. The deployment template ranges this map,
+# so a new service is another key here (and a command in the image).
+services:
+  accounts:
+    replicaCount: 1
+    args:
+      - accounts
+    containerPort: 8080
+    service:
+      enabled: true
+      port: 8080
+    env:
+      ACCOUNTS_HTTP_ADDR: ":8080"
+      ACCOUNTS_LOG_LEVEL: info
+      ACCOUNTS_SESSION_TTL: 168h
+    secretEnv:
+      - ACCOUNTS_DB_DSN
+    extraEnv: []
+    resources: {}
+  gateway:
+    replicaCount: 1
+    args:
+      - gateway
+    containerPort: 8080
+    service:
+      enabled: true
+      port: 8080
+    env:
+      GATEWAY_HTTP_ADDR: ":8080"
+      GATEWAY_LOG_LEVEL: info
+      GATEWAY_OIDC_ISSUER: https://auth.example.com
+      GATEWAY_OIDC_CLIENT_ID: assemble
+      GATEWAY_OIDC_REDIRECT_URL: https://assemble.example.com/auth/callback
+      GATEWAY_SESSION_SECURE: "true"
+    secretEnv:
+      - GATEWAY_OIDC_CLIENT_SECRET
+      - GATEWAY_SESSION_SECRET
+    extraEnv: []
+    resources: {}

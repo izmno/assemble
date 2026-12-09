@@ -1,0 +1,11 @@
+{{- if eq .Values.mode "all" }}
+---
+{{ include "assemble.deployment" (dict "root" . "name" "all" "component" .Values.all) }}
+{{- else if eq .Values.mode "split" }}
+{{- range $name, $component := .Values.services }}
+---
+{{ include "assemble.deployment" (dict "root" $ "name" $name "component" $component) }}
+{{- end }}
+{{- else }}
+{{- fail (printf "mode must be all or split, got %q" .Values.mode) }}
+{{- end }}

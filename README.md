@@ -2,19 +2,132 @@
 
 Assemble is a web dashboard for running an AI software factory pipeline as an assembly line of stations, artifacts, and reviews.
 
-This repository is the walking skeleton: a Go gateway, a Go accounts service, and local images for both. The browser UI lives in `web/` and is built separately. The gateway is the only process the browser talks to.
+One image, `ghcr.io/izmno/assemble`, contains the dashboard and every Go service. The binary is `assemble`. `assemble gateway` and `assemble accounts` run a single service. `assemble all` runs every service in one process, which is the easy way to self-host. The gateway is the only process the browser talks to. It serves `/api`, `/auth`, and the dashboard on the same origin. <!-- pragma: allowlist secret -->
 
 ## Layout
 
 | Path | What it is |
 | --- | --- |
-| `api/gateway.yaml` | Public HTTP API. Spec first. |
+| `cmd/assemble` | The `assemble` binary. Service list lives in `registry.go`. |
+| `api/gateway.yaml` | Public HTTP API. Spec first. The web client is generated from this file. |
 | `api/accounts.yaml` | Internal accounts API. The browser does not call it. |
-| `services/gateway` | OIDC client, session cookie, `/api` and `/auth`. |
+| `services/gateway` | OIDC client, session cookie, `/api`, `/auth`, and the embedded UI. |
 | `services/accounts` | Users and sessions in MySQL. |
 | `pkg/httpsvc` | Shared HTTP server lifecycle. |
-| `deploy/docker` | Multi-stage distroless images, built locally. |
+| `pkg/inproc` | In-process HTTP transport used by `assemble all`. |
+| `pkg/runtime` | Service names and the handler map passed between services. |
+| `deploy/docker/Dockerfile` | Multi-stage image: pnpm build, Go binary, distroless. |
+| `deploy/helm/assemble` | Helm chart. One Deployment, or one per service. |
 | `deploy/oidc/mock.json` | Static user for the local mock provider. |
+
+## Run it
+
+Configuration is environment variables. Nothing in the image is baked in for a particular host.
+
+### Quick start
+
+`assemble all` listens on `GATEWAY_HTTP_ADDR` (default `:8080`), migrates MySQL, and serves the UI and the API. Accounts is not a separate port. The gateway calls it in-process.
+
+`compose.yaml` is that stack plus MySQL 8 and [navikt/mock-oauth2-server](https://github.com/navikt/mock-oauth2-server) (interactive login off, one static user). The mock issuer is `http://oidc.localhost:8090/assemble`. Names under `.localhost` resolve to loopback on the host, which is where curl and the browser follow the authorize redirect. The app container reaches that same host via `host-gateway`, so the `iss` claim matches.
+
+```bash
+task dev
+```
+
+Then open `http://localhost:8080`. The mock user is Ada Lovelace (`ada@example.com`). Sign-in is a normal navigation to `/auth/login`.
+
+The same image, without compose:
+
+```bash
+docker build -f deploy/docker/Dockerfile -t ghcr.io/izmno/assemble:dev . # pragma: allowlist secret
+docker run --rm -p 8080:8080 \
+  -e GATEWAY_HTTP_ADDR=:8080 \
+  -e GATEWAY_OIDC_ISSUER=https://auth.example.com \
+  -e GATEWAY_OIDC_CLIENT_ID=assemble \
+  -e GATEWAY_OIDC_CLIENT_SECRET=replace-me \
+  -e GATEWAY_OIDC_REDIRECT_URL=https://assemble.example.com/auth/callback \
+  -e GATEWAY_SESSION_SECRET=replace-with-at-least-32-characters \
+  -e ACCOUNTS_DB_DSN='assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true' \
+  ghcr.io/izmno/assemble:dev all # pragma: allowlist secret
+```
+
+`GATEWAY_SESSION_SECURE` is `false` in compose because the stack is plain HTTP. The default is `true`. TLS is the deployer's concern.
+
+From the host, once the gateway is up:
+
+```bash
+curl -c /tmp/assemble.cookies -L http://localhost:8080/auth/login
+curl -b /tmp/assemble.cookies http://localhost:8080/api/me
+```
+
+`curl -L` follows the IdP and lands on `/`, which is the dashboard. The session cookie is set on the callback before that. `GET /api/me` then returns the user.
+
+Stop compose with `task dev:down`.
+
+### Services in separate processes
+
+`compose.services.yaml` runs the same image twice. Accounts listens on its own port. The gateway uses `GATEWAY_ACCOUNTS_BASE_URL`.
+
+```bash
+docker compose -f compose.services.yaml up --build
+```
+
+```yaml
+services:
+  accounts:
+    image: ghcr.io/izmno/assemble:dev # pragma: allowlist secret
+    command: ["accounts"]
+    environment:
+      ACCOUNTS_HTTP_ADDR: ":8080"
+      ACCOUNTS_DB_DSN: "assemble:assemble@tcp(mysql:3306)/assemble?parseTime=true"
+    healthcheck:
+      test: ["CMD", "/assemble", "accounts", "healthcheck"]
+  gateway:
+    image: ghcr.io/izmno/assemble:dev # pragma: allowlist secret
+    command: ["gateway"]
+    environment:
+      GATEWAY_HTTP_ADDR: ":8080"
+      GATEWAY_ACCOUNTS_BASE_URL: http://accounts:8080
+      GATEWAY_OIDC_ISSUER: https://auth.example.com
+      GATEWAY_OIDC_CLIENT_ID: assemble
+      GATEWAY_OIDC_CLIENT_SECRET: replace-me
+      GATEWAY_OIDC_REDIRECT_URL: https://assemble.example.com/auth/callback
+      GATEWAY_SESSION_SECRET: replace-with-at-least-32-characters
+    healthcheck:
+      test: ["CMD", "/assemble", "gateway", "healthcheck"]
+```
+
+`assemble all` does not publish the accounts port. Use the separate command when something outside the process must call the internal API.
+
+### Commands
+
+| Command | |
+| --- | --- |
+| `assemble all` | Every service in one process. This is the image's default command. |
+| `assemble gateway` | Gateway only. Requires `GATEWAY_ACCOUNTS_BASE_URL`. |
+| `assemble gateway healthcheck` | Exit 0 when the gateway `/readyz` is 200. |
+| `assemble accounts` | Accounts only. |
+| `assemble accounts migrate` | Apply SQL migrations and exit. |
+| `assemble accounts healthcheck` | Exit 0 when the accounts `/readyz` is 200. |
+| `assemble healthcheck` | Probe the public gateway listener. Use this on the all-in-one container. |
+
+`serve` is the default when a service command has no extra argument. The image has no shell. Healthchecks call `/assemble` directly.
+
+The UI is part of the gateway, including when the gateway runs on its own. `go build` embeds the placeholder in `services/gateway/internal/webui/assets`. The image build replaces that directory with `web/dist`. For UI work, run `pnpm dev` in `web/`; it proxies `/api` and `/auth` to `http://localhost:8080`.
+
+### Other tasks
+
+| Task | |
+| --- | --- |
+| `task gen` | Regenerate the oapi-codegen servers and the sqlc query code. |
+| `task test` | `go test ./...`, including the OIDC login integration test. |
+| `task lint` | `go vet` and golangci-lint. |
+| `task build` | Write `bin/assemble`. |
+| `task image` | Build `ghcr.io/izmno/assemble:dev`. <!-- pragma: allowlist secret --> |
+
+`task gen` runs `scripts/gen.sh` (oapi-codegen v2.9.0 and sqlc v1.31.1). CI fails if the committed generated code is stale. When you add a SQL migration, add its `.up.sql` file to the `schema` list in `sqlc.yaml` as well.
+
+`web/` has its own checks. `pnpm gen` reads `api/gateway.yaml`.
 
 ## Auth
 
@@ -30,40 +143,6 @@ The session cookie is `HttpOnly`, `Secure` (on by default), and `SameSite=Lax`. 
 
 Do not add a permissive CORS policy later without keeping this header check, and never reflect an arbitrary `Origin` with credentials.
 
-## Local development
-
-`task dev` builds the images and starts MySQL 8, [navikt/mock-oauth2-server](https://github.com/navikt/mock-oauth2-server) (interactive login off, one static user), accounts, and the gateway.
-
-The mock issuer is `http://oidc.localhost:8090/assemble`. Names under `.localhost` resolve to loopback on the host, which is where curl and the browser follow the authorize redirect. The gateway container reaches that same host via `host-gateway`, so the `iss` claim matches.
-
-```bash
-task dev
-```
-
-In another terminal, once the gateway is up:
-
-```bash
-curl -c /tmp/assemble.cookies -L http://localhost:8080/auth/login
-curl -b /tmp/assemble.cookies http://localhost:8080/api/me
-```
-
-The mock user is Ada Lovelace (`ada@example.com`). `curl -L` follows the IdP and lands on `/`, which the gateway answers with 404; the session cookie is set on the callback before that. `GET /api/me` then returns the user.
-
-`GATEWAY_SESSION_SECURE` is `false` in compose because the stack is plain HTTP. The default in production is `true`.
-
-Stop it with `task dev:down`.
-
-### Other tasks
-
-| Task | |
-| --- | --- |
-| `task gen` | Regenerate the oapi-codegen servers and the sqlc query code. |
-| `task test` | `go test ./...`, including the OIDC login integration test. |
-| `task lint` | `go vet` and golangci-lint. |
-| `task build` | Write `bin/gateway` and `bin/accounts`. |
-
-`task gen` runs `scripts/gen.sh` (oapi-codegen v2.9.0 and sqlc v1.31.1). CI fails if the committed generated code is stale. When you add a SQL migration, add its `.up.sql` file to the `schema` list in `sqlc.yaml` as well.
-
 ## Configuration
 
 [groundwork](https://github.com/Izmno/groundwork) loads a struct from the environment. Prefixes are `GATEWAY_` and `ACCOUNTS_`. Secret fields also accept a `_FILE` variable (for example `GATEWAY_OIDC_CLIENT_SECRET_FILE`) whose file contents are the value. # pragma: allowlist secret
@@ -72,7 +151,7 @@ Stop it with `task dev:down`.
 | --- | --- | --- |
 | `GATEWAY_HTTP_ADDR` | | `:8080` |
 | `GATEWAY_LOG_LEVEL` | | `info` |
-| `GATEWAY_ACCOUNTS_BASE_URL` | yes | |
+| `GATEWAY_ACCOUNTS_BASE_URL` | gateway only | ignored by `assemble all` |
 | `GATEWAY_OIDC_ISSUER` | yes | |
 | `GATEWAY_OIDC_CLIENT_ID` | yes | |
 | `GATEWAY_OIDC_CLIENT_SECRET` | yes | |
@@ -81,35 +160,91 @@ Stop it with `task dev:down`.
 | `GATEWAY_SESSION_SECURE` | | `true` |
 | `GATEWAY_SESSION_COOKIE_NAME` | | `assemble_session` |
 | `GATEWAY_SESSION_OIDC_COOKIE` | | `assemble_oidc` |
-| `ACCOUNTS_HTTP_ADDR` | | `:8080` |
+| `ACCOUNTS_HTTP_ADDR` | | `:8080` (used by `assemble accounts`, ignored by `assemble all`) |
 | `ACCOUNTS_LOG_LEVEL` | | `info` |
 | `ACCOUNTS_DB_DSN` | yes | MySQL DSN |
 | `ACCOUNTS_SESSION_TTL` | | `168h` |
 
 `parseTime=true` is forced on the application pool. The DSN should name the database, for example `user:pass@tcp(mysql:3306)/assemble`.
 
-Both binaries accept `healthcheck` (exits 0 when `/readyz` is 200). Accounts also accepts `migrate`, which applies the SQL migrations and exits.
+In `assemble all`, each service still reads its own prefix. Log levels stay independent. The gateway does not open a connection to accounts: it calls the accounts HTTP handler inside the process, through the same client it uses for a remote accounts service. `GATEWAY_ACCOUNTS_BASE_URL` is not read.
 
 ## Storage
 
-Migrations are [golang-migrate](https://github.com/golang-migrate/migrate) SQL files under `services/accounts/internal/store/migrations`, embedded in the accounts binary. Up and down files are separate, so sqlc can take only the `.up.sql` files as its schema. Queries are SQL in `query.sql` and generated with sqlc (`database/sql`, no ORM). Accounts migrates on startup. golang-migrate locks, so running migrate again does not corrupt the schema.
+Migrations are [golang-migrate](https://github.com/golang-migrate/migrate) SQL files under `services/accounts/internal/store/migrations`, embedded in the binary. Up and down files are separate, so sqlc can take only the `.up.sql` files as its schema. Queries are SQL in `query.sql` and generated with sqlc (`database/sql`, no ORM). Accounts migrates on startup. golang-migrate locks, so running migrate again does not corrupt the schema.
 
 Users are keyed by `(issuer, subject)`. Sessions are random UUIDs.
 
-## Images
+## Image
 
-Build them locally. Nothing is pushed to a registry.
+Published to `ghcr.io/izmno/assemble` (the name is lowercase). <!-- pragma: allowlist secret -->
+
+| Push | Tags |
+| --- | --- |
+| `main` | `edge`, `main`, and the full git commit SHA |
+| tag `v*` | `vX.Y.Z`, `X.Y.Z`, `X.Y`, `X`, and `latest` |
+
+Pull requests build the image and run the compose login flow. They do not push.
 
 ```bash
-docker build -f deploy/docker/gateway.Dockerfile -t assemble-gateway:dev .
-docker build -f deploy/docker/accounts.Dockerfile -t assemble-accounts:dev .
+docker pull ghcr.io/izmno/assemble:edge # pragma: allowlist secret
 ```
 
-The frontend image, when it exists, is `assemble-web`: an unprivileged nginx serving static files on port 8080. This repository does not build it.
+The image is multi-arch (`linux/amd64`, `linux/arm64`). It ends in `gcr.io/distroless/base-debian12:nonroot`, so it has CA certificates for the HTTPS issuer and runs as a non-root user. There is no separate web server image. The dashboard is compiled into the binary.
 
-The Go images are multi-stage builds ending in `gcr.io/distroless/base-debian12:nonroot` so they have CA certificates for the HTTPS issuer and run as a non-root user.
+Hashed files under `/assets/` are cached for a year (`public, max-age=31536000, immutable`). `index.html` and the SPA fallback use `Cache-Control: no-cache`. A missing hashed file is a 404, not the shell. `/api` and `/auth` stay on the API router, including unknown paths under those prefixes.
 
 Shutdown waits 5 seconds in the draining state before stopping the listener, so a readiness check fails while requests are still served.
+
+## Helm
+
+The chart is `deploy/helm/assemble`. It does not install MySQL. You bring the database and set `ACCOUNTS_DB_DSN`.
+
+`mode: all` is the default: one Deployment with args `["all"]`. `mode: split` is one Deployment per key under `services`. Published charts set `appVersion` and the default image tag to the release version without the `v` (`1.2.3` when the git tag is `v1.2.3`).
+
+```bash
+helm install assemble oci://ghcr.io/izmno/charts/assemble --version 1.2.3 # pragma: allowlist secret
+```
+
+```yaml
+secrets:
+  stringData:
+    GATEWAY_OIDC_CLIENT_SECRET: replace-me
+    GATEWAY_SESSION_SECRET: replace-with-at-least-32-characters
+    ACCOUNTS_DB_DSN: assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true
+all:
+  env:
+    GATEWAY_OIDC_ISSUER: https://auth.example.com
+    GATEWAY_OIDC_CLIENT_ID: assemble
+    GATEWAY_OIDC_REDIRECT_URL: https://assemble.example.com/auth/callback
+    GATEWAY_SESSION_SECURE: "true"
+ingress:
+  enabled: true
+  className: ""
+  hosts:
+    - host: assemble.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+```
+
+`secrets.existingSecret` uses a Secret you already created. Keys are the environment variable names. `ingress.annotations` is empty unless you set some. `ingress.className` is omitted when empty. The pod runs as uid 65532 with a read-only root filesystem. Startup and liveness probes call `/healthz`. Readiness calls `/readyz`.
+
+Version tags publish the chart to `oci://ghcr.io/izmno/charts/assemble`. # pragma: allowlist secret
+Pull requests lint and render the chart. Pushes to `main` do not publish it.
+
+## Adding a service
+
+The binary and the image pick services up from `cmd/assemble/registry.go`. No Dockerfile change.
+
+1. Create `services/<name>` with the same shape as `services/accounts`: a config struct loaded by groundwork under the prefix `<NAME>_`, plus `Run`, `Mount`, and `Healthcheck`.
+2. `Run` is the standalone process. It should listen on its own HTTP address when it has an API.
+3. `Mount(ctx, app, deps) (http.Handler, error)` registers groundwork services (database pools, background workers) on the shared app and returns the HTTP handler other services call. Return nil when nothing calls it in-process. Do not listen in `Mount` unless this service is the public edge. Today only the gateway listens in `assemble all`, so the internal API is not exposed on the public port.
+4. Append the service to `serviceList`. Order is startup order. A service may call handlers registered by earlier entries: `deps.Handler(name)` with `pkg/inproc` and `inproc.BaseURL`. Keep the remote base URL for `Run`, so a compose file can still run one container per service.
+5. Add `api/<name>.yaml` and an oapi-codegen config when the service has an HTTP API. `task gen` should regenerate it.
+6. For `mode: split`, add `services.<name>` in `deploy/helm/assemble/values.yaml` with `args`, `env`, and `secretEnv`. The deployment template already ranges that map. For `mode: all`, add any new variables to `all.env` and `all.secretEnv`.
+
+`assemble <name>` and `assemble all` both start working from that registry entry. Put the new environment variables in the compose files and in the table above.
 
 ## API
 
@@ -133,4 +268,4 @@ Shutdown waits 5 seconds in the draining state before stopping the listener, so 
 
 Errors are `{ "error": { "code": "unauthenticated", "message": "..." } }`.
 
-Liveness is `GET /healthz` and readiness is `GET /readyz` on both services. They are not part of the public API.
+Liveness is `GET /healthz` and readiness is `GET /readyz` on both services. They are not part of the public API. The gateway's readiness also checks accounts, including in `assemble all`.

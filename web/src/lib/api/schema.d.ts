@@ -11,12 +11,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Start sign-in
-         * @description Full-page navigation, not a fetch. The gateway responds 302 to the identity provider.
-         *     After the identity provider returns, the browser loads `redirect` and `GET /api/me` succeeds.
-         */
+        /** Start the OIDC authorization code flow. */
         get: operations["login"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Finish login, set the session cookie, and redirect. */
+        get: operations["callback"];
         put?: never;
         post?: never;
         delete?: never;
@@ -34,7 +47,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** End the cookie session */
+        /** Clear the session. */
         post: operations["logout"];
         delete?: never;
         options?: never;
@@ -49,14 +62,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Current user */
+        /** Return the signed-in user. */
         get: operations["getMe"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Update the current user's display name */
+        /** Update the signed-in user's display name. */
         patch: operations["updateMe"];
         trace?: never;
     };
@@ -65,42 +78,60 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         User: {
-            /** Format: uuid */
+            /**
+             * @description User id (UUID).
+             * @example 4f1c0b4e-6c2a-4f0a-9d1e-2b7a6c8d9e10
+             */
             id: string;
-            /** Format: email */
+            /** @example ada@example.com */
             email: string;
+            /** @example Ada Lovelace */
             displayName: string;
+            /**
+             * @description Avatar URL, or null when the identity provider has none.
+             * @example https://example.com/ada.png
+             * @example null
+             */
             avatarUrl: string | null;
             /**
              * Format: date-time
              * @description RFC3339 timestamp.
+             * @example 2026-12-08T12:00:00Z
              */
             createdAt: string;
         };
         UpdateMeRequest: {
-            /**
-             * @description New display name. The UI rejects empty values and values longer than 80 characters.
-             *     The gateway should persist the string it accepts and return it on the user.
-             */
             displayName: string;
-        };
-        ErrorBody: {
-            code: string;
-            message: string;
         };
         ErrorResponse: {
             error: components["schemas"]["ErrorBody"];
         };
+        ErrorBody: {
+            /**
+             * @description Stable machine-readable code. `unauthenticated` is used for 401,
+             *     `forbidden` for a failed CSRF check, `invalid_request` for a bad
+             *     body, and `internal` for an unexpected failure.
+             * @example unauthenticated
+             */
+            code: string;
+            /** @example authentication required */
+            message: string;
+        };
     };
-    responses: never;
+    responses: {
+        /** @description Request failed. */
+        Error: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+    };
     parameters: {
-        /** @description CSRF header. The value must be `assemble`. */
-        RequestedWith: "assemble";
-        /**
-         * @description Path to return to after sign-in. The gateway accepts only a relative path
-         *     (starts with a single `/`) and otherwise falls back to `/`.
-         */
-        Redirect: string;
+        /** @description Must be the value `assemble`. */
+        CSRF: "assemble";
     };
     requestBodies: never;
     headers: never;
@@ -112,10 +143,10 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Path to return to after sign-in. The gateway accepts only a relative path
-                 *     (starts with a single `/`) and otherwise falls back to `/`.
+                 * @description Relative path to send the browser to after login. Defaults to `/`.
+                 *     Absolute URLs and scheme-relative URLs are ignored.
                  */
-                redirect?: components["parameters"]["Redirect"];
+                redirect?: string;
             };
             header?: never;
             path?: never;
@@ -123,11 +154,38 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Redirect to the identity provider */
+            /** @description Redirect to the identity provider. */
             302: {
                 headers: {
-                    /** @description Identity provider URL */
-                    Location?: string;
+                    Location: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            500: components["responses"]["Error"];
+        };
+    };
+    callback: {
+        parameters: {
+            query?: {
+                code?: string;
+                state?: string;
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Redirect to the path captured at `/auth/login` (default `/`).
+             *     The session cookie is set on success. Failures still redirect, to
+             *     `/?error=login_failed`, and do not set a session cookie.
+             */
+            302: {
+                headers: {
+                    Location: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -138,30 +196,22 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description CSRF header. The value must be `assemble`. */
-                "X-Requested-With": components["parameters"]["RequestedWith"];
+                /** @description Must be the value `assemble`. */
+                "X-Requested-With": components["parameters"]["CSRF"];
             };
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Signed out. No body. */
+            /** @description Session cleared. Missing sessions also return 204. */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
+            403: components["responses"]["Error"];
         };
     };
     getMe: {
@@ -173,7 +223,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Signed-in user */
+            /** @description The signed-in user. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -182,32 +232,15 @@ export interface operations {
                     "application/json": components["schemas"]["User"];
                 };
             };
-            /** @description No session */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
+            401: components["responses"]["Error"];
         };
     };
     updateMe: {
         parameters: {
             query?: never;
             header: {
-                /** @description CSRF header. The value must be `assemble`. */
-                "X-Requested-With": components["parameters"]["RequestedWith"];
+                /** @description Must be the value `assemble`. */
+                "X-Requested-With": components["parameters"]["CSRF"];
             };
             path?: never;
             cookie?: never;
@@ -218,7 +251,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Updated user */
+            /** @description The updated user. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -227,24 +260,9 @@ export interface operations {
                     "application/json": components["schemas"]["User"];
                 };
             };
-            /** @description No session */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
         };
     };
 }

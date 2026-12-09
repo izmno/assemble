@@ -14,7 +14,7 @@
     "build:mock": "tsc -b && vite build --mode mock",
     "preview": "vite preview",
     "preview:mock": "vite preview --mode mock",
-    "gen": "openapi-typescript openapi/gateway.yaml -o src/lib/api/schema.d.ts && tsr generate",
+    "gen": "openapi-typescript ../api/gateway.yaml -o src/lib/api/schema.d.ts && tsr generate",
     "gen:check": "pnpm gen && git diff --exit-code -- src/lib/api/schema.d.ts src/routeTree.gen.ts",
     "typecheck": "tsc -b --pretty false",
     "check": "biome check . && pnpm typecheck",

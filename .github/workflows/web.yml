@@ -4,15 +4,15 @@ on:
   pull_request:
     paths:
       - "web/**"
+      - "api/gateway.yaml"
       - ".github/workflows/web.yml"
-      - "deploy/docker/web.Dockerfile"
   push:
     branches:
       - main
     paths:
       - "web/**"
+      - "api/gateway.yaml"
       - ".github/workflows/web.yml"
-      - "deploy/docker/web.Dockerfile"
 
 permissions:
   contents: read
@@ -60,7 +60,3 @@ jobs:
 
       - name: End-to-end tests
         run: pnpm test:e2e
-
-      - name: Docker image
-        working-directory: .
-        run: docker build -f deploy/docker/web.Dockerfile -t assemble-web web

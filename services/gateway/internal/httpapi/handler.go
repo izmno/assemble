@@ -7,12 +7,14 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Izmno/assemble/services/gateway/internal/accounts" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway/internal/auth"     // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/gateway/internal/webui"    // pragma: allowlist secret
 )
 
 const loginFailed = "/?error=login_failed"
@@ -54,7 +56,10 @@ func Router(h *Server) http.Handler {
 	r.Use(h.recover, h.logRequest)
 	r.Get("/healthz", h.Health)
 	r.Get("/readyz", h.Ready)
-	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
+	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
+		if webui.Serve(w, r) {
+			return
+		}
 		writeError(w, http.StatusNotFound, "not_found", "not found")
 	})
 	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
@@ -311,7 +316,7 @@ func (h *Server) logRequest(next http.Handler) http.Handler {
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(sw, r)
 		level := slog.LevelInfo
-		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
+		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || strings.HasPrefix(r.URL.Path, "/assets/") {
 			level = slog.LevelDebug
 		}
 		h.log.Log(r.Context(), level, "request",

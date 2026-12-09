@@ -12,13 +12,11 @@ TypeScript is pinned to 6.0. `openapi-typescript` 7.13 talks to the TypeScript c
 
 ```
 web/
-  openapi/gateway.yaml     temporary API contract (see below)
   src/routes               file-based routes
   src/components           shell, pages, and shadcn/ui
   src/lib/api              generated types, fetch client, query hooks
   src/mocks                MSW handlers shared by dev:mock and Vitest
   e2e                      Playwright, mock-mode build
-  nginx/default.conf       container server config
 ```
 
 `src/lib/api/schema.d.ts` and `src/routeTree.gen.ts` are generated. Do not edit them.
@@ -67,7 +65,7 @@ The gateway must be listening on `http://localhost:8080`. Sign-in leaves the SPA
 
 ## API contract
 
-`openapi/gateway.yaml` is a local copy of the gateway contract so the client can be generated before `api/gateway.yaml` exists. After the backend merges, point `pnpm gen` at `../api/gateway.yaml` and delete the copy if the documents match.
+`pnpm gen` reads `../api/gateway.yaml`. That file is the only gateway contract.
 
 The client is `openapi-fetch` wrapped in TanStack Query hooks (`src/lib/api/me.ts`). Every request uses `credentials: "include"` and sends `X-Requested-With: assemble`.
 
@@ -93,23 +91,13 @@ pnpm exec playwright install chromium
 pnpm test:e2e
 ```
 
-## Docker
+## Production build
 
-Build a local image named `assemble-web`. The workflow builds it and does not push it.
+The dashboard is not a separate image. `deploy/docker/Dockerfile` runs `pnpm build` and embeds `dist/` in the `assemble` binary. The gateway serves it on the same origin as `/api` and `/auth`.
 
-From this directory:
+Hashed files under `/assets/` are cached for a year. `index.html` is `Cache-Control: no-cache`. Unknown paths, other than `/api` and `/auth`, fall back to `index.html`. A missing file under `/assets/` is a 404. TLS is the deployer's concern.
 
-```sh
-docker build -f ../deploy/docker/web.Dockerfile -t assemble-web .
-```
-
-From the repo root:
-
-```sh
-docker build -f deploy/docker/web.Dockerfile -t assemble-web web
-```
-
-The image builds the static files with Node and pnpm, then nginx serves them on port **8080** (`nginxinc/nginx-unprivileged`). Hashed files under `/assets/` are cached for a year. `index.html` is `Cache-Control: no-cache`. Unknown paths fall back to `index.html`. nginx serves static files; TLS and HSTS are the deployer's concern.
+`pnpm dev` and `pnpm preview` still proxy `/api` and `/auth` to `http://localhost:8080`. They do not embed anything.
 
 ## Theme
 

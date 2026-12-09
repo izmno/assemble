@@ -57,12 +57,20 @@ type Client struct {
 	http *http.Client
 }
 
-// New returns a client for baseURL, which should not have a trailing slash
-// requirement: a trailing slash is trimmed.
+// New returns a client for baseURL. A trailing slash is trimmed.
 func New(baseURL string) *Client {
+	return NewWithClient(baseURL, &http.Client{Timeout: 10 * time.Second})
+}
+
+// NewWithClient is New with an explicit HTTP client. All-in-one mode passes
+// an in-process transport so the request never leaves the process.
+func NewWithClient(baseURL string, c *http.Client) *Client {
+	if c == nil {
+		c = &http.Client{Timeout: 10 * time.Second}
+	}
 	return &Client{
 		base: strings.TrimRight(baseURL, "/"),
-		http: &http.Client{Timeout: 10 * time.Second},
+		http: c,
 	}
 }
 
