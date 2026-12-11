@@ -98,10 +98,18 @@ func TestOIDCLogin(t *testing.T) {
 			"ACCOUNTS_LOG_LEVEL=info",
 		})
 		waitReady(t, "http://"+accountsAddr+"/readyz")
+		boardAddr := freeAddr(t)
+		start(t, bin, []string{"board"}, []string{
+			"BOARD_HTTP_ADDR=" + boardAddr,
+			"BOARD_DB_DSN=" + dsn,
+			"BOARD_LOG_LEVEL=info",
+		})
+		waitReady(t, "http://"+boardAddr+"/readyz")
 		start(t, bin, []string{"gateway"}, []string{
 			"GATEWAY_HTTP_ADDR=" + gatewayAddr,
 			"GATEWAY_LOG_LEVEL=info",
 			"GATEWAY_ACCOUNTS_BASE_URL=http://" + accountsAddr,
+			"GATEWAY_BOARD_BASE_URL=http://" + boardAddr,
 			"GATEWAY_OIDC_ISSUER=" + issuer,
 			"GATEWAY_OIDC_CLIENT_ID=assemble",
 			"GATEWAY_OIDC_CLIENT_SECRET=assemble-dev-secret",
@@ -118,6 +126,8 @@ func TestOIDCLogin(t *testing.T) {
 		start(t, bin, []string{"all"}, []string{
 			"ACCOUNTS_DB_DSN=" + dsn,
 			"ACCOUNTS_LOG_LEVEL=info",
+			"BOARD_DB_DSN=" + dsn,
+			"BOARD_LOG_LEVEL=info",
 			"GATEWAY_HTTP_ADDR=" + gatewayAddr,
 			"GATEWAY_LOG_LEVEL=info",
 			"GATEWAY_OIDC_ISSUER=" + issuer,
@@ -162,6 +172,8 @@ func exerciseSession(t *testing.T, gatewayAddr, firstName, renamed string) {
 	if _, ok := me["createdAt"].(string); !ok || me["createdAt"] == "" {
 		t.Fatalf("createdAt %#v", me["createdAt"])
 	}
+	creator, _ := me["displayName"].(string)
+	createItem(t, client, "http://"+gatewayAddr, creator)
 
 	patch(t, client, "http://"+gatewayAddr+"/api/me", `{"displayName":"`+renamed+`"}`)
 	login, err = client.Get("http://" + gatewayAddr + "/auth/login?redirect=/")
@@ -174,6 +186,72 @@ func exerciseSession(t *testing.T, gatewayAddr, firstName, renamed string) {
 	if again["id"] != me["id"] || again["displayName"] != renamed || again["email"] != "ada@example.com" {
 		t.Fatalf("after second login %#v", again)
 	}
+	assertItemName(t, client, "http://"+gatewayAddr, renamed)
+}
+
+func createItem(t *testing.T, client *http.Client, base, creator string) {
+	t.Helper()
+	body := `{"title":"Rate-limit login","description":"Too many tries on the login form.","source":"https://example.com/x"}`
+	created := postJSON(t, client, base+"/api/items", body, http.StatusCreated)
+	if created["title"] != "Rate-limit login" || created["createdBy"] != creator {
+		t.Fatalf("created %#v", created)
+	}
+	if created["description"] != "Too many tries on the login form." || created["source"] != "https://example.com/x" {
+		t.Fatalf("fields %#v", created)
+	}
+	id, _ := created["id"].(string)
+	if len(id) != 36 {
+		t.Fatalf("id %#v", created["id"])
+	}
+	if _, ok := created["createdAt"].(string); !ok || created["createdAt"] == "" {
+		t.Fatalf("createdAt %#v", created["createdAt"])
+	}
+}
+
+func assertItemName(t *testing.T, client *http.Client, base, name string) {
+	t.Helper()
+	listed := getJSON(t, client, base+"/api/items")
+	raw, _ := listed["items"].([]any)
+	if len(raw) == 0 {
+		t.Fatal("no items")
+	}
+	var found bool
+	for _, row := range raw {
+		item, _ := row.(map[string]any)
+		if item["createdBy"] != name {
+			t.Fatalf("createdBy %#v", item["createdBy"])
+		}
+		if item["title"] == "Rate-limit login" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("missing Rate-limit login")
+	}
+}
+
+func postJSON(t *testing.T, client *http.Client, url, payload string, want int) map[string]any {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, url, strings.NewReader(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Requested-With", "assemble")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != want {
+		t.Fatalf("POST %s: %d %s", url, resp.StatusCode, body)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 func assertShell(t *testing.T, url string) {

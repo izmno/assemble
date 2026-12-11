@@ -73,6 +73,24 @@ export interface paths {
         patch: operations["updateMe"];
         trace?: never;
     };
+    "/api/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List board items, newest first, at most 200. */
+        get: operations["listItems"];
+        put?: never;
+        /** Add a board item. */
+        post: operations["createItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -102,6 +120,29 @@ export interface components {
         };
         UpdateMeRequest: {
             displayName: string;
+        };
+        CreateItemRequest: {
+            title: string;
+            description?: string | null;
+            /** Format: uri */
+            source?: string | null;
+        };
+        Item: {
+            /** @description Item id (UUID). */
+            id: string;
+            title: string;
+            description: string | null;
+            source: string | null;
+            /** @description Display name of the user who added the item. */
+            createdBy: string;
+            /**
+             * Format: date-time
+             * @description RFC3339 timestamp.
+             */
+            createdAt: string;
+        };
+        ItemList: {
+            items: components["schemas"]["Item"][];
         };
         ErrorResponse: {
             error: components["schemas"]["ErrorBody"];
@@ -258,6 +299,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["User"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    listItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The newest board items. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemList"];
+                };
+            };
+            401: components["responses"]["Error"];
+        };
+    };
+    createItem: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Must be the value `assemble`. */
+                "X-Requested-With": components["parameters"]["CSRF"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateItemRequest"];
+            };
+        };
+        responses: {
+            /** @description The created item. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Item"];
                 };
             };
             400: components["responses"]["Error"];

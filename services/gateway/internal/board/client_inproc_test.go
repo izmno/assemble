@@ -1,0 +1,66 @@
+package board_test
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/Izmno/assemble/pkg/inproc"                      // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/gateway/internal/board" // pragma: allowlist secret
+)
+
+func TestClientOverInProc(t *testing.T) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/readyz":
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, "ok\n")
+		case "/v1/items":
+			if r.Method == http.MethodPost {
+				w.WriteHeader(http.StatusCreated)
+				_, _ = io.WriteString(w, `{"id":"item-1","title":"Rate-limit login","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-11T12:00:00Z"}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"items":[{"id":"item-1","title":"Rate-limit login","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-11T12:00:00Z"}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	c := board.NewWithClient(inproc.BaseURL, inproc.Client(h))
+	if err := c.Ready(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	created, err := c.Create(context.Background(), board.NewItem{UserID: "user-1", Title: "Rate-limit login"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.ID != "item-1" || created.CreatedBy != "Ada" || created.Description != nil {
+		t.Fatalf("created %+v", created)
+	}
+	list, err := c.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Title != "Rate-limit login" {
+		t.Fatalf("list %+v", list)
+	}
+}
+
+func TestClientOverInProcStatus(t *testing.T) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"error":{"code":"invalid_request","message":"title is required"}}`)
+	})
+	c := board.NewWithClient(inproc.BaseURL, inproc.Client(h))
+	_, err := c.Create(context.Background(), board.NewItem{UserID: "user-1", Title: " "})
+	if !board.IsStatus(err, http.StatusBadRequest) {
+		t.Fatalf("err %v", err)
+	}
+	if err == nil || !strings.Contains(err.Error(), "title is required") {
+		t.Fatal(err)
+	}
+}

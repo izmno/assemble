@@ -23,6 +23,7 @@ const loginFailed = "/?error=login_failed"
 type Server struct {
 	oidc    oidcFlow
 	users   accountAPI
+	items   itemAPI
 	cookies auth.Cookies
 	ready   func() bool
 	log     *slog.Logger
@@ -43,11 +44,11 @@ type accountAPI interface {
 
 // New builds the handler. ready reports whether the process should take
 // traffic; a nil func is treated as ready.
-func New(oidc oidcFlow, users accountAPI, cookies auth.Cookies, ready func() bool, log *slog.Logger) *Server {
+func New(oidc oidcFlow, users accountAPI, items itemAPI, cookies auth.Cookies, ready func() bool, log *slog.Logger) *Server {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Server{oidc: oidc, users: users, cookies: cookies, ready: ready, log: log}
+	return &Server{oidc: oidc, users: users, items: items, cookies: cookies, ready: ready, log: log}
 }
 
 // Router is the HTTP handler, including logging and panic recovery.
@@ -78,7 +79,7 @@ func (h *Server) Health(w http.ResponseWriter, _ *http.Request) {
 }
 
 // Ready is the readiness probe. It fails while the process is draining and
-// when the accounts service cannot be reached.
+// when accounts or the board service cannot be reached.
 func (h *Server) Ready(w http.ResponseWriter, r *http.Request) {
 	if h.ready != nil && !h.ready() {
 		http.Error(w, "not ready\n", http.StatusServiceUnavailable)
@@ -87,6 +88,10 @@ func (h *Server) Ready(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
 	if err := h.users.Ready(ctx); err != nil {
+		http.Error(w, "not ready\n", http.StatusServiceUnavailable)
+		return
+	}
+	if h.items == nil || h.items.Ready(ctx) != nil {
 		http.Error(w, "not ready\n", http.StatusServiceUnavailable)
 		return
 	}

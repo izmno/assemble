@@ -28,6 +28,16 @@ func TestUsage(t *testing.T) {
 func TestMigrateRejectsBadConfig(t *testing.T) {
 	t.Setenv("ACCOUNTS_DB_DSN", "not a dsn")
 	if code := dispatch([]string{"accounts", "migrate"}); code != 1 {
-		t.Fatalf("migrate: %d", code)
+		t.Fatalf("accounts migrate: %d", code)
+	}
+}
+
+func TestBoardMigrateRejectsBadConfig(t *testing.T) {
+	t.Setenv("BOARD_DB_DSN", "not a dsn")
+	if code := dispatch([]string{"board", "migrate"}); code != 1 {
+		t.Fatalf("board migrate: %d", code)
+	}
+	if code := dispatch([]string{"board", "nope"}); code != 2 {
+		t.Fatalf("board subcommand: %d", code)
 	}
 }

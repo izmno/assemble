@@ -1,5 +1,5 @@
 # Same image, one container per service. MySQL and the mock IdP match compose.yaml.
-# The gateway calls accounts over the Docker network.
+# The gateway calls accounts and the board over the Docker network.
 #
 #   docker compose -f compose.services.yaml up --build
 
@@ -60,6 +60,25 @@ services:
       retries: 30
       start_period: 10s
 
+  board:
+    <<: *assemble
+    command: ["board"]
+    environment:
+      BOARD_HTTP_ADDR: ":8080"
+      BOARD_LOG_LEVEL: info
+      BOARD_DB_DSN: "assemble:assemble@tcp(mysql:3306)/assemble?parseTime=true&charset=utf8mb4&loc=UTC"
+    ports:
+      - "8082:8080"
+    depends_on:
+      accounts:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/assemble", "board", "healthcheck"]
+      interval: 3s
+      timeout: 2s
+      retries: 30
+      start_period: 10s
+
   gateway:
     <<: *assemble
     command: ["gateway"]
@@ -69,6 +88,7 @@ services:
       GATEWAY_HTTP_ADDR: ":8080"
       GATEWAY_LOG_LEVEL: info
       GATEWAY_ACCOUNTS_BASE_URL: http://accounts:8080
+      GATEWAY_BOARD_BASE_URL: http://board:8080
       GATEWAY_OIDC_ISSUER: http://oidc.localhost:8090/assemble
       GATEWAY_OIDC_CLIENT_ID: assemble
       GATEWAY_OIDC_CLIENT_SECRET: assemble-dev-secret
@@ -79,6 +99,8 @@ services:
       - "8080:8080"
     depends_on:
       accounts:
+        condition: service_healthy
+      board:
         condition: service_healthy
       oidc:
         condition: service_started

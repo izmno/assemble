@@ -53,22 +53,29 @@ assert container["securityContext"]["runAsNonRoot"] is True
 assert container["securityContext"]["runAsUser"] == 65532
 names = [e["name"] for e in container["env"]]
 assert "GATEWAY_ACCOUNTS_BASE_URL" not in names
+assert "GATEWAY_BOARD_BASE_URL" not in names
 assert "GATEWAY_OIDC_ISSUER" in names
 assert "ACCOUNTS_DB_DSN" in names
+assert "BOARD_DB_DSN" in names
 probes = [container[p]["httpGet"]["path"] for p in ("startupProbe", "livenessProbe", "readinessProbe")]
 assert probes == ["/healthz", "/healthz", "/readyz"]
 assert dep["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
 
 split = docs("split.yaml")
-assert kinds(split).count("Deployment") == 2
-assert kinds(split).count("Service") == 2
+assert kinds(split).count("Deployment") == 3
+assert kinds(split).count("Service") == 3
 gw = next(d for d in split if d["kind"] == "Deployment" and d["metadata"]["name"].endswith("-gateway"))
 gw_env = {e["name"]: e.get("value") for e in gw["spec"]["template"]["spec"]["containers"][0]["env"]}
 assert gw_env["GATEWAY_ACCOUNTS_BASE_URL"].startswith("http://")
 assert gw_env["GATEWAY_ACCOUNTS_BASE_URL"].endswith(":8080")
 assert "accounts" in gw_env["GATEWAY_ACCOUNTS_BASE_URL"]
+assert gw_env["GATEWAY_BOARD_BASE_URL"].startswith("http://")
+assert gw_env["GATEWAY_BOARD_BASE_URL"].endswith(":8080")
+assert "board" in gw_env["GATEWAY_BOARD_BASE_URL"]
 acc = next(d for d in split if d["kind"] == "Deployment" and d["metadata"]["name"].endswith("-accounts"))
 assert acc["spec"]["template"]["spec"]["containers"][0]["args"] == ["accounts"]
+board = next(d for d in split if d["kind"] == "Deployment" and d["metadata"]["name"].endswith("-board"))
+assert board["spec"]["template"]["spec"]["containers"][0]["args"] == ["board"]
 
 ing = docs("ingress.yaml")
 ingress = next(d for d in ing if d["kind"] == "Ingress")

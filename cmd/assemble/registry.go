@@ -8,6 +8,7 @@ import (
 
 	"github.com/Izmno/assemble/pkg/runtime"       // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/accounts" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway"  // pragma: allowlist secret
 )
 
@@ -45,6 +46,15 @@ var serviceList = []command{
 		mount:   accounts.Mount,
 		health:  accounts.Healthcheck,
 		migrate: accounts.Migrate,
+	},
+	{
+		name:    runtime.Board,
+		summary: "Board items",
+		subs:    []string{"serve", "migrate", "healthcheck"},
+		run:     board.Run,
+		mount:   board.Mount,
+		health:  board.Healthcheck,
+		migrate: board.Migrate,
 	},
 	{
 		name:    runtime.Gateway,
