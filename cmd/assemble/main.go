@@ -118,7 +118,7 @@ func contains(list []string, want string) bool {
 
 func usage(w io.Writer) {
 	fmt.Fprintf(w, "usage: assemble <command>\n\n")
-	fmt.Fprintf(w, "  all\n        Run every service in one process. Accounts is called in-process.\n")
+	fmt.Fprintf(w, "  all\n        Run every service in one process. Accounts and stations are called in-process.\n")
 	fmt.Fprintf(w, "  healthcheck\n        Probe the public gateway listener (for assemble all).\n")
 	for _, s := range serviceList {
 		fmt.Fprintf(w, "  %s [%s]\n        %s\n", s.name, strings.Join(s.subs, "|"), s.summary)

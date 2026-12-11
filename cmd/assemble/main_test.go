@@ -23,11 +23,18 @@ func TestUsage(t *testing.T) {
 	if code := dispatch([]string{"accounts", "serve", "extra"}); code != 2 {
 		t.Fatalf("extra arg: %d", code)
 	}
+	if code := dispatch([]string{"stations", "nope"}); code != 2 {
+		t.Fatalf("stations nope: %d", code)
+	}
 }
 
 func TestMigrateRejectsBadConfig(t *testing.T) {
 	t.Setenv("ACCOUNTS_DB_DSN", "not a dsn")
 	if code := dispatch([]string{"accounts", "migrate"}); code != 1 {
 		t.Fatalf("migrate: %d", code)
+	}
+	t.Setenv("STATIONS_DB_DSN", "not a dsn")
+	if code := dispatch([]string{"stations", "migrate"}); code != 1 {
+		t.Fatalf("stations migrate: %d", code)
 	}
 }

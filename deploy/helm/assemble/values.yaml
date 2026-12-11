@@ -89,6 +89,7 @@ secrets:
     GATEWAY_OIDC_CLIENT_SECRET: ""
     GATEWAY_SESSION_SECRET: ""
     ACCOUNTS_DB_DSN: ""
+    STATIONS_DB_DSN: ""
 
 # Non-secret environment for `assemble all`.
 all:
@@ -107,10 +108,12 @@ all:
     GATEWAY_SESSION_SECURE: "true"
     ACCOUNTS_LOG_LEVEL: info
     ACCOUNTS_SESSION_TTL: 168h
+    STATIONS_LOG_LEVEL: info
   secretEnv:
     - GATEWAY_OIDC_CLIENT_SECRET
     - GATEWAY_SESSION_SECRET
     - ACCOUNTS_DB_DSN
+    - STATIONS_DB_DSN
   extraEnv: []
   resources: {}
 
@@ -131,6 +134,21 @@ services:
       ACCOUNTS_SESSION_TTL: 168h
     secretEnv:
       - ACCOUNTS_DB_DSN
+    extraEnv: []
+    resources: {}
+  stations:
+    replicaCount: 1
+    args:
+      - stations
+    containerPort: 8080
+    service:
+      enabled: true
+      port: 8080
+    env:
+      STATIONS_HTTP_ADDR: ":8080"
+      STATIONS_LOG_LEVEL: info
+    secretEnv:
+      - STATIONS_DB_DSN
     extraEnv: []
     resources: {}
   gateway:
