@@ -1,6 +1,6 @@
 import { HttpResponse, http } from "msw/http";
 import { CSRF_HEADER, CSRF_VALUE } from "@/lib/api/csrf";
-import type { Station } from "@/lib/api/types";
+import type { Station, StationConfig } from "@/lib/api/types";
 import { sanitizeRedirect } from "@/lib/redirect";
 import { db, type MockItem } from "./db";
 
@@ -143,6 +143,49 @@ export const handlers = [
     return HttpResponse.json(created, { status: 201 });
   }),
 
+  http.get("/api/stations/:stationId/config", ({ params }) => {
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    const stationId = String(params.stationId);
+    if (!db.stations.some((station) => station.id === stationId)) {
+      return error(404, "not_found", "station not found");
+    }
+    return HttpResponse.json(db.configs[stationId] ?? defaultConfig());
+  }),
+
+  http.put("/api/stations/:stationId/config", async ({ params, request }) => {
+    if (!hasCsrf(request)) {
+      return error(403, "forbidden", "X-Requested-With: assemble is required");
+    }
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    const stationId = String(params.stationId);
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return error(400, "invalid_request", "invalid request");
+    }
+    const parsed = parseConfig(body);
+    if (!parsed.ok) return error(400, "invalid_request", parsed.message);
+    if (!db.stations.some((station) => station.id === stationId)) {
+      return error(404, "not_found", "station not found");
+    }
+    const current = db.configs[stationId] ?? defaultConfig();
+    if (parsed.config.revision !== current.revision) {
+      return error(409, "revision_conflict", "the configuration was changed");
+    }
+    const saved: StationConfig = {
+      ...parsed.config,
+      revision: current.revision + 1,
+      updatedAt: new Date().toISOString(),
+    };
+    db.configs = { ...db.configs, [stationId]: saved };
+    return HttpResponse.json(saved);
+  }),
+
   http.get("/api/items", () => {
     if (!db.authenticated) {
       return error(401, "unauthenticated", "Sign in required");
@@ -239,6 +282,112 @@ function validSource(value: string): boolean {
   } catch {
     return false;
   }
+}
+
+function defaultConfig(): StationConfig {
+  return {
+    guidelines: "",
+    builder: { instructions: "" },
+    inspector: { enabled: false, instructions: "", blocksApproval: false },
+    sendBack: "any_earlier",
+    revision: 0,
+    updatedAt: null,
+  };
+}
+
+function codePoints(value: string): number {
+  return Array.from(value).length;
+}
+
+function parseConfig(
+  body: unknown,
+): { ok: true; config: StationConfig } | { ok: false; message: string } {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { ok: false, message: "invalid request" };
+  }
+  const record = body as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (
+      key !== "guidelines" &&
+      key !== "builder" &&
+      key !== "inspector" &&
+      key !== "sendBack" &&
+      key !== "revision" &&
+      key !== "updatedAt"
+    ) {
+      return { ok: false, message: "invalid request" };
+    }
+  }
+  if (typeof record.guidelines !== "string") {
+    return { ok: false, message: "invalid request" };
+  }
+  const builder = objectField(record.builder, ["instructions"]);
+  const inspector = objectField(record.inspector, [
+    "enabled",
+    "instructions",
+    "blocksApproval",
+  ]);
+  if (!builder || typeof builder.instructions !== "string") {
+    return { ok: false, message: "invalid request" };
+  }
+  if (
+    !inspector ||
+    typeof inspector.enabled !== "boolean" ||
+    typeof inspector.instructions !== "string" ||
+    typeof inspector.blocksApproval !== "boolean"
+  ) {
+    return { ok: false, message: "invalid request" };
+  }
+  if (
+    record.sendBack !== "any_earlier" &&
+    record.sendBack !== "previous_only" &&
+    record.sendBack !== "none"
+  ) {
+    return { ok: false, message: "invalid request" };
+  }
+  if (
+    typeof record.revision !== "number" ||
+    !Number.isInteger(record.revision) ||
+    record.revision < 0
+  ) {
+    return { ok: false, message: "invalid request" };
+  }
+  if (codePoints(record.guidelines) > 20000) {
+    return { ok: false, message: "guidelines is too long" };
+  }
+  if (
+    codePoints(builder.instructions) > 10000 ||
+    codePoints(inspector.instructions) > 10000
+  ) {
+    return { ok: false, message: "instructions are too long" };
+  }
+  return {
+    ok: true,
+    config: {
+      guidelines: record.guidelines,
+      builder: { instructions: builder.instructions },
+      inspector: {
+        enabled: inspector.enabled,
+        instructions: inspector.instructions,
+        blocksApproval: inspector.blocksApproval,
+      },
+      sendBack: record.sendBack,
+      revision: record.revision,
+      updatedAt: null,
+    },
+  };
+}
+
+function objectField(
+  value: unknown,
+  keys: string[],
+): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (!keys.includes(key)) return null;
+  }
+  return record;
 }
 
 function parseCreate(

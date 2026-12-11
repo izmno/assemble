@@ -13,6 +13,27 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for SendBack.
+const (
+	AnyEarlier   SendBack = "any_earlier"
+	None         SendBack = "none"
+	PreviousOnly SendBack = "previous_only"
+)
+
+// Valid indicates whether the value is a known member of the SendBack enum.
+func (e SendBack) Valid() bool {
+	switch e {
+	case AnyEarlier:
+		return true
+	case None:
+		return true
+	case PreviousOnly:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CSRF.
 const (
 	CSRFAssemble CSRF = "assemble"
@@ -73,6 +94,21 @@ func (e CreateStationParamsXRequestedWith) Valid() bool {
 	}
 }
 
+// Defines values for UpdateStationConfigParamsXRequestedWith.
+const (
+	UpdateStationConfigParamsXRequestedWithAssemble UpdateStationConfigParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the UpdateStationConfigParamsXRequestedWith enum.
+func (e UpdateStationConfigParamsXRequestedWith) Valid() bool {
+	switch e {
+	case UpdateStationConfigParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LogoutParamsXRequestedWith.
 const (
 	LogoutParamsXRequestedWithAssemble LogoutParamsXRequestedWith = "assemble"
@@ -86,6 +122,12 @@ func (e LogoutParamsXRequestedWith) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// BuilderConfig defines model for BuilderConfig.
+type BuilderConfig struct {
+	// Instructions Builder instruction text. The limit counts Unicode code points.
+	Instructions string `json:"instructions"`
 }
 
 // CreateItemRequest defines model for CreateItemRequest.
@@ -108,8 +150,10 @@ type CreateStationRequest struct {
 type ErrorBody struct {
 	// Code Stable machine-readable code. `unauthenticated` is used for 401,
 	// `forbidden` for a failed CSRF check, `invalid_request` for a bad
-	// body, `name_taken` when a station name already exists, and
-	// `internal` for an unexpected failure.
+	// body, `not_found` when a station does not exist, `name_taken`
+	// when a station name already exists, `revision_conflict` when a
+	// configuration save uses a stale revision, and `internal` for an
+	// unexpected failure.
 	//
 	//
 	// Examples: unauthenticated
@@ -122,6 +166,18 @@ type ErrorBody struct {
 // ErrorResponse defines model for ErrorResponse.
 type ErrorResponse struct {
 	Error ErrorBody `json:"error"`
+}
+
+// InspectorConfig defines model for InspectorConfig.
+type InspectorConfig struct {
+	// BlocksApproval When false, findings inform only. When true, findings block approval.
+	BlocksApproval bool `json:"blocksApproval"`
+
+	// Enabled When false, inspector findings are not requested. Instructions and blocksApproval are still stored.
+	Enabled bool `json:"enabled"`
+
+	// Instructions Inspector instruction text. The limit counts Unicode code points.
+	Instructions string `json:"instructions"`
 }
 
 // Item defines model for Item.
@@ -144,6 +200,9 @@ type ItemList struct {
 	Items []Item `json:"items"`
 }
 
+// SendBack Where a human may send work back from this station.
+type SendBack string
+
 // Station defines model for Station.
 type Station struct {
 	Artifact string `json:"artifact"`
@@ -157,6 +216,41 @@ type Station struct {
 
 	// Position 1-based position on the line.
 	Position int `json:"position"`
+}
+
+// StationConfig Example: {"builder":{"instructions":""},"guidelines":"","inspector":{"blocksApproval":false,"enabled":false,"instructions":""},"revision":0,"sendBack":"any_earlier","updatedAt":null}
+type StationConfig struct {
+	Builder BuilderConfig `json:"builder"`
+
+	// Guidelines How the artifact at this station must be written. The limit counts Unicode code points.
+	Guidelines string          `json:"guidelines"`
+	Inspector  InspectorConfig `json:"inspector"`
+
+	// Revision Increases by one on each successful save. Zero when the configuration has never been saved.
+	Revision int `json:"revision"`
+
+	// SendBack Where a human may send work back from this station.
+	SendBack SendBack `json:"sendBack"`
+
+	// UpdatedAt RFC3339 time of the last save, or null when the configuration has never been saved.
+	UpdatedAt *time.Time `json:"updatedAt"`
+}
+
+// StationConfigUpdate The same fields as StationConfig. `updatedAt` is ignored when it is
+// sent. Every other field is required.
+type StationConfigUpdate struct {
+	Builder    BuilderConfig   `json:"builder"`
+	Guidelines string          `json:"guidelines"`
+	Inspector  InspectorConfig `json:"inspector"`
+
+	// Revision Must equal the station's current revision.
+	Revision int `json:"revision"`
+
+	// SendBack Where a human may send work back from this station.
+	SendBack SendBack `json:"sendBack"`
+
+	// UpdatedAt Ignored. The server sets updatedAt.
+	UpdatedAt *time.Time `json:"updatedAt"`
 }
 
 // StationList defines model for StationList.
@@ -196,6 +290,9 @@ type User struct {
 // CSRF defines model for CSRF.
 type CSRF string
 
+// StationId defines model for StationId.
+type StationId = string
+
 // Error defines model for Error.
 type Error = ErrorResponse
 
@@ -225,6 +322,15 @@ type CreateStationParams struct {
 
 // CreateStationParamsXRequestedWith defines parameters for CreateStation.
 type CreateStationParamsXRequestedWith string
+
+// UpdateStationConfigParams defines parameters for UpdateStationConfig.
+type UpdateStationConfigParams struct {
+	// XRequestedWith Must be the value `assemble`.
+	XRequestedWith UpdateStationConfigParamsXRequestedWith `json:"X-Requested-With"`
+}
+
+// UpdateStationConfigParamsXRequestedWith defines parameters for UpdateStationConfig.
+type UpdateStationConfigParamsXRequestedWith string
 
 // CallbackParams defines parameters for Callback.
 type CallbackParams struct {
@@ -258,6 +364,9 @@ type UpdateMeJSONRequestBody = UpdateMeRequest
 // CreateStationJSONRequestBody defines body for CreateStation for application/json ContentType.
 type CreateStationJSONRequestBody = CreateStationRequest
 
+// UpdateStationConfigJSONRequestBody defines body for UpdateStationConfig for application/json ContentType.
+type UpdateStationConfigJSONRequestBody = StationConfigUpdate
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// ListItems List board items, newest first, at most 200.
@@ -278,6 +387,12 @@ type ServerInterface interface {
 	// CreateStation Add a station to the line.
 	// (POST /api/stations)
 	CreateStation(w http.ResponseWriter, r *http.Request, params CreateStationParams)
+	// GetStationConfig Read one station's configuration.
+	// (GET /api/stations/{stationId}/config)
+	GetStationConfig(w http.ResponseWriter, r *http.Request, stationId StationId)
+	// UpdateStationConfig Replace one station's configuration.
+	// (PUT /api/stations/{stationId}/config)
+	UpdateStationConfig(w http.ResponseWriter, r *http.Request, stationId StationId, params UpdateStationConfigParams)
 	// Callback Finish login, set the session cookie, and redirect.
 	// (GET /auth/callback)
 	Callback(w http.ResponseWriter, r *http.Request, params CallbackParams)
@@ -325,6 +440,18 @@ func (_ Unimplemented) ListStations(w http.ResponseWriter, r *http.Request) {
 // CreateStation Add a station to the line.
 // (POST /api/stations)
 func (_ Unimplemented) CreateStation(w http.ResponseWriter, r *http.Request, params CreateStationParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetStationConfig Read one station's configuration.
+// (GET /api/stations/{stationId}/config)
+func (_ Unimplemented) GetStationConfig(w http.ResponseWriter, r *http.Request, stationId StationId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateStationConfig Replace one station's configuration.
+// (PUT /api/stations/{stationId}/config)
+func (_ Unimplemented) UpdateStationConfig(w http.ResponseWriter, r *http.Request, stationId StationId, params UpdateStationConfigParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -523,6 +650,86 @@ func (siw *ServerInterfaceWrapper) CreateStation(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateStation(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetStationConfig operation middleware
+func (siw *ServerInterfaceWrapper) GetStationConfig(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "stationId" -------------
+	var stationId StationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "stationId", chi.URLParam(r, "stationId"), &stationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetStationConfig(w, r, stationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateStationConfig operation middleware
+func (siw *ServerInterfaceWrapper) UpdateStationConfig(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "stationId" -------------
+	var stationId StationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "stationId", chi.URLParam(r, "stationId"), &stationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateStationConfigParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith UpdateStationConfigParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = XRequestedWith
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Requested-With is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Requested-With", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateStationConfig(w, r, stationId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -803,6 +1010,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/stations", wrapper.CreateStation)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/stations/{stationId}/config", wrapper.GetStationConfig)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/api/stations/{stationId}/config", wrapper.UpdateStationConfig)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/items", wrapper.ListItems)

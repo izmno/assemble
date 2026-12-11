@@ -91,6 +91,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stations/{stationId}/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one station's configuration.
+         * @description Returns the saved configuration, or the default when that station
+         *     has never been saved. The default is empty text, inspector off,
+         *     sendBack `any_earlier`, revision 0, and updatedAt null.
+         */
+        get: operations["getStationConfig"];
+        /**
+         * Replace one station's configuration.
+         * @description Replaces the whole configuration when `revision` equals the current
+         *     revision. The saved revision is one higher and `updatedAt` is the
+         *     time of the save. `updatedAt` in the body is ignored. A stale
+         *     revision responds 409 and changes nothing.
+         */
+        put: operations["updateStationConfig"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/items": {
         parameters: {
             query?: never;
@@ -161,6 +190,70 @@ export interface components {
             /** @description 1-based. Omitted means the end of the line. */
             position?: number;
         };
+        /**
+         * @example {
+         *       "guidelines": "",
+         *       "builder": {
+         *         "instructions": ""
+         *       },
+         *       "inspector": {
+         *         "enabled": false,
+         *         "instructions": "",
+         *         "blocksApproval": false
+         *       },
+         *       "sendBack": "any_earlier",
+         *       "revision": 0,
+         *       "updatedAt": null
+         *     }
+         */
+        StationConfig: {
+            /** @description How the artifact at this station must be written. The limit counts Unicode code points. */
+            guidelines: string;
+            builder: components["schemas"]["BuilderConfig"];
+            inspector: components["schemas"]["InspectorConfig"];
+            sendBack: components["schemas"]["SendBack"];
+            /** @description Increases by one on each successful save. Zero when the configuration has never been saved. */
+            revision: number;
+            /**
+             * Format: date-time
+             * @description RFC3339 time of the last save, or null when the configuration has never been saved.
+             */
+            updatedAt: string | null;
+        };
+        /**
+         * @description The same fields as StationConfig. `updatedAt` is ignored when it is
+         *     sent. Every other field is required.
+         */
+        StationConfigUpdate: {
+            guidelines: string;
+            builder: components["schemas"]["BuilderConfig"];
+            inspector: components["schemas"]["InspectorConfig"];
+            sendBack: components["schemas"]["SendBack"];
+            /** @description Must equal the station's current revision. */
+            revision: number;
+            /**
+             * Format: date-time
+             * @description Ignored. The server sets updatedAt.
+             */
+            updatedAt?: string | null;
+        };
+        BuilderConfig: {
+            /** @description Builder instruction text. The limit counts Unicode code points. */
+            instructions: string;
+        };
+        InspectorConfig: {
+            /** @description When false, inspector findings are not requested. Instructions and blocksApproval are still stored. */
+            enabled: boolean;
+            /** @description Inspector instruction text. The limit counts Unicode code points. */
+            instructions: string;
+            /** @description When false, findings inform only. When true, findings block approval. */
+            blocksApproval: boolean;
+        };
+        /**
+         * @description Where a human may send work back from this station.
+         * @enum {string}
+         */
+        SendBack: "any_earlier" | "previous_only" | "none";
         CreateItemRequest: {
             title: string;
             description?: string | null;
@@ -191,8 +284,10 @@ export interface components {
             /**
              * @description Stable machine-readable code. `unauthenticated` is used for 401,
              *     `forbidden` for a failed CSRF check, `invalid_request` for a bad
-             *     body, `name_taken` when a station name already exists, and
-             *     `internal` for an unexpected failure.
+             *     body, `not_found` when a station does not exist, `name_taken`
+             *     when a station name already exists, `revision_conflict` when a
+             *     configuration save uses a stale revision, and `internal` for an
+             *     unexpected failure.
              * @example unauthenticated
              */
             code: string;
@@ -214,6 +309,8 @@ export interface components {
     parameters: {
         /** @description Must be the value `assemble`. */
         CSRF: "assemble";
+        /** @description Station id from the stations list. */
+        StationId: string;
     };
     requestBodies: never;
     headers: never;
@@ -396,6 +493,66 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    getStationConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Station id from the stations list. */
+                stationId: components["parameters"]["StationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The station's configuration. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StationConfig"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    updateStationConfig: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Must be the value `assemble`. */
+                "X-Requested-With": components["parameters"]["CSRF"];
+            };
+            path: {
+                /** @description Station id from the stations list. */
+                stationId: components["parameters"]["StationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StationConfigUpdate"];
+            };
+        };
+        responses: {
+            /** @description The saved configuration. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StationConfig"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             409: components["responses"]["Error"];
         };
     };

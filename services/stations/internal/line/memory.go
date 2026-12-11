@@ -9,8 +9,9 @@ import (
 // Memory is an in-memory Store. Update holds a lock for the whole callback,
 // so concurrent adds keep positions contiguous the same way the MySQL store does.
 type Memory struct {
-	mu   sync.Mutex
-	rows []Station
+	mu      sync.Mutex
+	rows    []Station
+	configs map[string]Config
 }
 
 // NewMemory returns an empty line.
@@ -73,6 +74,56 @@ func (t *memTx) Insert(ctx context.Context, s Station) error {
 	t.rows = append(t.rows, s)
 	slices.SortFunc(t.rows, func(a, b Station) int { return a.Position - b.Position })
 	return nil
+}
+
+// ReadConfig implements Store. The bool is false when the station does not exist.
+func (m *Memory) ReadConfig(ctx context.Context, id string) (Config, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return Config{}, false, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !hasStation(m.rows, id) {
+		return Config{}, false, nil
+	}
+	cfg, ok := m.configs[id]
+	if !ok {
+		return DefaultConfig(), true, nil
+	}
+	return cloneConfig(cfg), true, nil
+}
+
+// SaveConfig implements Store.
+func (m *Memory) SaveConfig(ctx context.Context, id string, expectedRevision int, next Config) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !hasStation(m.rows, id) {
+		return ErrNotFound
+	}
+	current := 0
+	if cfg, ok := m.configs[id]; ok {
+		current = cfg.Revision
+	}
+	if expectedRevision != current {
+		return ErrRevisionConflict
+	}
+	if m.configs == nil {
+		m.configs = map[string]Config{}
+	}
+	m.configs[id] = cloneConfig(next)
+	return nil
+}
+
+func hasStation(rows []Station, id string) bool {
+	for _, row := range rows {
+		if row.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 func cloneStations(in []Station) []Station {

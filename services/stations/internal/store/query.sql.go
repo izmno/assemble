@@ -10,6 +10,38 @@ import (
 	"time"
 )
 
+const getStationConfig = `-- name: GetStationConfig :one
+SELECT
+    station_id,
+    guidelines,
+    builder_instructions,
+    inspector_enabled,
+    inspector_instructions,
+    inspector_blocks_approval,
+    send_back,
+    revision,
+    updated_at
+FROM station_configs
+WHERE station_id = ?
+`
+
+func (q *Queries) GetStationConfig(ctx context.Context, stationID string) (StationConfig, error) {
+	row := q.db.QueryRowContext(ctx, getStationConfig, stationID)
+	var i StationConfig
+	err := row.Scan(
+		&i.StationID,
+		&i.Guidelines,
+		&i.BuilderInstructions,
+		&i.InspectorEnabled,
+		&i.InspectorInstructions,
+		&i.InspectorBlocksApproval,
+		&i.SendBack,
+		&i.Revision,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const insertStation = `-- name: InsertStation :exec
 INSERT INTO stations (
     id,
@@ -40,6 +72,49 @@ func (q *Queries) InsertStation(ctx context.Context, arg InsertStationParams) er
 		arg.Artifact,
 		arg.Position,
 		arg.CreatedAt,
+	)
+	return err
+}
+
+const insertStationConfig = `-- name: InsertStationConfig :exec
+INSERT INTO station_configs (
+    station_id,
+    guidelines,
+    builder_instructions,
+    inspector_enabled,
+    inspector_instructions,
+    inspector_blocks_approval,
+    send_back,
+    revision,
+    updated_at
+) VALUES (
+    ?, ?, ?, ?, ?, ?, ?, ?, ?
+)
+`
+
+type InsertStationConfigParams struct {
+	StationID               string
+	Guidelines              string
+	BuilderInstructions     string
+	InspectorEnabled        bool
+	InspectorInstructions   string
+	InspectorBlocksApproval bool
+	SendBack                string
+	Revision                int32
+	UpdatedAt               time.Time
+}
+
+func (q *Queries) InsertStationConfig(ctx context.Context, arg InsertStationConfigParams) error {
+	_, err := q.db.ExecContext(ctx, insertStationConfig,
+		arg.StationID,
+		arg.Guidelines,
+		arg.BuilderInstructions,
+		arg.InspectorEnabled,
+		arg.InspectorInstructions,
+		arg.InspectorBlocksApproval,
+		arg.SendBack,
+		arg.Revision,
+		arg.UpdatedAt,
 	)
 	return err
 }
@@ -129,4 +204,61 @@ func (q *Queries) ListStationsForUpdate(ctx context.Context) ([]ListStationsForU
 		return nil, err
 	}
 	return items, nil
+}
+
+const stationID = `-- name: StationID :one
+SELECT id FROM stations WHERE id = ?
+`
+
+func (q *Queries) StationID(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRowContext(ctx, stationID, id)
+	var id_2 string
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
+const updateStationConfig = `-- name: UpdateStationConfig :execrows
+UPDATE station_configs
+SET
+    guidelines = ?,
+    builder_instructions = ?,
+    inspector_enabled = ?,
+    inspector_instructions = ?,
+    inspector_blocks_approval = ?,
+    send_back = ?,
+    revision = ?,
+    updated_at = ?
+WHERE station_id = ? AND revision = ?
+`
+
+type UpdateStationConfigParams struct {
+	Guidelines              string
+	BuilderInstructions     string
+	InspectorEnabled        bool
+	InspectorInstructions   string
+	InspectorBlocksApproval bool
+	SendBack                string
+	Revision                int32
+	UpdatedAt               time.Time
+	StationID               string
+	Revision_2              int32
+}
+
+func (q *Queries) UpdateStationConfig(ctx context.Context, arg UpdateStationConfigParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateStationConfig,
+		arg.Guidelines,
+		arg.BuilderInstructions,
+		arg.InspectorEnabled,
+		arg.InspectorInstructions,
+		arg.InspectorBlocksApproval,
+		arg.SendBack,
+		arg.Revision,
+		arg.UpdatedAt,
+		arg.StationID,
+		arg.Revision_2,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
