@@ -291,7 +291,7 @@ func newLineGateway(t *testing.T) *httptest.Server {
 	client := gwstations.NewWithClient(inproc.BaseURL, inproc.Client(stations.MemoryHandler()))
 	h := httpapi.New(&fakeOIDC{}, &fakeAccounts{
 		user: accounts.User{ID: "user-1", Email: "ada@example.com", DisplayName: "Ada", CreatedAt: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)},
-	}, client, auth.Cookies{
+	}, client, &fakeBoard{}, auth.Cookies{
 		SessionName: "assemble_session",
 		TxnName:     "assemble_oidc",
 		Secret:      []byte("0123456789abcdef0123456789abcdef"),

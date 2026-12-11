@@ -49,6 +49,21 @@ func (e CSRF) Valid() bool {
 	}
 }
 
+// Defines values for CreateItemParamsXRequestedWith.
+const (
+	CreateItemParamsXRequestedWithAssemble CreateItemParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the CreateItemParamsXRequestedWith enum.
+func (e CreateItemParamsXRequestedWith) Valid() bool {
+	switch e {
+	case CreateItemParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UpdateMeParamsXRequestedWith.
 const (
 	UpdateMeParamsXRequestedWithAssemble UpdateMeParamsXRequestedWith = "assemble"
@@ -115,6 +130,13 @@ type BuilderConfig struct {
 	Instructions string `json:"instructions"`
 }
 
+// CreateItemRequest defines model for CreateItemRequest.
+type CreateItemRequest struct {
+	Description *string `json:"description"`
+	Source      *string `json:"source"`
+	Title       string  `json:"title"`
+}
+
 // CreateStationRequest defines model for CreateStationRequest.
 type CreateStationRequest struct {
 	Artifact string `json:"artifact"`
@@ -156,6 +178,26 @@ type InspectorConfig struct {
 
 	// Instructions Inspector instruction text. The limit counts Unicode code points.
 	Instructions string `json:"instructions"`
+}
+
+// Item defines model for Item.
+type Item struct {
+	// CreatedAt RFC3339 timestamp.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// CreatedBy Display name of the user who added the item.
+	CreatedBy   string  `json:"createdBy"`
+	Description *string `json:"description"`
+
+	// Id Item id (UUID).
+	Id     string  `json:"id"`
+	Source *string `json:"source"`
+	Title  string  `json:"title"`
+}
+
+// ItemList defines model for ItemList.
+type ItemList struct {
+	Items []Item `json:"items"`
 }
 
 // SendBack Where a human may send work back from this station.
@@ -254,6 +296,15 @@ type StationId = string
 // Error defines model for Error.
 type Error = ErrorResponse
 
+// CreateItemParams defines parameters for CreateItem.
+type CreateItemParams struct {
+	// XRequestedWith Must be the value `assemble`.
+	XRequestedWith CreateItemParamsXRequestedWith `json:"X-Requested-With"`
+}
+
+// CreateItemParamsXRequestedWith defines parameters for CreateItem.
+type CreateItemParamsXRequestedWith string
+
 // UpdateMeParams defines parameters for UpdateMe.
 type UpdateMeParams struct {
 	// XRequestedWith Must be the value `assemble`.
@@ -304,6 +355,9 @@ type LogoutParams struct {
 // LogoutParamsXRequestedWith defines parameters for Logout.
 type LogoutParamsXRequestedWith string
 
+// CreateItemJSONRequestBody defines body for CreateItem for application/json ContentType.
+type CreateItemJSONRequestBody = CreateItemRequest
+
 // UpdateMeJSONRequestBody defines body for UpdateMe for application/json ContentType.
 type UpdateMeJSONRequestBody = UpdateMeRequest
 
@@ -315,6 +369,12 @@ type UpdateStationConfigJSONRequestBody = StationConfigUpdate
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListItems List board items, newest first, at most 200.
+	// (GET /api/items)
+	ListItems(w http.ResponseWriter, r *http.Request)
+	// CreateItem Add a board item.
+	// (POST /api/items)
+	CreateItem(w http.ResponseWriter, r *http.Request, params CreateItemParams)
 	// GetMe Return the signed-in user.
 	// (GET /api/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
@@ -346,6 +406,18 @@ type ServerInterface interface {
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 type Unimplemented struct{}
+
+// ListItems List board items, newest first, at most 200.
+// (GET /api/items)
+func (_ Unimplemented) ListItems(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateItem Add a board item.
+// (POST /api/items)
+func (_ Unimplemented) CreateItem(w http.ResponseWriter, r *http.Request, params CreateItemParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
 
 // GetMe Return the signed-in user.
 // (GET /api/me)
@@ -409,6 +481,65 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ListItems operation middleware
+func (siw *ServerInterfaceWrapper) ListItems(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListItems(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateItem operation middleware
+func (siw *ServerInterfaceWrapper) CreateItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateItemParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith CreateItemParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = XRequestedWith
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Requested-With is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Requested-With", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateItem(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // GetMe operation middleware
 func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request) {
@@ -885,6 +1016,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/api/stations/{stationId}/config", wrapper.UpdateStationConfig)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/items", wrapper.ListItems)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/items", wrapper.CreateItem)
 	})
 
 	return r

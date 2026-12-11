@@ -1,10 +1,10 @@
 // Package gateway runs the public HTTP server.
 //
 // The browser talks only to this process: /api, /auth, and the embedded
-// dashboard are the same origin. Run expects GATEWAY_ACCOUNTS_BASE_URL and
-// GATEWAY_STATIONS_BASE_URL and calls those services over the network.
-// Mount, used by assemble all, calls the in-process handlers instead and
-// does not read those URLs.
+// dashboard are the same origin. Run expects GATEWAY_ACCOUNTS_BASE_URL,
+// GATEWAY_STATIONS_BASE_URL, and GATEWAY_BOARD_BASE_URL and calls those
+// services over the network. Mount, used by assemble all, calls the
+// in-process handlers instead and does not read those URLs.
 package gateway
 
 import (
@@ -20,6 +20,7 @@ import (
 	"github.com/Izmno/assemble/pkg/runtime"                        // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway/internal/accounts" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway/internal/auth"     // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/gateway/internal/board"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway/internal/config"   // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway/internal/httpapi"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway/internal/stations" // pragma: allowlist secret
@@ -38,8 +39,8 @@ func Run() {
 }
 
 // Mount registers OIDC discovery and the public HTTP server on a.
-// When deps contains the accounts or stations handler, those calls stay
-// in-process and the corresponding base URL is ignored. The returned
+// When deps contains the accounts, stations, or board handler, those calls
+// stay in-process and the matching base URL is ignored. The returned
 // handler is the public server, including the dashboard.
 func Mount(_ context.Context, a *app.App, deps runtime.Deps) (http.Handler, error) {
 	cfg, err := config.Load()
@@ -55,6 +56,10 @@ func Mount(_ context.Context, a *app.App, deps runtime.Deps) (http.Handler, erro
 	if err != nil {
 		return nil, err
 	}
+	items, err := boardClient(cfg, deps, log)
+	if err != nil {
+		return nil, err
+	}
 	oidcSvc := auth.NewService(cfg)
 	cookies := auth.Cookies{
 		SessionName: cfg.Session.CookieName,
@@ -62,7 +67,7 @@ func Mount(_ context.Context, a *app.App, deps runtime.Deps) (http.Handler, erro
 		Secret:      []byte(cfg.Session.Secret),
 		Secure:      cfg.Session.Secure,
 	}
-	handler := httpapi.Router(httpapi.New(oidcSvc, users, line, cookies, func() bool {
+	handler := httpapi.Router(httpapi.New(oidcSvc, users, line, items, cookies, func() bool {
 		return a.State() == app.StateRunning
 	}, log))
 	// Discovery runs before the listener opens, so /readyz is not served
@@ -74,7 +79,7 @@ func Mount(_ context.Context, a *app.App, deps runtime.Deps) (http.Handler, erro
 
 // Healthcheck exits successfully when this process's /readyz returns 200.
 // assemble healthcheck uses it for the all-in-one process, whose public
-// listener is the gateway. /readyz also checks accounts and stations.
+// listener is the gateway. /readyz also checks accounts, stations, and the board.
 func Healthcheck() error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -105,4 +110,16 @@ func stationsClient(cfg config.Config, deps runtime.Deps, log *slog.Logger) (*st
 	}
 	log.Info("stations client", "mode", "http")
 	return stations.New(cfg.Stations.BaseURL), nil
+}
+
+func boardClient(cfg config.Config, deps runtime.Deps, log *slog.Logger) (*board.Client, error) {
+	if h := deps.Handler(runtime.Board); h != nil {
+		log.Info("board client", "mode", "in-process")
+		return board.NewWithClient(inproc.BaseURL, inproc.Client(h)), nil
+	}
+	if cfg.Board.BaseURL == "" {
+		return nil, errors.New("gateway requires GATEWAY_BOARD_BASE_URL when it runs on its own")
+	}
+	log.Info("board client", "mode", "http")
+	return board.New(cfg.Board.BaseURL), nil
 }

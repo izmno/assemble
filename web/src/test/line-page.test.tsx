@@ -234,11 +234,15 @@ describe("line page", () => {
     renderApp("/board");
 
     expect(
-      await screen.findByText(
-        "Nothing to review. Requests from the line will collect here.",
-      ),
+      await screen.findByRole("heading", { name: "Inbox - 0" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("No items yet. Add the first one."),
     ).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Board" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add item" }),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Ada Lovelace account menu/ }),
     ).toBeInTheDocument();

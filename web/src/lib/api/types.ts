@@ -6,3 +6,6 @@ export type Station = components["schemas"]["Station"];
 export type StationList = components["schemas"]["StationList"];
 export type StationConfig = components["schemas"]["StationConfig"];
 export type StationConfigUpdate = components["schemas"]["StationConfigUpdate"];
+export type Item = components["schemas"]["Item"];
+export type ItemList = components["schemas"]["ItemList"];
+export type CreateItemRequest = components["schemas"]["CreateItemRequest"];

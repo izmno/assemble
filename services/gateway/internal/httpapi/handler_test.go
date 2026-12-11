@@ -233,7 +233,7 @@ func TestPatchRequiresCSRFAndUpdatesName(t *testing.T) {
 
 func newHandler(t *testing.T, oidc *fakeOIDC, users *fakeAccounts) *httpapi.Server {
 	t.Helper()
-	return httpapi.New(oidc, users, &fakeStations{}, auth.Cookies{
+	return httpapi.New(oidc, users, &fakeStations{}, &fakeBoard{}, auth.Cookies{
 		SessionName: "assemble_session",
 		TxnName:     "assemble_oidc",
 		Secret:      []byte("0123456789abcdef0123456789abcdef"),
@@ -282,11 +282,12 @@ func (f *fakeOIDC) Complete(_ context.Context, code string, txn auth.Txn) (auth.
 }
 
 type fakeAccounts struct {
-	user    accounts.User
-	session accounts.Session
-	created accounts.Identity
-	deleted string
-	renamed string
+	user      accounts.User
+	session   accounts.Session
+	created   accounts.Identity
+	deleted   string
+	renamed   string
+	bySession map[string]accounts.User
 }
 
 func (f *fakeAccounts) CreateSession(_ context.Context, in accounts.Identity) (accounts.User, accounts.Session, error) {
@@ -297,6 +298,13 @@ func (f *fakeAccounts) CreateSession(_ context.Context, in accounts.Identity) (a
 func (f *fakeAccounts) Session(_ context.Context, id string) (accounts.User, error) {
 	if id == "" {
 		return accounts.User{}, &accounts.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated", Message: "authentication required"}
+	}
+	if f.bySession != nil {
+		user, ok := f.bySession[id]
+		if !ok {
+			return accounts.User{}, &accounts.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated", Message: "authentication required"}
+		}
+		return user, nil
 	}
 	return f.user, nil
 }

@@ -29,6 +29,11 @@ type Config struct {
 		// stations in-process and ignores it.
 		BaseURL string `env:"BASE_URL" desc:"Stations base URL. Required for assemble gateway; ignored by assemble all"`
 	} `env:"STATIONS"`
+	Board struct {
+		// BaseURL is required for `assemble gateway`. `assemble all` calls
+		// the board service in-process and ignores it.
+		BaseURL string `env:"BASE_URL" desc:"Board base URL. Required for assemble gateway; ignored by assemble all"`
+	} `env:"BOARD"`
 	OIDC struct {
 		Issuer       string `env:"ISSUER" conf:"required,notempty" desc:"OIDC issuer URL"`
 		ClientID     string `env:"CLIENT_ID" conf:"required,notempty" desc:"OIDC client id"`
@@ -59,6 +64,11 @@ func (c Config) Validate() error {
 	if c.Stations.BaseURL != "" {
 		if err := absoluteURL(c.Stations.BaseURL); err != nil {
 			errs = append(errs, conf.FieldError("Stations.BaseURL", err))
+		}
+	}
+	if c.Board.BaseURL != "" {
+		if err := absoluteURL(c.Board.BaseURL); err != nil {
+			errs = append(errs, conf.FieldError("Board.BaseURL", err))
 		}
 	}
 	if err := absoluteURL(c.OIDC.Issuer); err != nil {

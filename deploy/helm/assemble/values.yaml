@@ -90,6 +90,8 @@ secrets:
     GATEWAY_SESSION_SECRET: ""
     ACCOUNTS_DB_DSN: ""
     STATIONS_DB_DSN: ""
+    # Same database as ACCOUNTS_DB_DSN. Items reference the users table.
+    BOARD_DB_DSN: ""
 
 # Non-secret environment for `assemble all`.
 all:
@@ -114,6 +116,7 @@ all:
     - GATEWAY_SESSION_SECRET
     - ACCOUNTS_DB_DSN
     - STATIONS_DB_DSN
+    - BOARD_DB_DSN
   extraEnv: []
   resources: {}
 
@@ -149,6 +152,21 @@ services:
       STATIONS_LOG_LEVEL: info
     secretEnv:
       - STATIONS_DB_DSN
+    extraEnv: []
+    resources: {}
+  board:
+    replicaCount: 1
+    args:
+      - board
+    containerPort: 8080
+    service:
+      enabled: true
+      port: 8080
+    env:
+      BOARD_HTTP_ADDR: ":8080"
+      BOARD_LOG_LEVEL: info
+    secretEnv:
+      - BOARD_DB_DSN
     extraEnv: []
     resources: {}
   gateway:

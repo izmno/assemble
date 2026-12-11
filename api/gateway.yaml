@@ -7,9 +7,9 @@ info:
     gateway. Session authentication is an HttpOnly cookie set by the login
     flow; the browser never sees OIDC tokens.
 
-    State-changing requests (POST /auth/logout, PATCH /api/me,
-    POST /api/stations, and PUT /api/stations/{stationId}/config) must send
-    the header `X-Requested-With: assemble`.
+    State-changing requests (POST /auth/logout, PATCH /api/me, POST /api/stations,
+    PUT /api/stations/{stationId}/config, and POST /api/items) must send the
+    header `X-Requested-With: assemble`.
     The session cookie is SameSite=Lax, and the gateway does not enable CORS,
     so a cross-site page cannot attach that header.
 
@@ -212,6 +212,43 @@ paths:
         "404":
           $ref: "#/components/responses/Error"
         "409":
+          $ref: "#/components/responses/Error"
+  /api/items:
+    get:
+      operationId: listItems
+      summary: List board items, newest first, at most 200.
+      responses:
+        "200":
+          description: The newest board items.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemList"
+        "401":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createItem
+      summary: Add a board item.
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateItemRequest"
+      responses:
+        "201":
+          description: The created item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
           $ref: "#/components/responses/Error"
 components:
   parameters:
@@ -450,6 +487,68 @@ components:
         - any_earlier
         - previous_only
         - none
+    CreateItemRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type:
+            - string
+            - "null"
+          maxLength: 5000
+        source:
+          type:
+            - string
+            - "null"
+          format: uri
+    Item:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - title
+        - description
+        - source
+        - createdBy
+        - createdAt
+      properties:
+        id:
+          type: string
+          description: Item id (UUID).
+        title:
+          type: string
+        description:
+          type:
+            - string
+            - "null"
+        source:
+          type:
+            - string
+            - "null"
+        createdBy:
+          type: string
+          description: Display name of the user who added the item.
+        createdAt:
+          type: string
+          format: date-time
+          description: RFC3339 timestamp.
+    ItemList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/Item"
     ErrorResponse:
       type: object
       additionalProperties: false

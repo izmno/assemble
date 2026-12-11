@@ -1,4 +1,6 @@
-import type { Station, StationConfig, User } from "@/lib/api/types";
+import type { Item, Station, StationConfig, User } from "@/lib/api/types";
+
+export type MockItem = Omit<Item, "createdBy">;
 
 const SESSION_KEY = "assemble.mock.authenticated";
 const USER_KEY = "assemble.mock.user";
@@ -19,6 +21,7 @@ let memoryAuthenticated = false;
 let memoryUser = createMockUser();
 let memoryStations: Station[] = [];
 let memoryConfigs: Record<string, StationConfig> = {};
+let memoryItems: MockItem[] = [];
 
 function storage(): Storage | undefined {
   return typeof sessionStorage === "undefined" ? undefined : sessionStorage;
@@ -80,6 +83,12 @@ export const db = {
     memoryConfigs = { ...value };
     storage()?.setItem(CONFIGS_KEY, JSON.stringify(memoryConfigs));
   },
+  get items() {
+    return memoryItems;
+  },
+  set items(value: MockItem[]) {
+    memoryItems = value;
+  },
 };
 
 export function resetMockDb() {
@@ -87,6 +96,7 @@ export function resetMockDb() {
   memoryUser = createMockUser();
   memoryStations = [];
   memoryConfigs = {};
+  memoryItems = [];
   const store = storage();
   store?.removeItem(SESSION_KEY);
   store?.removeItem(USER_KEY);

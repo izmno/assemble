@@ -23,6 +23,7 @@ const DrainDelay = 5 * time.Second
 const (
 	Accounts = "accounts"
 	Stations = "stations"
+	Board    = "board"
 	Gateway  = "gateway"
 )
 
