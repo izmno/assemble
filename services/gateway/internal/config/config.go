@@ -24,6 +24,11 @@ type Config struct {
 		// accounts in-process and ignores it.
 		BaseURL string `env:"BASE_URL" desc:"Accounts base URL. Required for assemble gateway; ignored by assemble all"`
 	} `env:"ACCOUNTS"`
+	Stations struct {
+		// BaseURL is required for `assemble gateway`. `assemble all` calls
+		// stations in-process and ignores it.
+		BaseURL string `env:"BASE_URL" desc:"Stations base URL. Required for assemble gateway; ignored by assemble all"`
+	} `env:"STATIONS"`
 	Board struct {
 		// BaseURL is required for `assemble gateway`. `assemble all` calls
 		// the board service in-process and ignores it.
@@ -54,6 +59,11 @@ func (c Config) Validate() error {
 	if c.Accounts.BaseURL != "" {
 		if err := absoluteURL(c.Accounts.BaseURL); err != nil {
 			errs = append(errs, conf.FieldError("Accounts.BaseURL", err))
+		}
+	}
+	if c.Stations.BaseURL != "" {
+		if err := absoluteURL(c.Stations.BaseURL); err != nil {
+			errs = append(errs, conf.FieldError("Stations.BaseURL", err))
 		}
 	}
 	if c.Board.BaseURL != "" {

@@ -91,6 +91,7 @@ func TestOIDCLogin(t *testing.T) {
 
 	t.Run("split", func(t *testing.T) {
 		accountsAddr := freeAddr(t)
+		stationsAddr := freeAddr(t)
 		gatewayAddr := freeAddr(t)
 		start(t, bin, []string{"accounts"}, []string{
 			"ACCOUNTS_HTTP_ADDR=" + accountsAddr,
@@ -98,6 +99,12 @@ func TestOIDCLogin(t *testing.T) {
 			"ACCOUNTS_LOG_LEVEL=info",
 		})
 		waitReady(t, "http://"+accountsAddr+"/readyz")
+		start(t, bin, []string{"stations"}, []string{
+			"STATIONS_HTTP_ADDR=" + stationsAddr,
+			"STATIONS_DB_DSN=" + dsn,
+			"STATIONS_LOG_LEVEL=info",
+		})
+		waitReady(t, "http://"+stationsAddr+"/readyz")
 		boardAddr := freeAddr(t)
 		start(t, bin, []string{"board"}, []string{
 			"BOARD_HTTP_ADDR=" + boardAddr,
@@ -109,6 +116,7 @@ func TestOIDCLogin(t *testing.T) {
 			"GATEWAY_HTTP_ADDR=" + gatewayAddr,
 			"GATEWAY_LOG_LEVEL=info",
 			"GATEWAY_ACCOUNTS_BASE_URL=http://" + accountsAddr,
+			"GATEWAY_STATIONS_BASE_URL=http://" + stationsAddr,
 			"GATEWAY_BOARD_BASE_URL=http://" + boardAddr,
 			"GATEWAY_OIDC_ISSUER=" + issuer,
 			"GATEWAY_OIDC_CLIENT_ID=assemble",
@@ -126,6 +134,8 @@ func TestOIDCLogin(t *testing.T) {
 		start(t, bin, []string{"all"}, []string{
 			"ACCOUNTS_DB_DSN=" + dsn,
 			"ACCOUNTS_LOG_LEVEL=info",
+			"STATIONS_DB_DSN=" + dsn,
+			"STATIONS_LOG_LEVEL=info",
 			"BOARD_DB_DSN=" + dsn,
 			"BOARD_LOG_LEVEL=info",
 			"GATEWAY_HTTP_ADDR=" + gatewayAddr,

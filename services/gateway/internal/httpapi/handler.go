@@ -14,6 +14,7 @@ import (
 
 	"github.com/Izmno/assemble/services/gateway/internal/accounts" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway/internal/auth"     // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/gateway/internal/stations" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway/internal/webui"    // pragma: allowlist secret
 )
 
@@ -21,12 +22,13 @@ const loginFailed = "/?error=login_failed"
 
 // Server serves the public API and the OIDC browser flow.
 type Server struct {
-	oidc    oidcFlow
-	users   accountAPI
-	items   itemAPI
-	cookies auth.Cookies
-	ready   func() bool
-	log     *slog.Logger
+	oidc     oidcFlow
+	users    accountAPI
+	stations stationAPI
+	items    itemAPI
+	cookies  auth.Cookies
+	ready    func() bool
+	log      *slog.Logger
 }
 
 type oidcFlow interface {
@@ -42,19 +44,27 @@ type accountAPI interface {
 	Ready(ctx context.Context) error
 }
 
+type stationAPI interface {
+	List(ctx context.Context) ([]stations.Station, error)
+	Create(ctx context.Context, body []byte) (stations.Station, error)
+	Ready(ctx context.Context) error
+}
+
+type userContextKey struct{}
+
 // New builds the handler. ready reports whether the process should take
 // traffic; a nil func is treated as ready.
-func New(oidc oidcFlow, users accountAPI, items itemAPI, cookies auth.Cookies, ready func() bool, log *slog.Logger) *Server {
+func New(oidc oidcFlow, users accountAPI, line stationAPI, items itemAPI, cookies auth.Cookies, ready func() bool, log *slog.Logger) *Server {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Server{oidc: oidc, users: users, items: items, cookies: cookies, ready: ready, log: log}
+	return &Server{oidc: oidc, users: users, stations: line, items: items, cookies: cookies, ready: ready, log: log}
 }
 
 // Router is the HTTP handler, including logging and panic recovery.
 func Router(h *Server) http.Handler {
 	r := chi.NewRouter()
-	r.Use(h.recover, h.logRequest)
+	r.Use(h.recover, h.logRequest, h.requireSession)
 	r.Get("/healthz", h.Health)
 	r.Get("/readyz", h.Ready)
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
@@ -79,7 +89,7 @@ func (h *Server) Health(w http.ResponseWriter, _ *http.Request) {
 }
 
 // Ready is the readiness probe. It fails while the process is draining and
-// when accounts or the board service cannot be reached.
+// when accounts, stations, or the board cannot be reached.
 func (h *Server) Ready(w http.ResponseWriter, r *http.Request) {
 	if h.ready != nil && !h.ready() {
 		http.Error(w, "not ready\n", http.StatusServiceUnavailable)
@@ -88,6 +98,10 @@ func (h *Server) Ready(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
 	if err := h.users.Ready(ctx); err != nil {
+		http.Error(w, "not ready\n", http.StatusServiceUnavailable)
+		return
+	}
+	if h.stations == nil || h.stations.Ready(ctx) != nil {
 		http.Error(w, "not ready\n", http.StatusServiceUnavailable)
 		return
 	}
@@ -227,6 +241,70 @@ func (h *Server) UpdateMe(w http.ResponseWriter, r *http.Request, params UpdateM
 	writeJSON(w, http.StatusOK, toUser(updated))
 }
 
+// ListStations implements ServerInterface.
+func (h *Server) ListStations(w http.ResponseWriter, r *http.Request) {
+	if _, ok := userFrom(r.Context()); !ok {
+		writeError(w, http.StatusUnauthorized, "unauthenticated", "authentication required")
+		return
+	}
+	rows, err := h.stations.List(r.Context())
+	if err != nil {
+		h.writeStationError(w, err)
+		return
+	}
+	out := make([]Station, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, toStation(row))
+	}
+	writeJSON(w, http.StatusOK, StationList{Stations: out})
+}
+
+// CreateStation implements ServerInterface.
+func (h *Server) CreateStation(w http.ResponseWriter, r *http.Request, params CreateStationParams) {
+	if _, ok := userFrom(r.Context()); !ok {
+		writeError(w, http.StatusUnauthorized, "unauthenticated", "authentication required")
+		return
+	}
+	if !params.XRequestedWith.Valid() {
+		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	created, err := h.stations.Create(r.Context(), body)
+	if err != nil {
+		h.writeStationError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, toStation(created))
+}
+
+func (h *Server) requireSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/stations" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// Session is checked before the generated router looks at
+		// X-Requested-With, so a missing session is 401 even when that
+		// header is absent. A signed-in request with a bad header is still
+		// 403 from the router.
+		user, ok := h.currentUser(w, r)
+		if !ok {
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userContextKey{}, user)))
+	})
+}
+
+func userFrom(ctx context.Context) (accounts.User, bool) {
+	user, ok := ctx.Value(userContextKey{}).(accounts.User)
+	return user, ok
+}
+
 func (h *Server) currentUser(w http.ResponseWriter, r *http.Request) (accounts.User, bool) {
 	id := h.cookies.SessionID(r)
 	if id == "" {
@@ -265,6 +343,39 @@ func (h *Server) writeAccountError(w http.ResponseWriter, err error) {
 	writeError(w, http.StatusInternalServerError, "internal", "internal error")
 }
 
+func (h *Server) writeStationError(w http.ResponseWriter, err error) {
+	var api *stations.APIError
+	if errors.As(err, &api) {
+		switch api.Status {
+		case http.StatusBadRequest:
+			msg := api.Message
+			if msg == "" {
+				msg = "invalid request"
+			}
+			writeError(w, http.StatusBadRequest, "invalid_request", msg)
+			return
+		case http.StatusConflict:
+			writeError(w, http.StatusConflict, "name_taken", api.Message)
+			return
+		case http.StatusUnauthorized:
+			writeError(w, http.StatusUnauthorized, "unauthenticated", "authentication required")
+			return
+		}
+	}
+	h.log.Error("stations", "err", err)
+	writeError(w, http.StatusInternalServerError, "internal", "internal error")
+}
+
+func toStation(s stations.Station) Station {
+	return Station{
+		Id:        s.ID,
+		Name:      s.Name,
+		Artifact:  s.Artifact,
+		Position:  s.Position,
+		CreatedAt: s.CreatedAt,
+	}
+}
+
 func toUser(u accounts.User) User {
 	return User{
 		Id:          u.ID,
@@ -294,7 +405,11 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 	writeJSON(w, status, ErrorResponse{Error: ErrorBody{Code: code, Message: message}})
 }
 
-func paramError(w http.ResponseWriter, _ *http.Request, err error) {
+func paramError(w http.ResponseWriter, r *http.Request, err error) {
+	if r != nil && r.URL.Path == "/api/stations" && r.Method == http.MethodPost {
+		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
+		return
+	}
 	var missing *RequiredHeaderError
 	if errors.As(err, &missing) {
 		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")

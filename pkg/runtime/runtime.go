@@ -22,6 +22,7 @@ const DrainDelay = 5 * time.Second
 // the callee up by these names. Add a new name here when a caller needs it.
 const (
 	Accounts = "accounts"
+	Stations = "stations"
 	Board    = "board"
 	Gateway  = "gateway"
 )

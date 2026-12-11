@@ -10,6 +10,7 @@ import (
 	"github.com/Izmno/assemble/services/accounts" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway"  // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/stations" // pragma: allowlist secret
 )
 
 // command is one service the assemble binary can run.
@@ -46,6 +47,15 @@ var serviceList = []command{
 		mount:   accounts.Mount,
 		health:  accounts.Healthcheck,
 		migrate: accounts.Migrate,
+	},
+	{
+		name:    runtime.Stations,
+		summary: "The shared assembly line of stations",
+		subs:    []string{"serve", "migrate", "healthcheck"},
+		run:     stations.Run,
+		mount:   stations.Mount,
+		health:  stations.Healthcheck,
+		migrate: stations.Migrate,
 	},
 	{
 		name:    runtime.Board,

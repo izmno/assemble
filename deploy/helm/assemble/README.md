@@ -2,7 +2,7 @@
 
 One image, two ways to run it. `mode: all` (the default) is a single Deployment with args `["all"]`. `mode: split` is one Deployment per key under `services`, each with its own args. The templates range over that map, so another service is a values entry: args, env, and the secret keys it reads.
 
-MySQL is not included. Set `ACCOUNTS_DB_DSN` and `BOARD_DB_DSN` to the same database you already run. The board reads the users table, so accounts migrations have to be applied first.
+MySQL is not included. Set `ACCOUNTS_DB_DSN`, `STATIONS_DB_DSN`, and `BOARD_DB_DSN` to a database you already run. `BOARD_DB_DSN` must be the same database as accounts, because items reference the users table. Accounts migrations have to be applied first.
 
 The container listens on 8080. Liveness and startup probes call `/healthz`. Readiness calls `/readyz`. The process runs as uid 65532 with a read-only root filesystem.
 
@@ -22,6 +22,7 @@ secrets:
     GATEWAY_OIDC_CLIENT_SECRET: replace-me
     GATEWAY_SESSION_SECRET: replace-with-at-least-32-characters
     ACCOUNTS_DB_DSN: assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true
+    STATIONS_DB_DSN: assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true
     BOARD_DB_DSN: assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true
 all:
   env:
@@ -49,7 +50,7 @@ ingress:
 mode: split
 ```
 
-Accounts, the board, and the gateway each get a Deployment and a Service. The gateway's `GATEWAY_ACCOUNTS_BASE_URL` and `GATEWAY_BOARD_BASE_URL` point at those Services unless you set the variables yourself. Ingress still targets the gateway. Start the board after accounts has migrated.
+Accounts, stations, the board, and the gateway each get a Deployment and a Service. The gateway's `GATEWAY_ACCOUNTS_BASE_URL`, `GATEWAY_STATIONS_BASE_URL`, and `GATEWAY_BOARD_BASE_URL` point at those Services unless you set the variables yourself. Ingress still targets the gateway. Start the board after accounts has migrated.
 
 ## Adding a service
 

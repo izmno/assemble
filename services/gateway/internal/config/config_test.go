@@ -73,6 +73,38 @@ func TestLoadAllowsEmptyAccountsURL(t *testing.T) {
 	}
 }
 
+func TestLoadAllowsEmptyStationsURL(t *testing.T) {
+	secret := strings.Repeat("s", 32)
+	cfg, err := conf.Load[config.Config](conf.Prefix("GATEWAY"), conf.Strict(), conf.FromMap(map[string]string{
+		"GATEWAY_OIDC_ISSUER":        "https://auth.example.com",
+		"GATEWAY_OIDC_CLIENT_ID":     "assemble",
+		"GATEWAY_OIDC_CLIENT_SECRET": secret,
+		"GATEWAY_OIDC_REDIRECT_URL":  "https://assemble.example.com/auth/callback",
+		"GATEWAY_SESSION_SECRET":     secret,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Stations.BaseURL != "" || cfg.Board.BaseURL != "" {
+		t.Fatalf("stations %q board %q", cfg.Stations.BaseURL, cfg.Board.BaseURL)
+	}
+}
+
+func TestLoadRejectsRelativeStationsURL(t *testing.T) {
+	secret := strings.Repeat("s", 32)
+	_, err := conf.Load[config.Config](conf.Prefix("GATEWAY"), conf.FromMap(map[string]string{
+		"GATEWAY_STATIONS_BASE_URL":  "/stations",
+		"GATEWAY_OIDC_ISSUER":        "https://auth.example.com",
+		"GATEWAY_OIDC_CLIENT_ID":     "assemble",
+		"GATEWAY_OIDC_CLIENT_SECRET": secret,
+		"GATEWAY_OIDC_REDIRECT_URL":  "https://assemble.example.com/auth/callback",
+		"GATEWAY_SESSION_SECRET":     secret,
+	}))
+	if err == nil {
+		t.Fatal("expected error")
+	}
+}
+
 func TestLoadRejectsRelativeBoardURL(t *testing.T) {
 	secret := strings.Repeat("s", 32)
 	_, err := conf.Load[config.Config](conf.Prefix("GATEWAY"), conf.FromMap(map[string]string{

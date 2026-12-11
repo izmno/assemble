@@ -73,6 +73,24 @@ export interface paths {
         patch: operations["updateMe"];
         trace?: never;
     };
+    "/api/stations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the stations of the line, ordered by position. */
+        get: operations["listStations"];
+        put?: never;
+        /** Add a station to the line. */
+        post: operations["createStation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/items": {
         parameters: {
             query?: never;
@@ -121,6 +139,28 @@ export interface components {
         UpdateMeRequest: {
             displayName: string;
         };
+        Station: {
+            /** @description Station id (UUID), stable for the life of the station. */
+            id: string;
+            name: string;
+            artifact: string;
+            /** @description 1-based position on the line. */
+            position: number;
+            /**
+             * Format: date-time
+             * @description RFC 3339 timestamp in UTC.
+             */
+            createdAt: string;
+        };
+        StationList: {
+            stations: components["schemas"]["Station"][];
+        };
+        CreateStationRequest: {
+            name: string;
+            artifact: string;
+            /** @description 1-based. Omitted means the end of the line. */
+            position?: number;
+        };
         CreateItemRequest: {
             title: string;
             description?: string | null;
@@ -151,7 +191,8 @@ export interface components {
             /**
              * @description Stable machine-readable code. `unauthenticated` is used for 401,
              *     `forbidden` for a failed CSRF check, `invalid_request` for a bad
-             *     body, and `internal` for an unexpected failure.
+             *     body, `name_taken` when a station name already exists, and
+             *     `internal` for an unexpected failure.
              * @example unauthenticated
              */
             code: string;
@@ -304,6 +345,58 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+        };
+    };
+    listStations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stations of the line. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StationList"];
+                };
+            };
+            401: components["responses"]["Error"];
+        };
+    };
+    createStation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Must be the value `assemble`. */
+                "X-Requested-With": components["parameters"]["CSRF"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateStationRequest"];
+            };
+        };
+        responses: {
+            /** @description The created station. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Station"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     listItems: {

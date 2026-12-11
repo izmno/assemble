@@ -11,9 +11,11 @@ One image, `ghcr.io/izmno/assemble`, contains the dashboard and every Go service
 | `cmd/assemble` | The `assemble` binary. Service list lives in `registry.go`. |
 | `api/gateway.yaml` | Public HTTP API. Spec first. The web client is generated from this file. |
 | `api/accounts.yaml` | Internal accounts API. The browser does not call it. |
+| `api/stations.yaml` | Internal stations API. The browser does not call it. |
 | `api/board.yaml` | Internal board API. The browser does not call it. |
 | `services/gateway` | OIDC client, session cookie, `/api`, `/auth`, and the embedded UI. |
 | `services/accounts` | Users and sessions in MySQL. |
+| `services/stations` | The shared assembly line of stations. |
 | `services/board` | Board items in the same MySQL database. |
 | `pkg/httpsvc` | Shared HTTP server lifecycle. |
 | `pkg/inproc` | In-process HTTP transport used by `assemble all`. |
@@ -50,6 +52,7 @@ docker run --rm -p 8080:8080 \
   -e GATEWAY_OIDC_REDIRECT_URL=https://assemble.example.com/auth/callback \
   -e GATEWAY_SESSION_SECRET=replace-with-at-least-32-characters \
   -e ACCOUNTS_DB_DSN='assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true' \
+  -e STATIONS_DB_DSN='assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true' \
   -e BOARD_DB_DSN='assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true' \
   ghcr.io/izmno/assemble:dev all # pragma: allowlist secret
 ```
@@ -69,7 +72,7 @@ Stop compose with `task dev:down`.
 
 ### Services in separate processes
 
-`compose.services.yaml` runs the same image once per service. Accounts and the board listen on their own ports. The gateway uses `GATEWAY_ACCOUNTS_BASE_URL` and `GATEWAY_BOARD_BASE_URL`. The board uses the same database as accounts, and accounts must finish migrating before the board starts.
+`compose.services.yaml` runs the same image once per service. Accounts, stations, and the board listen on their own ports. The gateway uses `GATEWAY_ACCOUNTS_BASE_URL`, `GATEWAY_STATIONS_BASE_URL`, and `GATEWAY_BOARD_BASE_URL`. The board uses the same database as accounts, and accounts must finish migrating before the board starts.
 
 ```bash
 docker compose -f compose.services.yaml up --build
@@ -85,12 +88,30 @@ services:
       ACCOUNTS_DB_DSN: "assemble:assemble@tcp(mysql:3306)/assemble?parseTime=true"
     healthcheck:
       test: ["CMD", "/assemble", "accounts", "healthcheck"]
+  stations:
+    image: ghcr.io/izmno/assemble:dev # pragma: allowlist secret
+    command: ["stations"]
+    environment:
+      STATIONS_HTTP_ADDR: ":8080"
+      STATIONS_DB_DSN: "assemble:assemble@tcp(mysql:3306)/assemble?parseTime=true"
+    healthcheck:
+      test: ["CMD", "/assemble", "stations", "healthcheck"]
+  board:
+    image: ghcr.io/izmno/assemble:dev # pragma: allowlist secret
+    command: ["board"]
+    environment:
+      BOARD_HTTP_ADDR: ":8080"
+      BOARD_DB_DSN: "assemble:assemble@tcp(mysql:3306)/assemble?parseTime=true"
+    healthcheck:
+      test: ["CMD", "/assemble", "board", "healthcheck"]
   gateway:
     image: ghcr.io/izmno/assemble:dev # pragma: allowlist secret
     command: ["gateway"]
     environment:
       GATEWAY_HTTP_ADDR: ":8080"
       GATEWAY_ACCOUNTS_BASE_URL: http://accounts:8080
+      GATEWAY_STATIONS_BASE_URL: http://stations:8080
+      GATEWAY_BOARD_BASE_URL: http://board:8080
       GATEWAY_OIDC_ISSUER: https://auth.example.com
       GATEWAY_OIDC_CLIENT_ID: assemble
       GATEWAY_OIDC_CLIENT_SECRET: replace-me
@@ -100,18 +121,21 @@ services:
       test: ["CMD", "/assemble", "gateway", "healthcheck"]
 ```
 
-`assemble all` does not publish the accounts port. Use the separate command when something outside the process must call the internal API.
+`assemble all` does not publish the accounts, stations, or board ports. Use the separate command when something outside the process must call an internal API.
 
 ### Commands
 
 | Command | |
 | --- | --- |
 | `assemble all` | Every service in one process. This is the image's default command. |
-| `assemble gateway` | Gateway only. Requires `GATEWAY_ACCOUNTS_BASE_URL`. |
+| `assemble gateway` | Gateway only. Requires `GATEWAY_ACCOUNTS_BASE_URL`, `GATEWAY_STATIONS_BASE_URL`, and `GATEWAY_BOARD_BASE_URL`. |
 | `assemble gateway healthcheck` | Exit 0 when the gateway `/readyz` is 200. |
 | `assemble accounts` | Accounts only. |
 | `assemble accounts migrate` | Apply SQL migrations and exit. |
 | `assemble accounts healthcheck` | Exit 0 when the accounts `/readyz` is 200. |
+| `assemble stations` | Stations only. |
+| `assemble stations migrate` | Apply the stations SQL migrations and exit. |
+| `assemble stations healthcheck` | Exit 0 when the stations `/readyz` is 200. |
 | `assemble board` | Board only. Requires the accounts migrations to have run. |
 | `assemble board migrate` | Apply the board SQL migrations and exit. |
 | `assemble board healthcheck` | Exit 0 when the board `/readyz` is 200. |
@@ -145,7 +169,7 @@ The session cookie is `HttpOnly`, `Secure` (on by default), and `SameSite=Lax`. 
 
 ### CSRF
 
-`POST /auth/logout`, `PATCH /api/me`, and `POST /api/items` require the header `X-Requested-With: assemble`. Combined with `SameSite=Lax`, a cross-site form cannot send the cookie on POST, and a cross-site `fetch` cannot set that header without a CORS preflight. The gateway does not send CORS headers. A missing or wrong header is `403` with `{ "error": { "code": "forbidden", "message": "..." } }`.
+`POST /auth/logout`, `PATCH /api/me`, `POST /api/stations`, and `POST /api/items` require the header `X-Requested-With: assemble`. Combined with `SameSite=Lax`, a cross-site form cannot send the cookie on POST, and a cross-site `fetch` cannot set that header without a CORS preflight. The gateway does not send CORS headers. A missing or wrong header is `403` with `{ "error": { "code": "forbidden", "message": "..." } }`.
 
 Do not add a permissive CORS policy later without keeping this header check, and never reflect an arbitrary `Origin` with credentials.
 
@@ -158,6 +182,7 @@ Do not add a permissive CORS policy later without keeping this header check, and
 | `GATEWAY_HTTP_ADDR` | | `:8080` |
 | `GATEWAY_LOG_LEVEL` | | `info` |
 | `GATEWAY_ACCOUNTS_BASE_URL` | gateway only | ignored by `assemble all` |
+| `GATEWAY_STATIONS_BASE_URL` | gateway only | ignored by `assemble all` |
 | `GATEWAY_BOARD_BASE_URL` | gateway only | ignored by `assemble all` |
 | `GATEWAY_OIDC_ISSUER` | yes | |
 | `GATEWAY_OIDC_CLIENT_ID` | yes | |
@@ -171,17 +196,20 @@ Do not add a permissive CORS policy later without keeping this header check, and
 | `ACCOUNTS_LOG_LEVEL` | | `info` |
 | `ACCOUNTS_DB_DSN` | yes | MySQL DSN |
 | `ACCOUNTS_SESSION_TTL` | | `168h` |
+| `STATIONS_HTTP_ADDR` | | `:8080` (used by `assemble stations`, ignored by `assemble all`) |
+| `STATIONS_LOG_LEVEL` | | `info` |
+| `STATIONS_DB_DSN` | yes | MySQL DSN. May name the same database as accounts. |
 | `BOARD_HTTP_ADDR` | | `:8080` (used by `assemble board`, ignored by `assemble all`) |
 | `BOARD_LOG_LEVEL` | | `info` |
 | `BOARD_DB_DSN` | yes | MySQL DSN. Same database as `ACCOUNTS_DB_DSN` |
 
 `parseTime=true` is forced on the application pool. The DSN should name the database, for example `user:pass@tcp(mysql:3306)/assemble`.
 
-In `assemble all`, each service still reads its own prefix. Log levels stay independent. The gateway does not open a connection to accounts or the board: it calls their HTTP handlers inside the process, through the same clients it uses for remote services. `GATEWAY_ACCOUNTS_BASE_URL` and `GATEWAY_BOARD_BASE_URL` are not read.
+In `assemble all`, each service still reads its own prefix. Log levels stay independent. The gateway does not open a connection to accounts, stations, or the board: it calls those HTTP handlers inside the process, through the same clients it uses for remote services. `GATEWAY_ACCOUNTS_BASE_URL`, `GATEWAY_STATIONS_BASE_URL`, and `GATEWAY_BOARD_BASE_URL` are not read.
 
 ## Storage
 
-Migrations are [golang-migrate](https://github.com/golang-migrate/migrate) SQL files under each service's `internal/store/migrations`, embedded in the binary. Up and down files are separate, so sqlc can take only the `.up.sql` files as its schema. Queries are SQL in `query.sql` and generated with sqlc (`database/sql`, no ORM). Accounts and the board migrate on startup. golang-migrate locks, so running migrate again does not corrupt the schema. The board keeps its version in `board_schema_migrations`, so it can share the accounts database. Its `items` table references `users`, which means the accounts migrations have to be applied first. Lists read `users.display_name`, so the name on an item is the creator's current name.
+Migrations are [golang-migrate](https://github.com/golang-migrate/migrate) SQL files under each service's `internal/store/migrations`, embedded in the binary. Up and down files are separate, so sqlc can take only the `.up.sql` files as its schema. Queries are SQL in `query.sql` and generated with sqlc (`database/sql`, no ORM). Accounts, stations, and the board each migrate on startup. They can share one database: stations records its version in `stations_schema_migrations` and the board records its version in `board_schema_migrations`, not in accounts' `schema_migrations`. golang-migrate locks, so running migrate again does not corrupt the schema. The board's `items` table references `users`, which means the accounts migrations have to be applied first. Lists read `users.display_name`, so the name on an item is the creator's current name.
 
 Users are keyed by `(issuer, subject)`. Sessions are random UUIDs.
 
@@ -208,7 +236,7 @@ Shutdown waits 5 seconds in the draining state before stopping the listener, so 
 
 ## Helm
 
-The chart is `deploy/helm/assemble`. It does not install MySQL. You bring the database and set `ACCOUNTS_DB_DSN` and `BOARD_DB_DSN` to that same database.
+The chart is `deploy/helm/assemble`. It does not install MySQL. You bring the database and set `ACCOUNTS_DB_DSN`, `STATIONS_DB_DSN`, and `BOARD_DB_DSN`. `BOARD_DB_DSN` must name the same database as accounts.
 
 `mode: all` is the default: one Deployment with args `["all"]`. `mode: split` is one Deployment per key under `services`. Published charts set `appVersion` and the default image tag to the release version without the `v` (`1.2.3` when the git tag is `v1.2.3`).
 
@@ -222,6 +250,7 @@ secrets:
     GATEWAY_OIDC_CLIENT_SECRET: replace-me
     GATEWAY_SESSION_SECRET: replace-with-at-least-32-characters
     ACCOUNTS_DB_DSN: assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true
+    STATIONS_DB_DSN: assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true
     BOARD_DB_DSN: assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true
 all:
   env:
@@ -266,6 +295,8 @@ The binary and the image pick services up from `cmd/assemble/registry.go`. No Do
 - `POST /auth/logout` → `204`. Requires `X-Requested-With: assemble`.
 - `GET /api/me` → `200` user or `401`.
 - `PATCH /api/me` with `{ "displayName": "..." }` → `200` user. Same header.
+- `GET /api/stations` → `200` `{ "stations": [...] }` ordered by position, or `401`.
+- `POST /api/stations` with `{ "name", "artifact", "position"? }` → `201` station. Same CSRF header. `400` `invalid_request`, `409` `name_taken`.
 - `GET /api/items` → `200` `{ "items": [...] }`, newest first, at most 200, or `401`.
 - `POST /api/items` with `{ "title", "description", "source" }` → `201` item. `description` and `source` may be omitted. Requires `X-Requested-With: assemble`.
 
@@ -281,4 +312,4 @@ The binary and the image pick services up from `cmd/assemble/registry.go`. No Do
 
 Errors are `{ "error": { "code": "unauthenticated", "message": "..." } }`.
 
-Liveness is `GET /healthz` and readiness is `GET /readyz` on each service. They are not part of the public API. The gateway's readiness also checks accounts and the board, including in `assemble all`.
+Liveness is `GET /healthz` and readiness is `GET /readyz` on each service. They are not part of the public API. The gateway's readiness also checks accounts, stations, and the board, including in `assemble all`.

@@ -7,10 +7,10 @@ info:
     gateway. Session authentication is an HttpOnly cookie set by the login
     flow; the browser never sees OIDC tokens.
 
-    State-changing requests (POST /auth/logout, PATCH /api/me, and
-    POST /api/items) must send the header `X-Requested-With: assemble`. The
-    session cookie is SameSite=Lax, and the gateway does not enable CORS, so
-    a cross-site page cannot attach that header.
+    State-changing requests (POST /auth/logout, PATCH /api/me, POST /api/stations,
+    and POST /api/items) must send the header `X-Requested-With: assemble`.
+    The session cookie is SameSite=Lax, and the gateway does not enable CORS,
+    so a cross-site page cannot attach that header.
 
     Errors use `{ "error": { "code": string, "message": string } }`.
 servers:
@@ -118,6 +118,45 @@ paths:
           $ref: "#/components/responses/Error"
         "403":
           $ref: "#/components/responses/Error"
+  /api/stations:
+    get:
+      operationId: listStations
+      summary: List the stations of the line, ordered by position.
+      responses:
+        "200":
+          description: The stations of the line.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StationList"
+        "401":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createStation
+      summary: Add a station to the line.
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateStationRequest"
+      responses:
+        "201":
+          description: The created station.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Station"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
   /api/items:
     get:
       operationId: listItems
@@ -221,6 +260,61 @@ components:
           type: string
           minLength: 1
           maxLength: 255
+    Station:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - artifact
+        - position
+        - createdAt
+      properties:
+        id:
+          type: string
+          description: Station id (UUID), stable for the life of the station.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        artifact:
+          type: string
+          minLength: 1
+          maxLength: 64
+        position:
+          type: integer
+          minimum: 1
+          description: 1-based position on the line.
+        createdAt:
+          type: string
+          format: date-time
+          description: RFC 3339 timestamp in UTC.
+    StationList:
+      type: object
+      additionalProperties: false
+      required:
+        - stations
+      properties:
+        stations:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/Station"
+    CreateStationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - artifact
+      properties:
+        name:
+          type: string
+        artifact:
+          type: string
+        position:
+          type: integer
+          minimum: 1
+          description: 1-based. Omitted means the end of the line.
     CreateItemRequest:
       type: object
       additionalProperties: false
@@ -303,7 +397,8 @@ components:
           description: |
             Stable machine-readable code. `unauthenticated` is used for 401,
             `forbidden` for a failed CSRF check, `invalid_request` for a bad
-            body, and `internal` for an unexpected failure.
+            body, `name_taken` when a station name already exists, and
+            `internal` for an unexpected failure.
           examples:
             - unauthenticated
         message:

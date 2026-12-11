@@ -54,6 +54,8 @@ services:
       ACCOUNTS_LOG_LEVEL: info
       ACCOUNTS_DB_DSN: "assemble:assemble@tcp(mysql:3306)/assemble?parseTime=true&charset=utf8mb4&loc=UTC"
       ACCOUNTS_SESSION_TTL: 168h
+      STATIONS_LOG_LEVEL: info
+      STATIONS_DB_DSN: "assemble:assemble@tcp(mysql:3306)/assemble?parseTime=true&charset=utf8mb4&loc=UTC"
       BOARD_LOG_LEVEL: info
       BOARD_DB_DSN: "assemble:assemble@tcp(mysql:3306)/assemble?parseTime=true&charset=utf8mb4&loc=UTC"
     ports:

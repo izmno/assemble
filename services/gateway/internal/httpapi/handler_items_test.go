@@ -345,7 +345,7 @@ func newItemsHandler(t *testing.T, users *fakeAccounts, items *fakeBoard, log *s
 	if items == nil {
 		items = &fakeBoard{}
 	}
-	return httpapi.New(&fakeOIDC{}, users, items, auth.Cookies{
+	return httpapi.New(&fakeOIDC{}, users, &fakeStations{}, items, auth.Cookies{
 		SessionName: "assemble_session",
 		TxnName:     "assemble_oidc",
 		Secret:      []byte("0123456789abcdef0123456789abcdef"),

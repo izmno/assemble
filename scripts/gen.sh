@@ -9,5 +9,6 @@ sqlc="github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1"
 
 go run "$oapi" --config services/gateway/oapi-codegen.yaml api/gateway.yaml
 go run "$oapi" --config services/accounts/oapi-codegen.yaml api/accounts.yaml
+go run "$oapi" --config services/stations/oapi-codegen.yaml api/stations.yaml
 go run "$oapi" --config services/board/oapi-codegen.yaml api/board.yaml
 go run "$sqlc" generate

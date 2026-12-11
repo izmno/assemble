@@ -58,6 +58,21 @@ func (e UpdateMeParamsXRequestedWith) Valid() bool {
 	}
 }
 
+// Defines values for CreateStationParamsXRequestedWith.
+const (
+	CreateStationParamsXRequestedWithAssemble CreateStationParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the CreateStationParamsXRequestedWith enum.
+func (e CreateStationParamsXRequestedWith) Valid() bool {
+	switch e {
+	case CreateStationParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LogoutParamsXRequestedWith.
 const (
 	LogoutParamsXRequestedWithAssemble LogoutParamsXRequestedWith = "assemble"
@@ -80,11 +95,21 @@ type CreateItemRequest struct {
 	Title       string  `json:"title"`
 }
 
+// CreateStationRequest defines model for CreateStationRequest.
+type CreateStationRequest struct {
+	Artifact string `json:"artifact"`
+	Name     string `json:"name"`
+
+	// Position 1-based. Omitted means the end of the line.
+	Position *int `json:"position,omitempty"`
+}
+
 // ErrorBody defines model for ErrorBody.
 type ErrorBody struct {
 	// Code Stable machine-readable code. `unauthenticated` is used for 401,
 	// `forbidden` for a failed CSRF check, `invalid_request` for a bad
-	// body, and `internal` for an unexpected failure.
+	// body, `name_taken` when a station name already exists, and
+	// `internal` for an unexpected failure.
 	//
 	//
 	// Examples: unauthenticated
@@ -117,6 +142,26 @@ type Item struct {
 // ItemList defines model for ItemList.
 type ItemList struct {
 	Items []Item `json:"items"`
+}
+
+// Station defines model for Station.
+type Station struct {
+	Artifact string `json:"artifact"`
+
+	// CreatedAt RFC 3339 timestamp in UTC.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id Station id (UUID), stable for the life of the station.
+	Id   string `json:"id"`
+	Name string `json:"name"`
+
+	// Position 1-based position on the line.
+	Position int `json:"position"`
+}
+
+// StationList defines model for StationList.
+type StationList struct {
+	Stations []Station `json:"stations"`
 }
 
 // UpdateMeRequest defines model for UpdateMeRequest.
@@ -172,6 +217,15 @@ type UpdateMeParams struct {
 // UpdateMeParamsXRequestedWith defines parameters for UpdateMe.
 type UpdateMeParamsXRequestedWith string
 
+// CreateStationParams defines parameters for CreateStation.
+type CreateStationParams struct {
+	// XRequestedWith Must be the value `assemble`.
+	XRequestedWith CreateStationParamsXRequestedWith `json:"X-Requested-With"`
+}
+
+// CreateStationParamsXRequestedWith defines parameters for CreateStation.
+type CreateStationParamsXRequestedWith string
+
 // CallbackParams defines parameters for Callback.
 type CallbackParams struct {
 	Code  *string `form:"code,omitempty" json:"code,omitempty"`
@@ -201,6 +255,9 @@ type CreateItemJSONRequestBody = CreateItemRequest
 // UpdateMeJSONRequestBody defines body for UpdateMe for application/json ContentType.
 type UpdateMeJSONRequestBody = UpdateMeRequest
 
+// CreateStationJSONRequestBody defines body for CreateStation for application/json ContentType.
+type CreateStationJSONRequestBody = CreateStationRequest
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// ListItems List board items, newest first, at most 200.
@@ -215,6 +272,12 @@ type ServerInterface interface {
 	// UpdateMe Update the signed-in user's display name.
 	// (PATCH /api/me)
 	UpdateMe(w http.ResponseWriter, r *http.Request, params UpdateMeParams)
+	// ListStations List the stations of the line, ordered by position.
+	// (GET /api/stations)
+	ListStations(w http.ResponseWriter, r *http.Request)
+	// CreateStation Add a station to the line.
+	// (POST /api/stations)
+	CreateStation(w http.ResponseWriter, r *http.Request, params CreateStationParams)
 	// Callback Finish login, set the session cookie, and redirect.
 	// (GET /auth/callback)
 	Callback(w http.ResponseWriter, r *http.Request, params CallbackParams)
@@ -250,6 +313,18 @@ func (_ Unimplemented) GetMe(w http.ResponseWriter, r *http.Request) {
 // UpdateMe Update the signed-in user's display name.
 // (PATCH /api/me)
 func (_ Unimplemented) UpdateMe(w http.ResponseWriter, r *http.Request, params UpdateMeParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListStations List the stations of the line, ordered by position.
+// (GET /api/stations)
+func (_ Unimplemented) ListStations(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateStation Add a station to the line.
+// (POST /api/stations)
+func (_ Unimplemented) CreateStation(w http.ResponseWriter, r *http.Request, params CreateStationParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -389,6 +464,65 @@ func (siw *ServerInterfaceWrapper) UpdateMe(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateMe(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListStations operation middleware
+func (siw *ServerInterfaceWrapper) ListStations(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListStations(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateStation operation middleware
+func (siw *ServerInterfaceWrapper) CreateStation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateStationParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith CreateStationParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = XRequestedWith
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Requested-With is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Requested-With", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateStation(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -663,6 +797,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/api/me", wrapper.UpdateMe)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/stations", wrapper.ListStations)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/stations", wrapper.CreateStation)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/items", wrapper.ListItems)
