@@ -10,9 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Izmno/assemble/services/gateway/internal/accounts" // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/gateway/internal/auth"     // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/gateway/internal/httpapi"  // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/gateway/internal/accounts"            // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/gateway/internal/auth"                // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/gateway/internal/httpapi"             // pragma: allowlist secret
+	gwstations "github.com/Izmno/assemble/services/gateway/internal/stations" // pragma: allowlist secret
 )
 
 func TestRouterServesShellAndKeepsAPIErrors(t *testing.T) {
@@ -232,7 +233,7 @@ func TestPatchRequiresCSRFAndUpdatesName(t *testing.T) {
 
 func newHandler(t *testing.T, oidc *fakeOIDC, users *fakeAccounts) *httpapi.Server {
 	t.Helper()
-	return httpapi.New(oidc, users, auth.Cookies{
+	return httpapi.New(oidc, users, &fakeStations{}, auth.Cookies{
 		SessionName: "assemble_session",
 		TxnName:     "assemble_oidc",
 		Secret:      []byte("0123456789abcdef0123456789abcdef"),
@@ -312,3 +313,15 @@ func (f *fakeAccounts) UpdateDisplayName(_ context.Context, _, name string) (acc
 }
 
 func (f *fakeAccounts) Ready(context.Context) error { return nil }
+
+type fakeStations struct{}
+
+func (f *fakeStations) List(context.Context) ([]gwstations.Station, error) {
+	return []gwstations.Station{}, nil
+}
+
+func (f *fakeStations) Create(context.Context, []byte) (gwstations.Station, error) {
+	return gwstations.Station{}, nil
+}
+
+func (f *fakeStations) Ready(context.Context) error { return nil }

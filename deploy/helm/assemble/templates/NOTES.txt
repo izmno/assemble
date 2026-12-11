@@ -1,16 +1,16 @@
 Assemble is running in {{ .Values.mode }} mode.
 {{- if eq .Values.mode "all" }}
-One Deployment runs `assemble all`. Accounts is called in-process and has no Service.
+One Deployment runs `assemble all`. Accounts and stations are called in-process and have no Service.
 {{- else }}
-Each entry under services is its own Deployment. The gateway calls accounts at its Service.
+Each entry under services is its own Deployment. The gateway calls accounts and stations at their Services.
 {{- end }}
 
-This chart does not install MySQL. Point ACCOUNTS_DB_DSN at a database you run.
+This chart does not install MySQL. Point ACCOUNTS_DB_DSN and STATIONS_DB_DSN at a database you run.
 
 {{- if not .Values.secrets.existingSecret }}
 
 A Secret named {{ include "assemble.secretName" . }} was created from secrets.stringData.
-Set GATEWAY_OIDC_CLIENT_SECRET, GATEWAY_SESSION_SECRET (at least 32 characters), and ACCOUNTS_DB_DSN.
+Set GATEWAY_OIDC_CLIENT_SECRET, GATEWAY_SESSION_SECRET (at least 32 characters), ACCOUNTS_DB_DSN, and STATIONS_DB_DSN.
 {{- else }}
 
 Secrets are read from {{ .Values.secrets.existingSecret }}. Keys are the environment variable names.

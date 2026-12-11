@@ -1,0 +1,154 @@
+package stations
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// Station is one step on the shared line.
+type Station struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Artifact  string    `json:"artifact"`
+	Position  int       `json:"position"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// APIError is an error response from the stations service.
+type APIError struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+func (e *APIError) Error() string {
+	if e == nil {
+		return "stations error"
+	}
+	return fmt.Sprintf("stations %d %s: %s", e.Status, e.Code, e.Message)
+}
+
+// Client calls the stations service.
+type Client struct {
+	base string
+	http *http.Client
+}
+
+// New returns a client for baseURL. A trailing slash is trimmed.
+func New(baseURL string) *Client {
+	return NewWithClient(baseURL, &http.Client{Timeout: 10 * time.Second})
+}
+
+// NewWithClient is New with an explicit HTTP client. All-in-one mode passes
+// an in-process transport so the request never leaves the process.
+func NewWithClient(baseURL string, c *http.Client) *Client {
+	if c == nil {
+		c = &http.Client{Timeout: 10 * time.Second}
+	}
+	return &Client{
+		base: strings.TrimRight(baseURL, "/"),
+		http: c,
+	}
+}
+
+// List returns the stations of the line, ordered by position.
+func (c *Client) List(ctx context.Context) ([]Station, error) {
+	var out struct {
+		Stations []Station `json:"stations"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/stations", nil, http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	if out.Stations == nil {
+		out.Stations = []Station{}
+	}
+	return out.Stations, nil
+}
+
+// Create adds a station. body is the raw JSON object from the public request.
+func (c *Client) Create(ctx context.Context, body []byte) (Station, error) {
+	var out Station
+	if err := c.do(ctx, http.MethodPost, "/v1/stations", body, http.StatusCreated, &out); err != nil {
+		return Station{}, err
+	}
+	return out, nil
+}
+
+// Ready reports whether the stations service is ready.
+func (c *Client) Ready(ctx context.Context) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/readyz", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("stations readyz status %d", resp.StatusCode)
+	}
+	return nil
+}
+
+func (c *Client) do(ctx context.Context, method, path string, body []byte, want int, dst any) error {
+	var r io.Reader
+	if body != nil {
+		r = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, r)
+	if err != nil {
+		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	payload, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != want {
+		return apiError(resp.StatusCode, payload)
+	}
+	if dst == nil || len(bytes.TrimSpace(payload)) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(payload, dst); err != nil {
+		return fmt.Errorf("decode stations response: %w", err)
+	}
+	return nil
+}
+
+func apiError(status int, payload []byte) error {
+	var body struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(payload, &body)
+	if body.Error.Code == "" {
+		body.Error.Code = "internal"
+		body.Error.Message = "stations request failed"
+	}
+	return &APIError{Status: status, Code: body.Error.Code, Message: body.Error.Message}
+}
+
+// IsStatus reports whether err is an APIError with status.
+func IsStatus(err error, status int) bool {
+	var api *APIError
+	return errors.As(err, &api) && api.Status == status
+}

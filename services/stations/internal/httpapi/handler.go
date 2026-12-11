@@ -1,0 +1,274 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"regexp"
+	"strconv"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/Izmno/assemble/services/stations/internal/line" // pragma: allowlist secret
+)
+
+// Server serves the stations API.
+type Server struct {
+	line  lineAPI
+	db    *sql.DB
+	ready func() bool
+	log   *slog.Logger
+}
+
+type lineAPI interface {
+	List(ctx context.Context) ([]line.Station, error)
+	Add(ctx context.Context, in line.Create) (line.Station, error)
+}
+
+// New builds the handler. ready reports whether the process should take
+// traffic; a nil ready func is treated as ready. db is pinged by /readyz.
+func New(stations lineAPI, db *sql.DB, ready func() bool, log *slog.Logger) *Server {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Server{line: stations, db: db, ready: ready, log: log}
+}
+
+// Router is the HTTP handler, including logging and panic recovery.
+func Router(h *Server) http.Handler {
+	r := chi.NewRouter()
+	r.Use(h.recover, h.logRequest)
+	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "not_found", "not found")
+	})
+	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+	})
+	return HandlerWithOptions(h, ChiServerOptions{BaseRouter: r, ErrorHandlerFunc: paramError})
+}
+
+// Healthz implements ServerInterface.
+func (h *Server) Healthz(w http.ResponseWriter, _ *http.Request) {
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.WriteString(w, "ok\n")
+}
+
+// Readyz implements ServerInterface.
+func (h *Server) Readyz(w http.ResponseWriter, r *http.Request) {
+	if h.ready != nil && !h.ready() {
+		http.Error(w, "not ready\n", http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if h.db == nil || h.db.PingContext(ctx) != nil {
+		http.Error(w, "not ready\n", http.StatusServiceUnavailable)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.WriteString(w, "ok\n")
+}
+
+// ListStations implements ServerInterface.
+func (h *Server) ListStations(w http.ResponseWriter, r *http.Request) {
+	rows, err := h.line.List(r.Context())
+	if err != nil {
+		h.writeLineError(w, err)
+		return
+	}
+	out := make([]Station, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, toStation(row))
+	}
+	writeJSON(w, http.StatusOK, StationList{Stations: out})
+}
+
+// CreateStation implements ServerInterface.
+func (h *Server) CreateStation(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	in, err := decodeCreate(body)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	created, err := h.line.Add(r.Context(), in)
+	if err != nil {
+		h.writeLineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, toStation(created))
+}
+
+func (h *Server) writeLineError(w http.ResponseWriter, err error) {
+	var invalid *line.Invalid
+	switch {
+	case errors.As(err, &invalid):
+		writeError(w, http.StatusBadRequest, "invalid_request", invalid.Error())
+	case errors.Is(err, line.ErrNameTaken):
+		writeError(w, http.StatusConflict, "name_taken", "a station with this name already exists")
+	default:
+		h.log.Error("request failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+	}
+}
+
+func toStation(s line.Station) Station {
+	return Station{
+		Id:        s.ID,
+		Name:      s.Name,
+		Artifact:  s.Artifact,
+		Position:  s.Position,
+		CreatedAt: s.CreatedAt,
+	}
+}
+
+// integerToken matches a JSON number that is a base-10 integer without an
+// exponent or a fractional part. Leading zeros are rejected by the pattern.
+var integerToken = regexp.MustCompile(`^-?(0|[1-9][0-9]*)$`)
+
+type rawCreate struct {
+	Name     json.RawMessage `json:"name"`
+	Artifact json.RawMessage `json:"artifact"`
+	Position json.RawMessage `json:"position"`
+}
+
+func decodeCreate(body []byte) (line.Create, error) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	var raw rawCreate
+	if err := dec.Decode(&raw); err != nil {
+		return line.Create{}, err
+	}
+	if dec.More() {
+		return line.Create{}, errors.New("trailing json")
+	}
+	name, err := jsonString(raw.Name)
+	if err != nil {
+		return line.Create{}, err
+	}
+	artifact, err := jsonString(raw.Artifact)
+	if err != nil {
+		return line.Create{}, err
+	}
+	position, err := jsonPosition(raw.Position)
+	if err != nil {
+		return line.Create{}, err
+	}
+	return line.Create{Name: name, Artifact: artifact, Position: position}, nil
+}
+
+func jsonString(raw json.RawMessage) (string, error) {
+	if len(raw) == 0 || raw[0] != '"' {
+		return "", errors.New("expected string")
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return "", err
+	}
+	return s, nil
+}
+
+func jsonPosition(raw json.RawMessage) (*int, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	// A JSON string unmarshals into json.Number because that type is a string.
+	// Only a JSON number token is an integer position.
+	if raw[0] != '-' && (raw[0] < '0' || raw[0] > '9') {
+		return nil, errors.New("expected integer")
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var n json.Number
+	if err := dec.Decode(&n); err != nil {
+		return nil, err
+	}
+	if !integerToken.MatchString(n.String()) {
+		return nil, errors.New("expected integer")
+	}
+	v, err := strconv.Atoi(n.String())
+	if err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		slog.Error("write json", "err", err)
+	}
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, ErrorResponse{Error: ErrorBody{Code: code, Message: message}})
+}
+
+func paramError(w http.ResponseWriter, _ *http.Request, _ error) {
+	writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+}
+
+func (h *Server) recover(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				h.log.Error("panic", "err", v)
+				writeError(w, http.StatusInternalServerError, "internal", "internal error")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (h *Server) logRequest(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(sw, r)
+		level := slog.LevelInfo
+		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
+			level = slog.LevelDebug
+		}
+		h.log.Log(r.Context(), level, "request",
+			"method", r.Method,
+			"path", r.URL.Path,
+			"status", sw.status,
+			"duration", time.Since(start).String(),
+		)
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+	wrote  bool
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	if w.wrote {
+		return
+	}
+	w.status = code
+	w.wrote = true
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	if !w.wrote {
+		w.wrote = true
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+var _ ServerInterface = (*Server)(nil)
