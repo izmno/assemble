@@ -7,8 +7,9 @@ info:
     gateway. Session authentication is an HttpOnly cookie set by the login
     flow; the browser never sees OIDC tokens.
 
-    State-changing requests (POST /auth/logout, PATCH /api/me, and
-    POST /api/stations) must send the header `X-Requested-With: assemble`.
+    State-changing requests (POST /auth/logout, PATCH /api/me,
+    POST /api/stations, and PUT /api/stations/{stationId}/config) must send
+    the header `X-Requested-With: assemble`.
     The session cookie is SameSite=Lax, and the gateway does not enable CORS,
     so a cross-site page cannot attach that header.
 
@@ -157,6 +158,61 @@ paths:
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
+  /api/stations/{stationId}/config:
+    get:
+      operationId: getStationConfig
+      summary: Read one station's configuration.
+      description: |
+        Returns the saved configuration, or the default when that station
+        has never been saved. The default is empty text, inspector off,
+        sendBack `any_earlier`, revision 0, and updatedAt null.
+      parameters:
+        - $ref: "#/components/parameters/StationId"
+      responses:
+        "200":
+          description: The station's configuration.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StationConfig"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: updateStationConfig
+      summary: Replace one station's configuration.
+      description: |
+        Replaces the whole configuration when `revision` equals the current
+        revision. The saved revision is one higher and `updatedAt` is the
+        time of the save. `updatedAt` in the body is ignored. A stale
+        revision responds 409 and changes nothing.
+      parameters:
+        - $ref: "#/components/parameters/StationId"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StationConfigUpdate"
+      responses:
+        "200":
+          description: The saved configuration.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StationConfig"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
 components:
   parameters:
     CSRF:
@@ -168,6 +224,13 @@ components:
         type: string
         enum:
           - assemble
+    StationId:
+      name: stationId
+      in: path
+      required: true
+      description: Station id from the stations list.
+      schema:
+        type: string
   responses:
     Error:
       description: Request failed.
@@ -278,6 +341,115 @@ components:
           type: integer
           minimum: 1
           description: 1-based. Omitted means the end of the line.
+    StationConfig:
+      type: object
+      additionalProperties: false
+      required:
+        - guidelines
+        - builder
+        - inspector
+        - sendBack
+        - revision
+        - updatedAt
+      properties:
+        guidelines:
+          type: string
+          maxLength: 20000
+          description: How the artifact at this station must be written. The limit counts Unicode code points.
+        builder:
+          $ref: "#/components/schemas/BuilderConfig"
+        inspector:
+          $ref: "#/components/schemas/InspectorConfig"
+        sendBack:
+          $ref: "#/components/schemas/SendBack"
+        revision:
+          type: integer
+          minimum: 0
+          description: Increases by one on each successful save. Zero when the configuration has never been saved.
+        updatedAt:
+          description: RFC3339 time of the last save, or null when the configuration has never been saved.
+          type:
+            - string
+            - "null"
+          format: date-time
+      example:
+        guidelines: ""
+        builder:
+          instructions: ""
+        inspector:
+          enabled: false
+          instructions: ""
+          blocksApproval: false
+        sendBack: any_earlier
+        revision: 0
+        updatedAt: null
+    StationConfigUpdate:
+      type: object
+      additionalProperties: false
+      description: |
+        The same fields as StationConfig. `updatedAt` is ignored when it is
+        sent. Every other field is required.
+      required:
+        - guidelines
+        - builder
+        - inspector
+        - sendBack
+        - revision
+      properties:
+        guidelines:
+          type: string
+          maxLength: 20000
+        builder:
+          $ref: "#/components/schemas/BuilderConfig"
+        inspector:
+          $ref: "#/components/schemas/InspectorConfig"
+        sendBack:
+          $ref: "#/components/schemas/SendBack"
+        revision:
+          type: integer
+          minimum: 0
+          description: Must equal the station's current revision.
+        updatedAt:
+          description: Ignored. The server sets updatedAt.
+          type:
+            - string
+            - "null"
+          format: date-time
+    BuilderConfig:
+      type: object
+      additionalProperties: false
+      required:
+        - instructions
+      properties:
+        instructions:
+          type: string
+          maxLength: 10000
+          description: Builder instruction text. The limit counts Unicode code points.
+    InspectorConfig:
+      type: object
+      additionalProperties: false
+      required:
+        - enabled
+        - instructions
+        - blocksApproval
+      properties:
+        enabled:
+          type: boolean
+          description: When false, inspector findings are not requested. Instructions and blocksApproval are still stored.
+        instructions:
+          type: string
+          maxLength: 10000
+          description: Inspector instruction text. The limit counts Unicode code points.
+        blocksApproval:
+          type: boolean
+          description: When false, findings inform only. When true, findings block approval.
+    SendBack:
+      type: string
+      description: Where a human may send work back from this station.
+      enum:
+        - any_earlier
+        - previous_only
+        - none
     ErrorResponse:
       type: object
       additionalProperties: false
@@ -298,8 +470,10 @@ components:
           description: |
             Stable machine-readable code. `unauthenticated` is used for 401,
             `forbidden` for a failed CSRF check, `invalid_request` for a bad
-            body, `name_taken` when a station name already exists, and
-            `internal` for an unexpected failure.
+            body, `not_found` when a station does not exist, `name_taken`
+            when a station name already exists, `revision_conflict` when a
+            configuration save uses a stale revision, and `internal` for an
+            unexpected failure.
           examples:
             - unauthenticated
         message:

@@ -20,3 +20,48 @@ INSERT INTO stations (
 ) VALUES (
     ?, ?, ?, ?, ?, ?
 );
+
+-- name: StationID :one
+SELECT id FROM stations WHERE id = ?;
+
+-- name: GetStationConfig :one
+SELECT
+    station_id,
+    guidelines,
+    builder_instructions,
+    inspector_enabled,
+    inspector_instructions,
+    inspector_blocks_approval,
+    send_back,
+    revision,
+    updated_at
+FROM station_configs
+WHERE station_id = ?;
+
+-- name: InsertStationConfig :exec
+INSERT INTO station_configs (
+    station_id,
+    guidelines,
+    builder_instructions,
+    inspector_enabled,
+    inspector_instructions,
+    inspector_blocks_approval,
+    send_back,
+    revision,
+    updated_at
+) VALUES (
+    ?, ?, ?, ?, ?, ?, ?, ?, ?
+);
+
+-- name: UpdateStationConfig :execrows
+UPDATE station_configs
+SET
+    guidelines = ?,
+    builder_instructions = ?,
+    inspector_enabled = ?,
+    inspector_instructions = ?,
+    inspector_blocks_approval = ?,
+    send_back = ?,
+    revision = ?,
+    updated_at = ?
+WHERE station_id = ? AND revision = ?;

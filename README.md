@@ -152,7 +152,7 @@ The session cookie is `HttpOnly`, `Secure` (on by default), and `SameSite=Lax`. 
 
 ### CSRF
 
-`POST /auth/logout` and `PATCH /api/me` require the header `X-Requested-With: assemble`. Combined with `SameSite=Lax`, a cross-site form cannot send the cookie on POST, and a cross-site `fetch` cannot set that header without a CORS preflight. The gateway does not send CORS headers. A missing or wrong header is `403` with `{ "error": { "code": "forbidden", "message": "..." } }`.
+`POST /auth/logout`, `PATCH /api/me`, `POST /api/stations`, and `PUT /api/stations/{stationId}/config` require the header `X-Requested-With: assemble`. Combined with `SameSite=Lax`, a cross-site form cannot send the cookie on POST, and a cross-site `fetch` cannot set that header without a CORS preflight. The gateway does not send CORS headers. A missing or wrong header is `403` with `{ "error": { "code": "forbidden", "message": "..." } }`.
 
 Do not add a permissive CORS policy later without keeping this header check, and never reflect an arbitrary `Origin` with credentials.
 
@@ -275,6 +275,8 @@ The binary and the image pick services up from `cmd/assemble/registry.go`. No Do
 - `PATCH /api/me` with `{ "displayName": "..." }` → `200` user. Same header.
 - `GET /api/stations` → `200` `{ "stations": [...] }` ordered by position, or `401`.
 - `POST /api/stations` with `{ "name", "artifact", "position"? }` → `201` station. Same CSRF header. `400` `invalid_request`, `409` `name_taken`.
+- `GET /api/stations/{stationId}/config` → `200` configuration, or the default (`revision` 0, `updatedAt` null) when that station has never been saved. `401` or `404` `not_found`.
+- `PUT /api/stations/{stationId}/config` replaces the whole configuration when `revision` matches. Same CSRF header. `200` with `revision` increased by one. `400` `invalid_request`, `404` `not_found`, `409` `revision_conflict` (nothing is changed). `updatedAt` in the body is ignored.
 
 ```json
 {

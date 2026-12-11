@@ -9,7 +9,34 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/oapi-codegen/runtime"
 )
+
+// Defines values for SendBack.
+const (
+	AnyEarlier   SendBack = "any_earlier"
+	None         SendBack = "none"
+	PreviousOnly SendBack = "previous_only"
+)
+
+// Valid indicates whether the value is a known member of the SendBack enum.
+func (e SendBack) Valid() bool {
+	switch e {
+	case AnyEarlier:
+		return true
+	case None:
+		return true
+	case PreviousOnly:
+		return true
+	default:
+		return false
+	}
+}
+
+// BuilderConfig defines model for BuilderConfig.
+type BuilderConfig struct {
+	Instructions string `json:"instructions"`
+}
 
 // CreateStationRequest defines model for CreateStationRequest.
 type CreateStationRequest struct {
@@ -31,6 +58,16 @@ type ErrorResponse struct {
 	Error ErrorBody `json:"error"`
 }
 
+// InspectorConfig defines model for InspectorConfig.
+type InspectorConfig struct {
+	BlocksApproval bool   `json:"blocksApproval"`
+	Enabled        bool   `json:"enabled"`
+	Instructions   string `json:"instructions"`
+}
+
+// SendBack defines model for SendBack.
+type SendBack string
+
 // Station defines model for Station.
 type Station struct {
 	Artifact  string    `json:"artifact"`
@@ -40,16 +77,44 @@ type Station struct {
 	Position  int       `json:"position"`
 }
 
+// StationConfig defines model for StationConfig.
+type StationConfig struct {
+	Builder    BuilderConfig   `json:"builder"`
+	Guidelines string          `json:"guidelines"`
+	Inspector  InspectorConfig `json:"inspector"`
+	Revision   int             `json:"revision"`
+	SendBack   SendBack        `json:"sendBack"`
+	UpdatedAt  *time.Time      `json:"updatedAt"`
+}
+
+// StationConfigUpdate defines model for StationConfigUpdate.
+type StationConfigUpdate struct {
+	Builder    BuilderConfig   `json:"builder"`
+	Guidelines string          `json:"guidelines"`
+	Inspector  InspectorConfig `json:"inspector"`
+	Revision   int             `json:"revision"`
+	SendBack   SendBack        `json:"sendBack"`
+
+	// UpdatedAt Ignored when sent.
+	UpdatedAt *time.Time `json:"updatedAt"`
+}
+
 // StationList defines model for StationList.
 type StationList struct {
 	Stations []Station `json:"stations"`
 }
+
+// StationId defines model for StationId.
+type StationId = string
 
 // Error defines model for Error.
 type Error = ErrorResponse
 
 // CreateStationJSONRequestBody defines body for CreateStation for application/json ContentType.
 type CreateStationJSONRequestBody = CreateStationRequest
+
+// UpdateStationConfigJSONRequestBody defines body for UpdateStationConfig for application/json ContentType.
+type UpdateStationConfigJSONRequestBody = StationConfigUpdate
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -65,6 +130,12 @@ type ServerInterface interface {
 	// CreateStation Add a station, shifting later positions up by one.
 	// (POST /v1/stations)
 	CreateStation(w http.ResponseWriter, r *http.Request)
+	// GetStationConfig Read one station's configuration.
+	// (GET /v1/stations/{stationId}/config)
+	GetStationConfig(w http.ResponseWriter, r *http.Request, stationId StationId)
+	// UpdateStationConfig Replace one station's configuration.
+	// (PUT /v1/stations/{stationId}/config)
+	UpdateStationConfig(w http.ResponseWriter, r *http.Request, stationId StationId)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -91,6 +162,18 @@ func (_ Unimplemented) ListStations(w http.ResponseWriter, r *http.Request) {
 // CreateStation Add a station, shifting later positions up by one.
 // (POST /v1/stations)
 func (_ Unimplemented) CreateStation(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetStationConfig Read one station's configuration.
+// (GET /v1/stations/{stationId}/config)
+func (_ Unimplemented) GetStationConfig(w http.ResponseWriter, r *http.Request, stationId StationId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateStationConfig Replace one station's configuration.
+// (PUT /v1/stations/{stationId}/config)
+func (_ Unimplemented) UpdateStationConfig(w http.ResponseWriter, r *http.Request, stationId StationId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -150,6 +233,58 @@ func (siw *ServerInterfaceWrapper) CreateStation(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateStation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetStationConfig operation middleware
+func (siw *ServerInterfaceWrapper) GetStationConfig(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "stationId" -------------
+	var stationId StationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "stationId", chi.URLParam(r, "stationId"), &stationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetStationConfig(w, r, stationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateStationConfig operation middleware
+func (siw *ServerInterfaceWrapper) UpdateStationConfig(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "stationId" -------------
+	var stationId StationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "stationId", chi.URLParam(r, "stationId"), &stationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateStationConfig(w, r, stationId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -284,6 +419,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/stations", wrapper.CreateStation)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/stations/{stationId}/config", wrapper.GetStationConfig)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/v1/stations/{stationId}/config", wrapper.UpdateStationConfig)
 	})
 
 	return r

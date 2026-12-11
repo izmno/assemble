@@ -1,6 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AddStationDialog } from "@/components/add-station-dialog";
+import {
+  type ConfigureHandle,
+  ConfigureStationPanel,
+} from "@/components/configure-station-panel";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { Button } from "@/components/ui/button";
@@ -17,6 +21,9 @@ function LinePage() {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState(1);
   const [focusId, setFocusId] = useState<string | null>(null);
+  const [configuring, setConfiguring] = useState<Station | null>(null);
+  const panelRef = useRef<ConfigureHandle>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
   const rows = stations.data?.stations ?? [];
 
   useEffect(() => {
@@ -32,6 +39,21 @@ function LinePage() {
     setPosition(next);
     setFocusId(null);
     setOpen(true);
+  }
+
+  function closePanel() {
+    const el = returnFocus.current;
+    setConfiguring(null);
+    requestAnimationFrame(() => el?.focus());
+  }
+
+  function openConfigure(station: Station, button: HTMLElement) {
+    const openPanel = () => {
+      returnFocus.current = button;
+      setConfiguring(station);
+    };
+    if (panelRef.current?.confirmIfDirty(openPanel)) return;
+    openPanel();
   }
 
   if (stations.isPending) {
@@ -100,7 +122,11 @@ function LinePage() {
                       />
                     </>
                   ) : null}
-                  <StationCard station={station} />
+                  <StationCard
+                    station={station}
+                    selected={configuring?.id === station.id}
+                    onConfigure={(button) => openConfigure(station, button)}
+                  />
                 </li>
               ))}
               <li>
@@ -118,6 +144,14 @@ function LinePage() {
         onOpenChange={setOpen}
         onCreated={(station) => setFocusId(station.id)}
       />
+      {configuring ? (
+        <ConfigureStationPanel
+          key={configuring.id}
+          ref={panelRef}
+          station={configuring}
+          onClose={closePanel}
+        />
+      ) : null}
     </>
   );
 }
@@ -142,14 +176,22 @@ function InsertButton({
   );
 }
 
-function StationCard({ station }: { station: Station }) {
+function StationCard({
+  station,
+  selected,
+  onConfigure,
+}: {
+  station: Station;
+  selected: boolean;
+  onConfigure: (button: HTMLElement) => void;
+}) {
   const titleId = `station-${station.id}-name`;
   return (
     <article
       id={`station-${station.id}`}
       tabIndex={-1}
       aria-labelledby={titleId}
-      className="flex w-56 shrink-0 flex-col gap-1 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10 focus:ring-2 focus:ring-ring focus:outline-none"
+      className={`flex w-56 shrink-0 flex-col gap-1 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10 focus:ring-2 focus:ring-ring focus:outline-none ${selected ? "ring-2 ring-ring" : ""}`}
     >
       <p className="font-mono text-xs text-muted-foreground">
         {station.position}
@@ -158,6 +200,14 @@ function StationCard({ station }: { station: Station }) {
         {station.name}
       </h2>
       <p className="text-sm text-muted-foreground">{station.artifact}</p>
+      <Button
+        type="button"
+        variant="outline"
+        className="mt-3"
+        onClick={(event) => onConfigure(event.currentTarget)}
+      >
+        Configure
+      </Button>
     </article>
   );
 }

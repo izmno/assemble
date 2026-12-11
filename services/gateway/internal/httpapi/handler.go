@@ -46,6 +46,8 @@ type accountAPI interface {
 type stationAPI interface {
 	List(ctx context.Context) ([]stations.Station, error)
 	Create(ctx context.Context, body []byte) (stations.Station, error)
+	GetConfig(ctx context.Context, id string) (json.RawMessage, error)
+	PutConfig(ctx context.Context, id string, body []byte) (json.RawMessage, error)
 	Ready(ctx context.Context) error
 }
 
@@ -277,6 +279,42 @@ func (h *Server) CreateStation(w http.ResponseWriter, r *http.Request, params Cr
 	writeJSON(w, http.StatusCreated, toStation(created))
 }
 
+// GetStationConfig implements ServerInterface.
+func (h *Server) GetStationConfig(w http.ResponseWriter, r *http.Request, stationID string) {
+	if _, ok := h.currentUser(w, r); !ok {
+		return
+	}
+	raw, err := h.stations.GetConfig(r.Context(), stationID)
+	if err != nil {
+		h.writeStationError(w, err)
+		return
+	}
+	writeRawJSON(w, http.StatusOK, raw)
+}
+
+// UpdateStationConfig implements ServerInterface.
+// The CSRF header is checked before the session, matching PATCH /api/me.
+func (h *Server) UpdateStationConfig(w http.ResponseWriter, r *http.Request, stationID string, params UpdateStationConfigParams) {
+	if !params.XRequestedWith.Valid() {
+		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
+		return
+	}
+	if _, ok := h.currentUser(w, r); !ok {
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	raw, err := h.stations.PutConfig(r.Context(), stationID, body)
+	if err != nil {
+		h.writeStationError(w, err)
+		return
+	}
+	writeRawJSON(w, http.StatusOK, raw)
+}
+
 func (h *Server) requireSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/stations" {
@@ -349,8 +387,15 @@ func (h *Server) writeStationError(w http.ResponseWriter, err error) {
 			}
 			writeError(w, http.StatusBadRequest, "invalid_request", msg)
 			return
+		case http.StatusNotFound:
+			writeError(w, http.StatusNotFound, "not_found", stationMessage(api.Message, "not found"))
+			return
 		case http.StatusConflict:
-			writeError(w, http.StatusConflict, "name_taken", api.Message)
+			code := api.Code
+			if code != "name_taken" && code != "revision_conflict" {
+				code = "name_taken"
+			}
+			writeError(w, http.StatusConflict, code, stationMessage(api.Message, "conflict"))
 			return
 		case http.StatusUnauthorized:
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "authentication required")
@@ -359,6 +404,13 @@ func (h *Server) writeStationError(w http.ResponseWriter, err error) {
 	}
 	h.log.Error("stations", "err", err)
 	writeError(w, http.StatusInternalServerError, "internal", "internal error")
+}
+
+func stationMessage(message, fallback string) string {
+	if message == "" {
+		return fallback
+	}
+	return message
 }
 
 func toStation(s stations.Station) Station {
@@ -388,6 +440,17 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 	return dec.Decode(dst)
 }
 
+func writeRawJSON(w http.ResponseWriter, status int, raw []byte) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if len(raw) == 0 || raw[len(raw)-1] != '\n' {
+		raw = append(append([]byte{}, raw...), '\n')
+	}
+	if _, err := w.Write(raw); err != nil {
+		slog.Error("write json", "err", err)
+	}
+}
+
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -405,12 +468,27 @@ func paramError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
 		return
 	}
-	var missing *RequiredHeaderError
-	if errors.As(err, &missing) {
+	if csrfHeaderError(err) {
 		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
 		return
 	}
 	writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+}
+
+func csrfHeaderError(err error) bool {
+	var missing *RequiredHeaderError
+	if errors.As(err, &missing) && missing.ParamName == "X-Requested-With" {
+		return true
+	}
+	var invalid *InvalidParamFormatError
+	if errors.As(err, &invalid) && invalid.ParamName == "X-Requested-With" {
+		return true
+	}
+	var tooMany *TooManyValuesForParamError
+	if errors.As(err, &tooMany) && tooMany.ParamName == "X-Requested-With" {
+		return true
+	}
+	return false
 }
 
 func (h *Server) recover(next http.Handler) http.Handler {

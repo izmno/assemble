@@ -16,6 +16,7 @@ sql:
   - engine: mysql
     schema:
       - services/stations/internal/store/migrations/000001_stations.up.sql
+      - services/stations/internal/store/migrations/000002_station_configs.up.sql
     queries: services/stations/internal/store/query.sql
     gen:
       go:

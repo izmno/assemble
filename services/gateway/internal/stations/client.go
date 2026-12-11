@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -79,6 +80,29 @@ func (c *Client) Create(ctx context.Context, body []byte) (Station, error) {
 		return Station{}, err
 	}
 	return out, nil
+}
+
+// GetConfig returns the raw configuration JSON for a station.
+func (c *Client) GetConfig(ctx context.Context, id string) (json.RawMessage, error) {
+	var out json.RawMessage
+	if err := c.do(ctx, http.MethodGet, configPath(id), nil, http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// PutConfig replaces a station's configuration. body is the raw JSON object
+// from the public request.
+func (c *Client) PutConfig(ctx context.Context, id string, body []byte) (json.RawMessage, error) {
+	var out json.RawMessage
+	if err := c.do(ctx, http.MethodPut, configPath(id), body, http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func configPath(id string) string {
+	return "/v1/stations/" + url.PathEscape(id) + "/config"
 }
 
 // Ready reports whether the stations service is ready.
