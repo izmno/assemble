@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -158,6 +159,141 @@ func toStation(id, name, artifact string, position int32, created time.Time) lin
 func isNameDuplicate(err error) bool {
 	var me *mysql.MySQLError
 	return errors.As(err, &me) && me.Number == duplicateKey && strings.Contains(me.Message, "stations_name_key")
+}
+
+func isDuplicateKey(err error) bool {
+	var me *mysql.MySQLError
+	return errors.As(err, &me) && me.Number == duplicateKey
+}
+
+// ReadConfig implements line.Store. The bool is false when the station does not exist.
+func (m *MySQL) ReadConfig(ctx context.Context, id string) (line.Config, bool, error) {
+	if _, err := m.q.StationID(ctx, id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return line.Config{}, false, nil
+		}
+		return line.Config{}, false, err
+	}
+	row, err := m.q.GetStationConfig(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return line.DefaultConfig(), true, nil
+		}
+		return line.Config{}, false, err
+	}
+	return lineConfig(row), true, nil
+}
+
+// SaveConfig implements line.Store. The station row is locked so two saves of
+// the same revision cannot both succeed.
+func (m *MySQL) SaveConfig(ctx context.Context, id string, expectedRevision int, next line.Config) error {
+	if next.UpdatedAt == nil {
+		return errors.New("station config is missing updatedAt")
+	}
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var stationID string
+	err = tx.QueryRowContext(ctx, `SELECT id FROM stations WHERE id = ? FOR UPDATE`, id).Scan(&stationID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return line.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if err := writeConfig(ctx, New(tx), stationID, expectedRevision, next); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func writeConfig(ctx context.Context, q *Queries, id string, expectedRevision int, next line.Config) error {
+	row, err := q.GetStationConfig(ctx, id)
+	saved := true
+	if errors.Is(err, sql.ErrNoRows) {
+		saved = false
+		err = nil
+	}
+	if err != nil {
+		return err
+	}
+	current := 0
+	if saved {
+		current = int(row.Revision)
+	}
+	if expectedRevision != current {
+		return line.ErrRevisionConflict
+	}
+	revision, err := revision32(next.Revision)
+	if err != nil {
+		return err
+	}
+	expected, err := revision32(expectedRevision)
+	if err != nil {
+		return err
+	}
+	if !saved {
+		err = q.InsertStationConfig(ctx, InsertStationConfigParams{
+			StationID:               id,
+			Guidelines:              next.Guidelines,
+			BuilderInstructions:     next.Builder.Instructions,
+			InspectorEnabled:        next.Inspector.Enabled,
+			InspectorInstructions:   next.Inspector.Instructions,
+			InspectorBlocksApproval: next.Inspector.BlocksApproval,
+			SendBack:                next.SendBack,
+			Revision:                revision,
+			UpdatedAt:               next.UpdatedAt.UTC(),
+		})
+		if isDuplicateKey(err) {
+			return line.ErrRevisionConflict
+		}
+		return err
+	}
+	n, err := q.UpdateStationConfig(ctx, UpdateStationConfigParams{
+		Guidelines:              next.Guidelines,
+		BuilderInstructions:     next.Builder.Instructions,
+		InspectorEnabled:        next.Inspector.Enabled,
+		InspectorInstructions:   next.Inspector.Instructions,
+		InspectorBlocksApproval: next.Inspector.BlocksApproval,
+		SendBack:                next.SendBack,
+		Revision:                revision,
+		UpdatedAt:               next.UpdatedAt.UTC(),
+		StationID:               id,
+		Revision_2:              expected,
+	})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return line.ErrRevisionConflict
+	}
+	return nil
+}
+
+func lineConfig(row StationConfig) line.Config {
+	updated := row.UpdatedAt.UTC()
+	return line.Config{
+		Guidelines: row.Guidelines,
+		Builder:    line.Builder{Instructions: row.BuilderInstructions},
+		Inspector: line.Inspector{
+			Enabled:        row.InspectorEnabled,
+			Instructions:   row.InspectorInstructions,
+			BlocksApproval: row.InspectorBlocksApproval,
+		},
+		SendBack:  row.SendBack,
+		Revision:  int(row.Revision),
+		UpdatedAt: &updated,
+	}
+}
+
+func revision32(n int) (int32, error) {
+	if n < 0 || n > math.MaxInt32 {
+		return 0, fmt.Errorf("revision %d out of range", n)
+	}
+	return int32(n), nil
 }
 
 var _ line.Store = (*MySQL)(nil)

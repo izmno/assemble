@@ -29,6 +29,8 @@ type Server struct {
 type lineAPI interface {
 	List(ctx context.Context) ([]line.Station, error)
 	Add(ctx context.Context, in line.Create) (line.Station, error)
+	Config(ctx context.Context, id string) (line.Config, error)
+	SaveConfig(ctx context.Context, id string, in line.ConfigUpdate) (line.Config, error)
 }
 
 // New builds the handler. ready reports whether the process should take
@@ -109,6 +111,36 @@ func (h *Server) CreateStation(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, toStation(created))
 }
 
+// GetStationConfig implements ServerInterface.
+func (h *Server) GetStationConfig(w http.ResponseWriter, r *http.Request, stationID string) {
+	cfg, err := h.line.Config(r.Context(), stationID)
+	if err != nil {
+		h.writeLineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toConfig(cfg))
+}
+
+// UpdateStationConfig implements ServerInterface.
+func (h *Server) UpdateStationConfig(w http.ResponseWriter, r *http.Request, stationID string) {
+	body, err := readBody(w, r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	in, err := decodeConfigUpdate(body)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	saved, err := h.line.SaveConfig(r.Context(), stationID, in)
+	if err != nil {
+		h.writeLineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toConfig(saved))
+}
+
 func (h *Server) writeLineError(w http.ResponseWriter, err error) {
 	var invalid *line.Invalid
 	switch {
@@ -116,10 +148,33 @@ func (h *Server) writeLineError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "invalid_request", invalid.Error())
 	case errors.Is(err, line.ErrNameTaken):
 		writeError(w, http.StatusConflict, "name_taken", "a station with this name already exists")
+	case errors.Is(err, line.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "station not found")
+	case errors.Is(err, line.ErrRevisionConflict):
+		writeError(w, http.StatusConflict, "revision_conflict", "the configuration was changed")
 	default:
 		h.log.Error("request failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 	}
+}
+
+func toConfig(cfg line.Config) StationConfig {
+	return StationConfig{
+		Guidelines: cfg.Guidelines,
+		Builder:    BuilderConfig{Instructions: cfg.Builder.Instructions},
+		Inspector: InspectorConfig{
+			Enabled:        cfg.Inspector.Enabled,
+			Instructions:   cfg.Inspector.Instructions,
+			BlocksApproval: cfg.Inspector.BlocksApproval,
+		},
+		SendBack:  SendBack(cfg.SendBack),
+		Revision:  cfg.Revision,
+		UpdatedAt: cfg.UpdatedAt,
+	}
+}
+
+func readBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	return io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 }
 
 func toStation(s line.Station) Station {

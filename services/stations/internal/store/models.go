@@ -20,3 +20,15 @@ type Station struct {
 	Position  int32
 	CreatedAt time.Time
 }
+
+type StationConfig struct {
+	StationID               string
+	Guidelines              string
+	BuilderInstructions     string
+	InspectorEnabled        bool
+	InspectorInstructions   string
+	InspectorBlocksApproval bool
+	SendBack                string
+	Revision                int32
+	UpdatedAt               time.Time
+}

@@ -62,7 +62,53 @@ paths:
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
+  /v1/stations/{stationId}/config:
+    get:
+      operationId: getStationConfig
+      summary: Read one station's configuration.
+      parameters:
+        - $ref: "#/components/parameters/StationId"
+      responses:
+        "200":
+          description: The saved configuration, or the default when none has been saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StationConfig"
+        "404":
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: updateStationConfig
+      summary: Replace one station's configuration.
+      parameters:
+        - $ref: "#/components/parameters/StationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StationConfigUpdate"
+      responses:
+        "200":
+          description: The saved configuration.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StationConfig"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
 components:
+  parameters:
+    StationId:
+      name: stationId
+      in: path
+      required: true
+      schema:
+        type: string
   responses:
     Error:
       description: Request failed.
@@ -117,6 +163,92 @@ components:
         position:
           type: integer
           description: 1-based. Omitted means the end of the line.
+    StationConfig:
+      type: object
+      additionalProperties: false
+      required:
+        - guidelines
+        - builder
+        - inspector
+        - sendBack
+        - revision
+        - updatedAt
+      properties:
+        guidelines:
+          type: string
+          maxLength: 20000
+        builder:
+          $ref: "#/components/schemas/BuilderConfig"
+        inspector:
+          $ref: "#/components/schemas/InspectorConfig"
+        sendBack:
+          $ref: "#/components/schemas/SendBack"
+        revision:
+          type: integer
+          minimum: 0
+        updatedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+    StationConfigUpdate:
+      type: object
+      additionalProperties: false
+      required:
+        - guidelines
+        - builder
+        - inspector
+        - sendBack
+        - revision
+      properties:
+        guidelines:
+          type: string
+          maxLength: 20000
+        builder:
+          $ref: "#/components/schemas/BuilderConfig"
+        inspector:
+          $ref: "#/components/schemas/InspectorConfig"
+        sendBack:
+          $ref: "#/components/schemas/SendBack"
+        revision:
+          type: integer
+          minimum: 0
+        updatedAt:
+          description: Ignored when sent.
+          type:
+            - string
+            - "null"
+          format: date-time
+    BuilderConfig:
+      type: object
+      additionalProperties: false
+      required:
+        - instructions
+      properties:
+        instructions:
+          type: string
+          maxLength: 10000
+    InspectorConfig:
+      type: object
+      additionalProperties: false
+      required:
+        - enabled
+        - instructions
+        - blocksApproval
+      properties:
+        enabled:
+          type: boolean
+        instructions:
+          type: string
+          maxLength: 10000
+        blocksApproval:
+          type: boolean
+    SendBack:
+      type: string
+      enum:
+        - any_earlier
+        - previous_only
+        - none
     ErrorResponse:
       type: object
       additionalProperties: false

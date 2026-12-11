@@ -63,6 +63,8 @@ type Tx interface {
 type Store interface {
 	List(ctx context.Context) ([]Station, error)
 	Update(ctx context.Context, fn func(Tx) error) error
+	ReadConfig(ctx context.Context, id string) (Config, bool, error)
+	SaveConfig(ctx context.Context, id string, expectedRevision int, next Config) error
 }
 
 // Service lists and adds stations.

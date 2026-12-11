@@ -24,6 +24,62 @@ test("adds a station from the empty line", async ({ page }) => {
   await expect(card).toContainText("Input entry");
 });
 
+test("configures a station from its card", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Line" }).click();
+  await page.getByRole("button", { name: "Add your first station" }).click();
+  const add = page.getByRole("dialog", { name: "Add station" });
+  await add.getByLabel("Name").fill("Proposal");
+  await add.getByLabel("Artifact").fill("proposal");
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(add).toBeHidden();
+
+  await page.getByRole("button", { name: "Configure" }).click();
+  const panel = page.getByRole("dialog", { name: "Configure: Proposal" });
+  await expect(panel).toBeVisible();
+  await expect(page.getByRole("article", { name: "Proposal" })).toBeVisible();
+  const guidelines = panel.getByLabel("Guidelines");
+  await expect(guidelines).toHaveAttribute(
+    "placeholder",
+    "Describe how this artifact must be written",
+  );
+  await guidelines.fill("A proposal has a goal");
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Configuration saved")).toBeVisible();
+  await expect(panel.getByText(/Last saved/)).toBeVisible();
+  await expect(
+    page.getByRole("article", { name: "Proposal" }),
+  ).not.toContainText("A proposal has a goal");
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toBeHidden();
+});
+
+test("configure panel covers a narrow screen", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Line" }).click();
+  await page.getByRole("button", { name: "Add your first station" }).click();
+  const add = page.getByRole("dialog", { name: "Add station" });
+  await add.getByLabel("Name").fill("Proposal");
+  await add.getByLabel("Artifact").fill("proposal");
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Configure" }).click();
+
+  const panel = page.getByRole("dialog", { name: "Configure: Proposal" });
+  await expect(panel).toBeVisible();
+  const box = await panel.boundingBox();
+  expect(box?.x).toBe(0);
+  expect(box?.width).toBe(375);
+  expect(box?.height).toBe(800);
+  await panel.getByRole("button", { name: "Close" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(panel.getByLabel("Guidelines")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(panel.getByRole("button", { name: "Close" })).toBeFocused();
+});
+
 test("scrolls twenty stations sideways in a narrow window", async ({
   page,
 }) => {

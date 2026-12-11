@@ -51,6 +51,15 @@ func TestMigrationUpDownAndIdempotent(t *testing.T) {
 	if lockRows != 1 {
 		t.Fatalf("lock rows %d", lockRows)
 	}
+	var configs int
+	if err := db.QueryRow(`
+		SELECT COUNT(*) FROM information_schema.tables
+		WHERE table_schema = DATABASE() AND table_name = 'station_configs'`).Scan(&configs); err != nil {
+		t.Fatal(err)
+	}
+	if configs != 1 {
+		t.Fatalf("station_configs %d", configs)
+	}
 	if err := Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +69,7 @@ func TestMigrationUpDownAndIdempotent(t *testing.T) {
 	var tables int
 	if err := db.QueryRow(`
 		SELECT COUNT(*) FROM information_schema.tables
-		WHERE table_schema = DATABASE() AND table_name IN ('stations', 'line_lock')`).Scan(&tables); err != nil {
+		WHERE table_schema = DATABASE() AND table_name IN ('stations', 'line_lock', 'station_configs')`).Scan(&tables); err != nil {
 		t.Fatal(err)
 	}
 	if tables != 0 {
@@ -236,6 +245,65 @@ func TestMySQLConcurrentFrontInsertsStayContiguous(t *testing.T) {
 	}
 }
 
+func TestMySQLConfigPersistsAndConflicts(t *testing.T) {
+	db := reset(t)
+	svc := line.New(NewMySQL(db))
+	ctx := context.Background()
+	created, err := svc.Add(ctx, line.Create{Name: "Proposal", Artifact: "proposal"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.Config(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Revision != 0 || got.UpdatedAt != nil || got.SendBack != "any_earlier" || got.Guidelines != "" {
+		t.Fatalf("default %+v", got)
+	}
+	guidelines := strings.Repeat("ü", 20000)
+	saved, err := svc.SaveConfig(ctx, created.ID, line.ConfigUpdate{
+		Guidelines: guidelines,
+		Builder:    line.Builder{Instructions: "Draft"},
+		Inspector: line.Inspector{
+			Enabled:        true,
+			Instructions:   "Check",
+			BlocksApproval: true,
+		},
+		SendBack: "previous_only",
+		Revision: 0,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Revision != 1 || saved.UpdatedAt == nil || saved.Guidelines != guidelines {
+		t.Fatalf("saved %+v", saved.Revision)
+	}
+	if _, err := svc.SaveConfig(ctx, created.ID, line.ConfigUpdate{SendBack: "none", Revision: 0}); !errors.Is(err, line.ErrRevisionConflict) {
+		t.Fatalf("conflict %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(testDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	again, err := line.New(NewMySQL(reopened)).Config(context.Background(), created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Guidelines != guidelines || again.Revision != 1 || again.SendBack != "previous_only" || !again.Inspector.BlocksApproval {
+		t.Fatalf("reopened %+v", again)
+	}
+	if again.UpdatedAt == nil || !again.UpdatedAt.Equal(saved.UpdatedAt.UTC()) {
+		t.Fatalf("updated %v want %v", again.UpdatedAt, saved.UpdatedAt)
+	}
+	if _, err := line.New(NewMySQL(reopened)).Config(context.Background(), "00000000-0000-4000-8000-000000000000"); !errors.Is(err, line.ErrNotFound) {
+		t.Fatalf("missing %v", err)
+	}
+}
+
 func newService(t *testing.T) *line.Service {
 	t.Helper()
 	db := reset(t)
@@ -249,6 +317,7 @@ func reset(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 	for _, stmt := range []string{
+		`DROP TABLE IF EXISTS station_configs`,
 		`DROP TABLE IF EXISTS stations`,
 		`DROP TABLE IF EXISTS line_lock`,
 		`DROP TABLE IF EXISTS stations_schema_migrations`,
