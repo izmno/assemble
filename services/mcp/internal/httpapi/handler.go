@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,38 +11,74 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/Izmno/assemble/services/mcp/internal/accounts" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/mcp/internal/auth"     // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/mcp/internal/config"   // pragma: allowlist secret
 )
 
 const (
 	protocolVersion = "2026-07-28"
 	maxBody         = 1 << 20 // 1 MiB
+	metadataRoot    = "/.well-known/oauth-protected-resource"
 )
 
 // New builds the MCP HTTP handler.
-// allowed lists origins that may send an Origin header. Comparison uses
-// the lowercased scheme://host[:port], so a public URL with a path still
-// matches its origin. A nil ready func is treated as ready. A nil log
-// uses slog.Default.
-func New(allowed []string, ready func() bool, log *slog.Logger) http.Handler {
+// cfg supplies origins, the OAuth resource, and the issuer. An empty issuer
+// leaves /mcp unconfigured (503) while /readyz stays up. users may be nil
+// in that case. allowed origins are cfg.PublicURL plus cfg.AllowedOrigins.
+// Comparison uses the lowercased scheme://host[:port], so a public URL with
+// a path still matches its origin. A nil ready func is treated as ready.
+// A nil log uses slog.Default.
+func New(cfg config.Config, users *accounts.Client, ready func() bool, log *slog.Logger) http.Handler {
 	if log == nil {
 		log = slog.Default()
 	}
-	norm := make([]string, 0, len(allowed))
-	for _, raw := range allowed {
-		if origin, ok := normalizeOrigin(raw); ok {
-			norm = append(norm, origin)
-		}
+	var verifier *auth.Verifier
+	if cfg.OIDC.Issuer != "" {
+		verifier = auth.NewVerifier(cfg.OIDC.Issuer, cfg.AcceptedAudiences())
 	}
-	h := &handler{allowed: norm, ready: ready, log: log}
+	h := &handler{
+		allowed:  origins(cfg),
+		ready:    ready,
+		log:      log,
+		issuer:   cfg.OIDC.Issuer,
+		resource: cfg.ResourceURL(),
+		metaPath: cfg.MetadataPath(),
+		metaURL:  cfg.MetadataURL(),
+		verifier: verifier,
+		users:    users,
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", h.serve)
 	return h.wrap(mux)
 }
 
 type handler struct {
-	allowed []string
-	ready   func() bool
-	log     *slog.Logger
+	allowed  []string
+	ready    func() bool
+	log      *slog.Logger
+	issuer   string
+	resource string
+	metaPath string
+	metaURL  string
+	verifier *auth.Verifier
+	users    *accounts.Client
+}
+
+func origins(cfg config.Config) []string {
+	raw := make([]string, 0, 1+len(cfg.AllowedOrigins))
+	if cfg.PublicURL != "" {
+		raw = append(raw, cfg.PublicURL)
+	}
+	raw = append(raw, cfg.AllowedOrigins...)
+	norm := make([]string, 0, len(raw))
+	for _, item := range raw {
+		if origin, ok := normalizeOrigin(item); ok {
+			norm = append(norm, origin)
+		}
+	}
+	return norm
 }
 
 func (h *handler) wrap(next http.Handler) http.Handler {
@@ -83,11 +120,38 @@ func (h *handler) serve(w http.ResponseWriter, r *http.Request) {
 	case "/mcp":
 		h.mcp(w, r)
 	default:
+		if h.isMetadata(r.URL.Path) {
+			h.metadata(w, r)
+			return
+		}
 		writeError(w, http.StatusNotFound, "not_found", "not found")
 	}
 }
 
-// mcp checks origin, method, protocol version, then one JSON-RPC object.
+func (h *handler) isMetadata(path string) bool {
+	return path == metadataRoot || path == h.metaPath
+}
+
+func (h *handler) metadata(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+		return
+	}
+	if h.issuer == "" {
+		writeError(w, http.StatusNotFound, "not_found", "not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Resource             string   `json:"resource"`
+		AuthorizationServers []string `json:"authorization_servers"`
+	}{
+		Resource:             h.resource,
+		AuthorizationServers: []string{h.issuer},
+	})
+}
+
+// mcp checks origin, method, sign-in, then one JSON-RPC object.
 func (h *handler) mcp(w http.ResponseWriter, r *http.Request) {
 	if !originAllowed(r.Header.Get("Origin"), h.allowed) {
 		writeError(w, http.StatusForbidden, "forbidden", "origin is not allowed")
@@ -98,6 +162,62 @@ func (h *handler) mcp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
+	user, ok := h.authenticate(w, r)
+	if !ok {
+		return
+	}
+	h.rpc(w, r, user)
+}
+
+func (h *handler) authenticate(w http.ResponseWriter, r *http.Request) (accounts.User, bool) {
+	if h.verifier == nil {
+		writeError(w, http.StatusServiceUnavailable, "auth_not_configured", "MCP sign-in is not configured")
+		return accounts.User{}, false
+	}
+	token, _, ok := auth.BearerToken(r)
+	if !ok {
+		h.unauthorized(w, false)
+		return accounts.User{}, false
+	}
+	issuer, subject, err := h.verifier.Verify(r.Context(), token)
+	if err != nil {
+		if errors.Is(err, auth.ErrUnavailable) {
+			writeError(w, http.StatusServiceUnavailable, "unavailable", "temporarily unavailable")
+			return accounts.User{}, false
+		}
+		h.unauthorized(w, true)
+		return accounts.User{}, false
+	}
+	user, err := h.lookup(r.Context(), issuer, subject)
+	if errors.Is(err, accounts.ErrNoAccount) {
+		writeError(w, http.StatusForbidden, "account_required", "no Assemble account for this sign-in; sign in to the dashboard first")
+		return accounts.User{}, false
+	}
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "temporarily unavailable")
+		return accounts.User{}, false
+	}
+	return user, true
+}
+
+func (h *handler) lookup(ctx context.Context, issuer, subject string) (accounts.User, error) {
+	if h.users == nil {
+		return accounts.User{}, errors.New("accounts client is not configured")
+	}
+	return h.users.Lookup(ctx, issuer, subject)
+}
+
+func (h *handler) unauthorized(w http.ResponseWriter, invalid bool) {
+	meta := `resource_metadata="` + h.metaURL + `"`
+	if invalid {
+		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token", `+meta)
+	} else {
+		w.Header().Set("WWW-Authenticate", "Bearer "+meta)
+	}
+	writeError(w, http.StatusUnauthorized, "unauthorized", "unauthorized")
+}
+
+func (h *handler) rpc(w http.ResponseWriter, r *http.Request, user accounts.User) {
 	if r.Header.Get("MCP-Protocol-Version") != protocolVersion {
 		writeError(w, http.StatusBadRequest, "unsupported_protocol_version", "supported protocol version: "+protocolVersion)
 		return
@@ -110,10 +230,72 @@ func (h *handler) mcp(w http.ResponseWriter, r *http.Request) {
 	case "server/discover":
 		writeResult(w, req.ID, map[string]any{"name": "assemble", "version": "0.2.0", "protocolVersion": protocolVersion, "capabilities": map[string]any{"tools": map[string]any{}}})
 	case "tools/list":
-		writeResult(w, req.ID, map[string]any{"tools": []any{}})
+		writeResult(w, req.ID, map[string]any{"tools": []any{whoamiTool}})
+	case "tools/call":
+		h.callTool(w, req.ID, req.Params, user)
 	default:
 		writeRPCError(w, req.ID, -32601, "method not found")
 	}
+}
+
+var whoamiTool = map[string]any{
+	"name":        "whoami",
+	"description": "Show the signed-in Assemble user.",
+	"inputSchema": map[string]any{
+		"type":                 "object",
+		"properties":           map[string]any{},
+		"additionalProperties": false,
+	},
+	"outputSchema": map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"id":          map[string]any{"type": "string"},
+			"email":       map[string]any{"type": "string"},
+			"displayName": map[string]any{"type": "string"},
+		},
+		"required":             []string{"id", "email", "displayName"},
+		"additionalProperties": false,
+	},
+}
+
+func (h *handler) callTool(w http.ResponseWriter, id, params json.RawMessage, user accounts.User) {
+	params = bytes.TrimSpace(params)
+	var p struct {
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
+	}
+	if len(params) == 0 || params[0] != '{' || json.Unmarshal(params, &p) != nil || p.Name != "whoami" || !emptyArguments(p.Arguments) {
+		writeRPCError(w, id, -32602, "invalid params")
+		return
+	}
+	body := whoamiBody{ID: user.ID, Email: user.Email, DisplayName: user.DisplayName}
+	text, err := json.Marshal(body)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	writeResult(w, id, map[string]any{
+		"content":           []any{map[string]any{"type": "text", "text": string(text)}},
+		"structuredContent": body,
+	})
+}
+
+type whoamiBody struct {
+	ID          string `json:"id"`
+	Email       string `json:"email"`
+	DisplayName string `json:"displayName"`
+}
+
+func emptyArguments(raw json.RawMessage) bool {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return true
+	}
+	if raw[0] != '{' {
+		return false
+	}
+	var m map[string]json.RawMessage
+	return json.Unmarshal(raw, &m) == nil && len(m) == 0
 }
 
 func originAllowed(raw string, allowed []string) bool {
@@ -148,6 +330,7 @@ type rpcRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
 	Method  string          `json:"method"`
 	ID      json.RawMessage `json:"id"`
+	Params  json.RawMessage `json:"params"`
 }
 
 func readRPC(w http.ResponseWriter, r *http.Request) (rpcRequest, bool) {
