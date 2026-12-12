@@ -435,8 +435,16 @@ func (unopenedStore) ReadConfig(context.Context, string) (Config, bool, error) {
 	return Config{}, false, errors.New("config")
 }
 
-func (unopenedStore) SaveConfig(context.Context, string, int, Config) error {
+func (unopenedStore) SaveConfig(context.Context, string, int, Config, *string) error {
 	return errors.New("config")
+}
+
+func (unopenedStore) ListRevisions(context.Context, string) ([]Revision, bool, error) {
+	return nil, false, errors.New("revisions")
+}
+
+func (unopenedStore) ReadRevision(context.Context, string, int) (Config, bool, bool, error) {
+	return Config{}, false, false, errors.New("revision")
 }
 
 func mustAdd(t *testing.T, svc *Service, name, artifact string) Station {

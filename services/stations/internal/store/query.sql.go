@@ -11,6 +11,47 @@ import (
 	"time"
 )
 
+const getConfigRevision = `-- name: GetConfigRevision :one
+SELECT
+    station_id,
+    revision,
+    guidelines,
+    builder_instructions,
+    inspector_enabled,
+    inspector_instructions,
+    inspector_blocks_approval,
+    send_back,
+    saved_by,
+    saved_at,
+    changed
+FROM stations_config_revisions
+WHERE station_id = ? AND revision = ?
+`
+
+type GetConfigRevisionParams struct {
+	StationID string
+	Revision  int32
+}
+
+func (q *Queries) GetConfigRevision(ctx context.Context, arg GetConfigRevisionParams) (ConfigRevision, error) {
+	row := q.db.QueryRowContext(ctx, getConfigRevision, arg.StationID, arg.Revision)
+	var i ConfigRevision
+	err := row.Scan(
+		&i.StationID,
+		&i.Revision,
+		&i.Guidelines,
+		&i.BuilderInstructions,
+		&i.InspectorEnabled,
+		&i.InspectorInstructions,
+		&i.InspectorBlocksApproval,
+		&i.SendBack,
+		&i.SavedBy,
+		&i.SavedAt,
+		&i.Changed,
+	)
+	return i, err
+}
+
 const getStationConfig = `-- name: GetStationConfig :one
 SELECT
     station_id,
@@ -41,6 +82,55 @@ func (q *Queries) GetStationConfig(ctx context.Context, stationID string) (Stati
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const insertConfigRevision = `-- name: InsertConfigRevision :exec
+INSERT INTO stations_config_revisions (
+    station_id,
+    revision,
+    guidelines,
+    builder_instructions,
+    inspector_enabled,
+    inspector_instructions,
+    inspector_blocks_approval,
+    send_back,
+    saved_by,
+    saved_at,
+    changed
+) VALUES (
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+)
+`
+
+type InsertConfigRevisionParams struct {
+	StationID               string
+	Revision                int32
+	Guidelines              string
+	BuilderInstructions     string
+	InspectorEnabled        bool
+	InspectorInstructions   string
+	InspectorBlocksApproval bool
+	SendBack                string
+	SavedBy                 sql.NullString
+	SavedAt                 time.Time
+	Changed                 string
+}
+
+func (q *Queries) InsertConfigRevision(ctx context.Context, arg InsertConfigRevisionParams) error {
+	_, err := q.db.ExecContext(ctx, insertConfigRevision,
+		arg.StationID,
+		arg.Revision,
+		arg.Guidelines,
+		arg.BuilderInstructions,
+		arg.InspectorEnabled,
+		arg.InspectorInstructions,
+		arg.InspectorBlocksApproval,
+		arg.SendBack,
+		arg.SavedBy,
+		arg.SavedAt,
+		arg.Changed,
+	)
+	return err
 }
 
 const insertStation = `-- name: InsertStation :exec
@@ -121,6 +211,49 @@ func (q *Queries) InsertStationConfig(ctx context.Context, arg InsertStationConf
 		arg.UpdatedAt,
 	)
 	return err
+}
+
+const listConfigRevisions = `-- name: ListConfigRevisions :many
+SELECT revision, saved_by, saved_at, changed
+FROM stations_config_revisions
+WHERE station_id = ?
+ORDER BY revision DESC
+LIMIT 100
+`
+
+type ListConfigRevisionsRow struct {
+	Revision int32
+	SavedBy  sql.NullString
+	SavedAt  time.Time
+	Changed  string
+}
+
+func (q *Queries) ListConfigRevisions(ctx context.Context, stationID string) ([]ListConfigRevisionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listConfigRevisions, stationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListConfigRevisionsRow{}
+	for rows.Next() {
+		var i ListConfigRevisionsRow
+		if err := rows.Scan(
+			&i.Revision,
+			&i.SavedBy,
+			&i.SavedAt,
+			&i.Changed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listStations = `-- name: ListStations :many

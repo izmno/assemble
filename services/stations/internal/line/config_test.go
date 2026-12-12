@@ -173,6 +173,99 @@ func TestConcurrentSavesOneRevisionWins(t *testing.T) {
 	}
 }
 
+func TestChangedSections(t *testing.T) {
+	prev := DefaultConfig()
+	builder := prev
+	builder.Builder.Instructions = "draft"
+	if got := ChangedSections(prev, builder); len(got) != 1 || got[0] != "builder" {
+		t.Fatalf("one %#v", got)
+	}
+	all := builder
+	all.Guidelines = "g"
+	all.Inspector.Enabled = true
+	all.SendBack = sendBackNone
+	if strings.Join(ChangedSections(prev, all), ",") != "guidelines,builder,inspector,sendBack" {
+		t.Fatalf("all %#v", ChangedSections(prev, all))
+	}
+	if got := ChangedSections(all, all); len(got) != 0 || got == nil {
+		t.Fatalf("none %#v", got)
+	}
+}
+
+func TestConfigHistory(t *testing.T) {
+	svc := New(NewMemory())
+	created := addStation(t, svc, "Proposal", "proposal")
+	ctx := context.Background()
+	if rows, err := svc.History(ctx, created.ID); err != nil || len(rows) != 0 {
+		t.Fatalf("empty %#v %v", rows, err)
+	}
+	firstAt := time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC)
+	secondAt := firstAt.Add(time.Minute)
+	svc.now = func() time.Time { return firstAt }
+	user := "user-ada"
+	in := sampleUpdate(0)
+	in.SavedBy = &user
+	if _, err := svc.SaveConfig(ctx, created.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := svc.History(ctx, created.ID)
+	if err != nil || len(rows) != 1 || rows[0].Number != 1 || rows[0].SavedBy == nil || *rows[0].SavedBy != user {
+		t.Fatalf("first %#v %v", rows, err)
+	}
+	if !rows[0].SavedAt.Equal(firstAt) || strings.Join(rows[0].Changed, ",") != "guidelines,builder,inspector,sendBack" {
+		t.Fatalf("meta %#v", rows[0])
+	}
+	rows[0].Changed[0] = "mutated"
+	*rows[0].SavedBy = "mutated"
+	svc.now = func() time.Time { return secondAt }
+	next := sampleUpdate(1)
+	next.Guidelines = "B"
+	if _, err := svc.SaveConfig(ctx, created.ID, next); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SaveConfig(ctx, created.ID, sampleUpdate(0)); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatal(err)
+	}
+	rows, err = svc.History(ctx, created.ID)
+	if err != nil || len(rows) != 2 || rows[0].Number != 2 || rows[1].Number != 1 {
+		t.Fatalf("order %#v %v", rows, err)
+	}
+	if rows[0].SavedBy != nil || strings.Join(rows[0].Changed, ",") != "guidelines" || !rows[0].SavedAt.Equal(secondAt) {
+		t.Fatalf("second %#v", rows[0])
+	}
+	if rows[1].SavedBy == nil || *rows[1].SavedBy != user || rows[1].Changed[0] != "guidelines" {
+		t.Fatalf("copy %#v", rows[1])
+	}
+	got, err := svc.ConfigAt(ctx, created.ID, 1)
+	if err != nil || got.Revision != 1 || got.Guidelines != in.Guidelines || got.UpdatedAt == nil || !got.UpdatedAt.Equal(firstAt) {
+		t.Fatalf("at1 %+v %v", got, err)
+	}
+	got, err = svc.ConfigAt(ctx, created.ID, 2)
+	if err != nil || got.Guidelines != "B" || got.UpdatedAt == nil || !got.UpdatedAt.Equal(secondAt) {
+		t.Fatalf("at2 %+v %v", got, err)
+	}
+	for _, rev := range []int{0, -1, 3} {
+		if _, err := svc.ConfigAt(ctx, created.ID, rev); !errors.Is(err, ErrRevisionNotFound) {
+			t.Fatalf("rev %d %v", rev, err)
+		}
+	}
+	if _, err := svc.History(ctx, "missing"); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, err := svc.ConfigAt(ctx, "missing", 0); !errors.Is(err, ErrNotFound) || errors.Is(err, ErrRevisionNotFound) {
+		t.Fatal(err)
+	}
+	same := next
+	same.Revision = 2
+	if _, err := svc.SaveConfig(ctx, created.ID, same); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = svc.History(ctx, created.ID)
+	if err != nil || len(rows) != 3 || len(rows[0].Changed) != 0 {
+		t.Fatalf("unchanged %#v %v", rows, err)
+	}
+}
+
 func addStation(t *testing.T, svc *Service, name, artifact string) Station {
 	t.Helper()
 	created, err := svc.Add(context.Background(), Create{Name: name, Artifact: artifact})

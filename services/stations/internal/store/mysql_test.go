@@ -64,6 +64,22 @@ func TestMigrationUpDownAndIdempotent(t *testing.T) {
 	if configs != 1 {
 		t.Fatalf("stations_station_configs %d", configs)
 	}
+	var revisions int
+	if err := db.QueryRow(`
+		SELECT COUNT(*) FROM information_schema.tables
+		WHERE table_schema = DATABASE() AND table_name = 'stations_config_revisions'`).Scan(&revisions); err != nil {
+		t.Fatal(err)
+	}
+	if revisions != 1 {
+		t.Fatalf("stations_config_revisions %d", revisions)
+	}
+	var version int
+	if err := db.QueryRow(`SELECT version FROM stations_schema_migrations`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != 6 {
+		t.Fatalf("version %d", version)
+	}
 	if err := Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +91,8 @@ func TestMigrationUpDownAndIdempotent(t *testing.T) {
 		SELECT COUNT(*) FROM information_schema.tables
 		WHERE table_schema = DATABASE() AND table_name IN (
 			'stations', 'line_lock', 'station_configs',
-			'stations_stations', 'stations_line_lock', 'stations_station_configs')`).Scan(&tables); err != nil {
+			'stations_stations', 'stations_line_lock', 'stations_station_configs',
+			'stations_config_revisions')`).Scan(&tables); err != nil {
 		t.Fatal(err)
 	}
 	if tables != 0 {
@@ -662,6 +679,142 @@ func TestWipLimitMigrationLeavesExistingNull(t *testing.T) {
 	}
 }
 
+func TestMySQLConfigRevisions(t *testing.T) {
+	db := reset(t)
+	svc := line.New(NewMySQL(db))
+	ctx := context.Background()
+	created, err := svc.Add(ctx, line.Create{Name: "Proposal", Artifact: "proposal"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := "user-ada"
+	saved, err := svc.SaveConfig(ctx, created.ID, line.ConfigUpdate{Guidelines: "A", SendBack: "none", SavedBy: &user})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotUser sql.NullString
+	var changed string
+	var revision int
+	var savedAt, updatedAt time.Time
+	mustScan(t, db, `
+		SELECT r.saved_by, r.changed, r.revision, r.saved_at, c.updated_at
+		FROM stations_config_revisions r
+		JOIN stations_station_configs c ON c.station_id = r.station_id AND c.revision = r.revision
+		WHERE r.station_id = ?`, []any{&gotUser, &changed, &revision, &savedAt, &updatedAt}, created.ID)
+	if !gotUser.Valid || gotUser.String != user || changed != "guidelines,sendBack" || revision != 1 || !savedAt.Equal(updatedAt) || saved.UpdatedAt == nil || !savedAt.Equal(saved.UpdatedAt.UTC()) {
+		t.Fatalf("row %v %s %d %s %s", gotUser, changed, revision, savedAt, updatedAt)
+	}
+	if _, err := svc.SaveConfig(ctx, created.ID, line.ConfigUpdate{Guidelines: "B", SendBack: "none"}); !errors.Is(err, line.ErrRevisionConflict) {
+		t.Fatal(err)
+	}
+	var n int
+	mustScan(t, db, `SELECT COUNT(*) FROM stations_config_revisions WHERE station_id = ?`, []any{&n}, created.ID)
+	var guidelines string
+	mustScan(t, db, `SELECT guidelines FROM stations_station_configs WHERE station_id = ?`, []any{&guidelines}, created.ID)
+	if n != 1 || guidelines != "A" {
+		t.Fatalf("conflict rows %d guidelines %s", n, guidelines)
+	}
+
+	race, err := svc.Add(ctx, line.Create{Name: "Race", Artifact: "race"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, 8)
+	start := make(chan struct{})
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			_, errs[i] = svc.SaveConfig(ctx, race.ID, line.ConfigUpdate{Guidelines: fmt.Sprintf("g%d", i), SendBack: "any_earlier"})
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	var ok, conflict int
+	for _, err := range errs {
+		switch {
+		case err == nil:
+			ok++
+		case errors.Is(err, line.ErrRevisionConflict):
+			conflict++
+		default:
+			t.Fatal(err)
+		}
+	}
+	mustScan(t, db, `SELECT COUNT(*) FROM stations_config_revisions WHERE station_id = ?`, []any{&n}, race.ID)
+	if ok != 1 || conflict != 7 || n != 1 {
+		t.Fatalf("ok %d conflict %d rows %d %v", ok, conflict, n, errs)
+	}
+
+	bulk, err := svc.Add(ctx, line.Create{Name: "Bulk", Artifact: "bulk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 105; i++ {
+		if _, err := svc.SaveConfig(ctx, bulk.ID, line.ConfigUpdate{Guidelines: fmt.Sprintf("g%d", i), SendBack: "any_earlier", Revision: i}); err != nil {
+			t.Fatalf("save %d: %v", i, err)
+		}
+	}
+	hist, err := svc.History(ctx, bulk.ID)
+	if err != nil || len(hist) != 100 || hist[0].Number != 105 || hist[99].Number != 6 || hist[0].SavedBy != nil || len(hist[0].Changed) != 1 || hist[0].Changed[0] != "guidelines" {
+		t.Fatalf("hist %d %v", len(hist), err)
+	}
+	old, err := svc.ConfigAt(ctx, bulk.ID, 1)
+	if err != nil || old.Guidelines != "g0" || old.Revision != 1 || old.UpdatedAt == nil {
+		t.Fatalf("old %+v %v", old, err)
+	}
+	if err := svc.Remove(ctx, bulk.ID); err != nil {
+		t.Fatal(err)
+	}
+	mustScan(t, db, `SELECT COUNT(*) FROM stations_config_revisions WHERE station_id = ?`, []any{&n}, bulk.ID)
+	if n != 105 {
+		t.Fatalf("kept %d", n)
+	}
+	if _, err := svc.History(ctx, bulk.ID); !errors.Is(err, line.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, err := svc.ConfigAt(ctx, bulk.ID, 1); !errors.Is(err, line.ErrNotFound) || errors.Is(err, line.ErrRevisionNotFound) {
+		t.Fatal(err)
+	}
+}
+
+func TestConfigRevisionMigrationBackfill(t *testing.T) {
+	wipe(t)
+	steps(t, 5)
+	db := mustOpen(t)
+	const id = "11111111-1111-4111-8111-111111111111"
+	when := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	mustExec(t, db, `INSERT INTO stations_stations (id, name, name_key, artifact, position, created_at) VALUES (?, 'Spec', 'spec', 'page', 1, ?)`, id, when)
+	mustExec(t, db, `INSERT INTO stations_station_configs (station_id, guidelines, builder_instructions, inspector_enabled, inspector_instructions, inspector_blocks_approval, send_back, revision, updated_at) VALUES (?, 'keep', 'draft', 1, 'check', 0, 'previous_only', 4, ?)`, id, when)
+	db.Close()
+
+	steps(t, 1)
+	db = mustOpen(t)
+	var version, revision, enabled int
+	mustScan(t, db, `SELECT version FROM stations_schema_migrations`, []any{&version})
+	var guidelines, builder, sendBack, changed string
+	var savedBy sql.NullString
+	var savedAt time.Time
+	mustScan(t, db, `SELECT guidelines, builder_instructions, inspector_enabled, send_back, revision, saved_by, saved_at, changed FROM stations_config_revisions WHERE station_id = ?`, []any{&guidelines, &builder, &enabled, &sendBack, &revision, &savedBy, &savedAt, &changed}, id)
+	if version != 6 || guidelines != "keep" || builder != "draft" || enabled != 1 || sendBack != "previous_only" || revision != 4 || savedBy.Valid || changed != "" || !savedAt.Equal(when) {
+		t.Fatalf("backfill version %d %s %s enabled %d %s rev %d by %v at %s changed %q", version, guidelines, builder, enabled, sendBack, revision, savedBy, savedAt, changed)
+	}
+	db.Close()
+
+	steps(t, -1)
+	db = mustOpen(t)
+	t.Cleanup(func() { _ = db.Close() })
+	var tables int
+	mustScan(t, db, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'stations_config_revisions'`, []any{&tables})
+	mustScan(t, db, `SELECT version FROM stations_schema_migrations`, []any{&version})
+	mustScan(t, db, `SELECT guidelines, revision FROM stations_station_configs WHERE station_id = ?`, []any{&guidelines, &revision}, id)
+	if tables != 0 || version != 5 || guidelines != "keep" || revision != 4 {
+		t.Fatalf("down tables %d version %d %s rev %d", tables, version, guidelines, revision)
+	}
+}
+
 func wipColumn(t *testing.T, db *sql.DB, id string) sql.NullInt16 {
 	t.Helper()
 	var v sql.NullInt16
@@ -761,6 +914,7 @@ func wipe(t *testing.T) {
 	}
 	defer db.Close()
 	for _, stmt := range []string{
+		`DROP TABLE IF EXISTS stations_config_revisions`,
 		`DROP TABLE IF EXISTS stations_station_configs`,
 		`DROP TABLE IF EXISTS stations_stations`,
 		`DROP TABLE IF EXISTS stations_line_lock`,

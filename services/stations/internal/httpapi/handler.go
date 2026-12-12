@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 
@@ -33,6 +35,8 @@ type lineAPI interface {
 	Remove(ctx context.Context, id string) error
 	Config(ctx context.Context, id string) (line.Config, error)
 	SaveConfig(ctx context.Context, id string, in line.ConfigUpdate) (line.Config, error)
+	History(ctx context.Context, id string) ([]line.Revision, error)
+	ConfigAt(ctx context.Context, id string, revision int) (line.Config, error)
 }
 
 // New builds the handler. ready reports whether the process should take
@@ -153,7 +157,7 @@ func (h *Server) GetStationConfig(w http.ResponseWriter, r *http.Request, statio
 }
 
 // UpdateStationConfig implements ServerInterface.
-func (h *Server) UpdateStationConfig(w http.ResponseWriter, r *http.Request, stationID string) {
+func (h *Server) UpdateStationConfig(w http.ResponseWriter, r *http.Request, stationID string, params UpdateStationConfigParams) {
 	body, err := readBody(w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
@@ -164,12 +168,67 @@ func (h *Server) UpdateStationConfig(w http.ResponseWriter, r *http.Request, sta
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
+	savedBy, ok := callerID(params.XUserId)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	in.SavedBy = savedBy
 	saved, err := h.line.SaveConfig(r.Context(), stationID, in)
 	if err != nil {
 		h.writeLineError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toConfig(saved))
+}
+
+// ListStationConfigRevisions implements ServerInterface.
+func (h *Server) ListStationConfigRevisions(w http.ResponseWriter, r *http.Request, stationID string) {
+	rows, err := h.line.History(r.Context(), stationID)
+	if err != nil {
+		h.writeLineError(w, err)
+		return
+	}
+	out := make([]ConfigRevision, 0, len(rows))
+	for _, row := range rows {
+		changed := row.Changed
+		if changed == nil {
+			changed = []string{}
+		}
+		out = append(out, ConfigRevision{
+			Revision: row.Number,
+			SavedBy:  row.SavedBy,
+			SavedAt:  row.SavedAt.UTC(),
+			Changed:  changed,
+		})
+	}
+	writeJSON(w, http.StatusOK, ConfigRevisionList{Revisions: out})
+}
+
+// GetStationConfigRevision implements ServerInterface.
+func (h *Server) GetStationConfigRevision(w http.ResponseWriter, r *http.Request, stationID string, revision Revision) {
+	cfg, err := h.line.ConfigAt(r.Context(), stationID, revision)
+	if err != nil {
+		h.writeLineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toConfig(cfg))
+}
+
+// callerID trims X-User-Id. A missing or blank header is unknown.
+// The bool is false when the trimmed value is longer than line.MaxSavedBy.
+func callerID(raw *string) (*string, bool) {
+	if raw == nil {
+		return nil, true
+	}
+	v := strings.TrimSpace(*raw)
+	if v == "" {
+		return nil, true
+	}
+	if utf8.RuneCountInString(v) > line.MaxSavedBy {
+		return nil, false
+	}
+	return &v, true
 }
 
 func (h *Server) writeLineError(w http.ResponseWriter, err error) {
@@ -181,6 +240,8 @@ func (h *Server) writeLineError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "name_taken", "a station with this name already exists")
 	case errors.Is(err, line.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "station not found")
+	case errors.Is(err, line.ErrRevisionNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "revision not found")
 	case errors.Is(err, line.ErrRevisionConflict):
 		writeError(w, http.StatusConflict, "revision_conflict", "the configuration was changed")
 	default:

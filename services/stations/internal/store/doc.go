@@ -5,4 +5,8 @@
 // and constraint the migrations name, starts with it, and migrations record
 // their state in stations_schema_migrations. The schema can share a database
 // with other services or have one of its own.
+//
+// Each successful configuration save inserts one stations_config_revisions
+// row in that same transaction. A removed station keeps those rows; history
+// reads still report that the station is gone.
 package store

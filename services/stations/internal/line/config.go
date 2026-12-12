@@ -23,6 +23,12 @@ var ErrNotFound = errors.New("not found")
 // ErrRevisionConflict means a save did not match the stored revision.
 var ErrRevisionConflict = errors.New("revision conflict")
 
+// ErrRevisionNotFound means that revision was never saved.
+var ErrRevisionNotFound = errors.New("revision not found")
+
+// MaxSavedBy is the longest user id stored with a configuration revision.
+const MaxSavedBy = 64
+
 // Builder holds the builder agent instruction text.
 type Builder struct {
 	Instructions string
@@ -53,12 +59,42 @@ type ConfigUpdate struct {
 	Inspector  Inspector
 	SendBack   string
 	Revision   int
+	// SavedBy is the caller user id. Nil when the caller is unknown.
+	SavedBy *string
+}
+
+// Revision is one saved configuration. Changed lists the sections that
+// differed from the previous configuration, and is empty when nothing did.
+type Revision struct {
+	Number  int
+	SavedBy *string
+	SavedAt time.Time
+	Changed []string
 }
 
 // DefaultConfig is the configuration returned for a station that has never
 // been saved.
 func DefaultConfig() Config {
 	return Config{SendBack: sendBackAnyEarlier}
+}
+
+// ChangedSections reports which sections differ, in the order guidelines,
+// builder, inspector, sendBack. The result is empty when nothing changed.
+func ChangedSections(prev, next Config) []string {
+	changed := []string{}
+	if prev.Guidelines != next.Guidelines {
+		changed = append(changed, "guidelines")
+	}
+	if prev.Builder != next.Builder {
+		changed = append(changed, "builder")
+	}
+	if prev.Inspector != next.Inspector {
+		changed = append(changed, "inspector")
+	}
+	if prev.SendBack != next.SendBack {
+		changed = append(changed, "sendBack")
+	}
+	return changed
 }
 
 // Config returns the station's configuration, or DefaultConfig when it has
@@ -89,10 +125,47 @@ func (s *Service) SaveConfig(ctx context.Context, id string, in ConfigUpdate) (C
 		Revision:   in.Revision + 1,
 		UpdatedAt:  &updated,
 	}
-	if err := s.store.SaveConfig(ctx, id, in.Revision, next); err != nil {
+	if err := s.store.SaveConfig(ctx, id, in.Revision, next, in.SavedBy); err != nil {
 		return Config{}, err
 	}
 	return cloneConfig(next), nil
+}
+
+// History returns saved revisions, newest first, at most 100.
+// A station that has never been saved returns an empty slice.
+func (s *Service) History(ctx context.Context, id string) ([]Revision, error) {
+	rows, found, err := s.store.ListRevisions(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, ErrNotFound
+	}
+	if rows == nil {
+		return []Revision{}, nil
+	}
+	for i := range rows {
+		if rows[i].Changed == nil {
+			rows[i].Changed = []string{}
+		}
+	}
+	return rows, nil
+}
+
+// ConfigAt returns the configuration stored at revision.
+// UpdatedAt is the time that revision was saved.
+func (s *Service) ConfigAt(ctx context.Context, id string, revision int) (Config, error) {
+	cfg, station, found, err := s.store.ReadRevision(ctx, id, revision)
+	if err != nil {
+		return Config{}, err
+	}
+	if !station {
+		return Config{}, ErrNotFound
+	}
+	if revision < 1 || !found {
+		return Config{}, ErrRevisionNotFound
+	}
+	return cloneConfig(cfg), nil
 }
 
 func validateConfig(in ConfigUpdate) error {

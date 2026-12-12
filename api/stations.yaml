@@ -18,8 +18,12 @@ info:
     removes a station from the line. The station row and its configuration
     stay stored, later positions close up, and the name and position can be
     reused. A new station with a reused name starts with wipLimit null.
-    A removed station is left out of the list. PATCH, DELETE, and
-    /config return 404 for an unknown or removed station.
+    A removed station is left out of the list. PATCH, DELETE, /config,
+    and config history return 404 for an unknown or removed station.
+
+    Each successful configuration save stores one revision. History is
+    newest first and contains at most 100 revisions. A station that has
+    never been saved has an empty history.
 
     Errors use `{ "error": { "code": string, "message": string } }`.
 servers:
@@ -127,6 +131,13 @@ paths:
       description: Returns 404 when the station is unknown or has been removed.
       parameters:
         - $ref: "#/components/parameters/StationId"
+        - name: X-User-Id
+          in: header
+          required: false
+          description: User id of the caller. Omitted or blank when unknown.
+          schema:
+            type: string
+            maxLength: 64
       requestBody:
         required: true
         content:
@@ -146,6 +157,41 @@ paths:
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
+  /v1/stations/{stationId}/config/history:
+    get:
+      operationId: listStationConfigRevisions
+      summary: List saved configuration revisions, newest first.
+      description: At most 100 revisions. An empty list means the station has never been saved. Returns 404 when the station is unknown or has been removed.
+      parameters:
+        - $ref: "#/components/parameters/StationId"
+      responses:
+        "200":
+          description: The revisions, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfigRevisionList"
+        "404":
+          $ref: "#/components/responses/Error"
+  /v1/stations/{stationId}/config/history/{revision}:
+    get:
+      operationId: getStationConfigRevision
+      summary: Read one saved configuration revision.
+      description: Returns 404 when the station is unknown or has been removed, then 404 when that revision was never saved. A non-integer revision is 400.
+      parameters:
+        - $ref: "#/components/parameters/StationId"
+        - $ref: "#/components/parameters/Revision"
+      responses:
+        "200":
+          description: The configuration as saved at that revision.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StationConfig"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
 components:
   parameters:
     StationId:
@@ -154,6 +200,13 @@ components:
       required: true
       schema:
         type: string
+    Revision:
+      name: revision
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
   responses:
     Error:
       description: Request failed.
@@ -299,6 +352,39 @@ components:
             - string
             - "null"
           format: date-time
+    ConfigRevision:
+      type: object
+      additionalProperties: false
+      required:
+        - revision
+        - savedBy
+        - savedAt
+        - changed
+      properties:
+        revision:
+          type: integer
+          minimum: 1
+        savedBy:
+          type:
+            - string
+            - "null"
+        savedAt:
+          type: string
+          format: date-time
+        changed:
+          type: array
+          items:
+            type: string
+    ConfigRevisionList:
+      type: object
+      additionalProperties: false
+      required:
+        - revisions
+      properties:
+        revisions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConfigRevision"
     BuilderConfig:
       type: object
       additionalProperties: false

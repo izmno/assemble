@@ -211,6 +211,164 @@ func configJSON(t *testing.T, guidelines, builder, inspector string, enabled, bl
 	return string(raw)
 }
 
+func TestStationConfigHistory(t *testing.T) {
+	srv := newStations(t)
+	id := postStation(t, srv, `{"name":"Proposal","artifact":"proposal"}`, http.StatusCreated)["id"].(string)
+	base := srv.URL + "/v1/stations/" + id + "/config"
+	history := base + "/history"
+	missing := srv.URL + "/v1/stations/00000000-0000-4000-8000-000000000000/config/history"
+	def := configJSON(t, "", "", "", false, false, "any_earlier", 0, nil)
+
+	status, raw := callPath(t, http.MethodGet, history, "", nil)
+	if status != http.StatusOK || !bytes.Contains(raw, []byte(`"revisions":[]`)) {
+		t.Fatalf("empty %d %s", status, raw)
+	}
+	if status, raw = callPath(t, http.MethodPut, base, def, nil); status != http.StatusOK {
+		t.Fatalf("save %d %s", status, raw)
+	}
+	status, raw = callPath(t, http.MethodGet, history, "", nil)
+	if status != http.StatusOK || !bytes.Contains(raw, []byte(`"savedBy":null`)) || !bytes.Contains(raw, []byte(`"changed":[]`)) {
+		t.Fatalf("null %d %s", status, raw)
+	}
+	blank := "   "
+	if status, raw = callPath(t, http.MethodPut, base, configJSON(t, "", "", "", false, false, "any_earlier", 1, nil), map[string]string{"X-User-Id": blank}); status != http.StatusOK {
+		t.Fatalf("blank %d %s", status, raw)
+	}
+	status, raw = callPath(t, http.MethodPut, base, configJSON(t, "A", "", "", false, false, "any_earlier", 2, nil), map[string]string{"X-User-Id": "  user-ada  "})
+	if status != http.StatusOK {
+		t.Fatalf("user %d %s", status, raw)
+	}
+	status, raw = callPath(t, http.MethodGet, history, "", nil)
+	list := asJSON(t, raw)
+	revs, _ := list["revisions"].([]any)
+	if status != http.StatusOK || len(revs) != 3 {
+		t.Fatalf("list %d %s", status, raw)
+	}
+	newest := revs[0].(map[string]any)
+	changed, _ := newest["changed"].([]any)
+	if newest["revision"] != 3.0 || newest["savedBy"] != "user-ada" || len(changed) != 1 || changed[0] != "guidelines" {
+		t.Fatalf("newest %#v", newest)
+	}
+	oldest := revs[2].(map[string]any)
+	if oldest["revision"] != 1.0 || oldest["savedBy"] != nil || len(oldest["changed"].([]any)) != 0 {
+		t.Fatalf("oldest %#v", oldest)
+	}
+	status, raw = callPath(t, http.MethodGet, history+"/1", "", nil)
+	got := asJSON(t, raw)
+	if status != http.StatusOK || got["revision"] != 1.0 || got["guidelines"] != "" || got["updatedAt"] != oldest["savedAt"] || got["sendBack"] != "any_earlier" {
+		t.Fatalf("rev1 %d %#v", status, got)
+	}
+	status, raw = callPath(t, http.MethodGet, history+"/3", "", nil)
+	got = asJSON(t, raw)
+	if status != http.StatusOK || got["guidelines"] != "A" || got["revision"] != 3.0 || got["updatedAt"] != newest["savedAt"] {
+		t.Fatalf("rev3 %d %#v", status, got)
+	}
+
+	long := " " + strings.Repeat("u", 65) + " "
+	status, raw = callPath(t, http.MethodPut, base, configJSON(t, "B", "", "", false, false, "any_earlier", 3, nil), map[string]string{"X-User-Id": long})
+	if status != http.StatusBadRequest {
+		t.Fatalf("long %d %s", status, raw)
+	}
+	assertAPI(t, raw, "invalid_request", "invalid request")
+	if cur := getConfig(t, srv, id); cur["revision"] != 3.0 || cur["guidelines"] != "A" {
+		t.Fatalf("unchanged %#v", cur)
+	}
+	exact := strings.Repeat("u", 64)
+	status, raw = callPath(t, http.MethodPut, base, configJSON(t, "B", "", "", false, false, "any_earlier", 3, nil), map[string]string{"X-User-Id": " " + exact + " "})
+	if status != http.StatusOK || asJSON(t, raw)["revision"] != 4.0 {
+		t.Fatalf("exact %d %s", status, raw)
+	}
+	status, raw = callPath(t, http.MethodGet, history, "", nil)
+	revs, _ = asJSON(t, raw)["revisions"].([]any)
+	if status != http.StatusOK || revs[0].(map[string]any)["savedBy"] != exact {
+		t.Fatalf("saved64 %d %s", status, raw)
+	}
+
+	cases := []struct {
+		path, code, message string
+		status              int
+	}{
+		{missing, "not_found", "station not found", http.StatusNotFound},
+		{missing + "/1", "not_found", "station not found", http.StatusNotFound},
+		{missing + "/0", "not_found", "station not found", http.StatusNotFound},
+		{missing + "/-1", "not_found", "station not found", http.StatusNotFound},
+		{history + "/0", "not_found", "revision not found", http.StatusNotFound},
+		{history + "/-1", "not_found", "revision not found", http.StatusNotFound},
+		{history + "/99", "not_found", "revision not found", http.StatusNotFound},
+		{history + "/abc", "invalid_request", "invalid request", http.StatusBadRequest},
+		{history + "/1.5", "invalid_request", "invalid request", http.StatusBadRequest},
+	}
+	for _, tc := range cases {
+		status, raw = callPath(t, http.MethodGet, tc.path, "", nil)
+		if status != tc.status {
+			t.Fatalf("%s %d %s", tc.path, status, raw)
+		}
+		assertAPI(t, raw, tc.code, tc.message)
+	}
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+		for _, path := range []string{history, history + "/1"} {
+			status, raw = callPath(t, method, path, `{}`, nil)
+			if status != http.StatusMethodNotAllowed {
+				t.Fatalf("%s %s %d %s", method, path, status, raw)
+			}
+			assertAPI(t, raw, "method_not_allowed", "method not allowed")
+		}
+	}
+}
+
+func callPath(t *testing.T, method, url, body string, header map[string]string) (int, []byte) {
+	t.Helper()
+	var rdr io.Reader
+	if method != http.MethodGet && method != http.MethodDelete {
+		rdr = strings.NewReader(body)
+	}
+	req, err := http.NewRequest(method, url, rdr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rdr != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for key, value := range header {
+		req.Header.Set(key, value)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, raw
+}
+
+func asJSON(t *testing.T, raw []byte) map[string]any {
+	t.Helper()
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("%s %v", raw, err)
+	}
+	return out
+}
+
+func assertAPI(t *testing.T, raw []byte, code, message string) {
+	t.Helper()
+	var body struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatalf("%s %v", raw, err)
+	}
+	if body.Error.Code != code || body.Error.Message != message {
+		t.Fatalf("%s", raw)
+	}
+}
+
 func trim(body string) string {
 	if len(body) > 80 {
 		return body[:80]
