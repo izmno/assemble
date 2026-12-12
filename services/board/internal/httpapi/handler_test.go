@@ -33,18 +33,25 @@ func TestCreateAndListItem(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if resp.StatusCode != http.StatusCreated {
-		raw, _ := io.ReadAll(resp.Body)
 		t.Fatalf("status %d %s", resp.StatusCode, raw)
 	}
 	var created struct {
-		ID          string  `json:"id"`
-		Title       string  `json:"title"`
-		Description *string `json:"description"`
-		Source      *string `json:"source"`
-		CreatedBy   string  `json:"createdBy"`
+		ID              string    `json:"id"`
+		Title           string    `json:"title"`
+		Description     *string   `json:"description"`
+		Source          *string   `json:"source"`
+		CreatedBy       string    `json:"createdBy"`
+		CreatedAt       time.Time `json:"createdAt"`
+		StationID       *string   `json:"stationId"`
+		Status          string    `json:"status"`
+		StatusChangedAt time.Time `json:"statusChangedAt"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
+	if err := json.Unmarshal(raw, &created); err != nil {
 		t.Fatal(err)
 	}
 	if created.Title != "Rate-limit login" || created.CreatedBy != "Ada Lovelace" {
@@ -52,6 +59,12 @@ func TestCreateAndListItem(t *testing.T) {
 	}
 	if created.Description == nil || created.Source == nil || *created.Source != "https://example.com/x" {
 		t.Fatalf("%+v", created)
+	}
+	if created.StationID != nil || !strings.Contains(string(raw), `"stationId":null`) {
+		t.Fatalf("station %s", raw)
+	}
+	if created.Status != "in_progress" || !created.StatusChangedAt.Equal(created.CreatedAt) {
+		t.Fatalf("status %+v", created)
 	}
 
 	store.users["user-ada"] = "Ada King"
@@ -160,14 +173,26 @@ func (s *apiStore) Insert(_ context.Context, rec items.Record) error {
 	return nil
 }
 
-func (s *apiStore) List(context.Context) ([]items.Record, error) {
+func (s *apiStore) List(_ context.Context, f items.Filter) ([]items.Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make([]items.Record, 0, len(s.rows))
 	for i := len(s.rows) - 1; i >= 0; i-- {
-		out = append(out, s.rows[i])
+		if matchAPI(s.rows[i], f) {
+			out = append(out, s.rows[i])
+		}
 	}
 	return out, nil
+}
+
+func matchAPI(rec items.Record, f items.Filter) bool {
+	if f.Inbox {
+		return rec.StationID == nil
+	}
+	if f.StationID != "" {
+		return rec.StationID != nil && *rec.StationID == f.StationID
+	}
+	return true
 }
 
 func (s *apiStore) DisplayNames(_ context.Context, ids []string) (map[string]string, error) {
@@ -223,4 +248,111 @@ func TestDescriptionIsNotTrimmed(t *testing.T) {
 	if got.CreatedAt.Location() != time.UTC {
 		t.Fatal(got.CreatedAt.Location())
 	}
+}
+
+func TestListStationFilter(t *testing.T) {
+	store := newAPIStore()
+	store.users["user-ada"] = "Ada"
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(store, store), nil, nil, nil)))
+	t.Cleanup(srv.Close)
+	for _, title := range []string{"inbox", "placed"} {
+		resp, err := http.Post(srv.URL+"/v1/items", "application/json", strings.NewReader(`{"userId":"user-ada","title":"`+title+`"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("create %s %d", title, resp.StatusCode)
+		}
+	}
+	station := "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	store.mu.Lock()
+	store.rows[1].StationID = &station
+	store.mu.Unlock()
+
+	inbox := getItems(t, srv.URL+"/v1/items?stationId=inbox")
+	if inbox.Status != http.StatusOK || len(inbox.Items) != 1 || inbox.Items[0].Title != "inbox" || inbox.Items[0].StationID != nil {
+		t.Fatalf("inbox %d %+v", inbox.Status, inbox.Items)
+	}
+	if !strings.Contains(inbox.Raw, `"stationId":null`) {
+		t.Fatalf("inbox json %s", inbox.Raw)
+	}
+	// The store compares station ids as given, so the query is normalized first.
+	placed := getItems(t, srv.URL+"/v1/items?stationId="+strings.ToUpper(station))
+	if placed.Status != http.StatusOK || len(placed.Items) != 1 || placed.Items[0].Title != "placed" || placed.Items[0].StationID == nil || *placed.Items[0].StationID != station {
+		t.Fatalf("placed %d %+v", placed.Status, placed.Items)
+	}
+	unknown := getItems(t, srv.URL+"/v1/items?stationId=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+	if unknown.Status != http.StatusOK || unknown.Raw == "" || !strings.Contains(unknown.Raw, `"items":[]`) {
+		t.Fatalf("unknown %d %s", unknown.Status, unknown.Raw)
+	}
+}
+
+func TestListStationIDRejected(t *testing.T) {
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore(), newAPIStore()), nil, nil, nil)))
+	t.Cleanup(srv.Close)
+	for _, query := range []string{
+		"stationId=",
+		"stationId=first",
+		"stationId=Inbox",
+		"stationId=0123456789abcdef0123456789abcdef",
+		"stationId=urn:uuid:aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+		"stationId=inbox&stationId=inbox",
+	} {
+		resp, err := http.Get(srv.URL + "/v1/items?" + query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(raw), `"invalid_request"`) {
+			t.Fatalf("%s -> %d %s", query, resp.StatusCode, raw)
+		}
+		if query != "stationId=inbox&stationId=inbox" && !strings.Contains(string(raw), "stationId must be a station id or inbox") {
+			t.Fatalf("%s message %s", query, raw)
+		}
+	}
+	// The generated binder also rejects a repeated parameter. Call the handler
+	// directly so this check is the one that returns 400.
+	req := httptest.NewRequest(http.MethodGet, "/v1/items?stationId=inbox&stationId=inbox", nil)
+	rec := httptest.NewRecorder()
+	inbox := "inbox"
+	httpapi.New(items.New(newAPIStore(), newAPIStore()), nil, nil, nil).ListItems(rec, req, httpapi.ListItemsParams{StationId: &inbox})
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"invalid_request"`) {
+		t.Fatalf("repeated %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+type listedItems struct {
+	Status int
+	Raw    string
+	Items  []struct {
+		Title     string  `json:"title"`
+		StationID *string `json:"stationId"`
+		Status    string  `json:"status"`
+	}
+}
+
+func getItems(t *testing.T, url string) listedItems {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		Items []struct {
+			Title     string  `json:"title"`
+			StationID *string `json:"stationId"`
+			Status    string  `json:"status"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatalf("%s: %v", raw, err)
+	}
+	return listedItems{Status: resp.StatusCode, Raw: string(raw), Items: body.Items}
 }

@@ -5,5 +5,6 @@
 // their state in board_schema_migrations. The schema can share a database
 // with other services or have one of its own. Rows keep the creator's
 // accounts user id without a foreign key; display names come from the
-// accounts API.
+// accounts API. Each item has a station id, null while it is in the Inbox,
+// and a status.
 package store

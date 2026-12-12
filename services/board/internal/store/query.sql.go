@@ -18,19 +18,25 @@ INSERT INTO board_items (
     description,
     source,
     created_by,
-    created_at
+    created_at,
+    station_id,
+    status,
+    status_changed_at
 ) VALUES (
-    ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?
 )
 `
 
 type InsertItemParams struct {
-	ID          string
-	Title       string
-	Description sql.NullString
-	Source      sql.NullString
-	CreatedBy   string
-	CreatedAt   time.Time
+	ID              string
+	Title           string
+	Description     sql.NullString
+	Source          sql.NullString
+	CreatedBy       string
+	CreatedAt       time.Time
+	StationID       sql.NullString
+	Status          string
+	StatusChangedAt time.Time
 }
 
 func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) error {
@@ -41,8 +47,73 @@ func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) error {
 		arg.Source,
 		arg.CreatedBy,
 		arg.CreatedAt,
+		arg.StationID,
+		arg.Status,
+		arg.StatusChangedAt,
 	)
 	return err
+}
+
+const listInboxItems = `-- name: ListInboxItems :many
+SELECT
+    id,
+    title,
+    description,
+    source,
+    created_by,
+    created_at,
+    station_id,
+    status,
+    status_changed_at
+FROM board_items
+WHERE station_id IS NULL
+ORDER BY created_at DESC, seq DESC
+LIMIT 200
+`
+
+type ListInboxItemsRow struct {
+	ID              string
+	Title           string
+	Description     sql.NullString
+	Source          sql.NullString
+	CreatedBy       string
+	CreatedAt       time.Time
+	StationID       sql.NullString
+	Status          string
+	StatusChangedAt time.Time
+}
+
+func (q *Queries) ListInboxItems(ctx context.Context) ([]ListInboxItemsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listInboxItems)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListInboxItemsRow{}
+	for rows.Next() {
+		var i ListInboxItemsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Description,
+			&i.Source,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.StationID,
+			&i.Status,
+			&i.StatusChangedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listItems = `-- name: ListItems :many
@@ -52,19 +123,25 @@ SELECT
     description,
     source,
     created_by,
-    created_at
+    created_at,
+    station_id,
+    status,
+    status_changed_at
 FROM board_items
 ORDER BY created_at DESC, seq DESC
 LIMIT 200
 `
 
 type ListItemsRow struct {
-	ID          string
-	Title       string
-	Description sql.NullString
-	Source      sql.NullString
-	CreatedBy   string
-	CreatedAt   time.Time
+	ID              string
+	Title           string
+	Description     sql.NullString
+	Source          sql.NullString
+	CreatedBy       string
+	CreatedAt       time.Time
+	StationID       sql.NullString
+	Status          string
+	StatusChangedAt time.Time
 }
 
 func (q *Queries) ListItems(ctx context.Context) ([]ListItemsRow, error) {
@@ -83,6 +160,71 @@ func (q *Queries) ListItems(ctx context.Context) ([]ListItemsRow, error) {
 			&i.Source,
 			&i.CreatedBy,
 			&i.CreatedAt,
+			&i.StationID,
+			&i.Status,
+			&i.StatusChangedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStationItems = `-- name: ListStationItems :many
+SELECT
+    id,
+    title,
+    description,
+    source,
+    created_by,
+    created_at,
+    station_id,
+    status,
+    status_changed_at
+FROM board_items
+WHERE station_id = ?
+ORDER BY created_at DESC, seq DESC
+LIMIT 200
+`
+
+type ListStationItemsRow struct {
+	ID              string
+	Title           string
+	Description     sql.NullString
+	Source          sql.NullString
+	CreatedBy       string
+	CreatedAt       time.Time
+	StationID       sql.NullString
+	Status          string
+	StatusChangedAt time.Time
+}
+
+func (q *Queries) ListStationItems(ctx context.Context, stationID sql.NullString) ([]ListStationItemsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStationItems, stationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStationItemsRow{}
+	for rows.Next() {
+		var i ListStationItemsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Description,
+			&i.Source,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.StationID,
+			&i.Status,
+			&i.StatusChangedAt,
 		); err != nil {
 			return nil, err
 		}

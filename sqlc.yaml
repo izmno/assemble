@@ -52,6 +52,7 @@ sql:
       - services/board/internal/store/migrations/000001_items.up.sql
       - services/board/internal/store/migrations/000002_drop_items_user_fk.up.sql
       - services/board/internal/store/migrations/000003_prefix_tables.up.sql
+      - services/board/internal/store/migrations/000004_item_station_status.up.sql
     queries: services/board/internal/store/query.sql
     gen:
       go:

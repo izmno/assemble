@@ -4,12 +4,38 @@
 package httpapi
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/oapi-codegen/runtime"
 )
+
+// Defines values for ItemStatus.
+const (
+	AwaitingReview   ItemStatus = "awaiting_review"
+	ChangesRequested ItemStatus = "changes_requested"
+	Done             ItemStatus = "done"
+	InProgress       ItemStatus = "in_progress"
+)
+
+// Valid indicates whether the value is a known member of the ItemStatus enum.
+func (e ItemStatus) Valid() bool {
+	switch e {
+	case AwaitingReview:
+		return true
+	case ChangesRequested:
+		return true
+	case Done:
+		return true
+	case InProgress:
+		return true
+	default:
+		return false
+	}
+}
 
 // CreateItemRequest defines model for CreateItemRequest.
 type CreateItemRequest struct {
@@ -46,8 +72,21 @@ type Item struct {
 	// Id Item id (UUID).
 	Id     string  `json:"id"`
 	Source *string `json:"source"`
-	Title  string  `json:"title"`
+
+	// StationId Station that currently holds the item. Null means the item is
+	// in the Inbox.
+	StationId *string `json:"stationId"`
+
+	// Status Current status of the item.
+	Status ItemStatus `json:"status"`
+
+	// StatusChangedAt When the status last changed. RFC3339 timestamp.
+	StatusChangedAt time.Time `json:"statusChangedAt"`
+	Title           string    `json:"title"`
 }
+
+// ItemStatus Current status of the item.
+type ItemStatus string
 
 // ItemList defines model for ItemList.
 type ItemList struct {
@@ -56,6 +95,13 @@ type ItemList struct {
 
 // Error defines model for Error.
 type Error = ErrorResponse
+
+// ListItemsParams defines parameters for ListItems.
+type ListItemsParams struct {
+	// StationId A station id, or inbox for items with no station. Omit the
+	// parameter to list every item.
+	StationId *string `form:"stationId,omitempty" json:"stationId,omitempty"`
+}
 
 // CreateItemJSONRequestBody defines body for CreateItem for application/json ContentType.
 type CreateItemJSONRequestBody = CreateItemRequest
@@ -70,7 +116,7 @@ type ServerInterface interface {
 	Readyz(w http.ResponseWriter, r *http.Request)
 	// ListItems List board items, newest first, at most 200.
 	// (GET /v1/items)
-	ListItems(w http.ResponseWriter, r *http.Request)
+	ListItems(w http.ResponseWriter, r *http.Request, params ListItemsParams)
 	// CreateItem Store a board item for a user.
 	// (POST /v1/items)
 	CreateItem(w http.ResponseWriter, r *http.Request)
@@ -93,7 +139,7 @@ func (_ Unimplemented) Readyz(w http.ResponseWriter, r *http.Request) {
 
 // ListItems List board items, newest first, at most 200.
 // (GET /v1/items)
-func (_ Unimplemented) ListItems(w http.ResponseWriter, r *http.Request) {
+func (_ Unimplemented) ListItems(w http.ResponseWriter, r *http.Request, params ListItemsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -143,8 +189,27 @@ func (siw *ServerInterfaceWrapper) Readyz(w http.ResponseWriter, r *http.Request
 // ListItems operation middleware
 func (siw *ServerInterfaceWrapper) ListItems(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListItemsParams
+
+	// ------------- Optional query parameter "stationId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "stationId", r.URL.Query(), &params.StationId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stationId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListItems(w, r)
+		siw.Handler.ListItems(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {

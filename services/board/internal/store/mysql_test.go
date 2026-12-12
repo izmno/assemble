@@ -112,7 +112,7 @@ func TestMySQLItemsSurviveRestart(t *testing.T) {
 	if err := db.QueryRowContext(ctx, `SELECT version, dirty FROM board_schema_migrations`).Scan(&version, &dirty); err != nil {
 		t.Fatal(err)
 	}
-	if version != 3 || dirty {
+	if version != 4 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
 	// The board migrates into a database without any accounts table, and
@@ -136,7 +136,7 @@ func TestMySQLItemsSurviveRestart(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	listed, err := svc.List(ctx)
+	listed, err := svc.List(ctx, items.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,6 +172,9 @@ func TestMySQLItemsSurviveRestart(t *testing.T) {
 	if created.Source == nil || *created.Source != "https://example.com/x" {
 		t.Fatalf("source %#v", created.Source)
 	}
+	if created.StationID != nil || created.Status != items.StatusInProgress || !created.StatusChangedAt.Equal(created.CreatedAt) {
+		t.Fatalf("status %+v", created)
+	}
 	empty, err := svc.Create(ctx, "user-ada", item.Input{Title: "Dark mode for the board"})
 	if err != nil {
 		t.Fatal(err)
@@ -192,7 +195,7 @@ func TestMySQLItemsSurviveRestart(t *testing.T) {
 	}
 	users.rename("user-ada", "Ada King")
 	svc = items.New(store.NewMySQL(db), users)
-	listed, err = svc.List(ctx)
+	listed, err = svc.List(ctx, items.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +225,7 @@ func TestMySQLItemsSurviveRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listed, err = svc.List(ctx)
+	listed, err = svc.List(ctx, items.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +256,7 @@ func TestMySQLItemsSurviveRestart(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	listed, err = svc.List(ctx)
+	listed, err = svc.List(ctx, items.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,11 +351,213 @@ func TestMigrateDropsLegacyUserForeignKey(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `DROP TABLE users`); err != nil {
 		t.Fatal(err)
 	}
-	listed, err := store.NewMySQL(db).List(ctx)
+	listed, err := store.NewMySQL(db).List(ctx, items.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(listed) != 1 || listed[0].ID != "item-1" || listed[0].UserID != "user-ada" {
 		t.Fatalf("items %+v", listed)
 	}
+	if listed[0].StationID != nil || listed[0].Status != items.StatusInProgress || !listed[0].StatusChangedAt.Equal(listed[0].CreatedAt) {
+		t.Fatalf("backfill %+v", listed[0])
+	}
+}
+
+func TestMigrateAddsStationStatusToExistingRows(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	db := emptyDB(ctx, t)
+	if err := store.Migrate(testDSN); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Steps(testDSN, -1); err != nil {
+		t.Fatal(err)
+	}
+	if version, dirty := migrationVersion(ctx, t, db); version != 3 || dirty {
+		t.Fatalf("version %d dirty %v", version, dirty)
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO board_items (id, title, created_by, created_at)
+		VALUES ('11111111-1111-4111-8111-111111111111', 'Kept', 'user-ada', '2026-12-11 12:00:00.123456')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Migrate(testDSN); err != nil {
+		t.Fatal(err)
+	}
+	if version, dirty := migrationVersion(ctx, t, db); version != 4 || dirty {
+		t.Fatalf("version %d dirty %v", version, dirty)
+	}
+	if got := stationColumns(ctx, t, db); got != 3 {
+		t.Fatalf("columns %d", got)
+	}
+	if got := stationIndex(ctx, t, db); got == 0 {
+		t.Fatal("missing station index")
+	}
+	listed, err := store.NewMySQL(db).List(ctx, items.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 1 || listed[0].StationID != nil || listed[0].Status != "in_progress" || !listed[0].StatusChangedAt.Equal(listed[0].CreatedAt) {
+		t.Fatalf("%+v", listed)
+	}
+}
+
+func TestMigrateDownDropsStationStatus(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	db := emptyDB(ctx, t)
+	if err := store.Migrate(testDSN); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO board_items (id, title, created_by, created_at, status, status_changed_at)
+		VALUES ('11111111-1111-4111-8111-111111111111', 'Kept', 'user-ada', '2026-12-11 12:00:00.123456', 'in_progress', '2026-12-11 12:00:00.123456')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Steps(testDSN, -1); err != nil {
+		t.Fatal(err)
+	}
+	if version, dirty := migrationVersion(ctx, t, db); version != 3 || dirty {
+		t.Fatalf("version %d dirty %v", version, dirty)
+	}
+	if got := stationColumns(ctx, t, db); got != 0 {
+		t.Fatalf("columns %d", got)
+	}
+	if got := stationIndex(ctx, t, db); got != 0 {
+		t.Fatalf("index %d", got)
+	}
+	var title string
+	if err := db.QueryRowContext(ctx, `SELECT title FROM board_items WHERE id = '11111111-1111-4111-8111-111111111111'`).Scan(&title); err != nil {
+		t.Fatal(err)
+	}
+	if title != "Kept" {
+		t.Fatalf("title %s", title)
+	}
+	if err := store.Migrate(testDSN); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := store.NewMySQL(db).List(ctx, items.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 1 || listed[0].StationID != nil || listed[0].Status != "in_progress" || !listed[0].StatusChangedAt.Equal(listed[0].CreatedAt) {
+		t.Fatalf("after up %+v", listed)
+	}
+}
+
+func TestMySQLListFilters(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	db := emptyDB(ctx, t)
+	if err := store.Migrate(testDSN); err != nil {
+		t.Fatal(err)
+	}
+	users := &directory{names: map[string]string{"user-ada": "Ada"}}
+	svc := items.New(store.NewMySQL(db), users)
+	fixed := time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC)
+	var n int
+	svc.SetClock(func() time.Time {
+		n++
+		return fixed.Add(time.Duration(n) * time.Millisecond)
+	})
+	for _, title := range []string{"inbox-a", "inbox-b"} {
+		if _, err := svc.Create(ctx, "user-ada", item.Input{Title: title}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	station := "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	other := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	for i := 0; i <= items.MaxList; i++ {
+		created := time.Date(2026, 12, 11, 12, 0, 0, i*1000, time.UTC)
+		id := fmt.Sprintf("00000000-0000-4000-8000-%012d", i)
+		if _, err := db.ExecContext(ctx, `
+			INSERT INTO board_items (id, title, created_by, created_at, station_id, status, status_changed_at)
+			VALUES (?, ?, 'user-ada', ?, ?, 'in_progress', ?)`,
+			id, fmt.Sprintf("st-%03d", i), created, station, created); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO board_items (id, title, created_by, created_at, station_id, status, status_changed_at)
+		VALUES ('22222222-2222-4222-8222-222222222222', 'other', 'user-ada', '2026-12-11 13:00:00', ?, 'in_progress', '2026-12-11 13:00:00')`,
+		other); err != nil {
+		t.Fatal(err)
+	}
+
+	inbox, err := svc.List(ctx, items.Filter{Inbox: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inbox) != 2 || inbox[0].Title != "inbox-b" || inbox[1].Title != "inbox-a" {
+		t.Fatalf("inbox %+v", inbox)
+	}
+	for _, it := range inbox {
+		if it.StationID != nil || it.Status != items.StatusInProgress {
+			t.Fatalf("inbox item %+v", it)
+		}
+	}
+
+	raw := strings.ToUpper(station)
+	filter, err := items.ParseFilter(&raw)
+	if err != nil || filter.StationID != station {
+		t.Fatalf("filter %+v %v", filter, err)
+	}
+	listed, err := svc.List(ctx, filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != items.MaxList || listed[0].Title != fmt.Sprintf("st-%03d", items.MaxList) {
+		t.Fatalf("len %d newest %s", len(listed), listed[0].Title)
+	}
+	for _, it := range listed {
+		if it.Title == "st-000" {
+			t.Fatal("oldest station item was returned")
+		}
+		if it.StationID == nil || *it.StationID != station || it.Status != "in_progress" || !it.StatusChangedAt.Equal(it.CreatedAt) {
+			t.Fatalf("%+v", it)
+		}
+	}
+	unknown, err := svc.List(ctx, items.Filter{StationID: "cccccccc-cccc-4ccc-8ccc-cccccccccccc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unknown == nil || len(unknown) != 0 {
+		t.Fatalf("%#v", unknown)
+	}
+}
+
+func migrationVersion(ctx context.Context, t *testing.T, db *sql.DB) (int, bool) {
+	t.Helper()
+	var version int
+	var dirty bool
+	if err := db.QueryRowContext(ctx, `SELECT version, dirty FROM board_schema_migrations`).Scan(&version, &dirty); err != nil {
+		t.Fatal(err)
+	}
+	return version, dirty
+}
+
+func stationColumns(ctx context.Context, t *testing.T, db *sql.DB) int {
+	t.Helper()
+	var n int
+	err := db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM information_schema.columns
+		WHERE table_schema = DATABASE() AND table_name = 'board_items'
+			AND column_name IN ('station_id', 'status', 'status_changed_at')`).Scan(&n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func stationIndex(ctx context.Context, t *testing.T, db *sql.DB) int {
+	t.Helper()
+	var n int
+	err := db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM information_schema.statistics
+		WHERE table_schema = DATABASE() AND table_name = 'board_items'
+			AND index_name = 'board_items_station_recent'`).Scan(&n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
 }

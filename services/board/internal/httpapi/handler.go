@@ -26,7 +26,7 @@ type Server struct {
 
 type itemAPI interface {
 	Create(ctx context.Context, userID string, in item.Input) (items.Item, error)
-	List(ctx context.Context) ([]items.Item, error)
+	List(ctx context.Context, filter items.Filter) ([]items.Item, error)
 }
 
 // New builds the handler. ready reports whether the process should take
@@ -74,8 +74,17 @@ func (h *Server) Readyz(w http.ResponseWriter, r *http.Request) {
 }
 
 // ListItems implements ServerInterface.
-func (h *Server) ListItems(w http.ResponseWriter, r *http.Request) {
-	list, err := h.items.List(r.Context())
+func (h *Server) ListItems(w http.ResponseWriter, r *http.Request, params ListItemsParams) {
+	if len(r.URL.Query()["stationId"]) > 1 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	filter, err := items.ParseFilter(params.StationId)
+	if err != nil {
+		h.writeItemError(w, err)
+		return
+	}
+	list, err := h.items.List(r.Context(), filter)
 	if err != nil {
 		h.log.Error("list items", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
@@ -131,12 +140,15 @@ func toItems(list []items.Item) []Item {
 
 func toItem(it items.Item) Item {
 	return Item{
-		Id:          it.ID,
-		Title:       it.Title,
-		Description: it.Description,
-		Source:      it.Source,
-		CreatedBy:   it.CreatedBy,
-		CreatedAt:   it.CreatedAt,
+		Id:              it.ID,
+		Title:           it.Title,
+		Description:     it.Description,
+		Source:          it.Source,
+		CreatedBy:       it.CreatedBy,
+		CreatedAt:       it.CreatedAt,
+		StationId:       it.StationID,
+		Status:          ItemStatus(it.Status),
+		StatusChangedAt: it.StatusChangedAt,
 	}
 }
 
