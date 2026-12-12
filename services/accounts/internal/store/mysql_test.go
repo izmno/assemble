@@ -87,6 +87,33 @@ func TestMigrateRecordsHistoryUnderPrefix(t *testing.T) {
 	}
 }
 
+func TestMigrateDownAndUpAgain(t *testing.T) {
+	db := reset(t)
+	src, err := iofs.New(migrations, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := migrate.NewWithSourceInstance("iofs", src, "mysql://"+multiStatementDSN(t)+"&x-migrations-table="+migrationsTable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Down(); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = m.Close()
+	for _, table := range []string{"users", "sessions", "accounts_users", "accounts_sessions"} {
+		if tableExists(t, db, table) {
+			t.Fatalf("%s left after down", table)
+		}
+	}
+	if err := Migrate(testDSN); err != nil {
+		t.Fatal(err)
+	}
+	if v := version(t, db, migrationsTable); v != latestVersion(t) {
+		t.Fatalf("version %d", v)
+	}
+}
+
 func TestMigrateAdoptsLegacyHistory(t *testing.T) {
 	db := empty(t)
 	// A database migrated before ADR 0001: version 2 recorded in
