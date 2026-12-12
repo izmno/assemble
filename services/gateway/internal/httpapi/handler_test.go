@@ -347,6 +347,12 @@ func (f *fakeStations) Create(context.Context, []byte) (gwstations.Station, erro
 	return gwstations.Station{}, nil
 }
 
+func (f *fakeStations) Update(context.Context, string, []byte) (gwstations.Station, error) {
+	return gwstations.Station{}, nil
+}
+
+func (f *fakeStations) Delete(context.Context, string) error { return nil }
+
 func (f *fakeStations) GetConfig(context.Context, string) (json.RawMessage, error) {
 	return json.RawMessage(`{"guidelines":"","builder":{"instructions":""},"inspector":{"enabled":false,"instructions":"","blocksApproval":false},"sendBack":"any_earlier","revision":0,"updatedAt":null}`), nil
 }

@@ -82,6 +82,20 @@ func (c *Client) Create(ctx context.Context, body []byte) (Station, error) {
 	return out, nil
 }
 
+// Update changes a station. body is the raw JSON object from the public request.
+func (c *Client) Update(ctx context.Context, id string, body []byte) (Station, error) {
+	var out Station
+	if err := c.do(ctx, http.MethodPatch, stationPath(id), body, http.StatusOK, &out); err != nil {
+		return Station{}, err
+	}
+	return out, nil
+}
+
+// Delete removes a station. The stations service responds 204 with no body.
+func (c *Client) Delete(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodDelete, stationPath(id), nil, http.StatusNoContent, nil)
+}
+
 // GetConfig returns the raw configuration JSON for a station.
 func (c *Client) GetConfig(ctx context.Context, id string) (json.RawMessage, error) {
 	var out json.RawMessage
@@ -101,8 +115,12 @@ func (c *Client) PutConfig(ctx context.Context, id string, body []byte) (json.Ra
 	return out, nil
 }
 
+func stationPath(id string) string {
+	return "/v1/stations/" + url.PathEscape(id)
+}
+
 func configPath(id string) string {
-	return "/v1/stations/" + url.PathEscape(id) + "/config"
+	return stationPath(id) + "/config"
 }
 
 // Ready reports whether the stations service is ready.
@@ -147,6 +165,7 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte, want 
 	if resp.StatusCode != want {
 		return apiError(resp.StatusCode, payload)
 	}
+	// A 204 has an empty body and a nil destination.
 	if dst == nil || len(bytes.TrimSpace(payload)) == 0 {
 		return nil
 	}

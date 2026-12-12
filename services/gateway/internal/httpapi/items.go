@@ -12,6 +12,7 @@ import (
 type itemAPI interface {
 	Create(ctx context.Context, in board.NewItem) (board.Item, error)
 	List(ctx context.Context) ([]board.Item, error)
+	ListAtStation(ctx context.Context, stationID string) ([]board.Item, error)
 	Ready(ctx context.Context) error
 }
 

@@ -47,6 +47,8 @@ type accountAPI interface {
 type stationAPI interface {
 	List(ctx context.Context) ([]stations.Station, error)
 	Create(ctx context.Context, body []byte) (stations.Station, error)
+	Update(ctx context.Context, id string, body []byte) (stations.Station, error)
+	Delete(ctx context.Context, id string) error
 	GetConfig(ctx context.Context, id string) (json.RawMessage, error)
 	PutConfig(ctx context.Context, id string, body []byte) (json.RawMessage, error)
 	Ready(ctx context.Context) error
@@ -322,20 +324,34 @@ func (h *Server) UpdateStationConfig(w http.ResponseWriter, r *http.Request, sta
 
 func (h *Server) requireSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/stations" {
+		if !sessionBeforeHeader(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
 		// Session is checked before the generated router looks at
 		// X-Requested-With, so a missing session is 401 even when that
 		// header is absent. A signed-in request with a bad header is still
-		// 403 from the router.
+		// 403 from the router. Configuration routes keep their own order.
 		user, ok := h.currentUser(w, r)
 		if !ok {
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userContextKey{}, user)))
 	})
+}
+
+// sessionBeforeHeader reports whether the session is resolved before the
+// CSRF header. That is the station collection and PATCH or DELETE of one
+// station, not its configuration.
+func sessionBeforeHeader(r *http.Request) bool {
+	if r.URL.Path == "/api/stations" {
+		return true
+	}
+	if r.Method != http.MethodPatch && r.Method != http.MethodDelete {
+		return false
+	}
+	id, ok := strings.CutPrefix(r.URL.Path, "/api/stations/")
+	return ok && id != "" && !strings.Contains(id, "/")
 }
 
 func userFrom(ctx context.Context) (accounts.User, bool) {
