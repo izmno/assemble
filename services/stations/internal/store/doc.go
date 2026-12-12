@@ -1,3 +1,8 @@
 // Package store is the MySQL persistence for stations: sqlc queries,
 // the line.Store adapter, and versioned migrations.
+//
+// The stations prefix is stations_ (ADR 0001). Every table, and every index
+// and constraint the migrations name, starts with it, and migrations record
+// their state in stations_schema_migrations. The schema can share a database
+// with other services or have one of its own.
 package store

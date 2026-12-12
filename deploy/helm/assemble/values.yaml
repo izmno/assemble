@@ -90,7 +90,7 @@ secrets:
     GATEWAY_SESSION_SECRET: ""
     ACCOUNTS_DB_DSN: ""
     STATIONS_DB_DSN: ""
-    # Same database as ACCOUNTS_DB_DSN. Items reference the users table.
+    # The DSNs may name one shared database or one database each.
     BOARD_DB_DSN: ""
 
 # Non-secret environment for `assemble all`.

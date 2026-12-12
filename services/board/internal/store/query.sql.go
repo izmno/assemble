@@ -11,44 +11,8 @@ import (
 	"time"
 )
 
-const getItem = `-- name: GetItem :one
-SELECT
-    items.id,
-    items.title,
-    items.description,
-    items.source,
-    users.display_name,
-    items.created_at
-FROM items
-INNER JOIN users ON users.id = items.created_by
-WHERE items.id = ?
-`
-
-type GetItemRow struct {
-	ID          string
-	Title       string
-	Description sql.NullString
-	Source      sql.NullString
-	DisplayName string
-	CreatedAt   time.Time
-}
-
-func (q *Queries) GetItem(ctx context.Context, id string) (GetItemRow, error) {
-	row := q.db.QueryRowContext(ctx, getItem, id)
-	var i GetItemRow
-	err := row.Scan(
-		&i.ID,
-		&i.Title,
-		&i.Description,
-		&i.Source,
-		&i.DisplayName,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const insertItem = `-- name: InsertItem :exec
-INSERT INTO items (
+INSERT INTO board_items (
     id,
     title,
     description,
@@ -83,15 +47,14 @@ func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) error {
 
 const listItems = `-- name: ListItems :many
 SELECT
-    items.id,
-    items.title,
-    items.description,
-    items.source,
-    users.display_name,
-    items.created_at
-FROM items
-INNER JOIN users ON users.id = items.created_by
-ORDER BY items.created_at DESC, items.seq DESC
+    id,
+    title,
+    description,
+    source,
+    created_by,
+    created_at
+FROM board_items
+ORDER BY created_at DESC, seq DESC
 LIMIT 200
 `
 
@@ -100,7 +63,7 @@ type ListItemsRow struct {
 	Title       string
 	Description sql.NullString
 	Source      sql.NullString
-	DisplayName string
+	CreatedBy   string
 	CreatedAt   time.Time
 }
 
@@ -118,7 +81,7 @@ func (q *Queries) ListItems(ctx context.Context) ([]ListItemsRow, error) {
 			&i.Title,
 			&i.Description,
 			&i.Source,
-			&i.DisplayName,
+			&i.CreatedBy,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err

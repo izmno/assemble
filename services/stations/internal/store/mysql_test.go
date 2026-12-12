@@ -49,7 +49,7 @@ func TestMain(m *testing.M) {
 func TestMigrationUpDownAndIdempotent(t *testing.T) {
 	db := reset(t)
 	var lockRows int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM line_lock`).Scan(&lockRows); err != nil {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM stations_line_lock`).Scan(&lockRows); err != nil {
 		t.Fatal(err)
 	}
 	if lockRows != 1 {
@@ -58,11 +58,11 @@ func TestMigrationUpDownAndIdempotent(t *testing.T) {
 	var configs int
 	if err := db.QueryRow(`
 		SELECT COUNT(*) FROM information_schema.tables
-		WHERE table_schema = DATABASE() AND table_name = 'station_configs'`).Scan(&configs); err != nil {
+		WHERE table_schema = DATABASE() AND table_name = 'stations_station_configs'`).Scan(&configs); err != nil {
 		t.Fatal(err)
 	}
 	if configs != 1 {
-		t.Fatalf("station_configs %d", configs)
+		t.Fatalf("stations_station_configs %d", configs)
 	}
 	if err := Migrate(testDSN); err != nil {
 		t.Fatal(err)
@@ -73,7 +73,9 @@ func TestMigrationUpDownAndIdempotent(t *testing.T) {
 	var tables int
 	if err := db.QueryRow(`
 		SELECT COUNT(*) FROM information_schema.tables
-		WHERE table_schema = DATABASE() AND table_name IN ('stations', 'line_lock', 'station_configs')`).Scan(&tables); err != nil {
+		WHERE table_schema = DATABASE() AND table_name IN (
+			'stations', 'line_lock', 'station_configs',
+			'stations_stations', 'stations_line_lock', 'stations_station_configs')`).Scan(&tables); err != nil {
 		t.Fatal(err)
 	}
 	if tables != 0 {
@@ -353,14 +355,14 @@ func TestMySQLUpdateMoveAndSoftDelete(t *testing.T) {
 	}
 	wantNames(t, svc, "bRaVo", "Alpha", "Delta")
 	var deleted sql.NullTime
-	if err := db.QueryRow(`SELECT deleted_at FROM stations WHERE id = ?`, ids[2]).Scan(&deleted); err != nil {
+	if err := db.QueryRow(`SELECT deleted_at FROM stations_stations WHERE id = ?`, ids[2]).Scan(&deleted); err != nil {
 		t.Fatal(err)
 	}
 	if !deleted.Valid || deleted.Time.IsZero() {
 		t.Fatalf("deleted_at %v", deleted)
 	}
 	var guidelines string
-	if err := db.QueryRow(`SELECT guidelines FROM station_configs WHERE station_id = ?`, ids[2]).Scan(&guidelines); err != nil {
+	if err := db.QueryRow(`SELECT guidelines FROM stations_station_configs WHERE station_id = ?`, ids[2]).Scan(&guidelines); err != nil {
 		t.Fatal(err)
 	}
 	if guidelines != "keep-charlie" {
@@ -385,7 +387,7 @@ func TestMySQLUpdateMoveAndSoftDelete(t *testing.T) {
 	}
 	wantNames(t, svc, "bRaVo", "Charlie", "Alpha", "Delta")
 	var active, dead int
-	if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM stations WHERE name_key = 'charlie' AND deleted_at IS NULL), (SELECT COUNT(*) FROM stations WHERE name_key = 'charlie' AND deleted_at IS NOT NULL)`).Scan(&active, &dead); err != nil {
+	if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM stations_stations WHERE name_key = 'charlie' AND deleted_at IS NULL), (SELECT COUNT(*) FROM stations_stations WHERE name_key = 'charlie' AND deleted_at IS NOT NULL)`).Scan(&active, &dead); err != nil {
 		t.Fatal(err)
 	}
 	if active != 1 || dead != 1 {
@@ -420,7 +422,7 @@ func TestMySQLLimitIgnoresSoftDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	var total, active int
-	if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM stations), (SELECT COUNT(*) FROM stations WHERE deleted_at IS NULL)`).Scan(&total, &active); err != nil {
+	if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM stations_stations), (SELECT COUNT(*) FROM stations_stations WHERE deleted_at IS NULL)`).Scan(&total, &active); err != nil {
 		t.Fatal(err)
 	}
 	if total != line.MaxStations+1 || active != line.MaxStations {
@@ -580,6 +582,10 @@ func wipe(t *testing.T) {
 	}
 	defer db.Close()
 	for _, stmt := range []string{
+		`DROP TABLE IF EXISTS stations_station_configs`,
+		`DROP TABLE IF EXISTS stations_stations`,
+		`DROP TABLE IF EXISTS stations_line_lock`,
+		// Left by tests that step down below 000004_prefix_tables.
 		`DROP TABLE IF EXISTS station_configs`,
 		`DROP TABLE IF EXISTS stations`,
 		`DROP TABLE IF EXISTS line_lock`,

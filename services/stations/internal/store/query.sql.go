@@ -22,7 +22,7 @@ SELECT
     send_back,
     revision,
     updated_at
-FROM station_configs
+FROM stations_station_configs
 WHERE station_id = ?
 `
 
@@ -44,7 +44,7 @@ func (q *Queries) GetStationConfig(ctx context.Context, stationID string) (Stati
 }
 
 const insertStation = `-- name: InsertStation :exec
-INSERT INTO stations (
+INSERT INTO stations_stations (
     id,
     name,
     name_key,
@@ -78,7 +78,7 @@ func (q *Queries) InsertStation(ctx context.Context, arg InsertStationParams) er
 }
 
 const insertStationConfig = `-- name: InsertStationConfig :exec
-INSERT INTO station_configs (
+INSERT INTO stations_station_configs (
     station_id,
     guidelines,
     builder_instructions,
@@ -122,7 +122,7 @@ func (q *Queries) InsertStationConfig(ctx context.Context, arg InsertStationConf
 
 const listStations = `-- name: ListStations :many
 SELECT id, name, artifact, position, created_at
-FROM stations
+FROM stations_stations
 WHERE deleted_at IS NULL
 ORDER BY position ASC
 `
@@ -166,7 +166,7 @@ func (q *Queries) ListStations(ctx context.Context) ([]ListStationsRow, error) {
 
 const listStationsForUpdate = `-- name: ListStationsForUpdate :many
 SELECT id, name, artifact, position, created_at
-FROM stations
+FROM stations_stations
 WHERE deleted_at IS NULL
 ORDER BY position ASC
 FOR UPDATE
@@ -210,7 +210,7 @@ func (q *Queries) ListStationsForUpdate(ctx context.Context) ([]ListStationsForU
 }
 
 const setStationPosition = `-- name: SetStationPosition :exec
-UPDATE stations
+UPDATE stations_stations
 SET position = ?
 WHERE id = ? AND deleted_at IS NULL
 `
@@ -226,7 +226,7 @@ func (q *Queries) SetStationPosition(ctx context.Context, arg SetStationPosition
 }
 
 const softDeleteStation = `-- name: SoftDeleteStation :execrows
-UPDATE stations
+UPDATE stations_stations
 SET deleted_at = ?
 WHERE id = ? AND deleted_at IS NULL
 `
@@ -245,7 +245,7 @@ func (q *Queries) SoftDeleteStation(ctx context.Context, arg SoftDeleteStationPa
 }
 
 const stationID = `-- name: StationID :one
-SELECT id FROM stations WHERE id = ? AND deleted_at IS NULL
+SELECT id FROM stations_stations WHERE id = ? AND deleted_at IS NULL
 `
 
 func (q *Queries) StationID(ctx context.Context, id string) (string, error) {
@@ -256,7 +256,7 @@ func (q *Queries) StationID(ctx context.Context, id string) (string, error) {
 }
 
 const updateStationConfig = `-- name: UpdateStationConfig :execrows
-UPDATE station_configs
+UPDATE stations_station_configs
 SET
     guidelines = ?,
     builder_instructions = ?,
@@ -302,7 +302,7 @@ func (q *Queries) UpdateStationConfig(ctx context.Context, arg UpdateStationConf
 }
 
 const updateStationLabels = `-- name: UpdateStationLabels :exec
-UPDATE stations
+UPDATE stations_stations
 SET name = ?, name_key = ?, artifact = ?
 WHERE id = ? AND deleted_at IS NULL
 `

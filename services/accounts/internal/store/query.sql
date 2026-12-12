@@ -1,5 +1,5 @@
 -- name: InsertUser :exec
-INSERT INTO users (
+INSERT INTO accounts_users (
     id,
     issuer,
     subject,
@@ -14,7 +14,7 @@ INSERT INTO users (
 );
 
 -- name: UpdateUserOnLogin :exec
-UPDATE users
+UPDATE accounts_users
 SET email = ?,
     avatar_url = ?,
     last_login_at = ?,
@@ -22,7 +22,7 @@ SET email = ?,
 WHERE id = ?;
 
 -- name: UpdateDisplayName :execresult
-UPDATE users
+UPDATE accounts_users
 SET display_name = ?,
     updated_at = ?
 WHERE id = ?;
@@ -38,7 +38,7 @@ SELECT
     created_at,
     updated_at,
     last_login_at
-FROM users
+FROM accounts_users
 WHERE issuer = ? AND subject = ?;
 
 -- name: GetUser :one
@@ -52,11 +52,25 @@ SELECT
     created_at,
     updated_at,
     last_login_at
-FROM users
+FROM accounts_users
 WHERE id = ?;
 
+-- name: ListUsersByID :many
+SELECT
+    id,
+    issuer,
+    subject,
+    email,
+    display_name,
+    avatar_url,
+    created_at,
+    updated_at,
+    last_login_at
+FROM accounts_users
+WHERE id IN (sqlc.slice('ids'));
+
 -- name: InsertSession :exec
-INSERT INTO sessions (
+INSERT INTO accounts_sessions (
     id,
     user_id,
     expires_at,
@@ -67,9 +81,9 @@ INSERT INTO sessions (
 
 -- name: GetSession :one
 SELECT id, user_id, expires_at, created_at
-FROM sessions
+FROM accounts_sessions
 WHERE id = ?;
 
 -- name: DeleteSession :exec
-DELETE FROM sessions
+DELETE FROM accounts_sessions
 WHERE id = ?;

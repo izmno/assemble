@@ -18,15 +18,3 @@ type Item struct {
 	CreatedAt   time.Time
 	Seq         uint64
 }
-
-type User struct {
-	ID          string
-	Issuer      string
-	Subject     string
-	Email       string
-	DisplayName string
-	AvatarUrl   sql.NullString
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	LastLoginAt time.Time
-}

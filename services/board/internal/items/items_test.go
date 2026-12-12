@@ -13,7 +13,7 @@ import (
 func TestCreateAndListReadsCurrentName(t *testing.T) {
 	store := newMem()
 	store.setUser("user-a", "Ada Lovelace")
-	svc := New(store)
+	svc := New(store, store.users)
 	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	svc.now = func() time.Time { return now }
 	svc.ids = func() string { return "item-1" }
@@ -51,7 +51,7 @@ func TestCreateAndListReadsCurrentName(t *testing.T) {
 func TestOptionalFieldsAreNil(t *testing.T) {
 	store := newMem()
 	store.setUser("user-a", "Ada")
-	svc := New(store)
+	svc := New(store, store.users)
 	got, err := svc.Create(context.Background(), "user-a", item.Input{Title: "Dark mode for the board"})
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +74,7 @@ func TestOptionalFieldsAreNil(t *testing.T) {
 func TestInvalidTitleIsNotStored(t *testing.T) {
 	store := newMem()
 	store.setUser("user-a", "Ada")
-	svc := New(store)
+	svc := New(store, store.users)
 	if _, err := svc.Create(context.Background(), "user-a", item.Input{Title: "   "}); !errors.Is(err, item.ErrInvalid) {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestSharedListOrdersNewestFirstAndCaps(t *testing.T) {
 	store := newMem()
 	store.setUser("user-a", "Ada")
 	store.setUser("user-b", "Grace")
-	svc := New(store)
+	svc := New(store, store.users)
 	start := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	var n int
 	svc.now = func() time.Time {
@@ -154,7 +154,7 @@ func TestSharedListOrdersNewestFirstAndCaps(t *testing.T) {
 func TestSameTimestampUsesInsertionOrder(t *testing.T) {
 	store := newMem()
 	store.setUser("user-a", "Ada")
-	svc := New(store)
+	svc := New(store, store.users)
 	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	svc.now = func() time.Time { return now }
 	var n int
@@ -187,7 +187,7 @@ func TestConcurrentCreatesBothSucceed(t *testing.T) {
 	store := newMem()
 	store.setUser("user-a", "Ada")
 	store.setUser("user-b", "Grace")
-	svc := New(store)
+	svc := New(store, store.users)
 	var wg sync.WaitGroup
 	errCh := make(chan error, 2)
 	wg.Add(2)
@@ -218,7 +218,7 @@ func TestConcurrentCreatesBothSucceed(t *testing.T) {
 }
 
 func TestEmptyList(t *testing.T) {
-	listed, err := New(newMem()).List(context.Background())
+	listed, err := New(newMem(), newUsers()).List(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,10 +228,65 @@ func TestEmptyList(t *testing.T) {
 }
 
 func TestUnknownUser(t *testing.T) {
-	svc := New(newMem())
+	store := newMem()
+	svc := New(store, store.users)
 	_, err := svc.Create(context.Background(), "missing", item.Input{Title: "Hello"})
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
+	}
+	if len(store.items) != 0 {
+		t.Fatalf("stored %+v", store.items)
+	}
+}
+
+func TestListToleratesRemovedCreator(t *testing.T) {
+	store := newMem()
+	store.setUser("user-a", "Ada")
+	store.setUser("user-b", "Grace")
+	svc := New(store, store.users)
+	for _, user := range []string{"user-a", "user-b", "user-a"} {
+		if _, err := svc.Create(context.Background(), user, item.Input{Title: "from " + user}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store.users.remove("user-b")
+	listed, err := svc.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 3 {
+		t.Fatalf("len %d", len(listed))
+	}
+	for _, it := range listed {
+		want := "Ada"
+		if it.Title == "from user-b" {
+			want = ""
+		}
+		if it.CreatedBy != want {
+			t.Fatalf("%s by %q", it.Title, it.CreatedBy)
+		}
+	}
+	if store.users.calls != 4 || store.users.lastAsked != 2 {
+		t.Fatalf("lookups %d, last asked %d ids", store.users.calls, store.users.lastAsked)
+	}
+}
+
+func TestUsersErrorFailsCreateAndList(t *testing.T) {
+	store := newMem()
+	store.setUser("user-a", "Ada")
+	svc := New(store, store.users)
+	if _, err := svc.Create(context.Background(), "user-a", item.Input{Title: "kept"}); err != nil {
+		t.Fatal(err)
+	}
+	store.users.err = errors.New("accounts down")
+	if _, err := svc.Create(context.Background(), "user-a", item.Input{Title: "lost"}); err == nil {
+		t.Fatal("create succeeded")
+	}
+	if len(store.items) != 1 {
+		t.Fatalf("stored %d", len(store.items))
+	}
+	if _, err := svc.List(context.Background()); err == nil {
+		t.Fatal("list succeeded")
 	}
 }
 
@@ -240,46 +295,32 @@ type memItem struct {
 	seq int64
 }
 
+// memStore keeps records only. Names live in memUsers, as they live in
+// accounts outside the tests.
 type memStore struct {
 	mu    sync.Mutex
-	users map[string]string
+	users *memUsers
 	items []memItem
 	seq   int64
 }
 
 func newMem() *memStore {
-	return &memStore{users: map[string]string{}}
+	return &memStore{users: newUsers()}
 }
 
 func (m *memStore) setUser(id, name string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.users[id] = name
+	m.users.set(id, name)
 }
 
 func (m *memStore) Insert(_ context.Context, rec Record) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.users[rec.UserID]; !ok {
-		return ErrNotFound
-	}
 	m.seq++
 	m.items = append(m.items, memItem{rec: rec, seq: m.seq})
 	return nil
 }
 
-func (m *memStore) Get(_ context.Context, id string) (Item, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, row := range m.items {
-		if row.rec.ID == id {
-			return m.toItem(row)
-		}
-	}
-	return Item{}, ErrNotFound
-}
-
-func (m *memStore) List(context.Context) ([]Item, error) {
+func (m *memStore) List(context.Context) ([]Record, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rows := append([]memItem(nil), m.items...)
@@ -290,13 +331,9 @@ func (m *memStore) List(context.Context) ([]Item, error) {
 			}
 		}
 	}
-	out := make([]Item, 0, len(rows))
+	out := make([]Record, 0, len(rows))
 	for _, row := range rows {
-		item, err := m.toItem(row)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, item)
+		out = append(out, row.rec)
 	}
 	return out, nil
 }
@@ -308,17 +345,43 @@ func newer(a, b memItem) bool {
 	return a.seq > b.seq
 }
 
-func (m *memStore) toItem(row memItem) (Item, error) {
-	name, ok := m.users[row.rec.UserID]
-	if !ok {
-		return Item{}, ErrNotFound
+type memUsers struct {
+	mu        sync.Mutex
+	names     map[string]string
+	err       error
+	calls     int
+	lastAsked int
+}
+
+func newUsers() *memUsers {
+	return &memUsers{names: map[string]string{}}
+}
+
+func (u *memUsers) set(id, name string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.names[id] = name
+}
+
+func (u *memUsers) remove(id string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	delete(u.names, id)
+}
+
+func (u *memUsers) DisplayNames(_ context.Context, ids []string) (map[string]string, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.calls++
+	u.lastAsked = len(ids)
+	if u.err != nil {
+		return nil, u.err
 	}
-	return Item{
-		ID:          row.rec.ID,
-		Title:       row.rec.Title,
-		Description: row.rec.Description,
-		Source:      row.rec.Source,
-		CreatedBy:   name,
-		CreatedAt:   row.rec.CreatedAt,
-	}, nil
+	out := map[string]string{}
+	for _, id := range ids {
+		if name, ok := u.names[id]; ok {
+			out[id] = name
+		}
+	}
+	return out, nil
 }

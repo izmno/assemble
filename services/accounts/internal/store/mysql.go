@@ -124,6 +124,19 @@ func (m *MySQL) FindUser(ctx context.Context, id string) (identity.User, error) 
 	return toUser(row), nil
 }
 
+// FindUsers implements identity.Store.
+func (m *MySQL) FindUsers(ctx context.Context, ids []string) ([]identity.User, error) {
+	rows, err := m.q.ListUsersByID(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]identity.User, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, toUser(row))
+	}
+	return out, nil
+}
+
 // UpdateDisplayName implements identity.Store.
 func (m *MySQL) UpdateDisplayName(ctx context.Context, id, name string, updated time.Time) (identity.User, error) {
 	res, err := m.q.UpdateDisplayName(ctx, UpdateDisplayNameParams{
