@@ -12,4 +12,4 @@ This directory records the architecturally significant decisions made for Assemb
 
 | ADR | Title | Status |
 | --- | --- | --- |
-| [0001](0001-logical-database-schemas-per-service.md) | Logical database schemas per service | Proposed |
+| [0001](0001-logical-database-schemas-per-service.md) | Logical database schemas per service | Accepted |

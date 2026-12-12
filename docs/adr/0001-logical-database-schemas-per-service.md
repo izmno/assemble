@@ -1,6 +1,6 @@
 # 0001. Logical database schemas per service
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-12
 
 ## Context
@@ -43,12 +43,13 @@ Negative:
 - The database no longer guarantees integrity between services, and cross-service reads cost an API call or a stored copy instead of a join. Data that is displayed from another service (for example a creator's display name) is either fetched or denormalised.
 - Prefixes make table names longer.
 
-## Current state and required follow-up
+## Implementation
 
-At the time of writing, the code does not yet conform. Bringing it into line is follow-up work, to be tracked separately:
+The code conforms as of #10:
 
-- **Board references accounts.** `items` has a foreign key to `users` (`items_user_fk`), and the board queries join `users` to read `display_name`. This violates rule 2. It also forces the board to share a database with accounts and accounts to migrate first. The reference must be replaced by an API call or a stored copy, and the constraint dropped.
-- **Unprefixed names.** The tables `users`, `sessions`, `line_lock`, `stations`, `station_configs` and `items`, and the accounts migration table `schema_migrations`, do not carry their service's prefix (rules 3 and 4). Renaming them requires migrations that are safe for databases that already hold data.
-- **Documentation.** The README and the Helm chart state that the board must use the same database as accounts. This stops being true once the first point is resolved.
+- **Ownership and cross-boundary access (rules 1, 2 and 6).** The board stores the creator's accounts user id without a foreign key. It checks the user through the accounts API (`GET /v1/users`) when an item is created, and resolves display names through the same endpoint when it lists items. A creator that accounts no longer knows is listed with an empty name. The board finds accounts in-process in `assemble all`, and through `BOARD_ACCOUNTS_BASE_URL` when it runs on its own.
+- **Prefixed names (rule 3).** Tables, named indexes and constraints carry `accounts_`, `stations_` or `board_`. Each store package states its prefix.
+- **Separate migration history (rule 4).** The services record their state in `accounts_schema_migrations`, `stations_schema_migrations` and `board_schema_migrations`. No migration depends on another service's schema.
+- **Existing databases.** Databases created before this decision upgrade in place on startup, in any order, and keep their rows. Accounts takes over its earlier `schema_migrations` table, and the board drops its old foreign key to `users`.
 
-Until then, deployments must keep the board and accounts in the same physical database.
+`tests/schemas_test.go` checks rules 2 to 4 against the real migrations: separate databases, one shared database in either order, and an upgraded pre-ADR database must all end with the same schema.
