@@ -2,6 +2,7 @@ package stations_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -40,6 +41,38 @@ func TestLineSortsAndRejects(t *testing.T) {
 	}
 	mode = "bad"
 	if _, err = c.Line(context.Background()); err == nil || !strings.Contains(err.Error(), "decode") {
+		t.Fatal(err)
+	}
+}
+
+func TestSendBack(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.EscapedPath()
+		switch {
+		case strings.HasSuffix(r.URL.EscapedPath(), "/missing/config"):
+			http.NotFound(w, r)
+		case strings.Contains(r.URL.EscapedPath(), "/down/"):
+			w.WriteHeader(http.StatusInternalServerError)
+		case strings.Contains(r.URL.EscapedPath(), "/bad/"):
+			_, _ = io.WriteString(w, `{`)
+		default:
+			_, _ = io.WriteString(w, `{"sendBack":"previous_only","guidelines":"keep"}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := stations.New(srv.URL + "/")
+	rule, err := c.SendBack(context.Background(), "a/b")
+	if err != nil || rule != "previous_only" || got != "/v1/stations/a%2Fb/config" {
+		t.Fatalf("%v %s path %s", err, rule, got)
+	}
+	if _, err = c.SendBack(context.Background(), "missing"); !errors.Is(err, stations.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, err = c.SendBack(context.Background(), "down"); err == nil || !strings.Contains(err.Error(), "500") {
+		t.Fatal(err)
+	}
+	if _, err = c.SendBack(context.Background(), "bad"); err == nil || !strings.Contains(err.Error(), "decode") {
 		t.Fatal(err)
 	}
 }

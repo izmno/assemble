@@ -8,13 +8,18 @@ package stations
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
 )
+
+// ErrNotFound means the stations service has no station with that id.
+var ErrNotFound = errors.New("station not found")
 
 // Client calls the stations service.
 type Client struct {
@@ -36,21 +41,12 @@ func NewWithClient(baseURL string, c *http.Client) *Client {
 
 // Line returns station ids in ascending position order.
 func (c *Client) Line(ctx context.Context) ([]string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/v1/stations", nil)
+	payload, status, err := c.get(ctx, c.base+"/v1/stations")
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	payload, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("stations %d", resp.StatusCode)
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("stations %d", status)
 	}
 	var out struct {
 		Stations []struct {
@@ -67,4 +63,44 @@ func (c *Client) Line(ctx context.Context) ([]string, error) {
 		ids[i] = station.ID
 	}
 	return ids, nil
+}
+
+// SendBack returns the station's send-back rule.
+// A missing station is ErrNotFound. Other non-200 responses and undecodable
+// bodies are errors. Fields besides sendBack are ignored.
+func (c *Client) SendBack(ctx context.Context, stationID string) (string, error) {
+	payload, status, err := c.get(ctx, c.base+"/v1/stations/"+url.PathEscape(stationID)+"/config")
+	if err != nil {
+		return "", err
+	}
+	if status == http.StatusNotFound {
+		return "", ErrNotFound
+	}
+	if status != http.StatusOK {
+		return "", fmt.Errorf("stations %d", status)
+	}
+	var out struct {
+		SendBack string `json:"sendBack"`
+	}
+	if err := json.Unmarshal(payload, &out); err != nil {
+		return "", fmt.Errorf("decode stations response: %w", err)
+	}
+	return out.SendBack, nil
+}
+
+func (c *Client) get(ctx context.Context, rawURL string) ([]byte, int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	payload, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, 0, err
+	}
+	return payload, resp.StatusCode, nil
 }

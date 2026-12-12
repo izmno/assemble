@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Izmno/assemble/pkg/item" // pragma: allowlist secret
+	"github.com/Izmno/assemble/pkg/item"                         // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/stations" // pragma: allowlist secret
 )
 
 const (
@@ -33,7 +34,7 @@ func TestDecide(t *testing.T) {
 		want string
 	}{
 		{Input{}, "user is required"},
-		{Input{UserID: userAda}, "decision must be approve or request_changes"},
+		{Input{UserID: userAda}, "decision must be approve, request_changes or send_back"},
 		{Input{UserID: userAda, Decision: DecisionRequestChanges}, "comment is required"},
 		{Input{UserID: userAda, Decision: DecisionRequestChanges, Comment: &blank}, "comment is required"},
 		{Input{UserID: userAda, Decision: DecisionApprove, Comment: &long}, "comment must be at most 2000 characters"},
@@ -57,7 +58,7 @@ func TestDecide(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.userErr, m.lineErr = nil, errors.New("stations down")
-	if _, err := svc.Decide(context.Background(), revItem, approve); !errors.Is(err, m.lineErr) || m.decides != 0 {
+	if _, err := svc.Decide(context.Background(), revItem, approve); !errors.Is(err, m.lineErr) || m.decides != 0 || m.sends != 0 {
 		t.Fatal(err)
 	}
 	if _, err := New(m, m, nil).Decide(context.Background(), revItem, approve); err == nil || errors.Is(err, ErrNotReviewable) || m.decides != 0 {
@@ -66,7 +67,7 @@ func TestDecide(t *testing.T) {
 	m.state.OpenQuestions = 2
 	lines := m.lines
 	got, err := svc.Decide(context.Background(), revItem, Input{UserID: userAda, Decision: DecisionRequestChanges, Comment: &note})
-	if err != nil || m.lines != lines || got.Status != statusChangesRequested || m.looked[0] != userAda {
+	if err != nil || m.lines != lines || m.sends != 0 || got.Status != statusChangesRequested || m.looked[0] != userAda {
 		t.Fatalf("%v %+v", err, got)
 	}
 	if p := last(m); p.Decision != statusChangesRequested || p.StationID != stationA || p.Body != "Requested changes on v1.\n\nship it" || p.Comment == nil || *p.Comment != "ship it" {
@@ -116,6 +117,128 @@ func TestDecide(t *testing.T) {
 	}
 }
 
+func TestSendBack(t *testing.T) {
+	m := newMem()
+	svc := New(m, m, m)
+	m.names[userAda] = "Ada"
+	note, blank, empty := "  fix it  ", " \t ", ""
+	long := strings.Repeat("á", MaxComment+1)
+	fields := []struct {
+		in   Input
+		want string
+	}{
+		{Input{Decision: DecisionSendBack, TargetStationID: &stationA, Comment: &note}, "user is required"},
+		{Input{UserID: userAda, Decision: "later", TargetStationID: &stationA, Comment: &note}, "decision must be approve, request_changes or send_back"},
+		{Input{UserID: userAda, Decision: DecisionSendBack, Comment: &long}, "targetStationId is required for send_back"},
+		{Input{UserID: userAda, Decision: DecisionSendBack, TargetStationID: &empty, Comment: &note}, "targetStationId is required for send_back"},
+		{Input{UserID: userAda, Decision: DecisionApprove, TargetStationID: &stationA, Comment: &long}, "targetStationId is only allowed with send_back"},
+		{Input{UserID: userAda, Decision: DecisionRequestChanges, TargetStationID: &blank}, "targetStationId is only allowed with send_back"},
+		{Input{UserID: userAda, Decision: DecisionSendBack, TargetStationID: &stationA}, "comment is required"},
+		{Input{UserID: userAda, Decision: DecisionSendBack, TargetStationID: &stationA, Comment: &blank}, "comment is required"},
+		{Input{UserID: userAda, Decision: DecisionSendBack, TargetStationID: &stationA, Comment: &long}, "comment must be at most 2000 characters"},
+	}
+	for _, tc := range fields {
+		if _, err := svc.Decide(context.Background(), revItem, tc.in); invalidMessage(err) != tc.want || m.gets != 0 || m.sends != 0 {
+			t.Fatalf("%q %v gets %d sends %d", tc.want, err, m.gets, m.sends)
+		}
+	}
+	send := func(target string) Input {
+		return Input{UserID: userAda, Decision: DecisionSendBack, Comment: &note, TargetStationID: &target}
+	}
+	if _, err := svc.Decide(context.Background(), revItem, send(stationA)); !errors.Is(err, ErrItemNotFound) || m.sends != 0 {
+		t.Fatal(err)
+	}
+	m.add(ready(2))
+	m.line = []string{stationA, stationB, stationC}
+	m.lineErr = errors.New("stations down")
+	if _, err := svc.Decide(context.Background(), revItem, send(stationA)); !errors.Is(err, m.lineErr) || m.decides != 0 || m.sends != 0 {
+		t.Fatal(err)
+	}
+	m.lineErr = nil
+	if _, err := New(m, m, nil).Decide(context.Background(), revItem, send(stationA)); err == nil || errors.Is(err, ErrNotReviewable) || m.decides != 0 || m.sends != 0 {
+		t.Fatalf("nil %v", err)
+	}
+	m.sendErr = errors.New("config down")
+	if _, err := svc.Decide(context.Background(), revItem, send(stationA)); !errors.Is(err, m.sendErr) || m.decides != 0 || m.sends != 1 {
+		t.Fatal(err)
+	}
+	m.sendErr, m.sends = stations.ErrNotFound, 0
+	if _, err := svc.Decide(context.Background(), revItem, send(stationA)); !errors.Is(err, ErrNotReviewable) || err.Error() != "item is not at a station on the line" || m.sends != 1 || m.decides != 1 || m.sent != stationA {
+		t.Fatal(err)
+	}
+	m.sendErr = nil
+	lines, sends := m.lines, m.sends
+	m.state.OpenQuestions = 4
+	got, err := svc.Decide(context.Background(), revItem, Input{UserID: userAda, Decision: DecisionRequestChanges, Comment: &note})
+	if err != nil || m.lines != lines || m.sends != sends || got.Status != statusChangesRequested {
+		t.Fatalf("request_changes %v lines %d sends %d", err, m.lines, m.sends)
+	}
+	m.line = []string{stationB}
+	m.add(ready(2))
+	if _, err = svc.Decide(context.Background(), revItem, send("missing")); !errors.Is(err, ErrNotReviewable) || err.Error() != "item is not at a station on the line" || m.sends != sends {
+		t.Fatal(err)
+	}
+	m.line = []string{stationA, stationB, stationC, "station-d"}
+	m.add(ready(2))
+	m.state.StationID = &stationB
+	if _, err = svc.Decide(context.Background(), revItem, send("missing")); !errors.Is(err, ErrNotReviewable) || err.Error() != "item is not awaiting review" {
+		t.Fatal(err)
+	}
+	sends = m.sends
+	m.add(State{ID: revItem, Status: statusAwaitingReview, CurrentVersion: 2})
+	if _, err = svc.Decide(context.Background(), revItem, send(stationA)); !errors.Is(err, ErrNotReviewable) || err.Error() != "item is not awaiting review" || m.sends != sends {
+		t.Fatal(err)
+	}
+	m.rule = "any_earlier"
+	m.add(State{ID: revItem, StationID: &stationC, Status: statusAwaitingReview})
+	if _, err = svc.Decide(context.Background(), revItem, send(stationA)); !errors.Is(err, ErrNotReviewable) || err.Error() != "item is not awaiting review" {
+		t.Fatal(err)
+	}
+	m.rule = "none"
+	m.add(State{ID: revItem, StationID: &stationC, Status: statusInProgress, CurrentVersion: 2, OpenQuestions: 3})
+	if _, err = svc.Decide(context.Background(), revItem, send(stationA)); !errors.Is(err, ErrNotReviewable) || err.Error() != "item is not awaiting review" {
+		t.Fatal(err)
+	}
+	m.add(State{ID: revItem, StationID: &stationC, Status: statusAwaitingReview, CurrentVersion: 2, OpenQuestions: 3})
+	for _, target := range []string{stationC, "nope", "station-d"} {
+		if _, err = svc.Decide(context.Background(), revItem, send(target)); invalidMessage(err) != "target must be an earlier station on the line" {
+			t.Fatalf("%s %v", target, err)
+		}
+	}
+	cases := []struct {
+		rule, target, outdate string
+		err                   error
+	}{
+		{"any_earlier", stationA, stationB + "," + stationC + ",station-d", nil},
+		{"any_earlier", stationB, stationC + ",station-d", nil},
+		{"previous_only", stationB, stationC + ",station-d", nil},
+		{"previous_only", stationA, "", ErrSendBackNotAllowed},
+		{"none", stationB, "", ErrSendBackNotAllowed},
+		{"sideways", stationB, "", ErrSendBackNotAllowed},
+	}
+	for _, tc := range cases {
+		m.rule = tc.rule
+		m.add(State{ID: revItem, StationID: &stationC, Status: statusAwaitingReview, CurrentVersion: 2, OpenQuestions: 3})
+		got, err = svc.Decide(context.Background(), revItem, send(tc.target))
+		if tc.err != nil {
+			if err == nil || !errors.Is(err, tc.err) {
+				t.Fatalf("%s %s %v", tc.rule, tc.target, err)
+			}
+			continue
+		}
+		p := last(m)
+		if err != nil || got.Status != statusChangesRequested || got.StationID == nil || *got.StationID != tc.target || m.sent != stationC || p.Decision != decisionSentBack || p.StationID != stationC || p.MessageStationID != tc.target || p.TargetStationID == nil || *p.TargetStationID != tc.target || strings.Join(p.Outdate, ",") != tc.outdate || p.NextStationID != tc.target || p.NextStatus != statusChangesRequested || p.Body != "Sent back from station "+stationC+" after v2.\n\nfix it" {
+			t.Fatalf("%s %v %+v", tc.rule, err, p)
+		}
+	}
+	sends, lines = m.sends, m.lines
+	m.line = []string{stationA, stationB}
+	m.add(ready(1))
+	if _, err = svc.Decide(context.Background(), revItem, Input{UserID: userAda, Decision: DecisionApprove}); err != nil || m.sends != sends || m.lines != lines+1 || last(m).MessageStationID != stationA || last(m).Outdate != nil || last(m).TargetStationID != nil || last(m).Decision != decisionApproved {
+		t.Fatalf("approve %v %+v", err, last(m))
+	}
+}
+
 func invalidMessage(err error) string {
 	var inv *item.Invalid
 	if !errors.As(err, &inv) || inv == nil {
@@ -136,9 +259,11 @@ type mem struct {
 	state                State
 	names                map[string]string
 	userErr, lineErr     error
+	sendErr              error
+	rule, sent           string
 	line                 []string
 	gets, lookups, lines int
-	decides              int
+	decides, sends       int
 	plans                []Plan
 	looked               []string
 }
@@ -196,4 +321,16 @@ func (m *mem) Line(context.Context) ([]string, error) {
 		return nil, m.lineErr
 	}
 	return append([]string{}, m.line...), nil
+}
+
+func (m *mem) SendBack(_ context.Context, id string) (string, error) {
+	m.sends++
+	m.sent = id
+	if m.sendErr != nil {
+		return "", m.sendErr
+	}
+	if m.rule == "" {
+		return "any_earlier", nil
+	}
+	return m.rule, nil
 }

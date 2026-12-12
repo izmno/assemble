@@ -194,9 +194,10 @@ func (h *Server) ReviewItem(w http.ResponseWriter, r *http.Request, itemID strin
 		return
 	}
 	decided, err := h.reviews.Decide(r.Context(), itemID, review.Input{
-		UserID:   body.UserId,
-		Decision: string(body.Decision),
-		Comment:  body.Comment,
+		UserID:          body.UserId,
+		Decision:        string(body.Decision),
+		Comment:         body.Comment,
+		TargetStationID: body.TargetStationId,
 	})
 	if err != nil {
 		h.writeReviewError(w, err)
@@ -216,6 +217,8 @@ func (h *Server) writeReviewError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "not_reviewable", err.Error())
 	case errors.Is(err, review.ErrOpenQuestions):
 		writeError(w, http.StatusConflict, "open_questions", "a question at this station is unanswered")
+	case errors.Is(err, review.ErrSendBackNotAllowed):
+		writeError(w, http.StatusConflict, "send_back_not_allowed", "this station does not allow sending back to that station")
 	case errors.As(err, &invalid) && invalid.Message != "":
 		writeError(w, http.StatusBadRequest, "invalid_request", invalid.Message)
 	default:

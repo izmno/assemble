@@ -22,7 +22,7 @@ func TestMigrateArtifactsFromVersion5(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -2); err != nil {
+	if err := store.Steps(testDSN, -3); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 5 || dirty {
@@ -43,7 +43,7 @@ func TestMigrateArtifactsFromVersion5(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 7 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 8 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
 	if got := artifactTable(ctx, t, db); got != 1 {
@@ -58,7 +58,7 @@ func TestMigrateArtifactsFromVersion5(t *testing.T) {
 	if got := itemCount(ctx, t, db); got != 3 {
 		t.Fatalf("items %d", got)
 	}
-	if err := store.Steps(testDSN, -2); err != nil {
+	if err := store.Steps(testDSN, -3); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 5 || dirty {

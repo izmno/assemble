@@ -26,6 +26,8 @@ const (
 	StatusCurrent = "current"
 	// StatusSuperseded is a version replaced by a newer one.
 	StatusSuperseded = "superseded"
+	// StatusOutdated is a current version left behind when work is sent back.
+	StatusOutdated = "outdated"
 	// MaxContent is the most characters in content, counted in Unicode code points.
 	MaxContent = 100000
 	// MaxNote is the most characters in a note, counted in Unicode code points.

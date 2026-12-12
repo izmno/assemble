@@ -181,8 +181,8 @@ func (q *Queries) InsertArtifact(ctx context.Context, arg InsertArtifactParams) 
 
 const insertDecision = `-- name: InsertDecision :exec
 INSERT INTO board_decisions (
-    id, item_id, station_id, artifact_version, decision, comment, decided_by, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    id, item_id, station_id, artifact_version, decision, target_station_id, comment, decided_by, created_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertDecisionParams struct {
@@ -191,6 +191,7 @@ type InsertDecisionParams struct {
 	StationID       string
 	ArtifactVersion uint32
 	Decision        string
+	TargetStationID sql.NullString
 	Comment         sql.NullString
 	DecidedBy       string
 	CreatedAt       time.Time
@@ -203,6 +204,7 @@ func (q *Queries) InsertDecision(ctx context.Context, arg InsertDecisionParams) 
 		arg.StationID,
 		arg.ArtifactVersion,
 		arg.Decision,
+		arg.TargetStationID,
 		arg.Comment,
 		arg.DecidedBy,
 		arg.CreatedAt,
@@ -681,6 +683,20 @@ func (q *Queries) MoveItem(ctx context.Context, arg MoveItemParams) error {
 		arg.StatusChangedAt,
 		arg.ID,
 	)
+	return err
+}
+
+const outdateArtifact = `-- name: OutdateArtifact :exec
+UPDATE board_artifacts SET status = 'outdated' WHERE item_id = ? AND station_id = ? AND status = 'current'
+`
+
+type OutdateArtifactParams struct {
+	ItemID    string
+	StationID string
+}
+
+func (q *Queries) OutdateArtifact(ctx context.Context, arg OutdateArtifactParams) error {
+	_, err := q.db.ExecContext(ctx, outdateArtifact, arg.ItemID, arg.StationID)
 	return err
 }
 
