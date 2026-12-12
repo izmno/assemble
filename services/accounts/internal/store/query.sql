@@ -119,3 +119,13 @@ ORDER BY created_at DESC;
 UPDATE accounts_api_keys
 SET deleted_at = ?
 WHERE id = ? AND user_id = ? AND deleted_at IS NULL;
+
+-- name: GetActiveApiKeyByHash :one
+SELECT id, user_id, name, prefix, key_hash, created_at, expires_at, last_used_at
+FROM accounts_api_keys
+WHERE key_hash = ? AND deleted_at IS NULL AND expires_at > ?;
+
+-- name: TouchApiKey :exec
+UPDATE accounts_api_keys
+SET last_used_at = ?
+WHERE id = ? AND deleted_at IS NULL AND (last_used_at IS NULL OR last_used_at <= ?);

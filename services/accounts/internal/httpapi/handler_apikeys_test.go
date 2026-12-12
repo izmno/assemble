@@ -2,17 +2,22 @@ package httpapi_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/Izmno/assemble/services/accounts/internal/apikeys" // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/accounts/internal/httpapi" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/accounts/internal/apikeys"  // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/accounts/internal/httpapi"  // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/accounts/internal/identity" // pragma: allowlist secret
 )
 
 func TestApiKeysHTTP(t *testing.T) {
@@ -238,6 +243,206 @@ func itemsOf(t *testing.T, body map[string]any) []any {
 	}
 	return items
 }
+
+func TestVerifyApiKeyHTTP(t *testing.T) {
+	mem := apikeys.NewMemory()
+	mem.AddUser("user-ada")
+	mem.AddUser("user-gone")
+	svc := apikeys.New(mem)
+	now := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	current := now
+	svc.SetClock(func() time.Time { return current })
+	active := createKey(t, svc, "user-ada", "active")
+	deleted := createKey(t, svc, "user-ada", "deleted")
+	if err := svc.Delete(context.Background(), "user-ada", deleted.ID); err != nil {
+		t.Fatal(err)
+	}
+	current = now.Add(-apikeys.Lifetime)
+	expired := createKey(t, svc, "user-ada", "expired")
+	current = now
+	gone := createKey(t, svc, "user-gone", "gone")
+	unknown := active.Secret[:len(active.Secret)-1] + otherChar(active.Secret[len(active.Secret)-1])
+
+	var logs bytes.Buffer
+	users := &fakeUsers{known: map[string]identity.User{
+		"user-ada": {ID: "user-ada", Email: "ada@example.com", DisplayName: "Ada", CreatedAt: now},
+	}}
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(users, svc, nil, nil, slog.New(slog.NewTextHandler(&logs, nil)))))
+	t.Cleanup(srv.Close)
+
+	for _, body := range []string{
+		`not json`, `null`, ``, `{"key":null}`, `{"key":""}`, `{"key":"   "}`,
+		`{"key":1}`, `{"key":true}`, `{}`,
+		`{"key":"` + active.Secret + `","extra":true}`,
+		strings.Repeat("x", 1<<20+1),
+	} {
+		if status, raw := postVerify(t, srv, body); status != http.StatusBadRequest || !bytes.Equal(raw, invalidRequestBody) {
+			t.Fatalf("status %d body %s", status, raw)
+		}
+	}
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/api-keys/verify?key="+url.QueryEscape(active.Secret), strings.NewReader(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest || !bytes.Equal(raw, invalidRequestBody) {
+		t.Fatalf("query status %d body %s", resp.StatusCode, raw)
+	}
+	for _, item := range itemsOf(t, getJSON(t, srv, "/v1/users/user-ada/api-keys", http.StatusOK)) {
+		if item.(map[string]any)["lastUsedAt"] != nil {
+			t.Fatal("rejected request recorded use")
+		}
+	}
+
+	var want []byte
+	for _, secret := range []string{unknown, "nope", deleted.Secret, expired.Secret, gone.Secret} {
+		status, body := postVerify(t, srv, `{"key":"`+secret+`"}`)
+		if status != http.StatusUnauthorized || !bytes.Equal(body, unauthenticatedBody) {
+			t.Fatalf("status %d body %s", status, body)
+		}
+		if want == nil {
+			want = body
+		}
+		if !bytes.Equal(body, want) {
+			t.Fatal("401 bodies differ")
+		}
+	}
+
+	status, body := postVerify(t, srv, `{"key":"`+active.Secret+`"}`)
+	if status != http.StatusOK || strings.Contains(string(body), active.Secret) {
+		t.Fatalf("status %d", status)
+	}
+	var verified struct {
+		APIKey struct {
+			ID string `json:"id"`
+		} `json:"apiKey"`
+		User struct {
+			ID          string    `json:"id"`
+			Email       string    `json:"email"`
+			DisplayName string    `json:"displayName"`
+			AvatarURL   *string   `json:"avatarUrl"`
+			CreatedAt   time.Time `json:"createdAt"`
+		} `json:"user"`
+	}
+	if err := json.Unmarshal(body, &verified); err != nil {
+		t.Fatal(err)
+	}
+	if verified.APIKey.ID != active.ID || verified.User.ID != "user-ada" || verified.User.Email != "ada@example.com" || verified.User.DisplayName != "Ada" || verified.User.AvatarURL != nil || !verified.User.CreatedAt.Equal(now) {
+		t.Fatalf("verified %+v", verified)
+	}
+	var sawUsed bool
+	for _, item := range itemsOf(t, getJSON(t, srv, "/v1/users/user-ada/api-keys", http.StatusOK)) {
+		row := item.(map[string]any)
+		if row["id"] == active.ID {
+			used, _ := row["lastUsedAt"].(string)
+			parsed, err := time.Parse(time.RFC3339Nano, used)
+			if err != nil || !parsed.Equal(now) {
+				t.Fatalf("last used %q", used)
+			}
+			sawUsed = true
+		}
+	}
+	if !sawUsed {
+		t.Fatal("list omitted the key")
+	}
+	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+		call, err := http.NewRequest(method, srv.URL+"/v1/api-keys/verify", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := http.DefaultClient.Do(call)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusMethodNotAllowed {
+			t.Fatalf("%s %d", method, res.StatusCode)
+		}
+	}
+	logged := logs.String()
+	for _, secret := range []string{active.Secret, deleted.Secret, expired.Secret, gone.Secret, unknown} {
+		if strings.Contains(logged, secret) {
+			t.Fatal("secret logged")
+		}
+	}
+}
+
+func TestVerifyApiKeyErrors(t *testing.T) {
+	mem := apikeys.NewMemory()
+	mem.AddUser("user-ada")
+	svc := apikeys.New(failFind{Memory: mem})
+	created := createKey(t, svc, "user-ada", "active")
+	var logs bytes.Buffer
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(&fakeUsers{}, svc, nil, nil, slog.New(slog.NewTextHandler(&logs, nil)))))
+	t.Cleanup(srv.Close)
+	status, raw := postVerify(t, srv, `{"key":"`+created.Secret+`"}`)
+	if status != http.StatusInternalServerError || !bytes.Contains(raw, []byte(`"internal"`)) || strings.Contains(logs.String(), created.Secret) {
+		t.Fatalf("store status %d body %s", status, raw)
+	}
+
+	okMem := apikeys.NewMemory()
+	okMem.AddUser("user-ada")
+	ok := apikeys.New(okMem)
+	key := createKey(t, ok, "user-ada", "active")
+	userSrv := httptest.NewServer(httpapi.Router(httpapi.New(errUsers{fakeUsers: &fakeUsers{}}, ok, nil, nil, nil)))
+	t.Cleanup(userSrv.Close)
+	status, raw = postVerify(t, userSrv, `{"key":"`+key.Secret+`"}`)
+	if status != http.StatusInternalServerError || !bytes.Contains(raw, []byte(`"internal"`)) || strings.Contains(string(raw), key.Secret) {
+		t.Fatalf("user status %d body %s", status, raw)
+	}
+}
+
+func createKey(t *testing.T, svc *apikeys.Service, userID, name string) apikeys.Created {
+	t.Helper()
+	created, err := svc.Create(context.Background(), userID, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return created
+}
+
+func postVerify(t *testing.T, srv *httptest.Server, body string) (int, []byte) {
+	t.Helper()
+	resp, err := http.Post(srv.URL+"/v1/api-keys/verify", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, raw
+}
+
+func otherChar(b byte) string {
+	if b == 'a' {
+		return "b"
+	}
+	return "a"
+}
+
+type failFind struct{ *apikeys.Memory }
+
+func (failFind) FindActive(context.Context, string, time.Time) (apikeys.Key, string, error) {
+	return apikeys.Key{}, "", errors.New("database unavailable")
+}
+
+type errUsers struct{ *fakeUsers }
+
+func (errUsers) Users(context.Context, []string) ([]identity.User, error) {
+	return nil, errors.New("lookup failed")
+}
+
+var (
+	invalidRequestBody  = []byte("{\"error\":{\"code\":\"invalid_request\",\"message\":\"invalid request\"}}\n")
+	unauthenticatedBody = []byte("{\"error\":{\"code\":\"unauthenticated\",\"message\":\"authentication required\"}}\n")
+)
 
 func assertCode(t *testing.T, resp *http.Response, code string) {
 	t.Helper()

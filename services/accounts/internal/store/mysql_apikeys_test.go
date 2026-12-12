@@ -152,6 +152,113 @@ func TestMySQLApiKeyCreatesAreSerialized(t *testing.T) {
 	}
 }
 
+func TestMySQLApiKeyVerifyRefusesAndThrottles(t *testing.T) {
+	db := reset(t)
+	ctx := context.Background()
+	userID := loginUser(t, db, "ada")
+	svc := apikeys.New(NewMySQL(db))
+	base := time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC)
+	current := base
+	svc.SetClock(func() time.Time { return current })
+
+	deleted, err := svc.Create(ctx, userID, "deleted")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Delete(ctx, userID, deleted.ID); err != nil {
+		t.Fatal(err)
+	}
+	current = base.Add(-apikeys.Lifetime)
+	expired, err := svc.Create(ctx, userID, "expired")
+	if err != nil {
+		t.Fatal(err)
+	}
+	current = base
+	beforeDeleted := apiKeyTimes(t, db, deleted.ID)
+	beforeExpired := apiKeyTimes(t, db, expired.ID)
+	var before int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM accounts_api_keys`).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Verify(ctx, deleted.Secret); !errors.Is(err, apikeys.ErrUnauthenticated) {
+		t.Fatalf("deleted %v", err)
+	}
+	if _, err := svc.Verify(ctx, expired.Secret); !errors.Is(err, apikeys.ErrUnauthenticated) {
+		t.Fatalf("expired %v", err)
+	}
+	if got := apiKeyTimes(t, db, deleted.ID); !sameKeyTimes(got, beforeDeleted) || !got.deleted.Valid || got.last.Valid {
+		t.Fatalf("deleted row changed %+v", got)
+	}
+	if got := apiKeyTimes(t, db, expired.ID); !sameKeyTimes(got, beforeExpired) || got.deleted.Valid || got.last.Valid || !sameInstant(got.expires, base) {
+		t.Fatalf("expired row changed %+v", got)
+	}
+	var after int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM accounts_api_keys`).Scan(&after); err != nil || after != before {
+		t.Fatalf("rows %d -> %d %v", before, after, err)
+	}
+
+	cases := []struct {
+		name string
+		age  time.Duration
+		null bool
+		move bool
+	}{
+		{"null", 0, true, true},
+		{"+30s", 30 * time.Second, false, false},
+		{"+60s", time.Minute, false, true},
+		{"+61s", time.Minute + time.Second, false, true},
+	}
+	for _, tc := range cases {
+		created, err := svc.Create(ctx, userID, tc.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !tc.null {
+			if _, err := db.ExecContext(ctx, `UPDATE accounts_api_keys SET last_used_at = ? WHERE id = ?`, base.Add(-tc.age), created.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := svc.Verify(ctx, created.Secret); err != nil {
+			t.Fatalf("%s %v", tc.name, err)
+		}
+		got := apiKeyTimes(t, db, created.ID)
+		want := base
+		if !tc.move {
+			want = base.Add(-tc.age)
+		}
+		if !got.last.Valid || !sameInstant(got.last.Time, want) {
+			t.Fatalf("%s last %v", tc.name, got.last.Time)
+		}
+	}
+}
+
+type keyTimes struct {
+	deleted sql.NullTime
+	expires time.Time
+	last    sql.NullTime
+}
+
+func apiKeyTimes(t *testing.T, db *sql.DB, id string) keyTimes {
+	t.Helper()
+	var got keyTimes
+	if err := db.QueryRow(`SELECT deleted_at, expires_at, last_used_at FROM accounts_api_keys WHERE id = ?`, id).Scan(&got.deleted, &got.expires, &got.last); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func sameInstant(a, b time.Time) bool {
+	return a.UTC().Truncate(time.Microsecond).Equal(b.UTC().Truncate(time.Microsecond))
+}
+
+func sameKeyTimes(a, b keyTimes) bool {
+	return a.deleted.Valid == b.deleted.Valid &&
+		(!a.deleted.Valid || sameInstant(a.deleted.Time, b.deleted.Time)) &&
+		sameInstant(a.expires, b.expires) &&
+		a.last.Valid == b.last.Valid &&
+		(!a.last.Valid || sameInstant(a.last.Time, b.last.Time))
+}
+
 func TestMigrateApiKeysKeepsUsersAndSessions(t *testing.T) {
 	db := empty(t)
 	migrateTo(t, 3)

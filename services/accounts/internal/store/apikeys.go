@@ -45,7 +45,7 @@ func (m *MySQL) List(ctx context.Context, userID string) ([]apikeys.Key, error) 
 	}
 	out := make([]apikeys.Key, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, toAPIKey(row))
+		out = append(out, toAPIKey(row.ID, row.UserID, row.Name, row.Prefix, row.CreatedAt, row.ExpiresAt, row.LastUsedAt))
 	}
 	return out, nil
 }
@@ -64,6 +64,31 @@ func (m *MySQL) Delete(ctx context.Context, userID, keyID string, deletedAt time
 		return apikeys.ErrNotFound
 	}
 	return nil
+}
+
+// FindActive implements apikeys.Store. sql.ErrNoRows is ErrNotFound.
+func (m *MySQL) FindActive(ctx context.Context, keyHash string, now time.Time) (apikeys.Key, string, error) {
+	row, err := m.q.GetActiveApiKeyByHash(ctx, GetActiveApiKeyByHashParams{
+		KeyHash:   keyHash,
+		ExpiresAt: now,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return apikeys.Key{}, "", apikeys.ErrNotFound
+		}
+		return apikeys.Key{}, "", err
+	}
+	return toAPIKey(row.ID, row.UserID, row.Name, row.Prefix, row.CreatedAt, row.ExpiresAt, row.LastUsedAt), row.KeyHash, nil
+}
+
+// Touch implements apikeys.Store. Zero rows is a nil error, so replicas can
+// skip a write that landed inside the last minute.
+func (m *MySQL) Touch(ctx context.Context, keyID string, at, notAfter time.Time) error {
+	return m.q.TouchApiKey(ctx, TouchApiKeyParams{
+		LastUsedAt:   sql.NullTime{Time: at, Valid: true},
+		ID:           keyID,
+		LastUsedAt_2: sql.NullTime{Time: notAfter, Valid: true},
+	})
 }
 
 type apiKeyTx struct {
@@ -90,20 +115,20 @@ func (t *apiKeyTx) Insert(ctx context.Context, k apikeys.Key, keyHash string) er
 	})
 }
 
-func toAPIKey(row ListApiKeysByUserRow) apikeys.Key {
-	var last *time.Time
-	if row.LastUsedAt.Valid {
-		t := row.LastUsedAt.Time.UTC()
-		last = &t
+func toAPIKey(id, userID, name, prefix string, createdAt, expiresAt time.Time, last sql.NullTime) apikeys.Key {
+	var used *time.Time
+	if last.Valid {
+		t := last.Time.UTC()
+		used = &t
 	}
 	return apikeys.Key{
-		ID:         row.ID,
-		UserID:     row.UserID,
-		Name:       row.Name,
-		Prefix:     row.Prefix,
-		CreatedAt:  row.CreatedAt.UTC(),
-		ExpiresAt:  row.ExpiresAt.UTC(),
-		LastUsedAt: last,
+		ID:         id,
+		UserID:     userID,
+		Name:       name,
+		Prefix:     prefix,
+		CreatedAt:  createdAt.UTC(),
+		ExpiresAt:  expiresAt.UTC(),
+		LastUsedAt: used,
 	}
 }
 

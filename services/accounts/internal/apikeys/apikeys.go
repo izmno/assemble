@@ -4,9 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"log/slog"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -19,17 +22,24 @@ const (
 	MaxActive = 10
 	// Lifetime is how long a new key stays active.
 	Lifetime = 90 * 24 * time.Hour
+	// TouchInterval is the shortest gap between last_used_at writes.
+	TouchInterval = time.Minute
 
 	maxName      = 64
 	secretPrefix = "asm_"
 	secretBytes  = 32
 )
 
+// secretPattern is the whole secret: "asm_" plus 32 raw base64url bytes.
+// Surrounding whitespace does not match.
+var secretPattern = regexp.MustCompile(`^asm_[A-Za-z0-9_-]{43}$`)
+
 // Sentinel errors returned by Service. Callers map them to HTTP statuses.
 var (
-	ErrInvalid      = errors.New("invalid")
-	ErrNotFound     = errors.New("not found")
-	ErrLimitReached = errors.New("limit reached")
+	ErrInvalid         = errors.New("invalid")
+	ErrNotFound        = errors.New("not found")
+	ErrLimitReached    = errors.New("limit reached")
+	ErrUnauthenticated = errors.New("unauthenticated")
 )
 
 // Key is an API key without its secret.
@@ -62,9 +72,15 @@ type Store interface {
 	WithUser(ctx context.Context, userID string, fn func(Tx) error) error
 	List(ctx context.Context, userID string) ([]Key, error)
 	Delete(ctx context.Context, userID, keyID string, deletedAt time.Time) error
+	// FindActive returns the key and its stored hash when keyHash matches a
+	// key that is not deleted and expires after now. Otherwise it is ErrNotFound.
+	FindActive(ctx context.Context, keyHash string, now time.Time) (Key, string, error)
+	// Touch sets last_used_at to at when it is null or at or before notAfter.
+	// Updating nothing is a nil error.
+	Touch(ctx context.Context, keyID string, at, notAfter time.Time) error
 }
 
-// Service creates, lists, and deletes API keys.
+// Service creates, lists, deletes, and verifies API keys.
 type Service struct {
 	store Store
 	now   func() time.Time
@@ -155,6 +171,36 @@ func (s *Service) Delete(ctx context.Context, userID, keyID string) error {
 	return s.store.Delete(ctx, userID, keyID, s.now().UTC().Truncate(time.Microsecond))
 }
 
+// Verify checks secret. A blank secret is ErrInvalid. A secret that is not a
+// well-formed key, or a key that is unknown, deleted, or expired, is
+// ErrUnauthenticated. A matching key records last use at most once per
+// TouchInterval. A failure to record last use is logged without the secret
+// and still returns the key.
+func (s *Service) Verify(ctx context.Context, secret string) (Key, error) {
+	if strings.TrimSpace(secret) == "" {
+		return Key{}, ErrInvalid
+	}
+	if !secretPattern.MatchString(secret) {
+		return Key{}, ErrUnauthenticated
+	}
+	now := s.now().UTC().Truncate(time.Microsecond)
+	sum := hashSecret(secret)
+	key, stored, err := s.store.FindActive(ctx, sum, now)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return Key{}, ErrUnauthenticated
+		}
+		return Key{}, err
+	}
+	if subtle.ConstantTimeCompare([]byte(stored), []byte(sum)) != 1 {
+		return Key{}, ErrUnauthenticated
+	}
+	if err := s.store.Touch(ctx, key.ID, now, now.Add(-TouchInterval)); err != nil {
+		slog.Warn("api key touch", "id", key.ID, "err", err)
+	}
+	return key, nil
+}
+
 func cleanName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > maxName {
@@ -172,7 +218,11 @@ func newSecret() (secret, prefix, hash string, err error) {
 	}
 	secret = secretPrefix + base64.RawURLEncoding.EncodeToString(raw)
 	prefix = secret[:8]
-	sum := sha256.Sum256([]byte(secret))
-	hash = hex.EncodeToString(sum[:])
+	hash = hashSecret(secret)
 	return secret, prefix, hash, nil
+}
+
+func hashSecret(secret string) string {
+	sum := sha256.Sum256([]byte(secret))
+	return hex.EncodeToString(sum[:])
 }

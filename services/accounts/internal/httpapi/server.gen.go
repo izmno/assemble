@@ -21,7 +21,7 @@ type ApiKey struct {
 	// Id Key id (UUID).
 	Id string `json:"id"`
 
-	// LastUsedAt Unused. Always null.
+	// LastUsedAt When the key last passed verification, updated at most once per minute; null until first use.
 	LastUsedAt *time.Time `json:"lastUsedAt"`
 	Name       string     `json:"name"`
 
@@ -110,6 +110,20 @@ type UserList struct {
 	Users []User `json:"users"`
 }
 
+// VerifiedApiKey defines model for VerifiedApiKey.
+type VerifiedApiKey struct {
+	ApiKey struct {
+		Id string `json:"id"`
+	} `json:"apiKey"`
+	User User `json:"user"`
+}
+
+// VerifyApiKeyRequest defines model for VerifyApiKeyRequest.
+type VerifyApiKeyRequest struct {
+	// Key The API key secret.
+	Key string `json:"key"`
+}
+
 // ApiKeyID defines model for ApiKeyID.
 type ApiKeyID = string
 
@@ -131,6 +145,9 @@ type ListUsersParams struct {
 	Id []string `form:"id" json:"id"`
 }
 
+// VerifyApiKeyJSONRequestBody defines body for VerifyApiKey for application/json ContentType.
+type VerifyApiKeyJSONRequestBody = VerifyApiKeyRequest
+
 // CreateSessionJSONRequestBody defines body for CreateSession for application/json ContentType.
 type CreateSessionJSONRequestBody = CreateSessionRequest
 
@@ -148,6 +165,9 @@ type ServerInterface interface {
 	// Readyz Readiness.
 	// (GET /readyz)
 	Readyz(w http.ResponseWriter, r *http.Request)
+	// VerifyApiKey Verify an API key and record that it was used.
+	// (POST /v1/api-keys/verify)
+	VerifyApiKey(w http.ResponseWriter, r *http.Request)
 	// CreateSession Upsert the user by issuer and subject, then create a session.
 	// (POST /v1/sessions)
 	CreateSession(w http.ResponseWriter, r *http.Request)
@@ -186,6 +206,12 @@ func (_ Unimplemented) Healthz(w http.ResponseWriter, r *http.Request) {
 // Readyz Readiness.
 // (GET /readyz)
 func (_ Unimplemented) Readyz(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// VerifyApiKey Verify an API key and record that it was used.
+// (POST /v1/api-keys/verify)
+func (_ Unimplemented) VerifyApiKey(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -265,6 +291,20 @@ func (siw *ServerInterfaceWrapper) Readyz(w http.ResponseWriter, r *http.Request
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.Readyz(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// VerifyApiKey operation middleware
+func (siw *ServerInterfaceWrapper) VerifyApiKey(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.VerifyApiKey(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -629,6 +669,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/v1/users/{userId}/api-keys/{keyId}", wrapper.DeleteApiKey)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/api-keys/verify", wrapper.VerifyApiKey)
 	})
 
 	return r

@@ -40,6 +40,44 @@ func (q *Queries) DeleteSession(ctx context.Context, id string) error {
 	return err
 }
 
+const getActiveApiKeyByHash = `-- name: GetActiveApiKeyByHash :one
+SELECT id, user_id, name, prefix, key_hash, created_at, expires_at, last_used_at
+FROM accounts_api_keys
+WHERE key_hash = ? AND deleted_at IS NULL AND expires_at > ?
+`
+
+type GetActiveApiKeyByHashParams struct {
+	KeyHash   string
+	ExpiresAt time.Time
+}
+
+type GetActiveApiKeyByHashRow struct {
+	ID         string
+	UserID     string
+	Name       string
+	Prefix     string
+	KeyHash    string
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+	LastUsedAt sql.NullTime
+}
+
+func (q *Queries) GetActiveApiKeyByHash(ctx context.Context, arg GetActiveApiKeyByHashParams) (GetActiveApiKeyByHashRow, error) {
+	row := q.db.QueryRowContext(ctx, getActiveApiKeyByHash, arg.KeyHash, arg.ExpiresAt)
+	var i GetActiveApiKeyByHashRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Name,
+		&i.Prefix,
+		&i.KeyHash,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.LastUsedAt,
+	)
+	return i, err
+}
+
 const getSession = `-- name: GetSession :one
 SELECT id, user_id, expires_at, created_at
 FROM accounts_sessions
@@ -370,6 +408,23 @@ func (q *Queries) SoftDeleteApiKey(ctx context.Context, arg SoftDeleteApiKeyPara
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const touchApiKey = `-- name: TouchApiKey :exec
+UPDATE accounts_api_keys
+SET last_used_at = ?
+WHERE id = ? AND deleted_at IS NULL AND (last_used_at IS NULL OR last_used_at <= ?)
+`
+
+type TouchApiKeyParams struct {
+	LastUsedAt   sql.NullTime
+	ID           string
+	LastUsedAt_2 sql.NullTime
+}
+
+func (q *Queries) TouchApiKey(ctx context.Context, arg TouchApiKeyParams) error {
+	_, err := q.db.ExecContext(ctx, touchApiKey, arg.LastUsedAt, arg.ID, arg.LastUsedAt_2)
+	return err
 }
 
 const updateDisplayName = `-- name: UpdateDisplayName :execresult
