@@ -8,22 +8,29 @@
 // Items are stored in the same MySQL database as accounts. BOARD_DB_DSN must
 // name that database. Accounts migrations create the users table and must
 // run first; this service's migrations use board_schema_migrations.
+//
+// Creator names come from the accounts API. Run expects
+// BOARD_ACCOUNTS_BASE_URL; Mount, used by assemble all, calls the in-process
+// accounts handler instead and does not read it.
 package board
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/Izmno/groundwork/app" // pragma: allowlist secret
 
-	"github.com/Izmno/assemble/pkg/httpsvc"                     // pragma: allowlist secret
-	"github.com/Izmno/assemble/pkg/runtime"                     // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/config"  // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/httpapi" // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/items"   // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/store"   // pragma: allowlist secret
+	"github.com/Izmno/assemble/pkg/httpsvc"                      // pragma: allowlist secret
+	"github.com/Izmno/assemble/pkg/inproc"                       // pragma: allowlist secret
+	"github.com/Izmno/assemble/pkg/runtime"                      // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/accounts" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/config"   // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/httpapi"  // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/items"    // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/store"    // pragma: allowlist secret
 )
 
 // Run serves the board HTTP API until the process is signaled.
@@ -31,7 +38,7 @@ func Run() {
 	logger := runtime.ProcessLogger()
 	slog.SetDefault(logger)
 	app.Main(func(ctx context.Context, a *app.App) error {
-		h, cfg, err := setup(ctx, a)
+		h, cfg, err := setup(ctx, a, runtime.Deps{})
 		if err != nil {
 			return err
 		}
@@ -42,9 +49,9 @@ func Run() {
 
 // Mount prepares the board service on a and returns its API handler. The
 // handler is not listening; callers in the same process use it through
-// pkg/inproc.
-func Mount(ctx context.Context, a *app.App, _ runtime.Deps) (http.Handler, error) {
-	h, _, err := setup(ctx, a)
+// pkg/inproc. deps must already hold the accounts handler.
+func Mount(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, error) {
+	h, _, err := setup(ctx, a, deps)
 	return h, err
 }
 
@@ -74,12 +81,16 @@ func Healthcheck() error {
 	return httpsvc.Probe(cfg.HTTP.Addr)
 }
 
-func setup(ctx context.Context, a *app.App) (http.Handler, config.Config, error) {
+func setup(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, config.Config, error) {
 	cfg, err := config.Load()
 	if err != nil {
 		return nil, config.Config{}, err
 	}
 	log := runtime.Logger(runtime.Board, cfg.Log.Level)
+	users, err := accountsClient(cfg, deps, log)
+	if err != nil {
+		return nil, config.Config{}, err
+	}
 	db, err := store.Open(cfg.DB.DSN)
 	if err != nil {
 		return nil, config.Config{}, err
@@ -92,11 +103,23 @@ func setup(ctx context.Context, a *app.App) (http.Handler, config.Config, error)
 		_ = db.Close()
 		return nil, config.Config{}, err
 	}
-	svc := items.New(store.NewMySQL(db))
+	svc := items.New(store.NewMySQL(db), users)
 	handler := httpapi.Router(httpapi.New(svc, db, func() bool {
 		return a.State() == app.StateRunning
 	}, log))
 	// The pool is registered before HTTP so it stops last, after requests drain.
 	a.Add(app.FromCloser("mysql-board", db))
 	return handler, cfg, nil
+}
+
+func accountsClient(cfg config.Config, deps runtime.Deps, log *slog.Logger) (*accounts.Client, error) {
+	if h := deps.Handler(runtime.Accounts); h != nil {
+		log.Info("accounts client", "mode", "in-process")
+		return accounts.NewWithClient(inproc.BaseURL, inproc.Client(h)), nil
+	}
+	if cfg.Accounts.BaseURL == "" {
+		return nil, errors.New("board requires BOARD_ACCOUNTS_BASE_URL when it runs on its own")
+	}
+	log.Info("accounts client", "mode", "http")
+	return accounts.New(cfg.Accounts.BaseURL), nil
 }

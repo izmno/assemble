@@ -17,7 +17,8 @@ type CreateItemRequest struct {
 	Source      *string `json:"source"`
 	Title       string  `json:"title"`
 
-	// UserId Accounts user id of the creator.
+	// UserId Accounts user id of the creator. The board checks with accounts
+	// that the user exists; an unknown user is a 400.
 	UserId string `json:"userId"`
 }
 
@@ -37,7 +38,8 @@ type Item struct {
 	// CreatedAt RFC3339 timestamp.
 	CreatedAt time.Time `json:"createdAt"`
 
-	// CreatedBy Display name of the user who added the item.
+	// CreatedBy Display name of the user who added the item, or an empty string
+	// when accounts no longer knows that user.
 	CreatedBy   string  `json:"createdBy"`
 	Description *string `json:"description"`
 

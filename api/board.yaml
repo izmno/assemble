@@ -6,8 +6,9 @@ info:
     Internal API of the board service. The gateway is the only caller.
     This service owns board items. The browser does not call it.
 
-    The creator's display name is read from the users table when an item is
-    returned, so it matches the name at read time.
+    Items keep the creator's accounts user id. The display name is read from
+    the accounts service when an item is returned, so it matches the name at
+    read time.
 
     Errors use `{ "error": { "code": string, "message": string } }`.
 servers:
@@ -87,7 +88,9 @@ components:
         userId:
           type: string
           minLength: 1
-          description: Accounts user id of the creator.
+          description: |
+            Accounts user id of the creator. The board checks with accounts
+            that the user exists; an unknown user is a 400.
     Item:
       type: object
       additionalProperties: false
@@ -114,7 +117,9 @@ components:
             - "null"
         createdBy:
           type: string
-          description: Display name of the user who added the item.
+          description: |
+            Display name of the user who added the item, or an empty string
+            when accounts no longer knows that user.
         createdAt:
           type: string
           format: date-time

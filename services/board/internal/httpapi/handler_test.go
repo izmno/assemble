@@ -19,7 +19,7 @@ import (
 func TestCreateAndListItem(t *testing.T) {
 	store := newAPIStore()
 	store.users["user-ada"] = "Ada Lovelace"
-	h := httpapi.Router(httpapi.New(items.New(store), nil, nil, nil))
+	h := httpapi.Router(httpapi.New(items.New(store, store), nil, nil, nil))
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 
@@ -77,7 +77,7 @@ func TestCreateAndListItem(t *testing.T) {
 func TestCreateItemRejectsBadJSONAndTitle(t *testing.T) {
 	store := newAPIStore()
 	store.users["user-ada"] = "Ada"
-	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(store), nil, nil, nil)))
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(store, store), nil, nil, nil)))
 	t.Cleanup(srv.Close)
 	for _, body := range []string{`not-json`, `{"title":"X","extra":1}`, `{"userId":"user-ada","title":"   "}`} {
 		resp, err := http.Post(srv.URL+"/v1/items", "application/json", strings.NewReader(body))
@@ -101,8 +101,22 @@ func TestCreateItemRejectsBadJSONAndTitle(t *testing.T) {
 	}
 }
 
+func TestCreateItemUnknownUser(t *testing.T) {
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore(), newAPIStore()), nil, nil, nil)))
+	t.Cleanup(srv.Close)
+	resp, err := http.Post(srv.URL+"/v1/items", "application/json", strings.NewReader(`{"userId":"missing","title":"Hello"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(raw), "unknown user") {
+		t.Fatalf("%d %s", resp.StatusCode, raw)
+	}
+}
+
 func TestEmptyListAndMethodNotAllowed(t *testing.T) {
-	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore()), nil, nil, nil)))
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore(), newAPIStore()), nil, nil, nil)))
 	t.Cleanup(srv.Close)
 	resp, err := http.Get(srv.URL + "/v1/items")
 	if err != nil {
@@ -128,11 +142,11 @@ func TestEmptyListAndMethodNotAllowed(t *testing.T) {
 	}
 }
 
+// apiStore is both the item store and the accounts directory.
 type apiStore struct {
 	mu    sync.Mutex
 	users map[string]string
 	rows  []items.Record
-	seq   int64
 }
 
 func newAPIStore() *apiStore {
@@ -142,58 +156,39 @@ func newAPIStore() *apiStore {
 func (s *apiStore) Insert(_ context.Context, rec items.Record) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.users[rec.UserID]; !ok {
-		return items.ErrNotFound
-	}
-	s.seq++
 	s.rows = append(s.rows, rec)
 	return nil
 }
 
-func (s *apiStore) Get(_ context.Context, id string) (items.Item, error) {
+func (s *apiStore) List(context.Context) ([]items.Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, rec := range s.rows {
-		if rec.ID == id {
-			return s.item(rec)
-		}
-	}
-	return items.Item{}, items.ErrNotFound
-}
-
-func (s *apiStore) List(context.Context) ([]items.Item, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]items.Item, 0, len(s.rows))
+	out := make([]items.Record, 0, len(s.rows))
 	for i := len(s.rows) - 1; i >= 0; i-- {
-		item, err := s.item(s.rows[i])
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, item)
+		out = append(out, s.rows[i])
 	}
 	return out, nil
 }
 
-func (s *apiStore) item(rec items.Record) (items.Item, error) {
-	name, ok := s.users[rec.UserID]
-	if !ok {
-		return items.Item{}, items.ErrNotFound
+func (s *apiStore) DisplayNames(_ context.Context, ids []string) (map[string]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]string{}
+	for _, id := range ids {
+		if name, ok := s.users[id]; ok {
+			out[id] = name
+		}
 	}
-	return items.Item{
-		ID:          rec.ID,
-		Title:       rec.Title,
-		Description: rec.Description,
-		Source:      rec.Source,
-		CreatedBy:   name,
-		CreatedAt:   rec.CreatedAt,
-	}, nil
+	return out, nil
 }
 
-var _ items.Store = (*apiStore)(nil)
+var (
+	_ items.Store = (*apiStore)(nil)
+	_ items.Users = (*apiStore)(nil)
+)
 
 func TestReadyWithoutDB(t *testing.T) {
-	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore()), nil, func() bool { return true }, nil)))
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore(), newAPIStore()), nil, func() bool { return true }, nil)))
 	t.Cleanup(srv.Close)
 	resp, err := http.Get(srv.URL + "/healthz")
 	if err != nil {
@@ -216,7 +211,7 @@ func TestReadyWithoutDB(t *testing.T) {
 func TestDescriptionIsNotTrimmed(t *testing.T) {
 	store := newAPIStore()
 	store.users["user-ada"] = "Ada"
-	svc := items.New(store)
+	svc := items.New(store, store)
 	desc := "  keep  "
 	got, err := svc.Create(context.Background(), "user-ada", item.Input{Title: "T", Description: &desc})
 	if err != nil {

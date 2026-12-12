@@ -23,6 +23,26 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+func TestLoadAccountsBaseURL(t *testing.T) {
+	cfg, err := conf.Load[config.Config](conf.Prefix("BOARD"), conf.Strict(), conf.FromMap(map[string]string{
+		"BOARD_DB_DSN":            "assemble:assemble@tcp(127.0.0.1:3306)/assemble?parseTime=true",
+		"BOARD_ACCOUNTS_BASE_URL": "http://accounts:8080",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Accounts.BaseURL != "http://accounts:8080" {
+		t.Fatalf("base url %q", cfg.Accounts.BaseURL)
+	}
+	_, err = conf.Load[config.Config](conf.Prefix("BOARD"), conf.FromMap(map[string]string{
+		"BOARD_DB_DSN":            "assemble:assemble@tcp(127.0.0.1:3306)/assemble?parseTime=true",
+		"BOARD_ACCOUNTS_BASE_URL": "/accounts",
+	}))
+	if err == nil {
+		t.Fatal("relative base url accepted")
+	}
+}
+
 func TestLoadRejectsBadDSN(t *testing.T) {
 	_, err := conf.Load[config.Config](conf.Prefix("BOARD"), conf.FromMap(map[string]string{
 		"BOARD_DB_DSN": "not a dsn",

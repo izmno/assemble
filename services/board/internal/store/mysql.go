@@ -85,41 +85,25 @@ func (m *MySQL) Insert(ctx context.Context, rec items.Record) error {
 	return err
 }
 
-// Get implements items.Store.
-func (m *MySQL) Get(ctx context.Context, id string) (items.Item, error) {
-	row, err := m.q.GetItem(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return items.Item{}, items.ErrNotFound
-	}
-	if err != nil {
-		return items.Item{}, err
-	}
-	return toItem(row.ID, row.Title, row.Description, row.Source, row.DisplayName, row.CreatedAt), nil
-}
-
 // List implements items.Store. The query already returns at most 200 rows,
 // newest first, with later inserts first when created_at ties.
-func (m *MySQL) List(ctx context.Context) ([]items.Item, error) {
+func (m *MySQL) List(ctx context.Context) ([]items.Record, error) {
 	rows, err := m.q.ListItems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]items.Item, 0, len(rows))
+	out := make([]items.Record, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, toItem(row.ID, row.Title, row.Description, row.Source, row.DisplayName, row.CreatedAt))
+		out = append(out, items.Record{
+			ID:          row.ID,
+			Title:       row.Title,
+			Description: stringPtr(row.Description),
+			Source:      stringPtr(row.Source),
+			UserID:      row.CreatedBy,
+			CreatedAt:   row.CreatedAt.UTC(),
+		})
 	}
 	return out, nil
-}
-
-func toItem(id, title string, description, source sql.NullString, displayName string, createdAt time.Time) items.Item {
-	return items.Item{
-		ID:          id,
-		Title:       title,
-		Description: stringPtr(description),
-		Source:      stringPtr(source),
-		CreatedBy:   displayName,
-		CreatedAt:   createdAt.UTC(),
-	}
 }
 
 func nullString(v *string) sql.NullString {

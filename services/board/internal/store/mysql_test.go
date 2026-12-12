@@ -86,8 +86,9 @@ func TestMySQLItemsSurviveRestart(t *testing.T) {
 	if err := insertUser(ctx, db, "user-grace", "grace", "Grace Hopper"); err != nil {
 		t.Fatal(err)
 	}
+	users := &directory{names: map[string]string{"user-ada": "Ada Lovelace", "user-grace": "Grace Hopper"}}
 
-	svc := items.New(store.NewMySQL(db))
+	svc := items.New(store.NewMySQL(db), users)
 	start := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	var n int
 	svc.SetClock(func() time.Time {
@@ -154,10 +155,8 @@ func TestMySQLItemsSurviveRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, `UPDATE users SET display_name = ? WHERE id = ?`, "Ada King", "user-ada"); err != nil {
-		t.Fatal(err)
-	}
-	svc = items.New(store.NewMySQL(db))
+	users.rename("user-ada", "Ada King")
+	svc = items.New(store.NewMySQL(db), users)
 	listed, err = svc.List(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -235,6 +234,30 @@ func TestMySQLItemsSurviveRestart(t *testing.T) {
 	if !sawA || !sawB {
 		t.Fatalf("concurrent results a %v b %v", sawA, sawB)
 	}
+}
+
+// directory stands in for the accounts API.
+type directory struct {
+	mu    sync.Mutex
+	names map[string]string
+}
+
+func (d *directory) rename(id, name string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.names[id] = name
+}
+
+func (d *directory) DisplayNames(_ context.Context, ids []string) (map[string]string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := map[string]string{}
+	for _, id := range ids {
+		if name, ok := d.names[id]; ok {
+			out[id] = name
+		}
+	}
+	return out, nil
 }
 
 func insertUser(ctx context.Context, db *sql.DB, id, subject, name string) error {

@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"log/slog"
+	"net/url"
 
 	"github.com/Izmno/groundwork/conf" // pragma: allowlist secret
 	"github.com/go-sql-driver/mysql"
@@ -23,6 +24,11 @@ type Config struct {
 	DB struct {
 		DSN string `env:"DSN" conf:"required,notempty,secret" desc:"MySQL DSN for the shared assemble database"`
 	} `env:"DB"`
+	Accounts struct {
+		// BaseURL is required for `assemble board`. `assemble all` calls
+		// accounts in-process and ignores it.
+		BaseURL string `env:"BASE_URL" desc:"Accounts base URL. Required for assemble board; ignored by assemble all"`
+	} `env:"ACCOUNTS"`
 }
 
 // Load reads Config from the environment.
@@ -30,11 +36,18 @@ func Load() (Config, error) {
 	return conf.Load[Config](conf.Prefix("BOARD"), conf.Strict())
 }
 
-// Validate checks the DSN shape. The driver error text is not included,
-// because it can echo the DSN.
+// Validate checks the DSN shape and the accounts URL. The driver error
+// text is not included, because it can echo the DSN.
 func (c Config) Validate() error {
+	var errs []error
 	if _, err := mysql.ParseDSN(c.DB.DSN); err != nil {
-		return conf.FieldError("DB.DSN", errors.New("must be a MySQL DSN"))
+		errs = append(errs, conf.FieldError("DB.DSN", errors.New("must be a MySQL DSN")))
 	}
-	return nil
+	if c.Accounts.BaseURL != "" {
+		u, err := url.Parse(c.Accounts.BaseURL)
+		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+			errs = append(errs, conf.FieldError("Accounts.BaseURL", errors.New("must be an absolute http or https URL")))
+		}
+	}
+	return errors.Join(errs...)
 }
