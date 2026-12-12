@@ -4,6 +4,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -142,7 +143,18 @@ type Error = ErrorResponse
 // ListUsersParams defines parameters for ListUsers.
 type ListUsersParams struct {
 	// Id A user id. Repeat the parameter for more users.
-	Id []string `form:"id" json:"id"`
+	Id *[]string `form:"id,omitempty" json:"id,omitempty"`
+
+	// Issuer Sign-in issuer. Send with subject, and without id.
+	Issuer *string `form:"issuer,omitempty" json:"issuer,omitempty"`
+
+	// Subject Sign-in subject. Send with issuer, and without id.
+	Subject *string `form:"subject,omitempty" json:"subject,omitempty"`
+}
+
+// ListUsers200JSONResponseBody defines the 200 response body for ListUsers for application/json ContentType.
+type ListUsers200JSONResponseBody struct {
+	union json.RawMessage
 }
 
 // VerifyApiKeyJSONRequestBody defines body for VerifyApiKey for application/json ContentType.
@@ -156,6 +168,68 @@ type UpdateUserJSONRequestBody = UpdateUserRequest
 
 // CreateApiKeyJSONRequestBody defines body for CreateApiKey for application/json ContentType.
 type CreateApiKeyJSONRequestBody = CreateApiKeyRequest
+
+// AsUserList returns the union data inside the ListUsers200JSONResponseBody as a UserList
+func (t ListUsers200JSONResponseBody) AsUserList() (UserList, error) {
+	var body UserList
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromUserList overwrites any union data inside the ListUsers200JSONResponseBody as the provided UserList
+func (t *ListUsers200JSONResponseBody) FromUserList(v UserList) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeUserList performs a merge with any union data inside the ListUsers200JSONResponseBody, using the provided UserList
+func (t *ListUsers200JSONResponseBody) MergeUserList(v UserList) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsUser returns the union data inside the ListUsers200JSONResponseBody as a User
+func (t ListUsers200JSONResponseBody) AsUser() (User, error) {
+	var body User
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromUser overwrites any union data inside the ListUsers200JSONResponseBody as the provided User
+func (t *ListUsers200JSONResponseBody) FromUser(v User) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeUser performs a merge with any union data inside the ListUsers200JSONResponseBody, using the provided User
+func (t *ListUsers200JSONResponseBody) MergeUser(v User) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t ListUsers200JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *ListUsers200JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -177,7 +251,7 @@ type ServerInterface interface {
 	// GetSession Return the user for a live session.
 	// (GET /v1/sessions/{id})
 	GetSession(w http.ResponseWriter, r *http.Request, id SessionID)
-	// ListUsers Look up users by id.
+	// ListUsers Look up users by id, or one user by sign-in identity.
 	// (GET /v1/users)
 	ListUsers(w http.ResponseWriter, r *http.Request, params ListUsersParams)
 	// UpdateUser Update a user's display name.
@@ -233,7 +307,7 @@ func (_ Unimplemented) GetSession(w http.ResponseWriter, r *http.Request, id Ses
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListUsers Look up users by id.
+// ListUsers Look up users by id, or one user by sign-in identity.
 // (GET /v1/users)
 func (_ Unimplemented) ListUsers(w http.ResponseWriter, r *http.Request, params ListUsersParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -389,15 +463,41 @@ func (siw *ServerInterfaceWrapper) ListUsers(w http.ResponseWriter, r *http.Requ
 	// Parameter object where we will unmarshal all parameters from the context
 	var params ListUsersParams
 
-	// ------------- Required query parameter "id" -------------
+	// ------------- Optional query parameter "id" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, true, "id", r.URL.Query(), &params.Id, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "id", r.URL.Query(), &params.Id, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "id"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "issuer" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "issuer", r.URL.Query(), &params.Issuer, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "issuer"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "issuer", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "subject" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "subject", r.URL.Query(), &params.Subject, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "subject"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subject", Err: err})
 		}
 		return
 	}
