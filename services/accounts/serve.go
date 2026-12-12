@@ -16,6 +16,7 @@ import (
 
 	"github.com/Izmno/assemble/pkg/httpsvc"                         // pragma: allowlist secret
 	"github.com/Izmno/assemble/pkg/runtime"                         // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/accounts/internal/apikeys"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/accounts/internal/config"   // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/accounts/internal/httpapi"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/accounts/internal/identity" // pragma: allowlist secret
@@ -87,8 +88,10 @@ func setup(ctx context.Context, a *app.App) (http.Handler, config.Config, error)
 		_ = db.Close()
 		return nil, config.Config{}, err
 	}
-	svc := identity.New(store.NewMySQL(db), cfg.Session.TTL)
-	handler := httpapi.Router(httpapi.New(svc, db, func() bool {
+	mysqlStore := store.NewMySQL(db)
+	svc := identity.New(mysqlStore, cfg.Session.TTL)
+	keys := apikeys.New(mysqlStore)
+	handler := httpapi.Router(httpapi.New(svc, keys, db, func() bool {
 		return a.State() == app.StateRunning
 	}, log))
 	// The pool is registered before HTTP so it stops last, after requests drain.

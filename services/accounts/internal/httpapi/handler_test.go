@@ -18,7 +18,7 @@ func TestListUsers(t *testing.T) {
 		"user-ada":   {ID: "user-ada", Email: "ada@example.com", DisplayName: "Ada Lovelace"},
 		"user-grace": {ID: "user-grace", Email: "grace@example.com", DisplayName: "Grace Hopper"},
 	}}
-	srv := httptest.NewServer(httpapi.Router(httpapi.New(users, nil, nil, nil)))
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(users, nil, nil, nil, nil)))
 	t.Cleanup(srv.Close)
 
 	resp, err := http.Get(srv.URL + "/v1/users?id=user-ada&id=missing&id=user-grace")
@@ -48,7 +48,7 @@ func TestListUsers(t *testing.T) {
 }
 
 func TestListUsersRequiresID(t *testing.T) {
-	srv := httptest.NewServer(httpapi.Router(httpapi.New(&fakeUsers{}, nil, nil, nil)))
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(&fakeUsers{}, nil, nil, nil, nil)))
 	t.Cleanup(srv.Close)
 	for _, path := range []string{"/v1/users", "/v1/users?id="} {
 		resp, err := http.Get(srv.URL + path)

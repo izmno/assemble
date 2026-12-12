@@ -87,3 +87,35 @@ WHERE id = ?;
 -- name: DeleteSession :exec
 DELETE FROM accounts_sessions
 WHERE id = ?;
+
+-- name: LockAccountsUser :one
+SELECT id FROM accounts_users WHERE id = ? FOR UPDATE;
+
+-- name: CountActiveApiKeys :one
+SELECT COUNT(*)
+FROM accounts_api_keys
+WHERE user_id = ? AND deleted_at IS NULL AND expires_at > ?;
+
+-- name: InsertApiKey :exec
+INSERT INTO accounts_api_keys (
+    id,
+    user_id,
+    name,
+    prefix,
+    key_hash,
+    created_at,
+    expires_at
+) VALUES (
+    ?, ?, ?, ?, ?, ?, ?
+);
+
+-- name: ListApiKeysByUser :many
+SELECT id, user_id, name, prefix, created_at, expires_at, last_used_at
+FROM accounts_api_keys
+WHERE user_id = ? AND deleted_at IS NULL
+ORDER BY created_at DESC;
+
+-- name: SoftDeleteApiKey :execrows
+UPDATE accounts_api_keys
+SET deleted_at = ?
+WHERE id = ? AND user_id = ? AND deleted_at IS NULL;
