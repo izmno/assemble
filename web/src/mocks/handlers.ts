@@ -1,5 +1,6 @@
 import { HttpResponse, http } from "msw/http";
 import { CSRF_HEADER, CSRF_VALUE } from "@/lib/api/csrf";
+import { moveStation, removeStation } from "@/lib/api/stations";
 import type { Station, StationConfig } from "@/lib/api/types";
 import { sanitizeRedirect } from "@/lib/redirect";
 import { db, type MockItem } from "./db";
@@ -12,6 +13,16 @@ function error(status: number, code: string, message: string) {
 
 function hasCsrf(request: Request): boolean {
   return request.headers.get(CSRF_HEADER) === CSRF_VALUE;
+}
+
+function gate(request: Request) {
+  if (!db.authenticated) {
+    return error(401, "unauthenticated", "Sign in required");
+  }
+  if (!hasCsrf(request)) {
+    return error(403, "forbidden", "X-Requested-With: assemble is required");
+  }
+  return null;
 }
 
 export const handlers = [
@@ -141,6 +152,72 @@ export const handlers = [
     next.sort((a, b) => a.position - b.position);
     db.stations = next;
     return HttpResponse.json(created, { status: 201 });
+  }),
+
+  http.patch("/api/stations/:stationId", async ({ params, request }) => {
+    const denied = gate(request);
+    if (denied) return denied;
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return error(400, "invalid_request", "invalid request");
+    }
+    const parsed = parseUpdate(body);
+    if (!parsed.ok) return error(400, "invalid_request", parsed.message);
+    const name = parsed.name === undefined ? undefined : parsed.name.trim();
+    const artifact =
+      parsed.artifact === undefined ? undefined : parsed.artifact.trim();
+    const stationId = String(params.stationId);
+    const stations = [...db.stations].sort((a, b) => a.position - b.position);
+    const current = stations.find((station) => station.id === stationId);
+    if (!current) return error(404, "not_found", "station not found");
+    if (
+      name !== undefined &&
+      stations.some(
+        (station) =>
+          station.id !== stationId &&
+          station.name.toLowerCase() === name.toLowerCase(),
+      )
+    ) {
+      return error(
+        409,
+        "name_taken",
+        "a station with this name already exists",
+      );
+    }
+    const position = parsed.position ?? current.position;
+    if (position < 1 || position > stations.length) {
+      return error(400, "invalid_request", "position is out of range");
+    }
+    const moved = moveStation({ stations }, stationId, position).stations.map(
+      (station) =>
+        station.id === stationId
+          ? {
+              ...station,
+              name: name ?? station.name,
+              artifact: artifact ?? station.artifact,
+            }
+          : station,
+    );
+    db.stations = moved;
+    const saved = moved.find((station) => station.id === stationId);
+    if (!saved) return error(404, "not_found", "station not found");
+    return HttpResponse.json(saved);
+  }),
+
+  http.delete("/api/stations/:stationId", ({ params, request }) => {
+    const denied = gate(request);
+    if (denied) return denied;
+    const stationId = String(params.stationId);
+    if (!db.stations.some((station) => station.id === stationId)) {
+      return error(404, "not_found", "station not found");
+    }
+    db.stations = removeStation({ stations: db.stations }, stationId).stations;
+    const configs = db.configs;
+    delete configs[stationId];
+    db.configs = configs;
+    return new HttpResponse(null, { status: 204 });
   }),
 
   http.get("/api/stations/:stationId/config", ({ params }) => {
@@ -388,6 +465,32 @@ function objectField(
     if (!keys.includes(key)) return null;
   }
   return record;
+}
+
+function parseUpdate(
+  body: unknown,
+):
+  | { ok: true; name?: string; artifact?: string; position?: number }
+  | { ok: false; message: string } {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { ok: false, message: "invalid request" };
+  }
+  const record = body as Record<string, unknown>;
+  const parsed: {
+    ok: true;
+    name?: string;
+    artifact?: string;
+    position?: number;
+  } = { ok: true };
+  for (const key of Object.keys(record)) {
+    const value = record[key];
+    if ((key === "name" || key === "artifact") && typeof value === "string") {
+      parsed[key] = value;
+    } else if (key === "position" && Number.isInteger(value)) {
+      parsed.position = value as number;
+    } else return { ok: false, message: "invalid request" };
+  }
+  return parsed;
 }
 
 function parseCreate(

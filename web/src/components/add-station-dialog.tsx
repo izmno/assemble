@@ -1,48 +1,112 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Dialog } from "radix-ui";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api/errors";
-import { useCreateStation } from "@/lib/api/stations";
+import {
+  stationsQueryKey,
+  type UpdateStationInput,
+  useCreateStation,
+  useUpdateStation,
+} from "@/lib/api/stations";
 import type { Station } from "@/lib/api/types";
 
 export function AddStationDialog({
   open,
   position,
   stationCount,
+  station,
   restoreFocus = true,
   onOpenChange,
   onCreated,
+  onUpdated,
+  onRestoreFocus,
 }: {
   open: boolean;
   position: number;
   stationCount: number;
+  station?: Station;
   restoreFocus?: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreated: (station: Station) => void;
+  onCreated?: (station: Station) => void;
+  onUpdated?: (station: Station) => void;
+  onRestoreFocus?: () => void;
 }) {
   const nameId = useId();
   const artifactId = useId();
   const positionId = useId();
   const nameErrorId = useId();
   const formErrorId = useId();
+  const queryClient = useQueryClient();
   const create = useCreateStation();
+  const update = useUpdateStation();
   const [name, setName] = useState("");
   const [artifact, setArtifact] = useState("");
   const [selected, setSelected] = useState(position);
   const [nameError, setNameError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const end = stationCount + 1;
+  const resetKey = `${open}:${station?.id ?? ""}:${position}`;
+  const [seen, setSeen] = useState(resetKey);
+  const editing = station !== undefined;
+  const end = editing ? stationCount : stationCount + 1;
+  const pending = editing ? update.isPending : create.isPending;
 
-  useEffect(() => {
-    if (!open) return;
-    setName("");
-    setArtifact("");
-    setSelected(position);
+  if (seen !== resetKey) {
+    setSeen(resetKey);
+    setName(station?.name ?? "");
+    setArtifact(station?.artifact ?? "");
+    setSelected(station ? station.position : position);
     setNameError(null);
     setFormError(null);
-  }, [open, position]);
+  }
+
+  function submitLabel() {
+    if (editing) return pending ? "Saving…" : "Save";
+    return pending ? "Adding…" : "Add";
+  }
+
+  function noteError(error: unknown, fallback: string) {
+    if (error instanceof ApiError && error.code === "name_taken") {
+      setNameError("A station with this name already exists.");
+      return;
+    }
+    if (
+      error instanceof ApiError &&
+      error.status === 404 &&
+      error.code === "not_found"
+    ) {
+      toast.error("That station no longer exists.");
+      void queryClient.invalidateQueries({ queryKey: stationsQueryKey });
+      onOpenChange(false);
+      return;
+    }
+    setFormError(error instanceof Error ? error.message : fallback);
+  }
+
+  function saveEdit(current: Station) {
+    const input: UpdateStationInput = {};
+    if (name !== current.name) input.name = name;
+    if (artifact !== current.artifact) input.artifact = artifact;
+    if (selected !== current.position) input.position = selected;
+    if (Object.keys(input).length === 0) {
+      onUpdated?.(current);
+      onOpenChange(false);
+      return;
+    }
+    update.mutate(
+      { id: current.id, input },
+      {
+        onSuccess: (saved) => {
+          onUpdated?.(saved);
+          onOpenChange(false);
+        },
+        onError: (error) => noteError(error, "Could not save the station."),
+      },
+    );
+  }
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -52,15 +116,22 @@ export function AddStationDialog({
           className="fixed top-1/2 left-1/2 z-50 w-[min(24rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-xl bg-popover p-5 text-popover-foreground shadow-lg ring-1 ring-foreground/10"
           aria-describedby={undefined}
           onCloseAutoFocus={(event) => {
-            if (!restoreFocus) event.preventDefault();
+            if (!restoreFocus) {
+              event.preventDefault();
+              return;
+            }
+            if (!onRestoreFocus) return;
+            event.preventDefault();
+            onRestoreFocus();
           }}
         >
           <Dialog.Title className="text-base font-medium">
-            Add station
+            {editing ? "Edit station" : "Add station"}
           </Dialog.Title>
           <Dialog.Description className="sr-only">
-            Name the station, say what it produces, and choose where it sits on
-            the line.
+            {editing
+              ? "Change the station name, what it produces, or where it sits on the line."
+              : "Name the station, say what it produces, and choose where it sits on the line."}
           </Dialog.Description>
           <form
             className="mt-4 flex flex-col gap-3"
@@ -68,27 +139,19 @@ export function AddStationDialog({
               event.preventDefault();
               setNameError(null);
               setFormError(null);
+              if (station) {
+                saveEdit(station);
+                return;
+              }
               create.mutate(
                 { name, artifact, position: selected },
                 {
-                  onSuccess: (station) => {
-                    onCreated(station);
+                  onSuccess: (created) => {
+                    onCreated?.(created);
                     onOpenChange(false);
                   },
-                  onError: (error) => {
-                    if (
-                      error instanceof ApiError &&
-                      error.code === "name_taken"
-                    ) {
-                      setNameError("A station with this name already exists.");
-                      return;
-                    }
-                    setFormError(
-                      error instanceof Error
-                        ? error.message
-                        : "Could not add the station.",
-                    );
-                  },
+                  onError: (error) =>
+                    noteError(error, "Could not add the station."),
                 },
               );
             }}
@@ -157,8 +220,8 @@ export function AddStationDialog({
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={create.isPending}>
-                {create.isPending ? "Adding…" : "Add"}
+              <Button type="submit" disabled={pending}>
+                {submitLabel()}
               </Button>
             </div>
           </form>
