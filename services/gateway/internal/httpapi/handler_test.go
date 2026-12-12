@@ -44,6 +44,21 @@ func TestRouterServesShellAndKeepsAPIErrors(t *testing.T) {
 	assertErrorCode(t, missing, "not_found")
 }
 
+func TestPostMCPIsNotFound(t *testing.T) {
+	srv := httptest.NewServer(httpapi.Router(newHandler(t, &fakeOIDC{}, &fakeAccounts{})))
+	t.Cleanup(srv.Close)
+
+	resp, err := http.Post(srv.URL+"/mcp", "application/json", strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	assertErrorCode(t, resp, "not_found")
+}
+
 func TestMeRequiresSession(t *testing.T) {
 	srv := httptest.NewServer(httpapi.Router(newHandler(t, &fakeOIDC{}, &fakeAccounts{})))
 	t.Cleanup(srv.Close)

@@ -79,7 +79,10 @@ func (s command) runArgs(args []string) int {
 	}
 	switch sub {
 	case "serve":
-		s.run()
+		if err := s.run(); err != nil {
+			fmt.Fprintf(os.Stderr, "%s: %v\n", s.name, err)
+			return 1
+		}
 		return 0
 	case "healthcheck":
 		return runFn(nil, s.name+" healthcheck", s.health)

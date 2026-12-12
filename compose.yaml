@@ -58,8 +58,11 @@ services:
       STATIONS_DB_DSN: "assemble:assemble@tcp(mysql:3306)/assemble?parseTime=true&charset=utf8mb4&loc=UTC"
       BOARD_LOG_LEVEL: info
       BOARD_DB_DSN: "assemble:assemble@tcp(mysql:3306)/assemble?parseTime=true&charset=utf8mb4&loc=UTC"
+      MCP_HTTP_ADDR: ":8084"
+      MCP_PUBLIC_URL: http://localhost:8084
     ports:
       - "8080:8080"
+      - "8084:8084"
     depends_on:
       mysql:
         condition: service_healthy
