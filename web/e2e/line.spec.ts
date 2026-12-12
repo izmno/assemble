@@ -80,6 +80,70 @@ test("configure panel covers a narrow screen", async ({ page }) => {
   await expect(panel.getByRole("button", { name: "Close" })).toBeFocused();
 });
 
+test("renames, moves, and removes stations from the card menu", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Line" }).click();
+
+  await page.getByRole("button", { name: "Add your first station" }).click();
+  const add = page.getByRole("dialog", { name: "Add station" });
+  await add.getByLabel("Name").fill("Input");
+  await add.getByLabel("Artifact").fill("Input entry");
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(add).toBeHidden();
+
+  await page.getByRole("button", { name: "Add station", exact: true }).click();
+  await add.getByLabel("Name").fill("Spec");
+  await add.getByLabel("Artifact").fill("Spec page");
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(add).toBeHidden();
+
+  await page.getByRole("button", { name: "Actions for Spec" }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit station" });
+  await expect(edit.getByLabel("Name")).toHaveValue("Spec");
+  await expect(edit.getByLabel("Artifact")).toHaveValue("Spec page");
+  await expect(edit.getByLabel("Position")).toHaveValue("2");
+  await expect(edit.getByLabel("Position")).toContainText("2 (end)");
+  await edit.getByLabel("Name").fill("Specification");
+  await edit.getByLabel("Position").selectOption("1");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(edit).toBeHidden();
+  const renamed = page.getByRole("article", { name: "Specification" });
+  await expect(renamed).toBeFocused();
+  await expect(page.getByRole("article").first()).toContainText(
+    "Specification",
+  );
+
+  await page.getByRole("button", { name: "Actions for Specification" }).click();
+  await page.getByRole("menuitem", { name: "Move right" }).click();
+  await expect(page.getByRole("article").first()).toContainText("Input");
+  await expect(renamed).toBeFocused();
+
+  await page.getByRole("button", { name: "Actions for Input" }).click();
+  await page.getByRole("menuitem", { name: "Remove station" }).click();
+  const confirm = page.getByRole("alertdialog");
+  await expect(confirm).toContainText('Remove station "Input"?');
+  await expect(confirm).toContainText(
+    "Its configuration is deleted. Stations after it move up one place.",
+  );
+  await confirm.getByRole("button", { name: "Remove station" }).click();
+  await expect(confirm).toBeHidden();
+  await expect(page.getByRole("article", { name: "Input" })).toHaveCount(0);
+  await expect(renamed).toBeFocused();
+
+  const actions = page.getByRole("button", {
+    name: "Actions for Specification",
+  });
+  await actions.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Edit" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(actions).toBeFocused();
+});
+
 test("scrolls twenty stations sideways in a narrow window", async ({
   page,
 }) => {
