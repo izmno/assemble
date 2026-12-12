@@ -53,6 +53,7 @@ sql:
       - services/board/internal/store/migrations/000002_drop_items_user_fk.up.sql
       - services/board/internal/store/migrations/000003_prefix_tables.up.sql
       - services/board/internal/store/migrations/000004_item_station_status.up.sql
+      - services/board/internal/store/migrations/000005_messages.up.sql
     queries: services/board/internal/store/query.sql
     gen:
       go:
@@ -65,3 +66,4 @@ sql:
         # Model names stay unprefixed: the package already says board.
         rename:
           board_item: Item
+          board_message: Message

@@ -21,3 +21,16 @@ type Item struct {
 	Status          string
 	StatusChangedAt time.Time
 }
+
+type Message struct {
+	ID        string
+	ItemID    string
+	StationID sql.NullString
+	Kind      string
+	Role      string
+	CreatedBy string
+	Body      string
+	ReplyTo   sql.NullString
+	CreatedAt time.Time
+	Seq       int64
+}

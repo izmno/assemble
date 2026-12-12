@@ -11,6 +11,71 @@ import (
 	"time"
 )
 
+const getItemPlacement = `-- name: GetItemPlacement :one
+SELECT id, station_id
+FROM board_items
+WHERE id = ?
+`
+
+type GetItemPlacementRow struct {
+	ID        string
+	StationID sql.NullString
+}
+
+func (q *Queries) GetItemPlacement(ctx context.Context, id string) (GetItemPlacementRow, error) {
+	row := q.db.QueryRowContext(ctx, getItemPlacement, id)
+	var i GetItemPlacementRow
+	err := row.Scan(&i.ID, &i.StationID)
+	return i, err
+}
+
+const getMessage = `-- name: GetMessage :one
+SELECT
+    m.id,
+    m.item_id,
+    m.station_id,
+    m.kind,
+    m.role,
+    m.created_by,
+    m.body,
+    m.reply_to,
+    m.created_at,
+    EXISTS (SELECT 1 FROM board_messages a WHERE a.reply_to = m.id) AS resolved
+FROM board_messages m
+WHERE m.id = ?
+`
+
+type GetMessageRow struct {
+	ID        string
+	ItemID    string
+	StationID sql.NullString
+	Kind      string
+	Role      string
+	CreatedBy string
+	Body      string
+	ReplyTo   sql.NullString
+	CreatedAt time.Time
+	Resolved  bool
+}
+
+func (q *Queries) GetMessage(ctx context.Context, id string) (GetMessageRow, error) {
+	row := q.db.QueryRowContext(ctx, getMessage, id)
+	var i GetMessageRow
+	err := row.Scan(
+		&i.ID,
+		&i.ItemID,
+		&i.StationID,
+		&i.Kind,
+		&i.Role,
+		&i.CreatedBy,
+		&i.Body,
+		&i.ReplyTo,
+		&i.CreatedAt,
+		&i.Resolved,
+	)
+	return i, err
+}
+
 const insertItem = `-- name: InsertItem :exec
 INSERT INTO board_items (
     id,
@@ -50,6 +115,49 @@ func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) error {
 		arg.StationID,
 		arg.Status,
 		arg.StatusChangedAt,
+	)
+	return err
+}
+
+const insertMessage = `-- name: InsertMessage :exec
+INSERT INTO board_messages (
+    id,
+    item_id,
+    station_id,
+    kind,
+    role,
+    created_by,
+    body,
+    reply_to,
+    created_at
+) VALUES (
+    ?, ?, ?, ?, ?, ?, ?, ?, ?
+)
+`
+
+type InsertMessageParams struct {
+	ID        string
+	ItemID    string
+	StationID sql.NullString
+	Kind      string
+	Role      string
+	CreatedBy string
+	Body      string
+	ReplyTo   sql.NullString
+	CreatedAt time.Time
+}
+
+func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) error {
+	_, err := q.db.ExecContext(ctx, insertMessage,
+		arg.ID,
+		arg.ItemID,
+		arg.StationID,
+		arg.Kind,
+		arg.Role,
+		arg.CreatedBy,
+		arg.Body,
+		arg.ReplyTo,
+		arg.CreatedAt,
 	)
 	return err
 }
@@ -102,6 +210,70 @@ func (q *Queries) ListInboxItems(ctx context.Context) ([]ListInboxItemsRow, erro
 			&i.StationID,
 			&i.Status,
 			&i.StatusChangedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInboxMessages = `-- name: ListInboxMessages :many
+SELECT
+    m.id,
+    m.item_id,
+    m.station_id,
+    m.kind,
+    m.role,
+    m.created_by,
+    m.body,
+    m.reply_to,
+    m.created_at,
+    EXISTS (SELECT 1 FROM board_messages a WHERE a.reply_to = m.id) AS resolved
+FROM board_messages m
+WHERE m.item_id = ? AND m.station_id IS NULL
+ORDER BY m.created_at ASC, m.seq ASC
+`
+
+type ListInboxMessagesRow struct {
+	ID        string
+	ItemID    string
+	StationID sql.NullString
+	Kind      string
+	Role      string
+	CreatedBy string
+	Body      string
+	ReplyTo   sql.NullString
+	CreatedAt time.Time
+	Resolved  bool
+}
+
+func (q *Queries) ListInboxMessages(ctx context.Context, itemID string) ([]ListInboxMessagesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listInboxMessages, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListInboxMessagesRow{}
+	for rows.Next() {
+		var i ListInboxMessagesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ItemID,
+			&i.StationID,
+			&i.Kind,
+			&i.Role,
+			&i.CreatedBy,
+			&i.Body,
+			&i.ReplyTo,
+			&i.CreatedAt,
+			&i.Resolved,
 		); err != nil {
 			return nil, err
 		}
@@ -225,6 +397,75 @@ func (q *Queries) ListStationItems(ctx context.Context, stationID sql.NullString
 			&i.StationID,
 			&i.Status,
 			&i.StatusChangedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStationMessages = `-- name: ListStationMessages :many
+SELECT
+    m.id,
+    m.item_id,
+    m.station_id,
+    m.kind,
+    m.role,
+    m.created_by,
+    m.body,
+    m.reply_to,
+    m.created_at,
+    EXISTS (SELECT 1 FROM board_messages a WHERE a.reply_to = m.id) AS resolved
+FROM board_messages m
+WHERE m.item_id = ? AND m.station_id = ?
+ORDER BY m.created_at ASC, m.seq ASC
+`
+
+type ListStationMessagesParams struct {
+	ItemID    string
+	StationID sql.NullString
+}
+
+type ListStationMessagesRow struct {
+	ID        string
+	ItemID    string
+	StationID sql.NullString
+	Kind      string
+	Role      string
+	CreatedBy string
+	Body      string
+	ReplyTo   sql.NullString
+	CreatedAt time.Time
+	Resolved  bool
+}
+
+func (q *Queries) ListStationMessages(ctx context.Context, arg ListStationMessagesParams) ([]ListStationMessagesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStationMessages, arg.ItemID, arg.StationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStationMessagesRow{}
+	for rows.Next() {
+		var i ListStationMessagesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ItemID,
+			&i.StationID,
+			&i.Kind,
+			&i.Role,
+			&i.CreatedBy,
+			&i.Body,
+			&i.ReplyTo,
+			&i.CreatedAt,
+			&i.Resolved,
 		); err != nil {
 			return nil, err
 		}

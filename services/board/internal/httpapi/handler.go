@@ -12,16 +12,18 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/Izmno/assemble/pkg/item"                      // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/items" // pragma: allowlist secret
+	"github.com/Izmno/assemble/pkg/item"                         // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/items"    // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/messages" // pragma: allowlist secret
 )
 
 // Server serves the board API.
 type Server struct {
-	items itemAPI
-	db    *sql.DB
-	ready func() bool
-	log   *slog.Logger
+	items    itemAPI
+	messages messageAPI
+	db       *sql.DB
+	ready    func() bool
+	log      *slog.Logger
 }
 
 type itemAPI interface {
@@ -29,13 +31,18 @@ type itemAPI interface {
 	List(ctx context.Context, filter items.Filter) ([]items.Item, error)
 }
 
+type messageAPI interface {
+	Create(ctx context.Context, itemID string, in messages.Input) (messages.Message, error)
+	List(ctx context.Context, itemID string, stationID *string) ([]messages.Message, error)
+}
+
 // New builds the handler. ready reports whether the process should take
 // traffic; a nil ready func is treated as ready. db is pinged by /readyz.
-func New(items itemAPI, db *sql.DB, ready func() bool, log *slog.Logger) *Server {
+func New(items itemAPI, msgs messageAPI, db *sql.DB, ready func() bool, log *slog.Logger) *Server {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Server{items: items, db: db, ready: ready, log: log}
+	return &Server{items: items, messages: msgs, db: db, ready: ready, log: log}
 }
 
 // Router is the HTTP handler, including logging and panic recovery.
@@ -110,6 +117,83 @@ func (h *Server) CreateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, toItem(created))
+}
+
+// ListMessages implements ServerInterface.
+func (h *Server) ListMessages(w http.ResponseWriter, r *http.Request, itemID string, params ListMessagesParams) {
+	if len(r.URL.Query()["stationId"]) > 1 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	list, err := h.messages.List(r.Context(), itemID, params.StationId)
+	if err != nil {
+		h.writeMessageError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, MessageList{Messages: toMessages(list)})
+}
+
+// CreateMessage implements ServerInterface.
+func (h *Server) CreateMessage(w http.ResponseWriter, r *http.Request, itemID string) {
+	var body CreateMessageRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	created, err := h.messages.Create(r.Context(), itemID, messages.Input{
+		Kind:      string(body.Kind),
+		Role:      string(body.Role),
+		CreatedBy: body.CreatedBy,
+		Body:      body.Body,
+		ReplyTo:   body.ReplyTo,
+	})
+	if err != nil {
+		h.writeMessageError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, toMessage(created))
+}
+
+func (h *Server) writeMessageError(w http.ResponseWriter, err error) {
+	var invalid *messages.Invalid
+	if errors.As(err, &invalid) {
+		message := "invalid request"
+		if invalid != nil && invalid.Message != "" {
+			message = invalid.Message
+		}
+		writeError(w, http.StatusBadRequest, "invalid_request", message)
+		return
+	}
+	if errors.Is(err, messages.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "item not found")
+		return
+	}
+	h.log.Error("messages", "err", err)
+	writeError(w, http.StatusInternalServerError, "internal", "internal error")
+}
+
+func toMessages(list []messages.Message) []Message {
+	out := make([]Message, 0, len(list))
+	for _, msg := range list {
+		out = append(out, toMessage(msg))
+	}
+	return out
+}
+
+func toMessage(msg messages.Message) Message {
+	return Message{
+		Id:        msg.ID,
+		ItemId:    msg.ItemID,
+		StationId: msg.StationID,
+		Kind:      MessageKind(msg.Kind),
+		Role:      MessageRole(msg.Role),
+		CreatedBy: msg.CreatedBy,
+		Author:    msg.Author,
+		Body:      msg.Body,
+		ReplyTo:   msg.ReplyTo,
+		Resolved:  msg.Resolved,
+		CreatedAt: msg.CreatedAt,
+	}
 }
 
 func (h *Server) writeItemError(w http.ResponseWriter, err error) {

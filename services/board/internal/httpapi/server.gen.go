@@ -13,6 +13,48 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for CreateMessageRequestKind.
+const (
+	CreateMessageRequestKindAnswer   CreateMessageRequestKind = "answer"
+	CreateMessageRequestKindComment  CreateMessageRequestKind = "comment"
+	CreateMessageRequestKindQuestion CreateMessageRequestKind = "question"
+)
+
+// Valid indicates whether the value is a known member of the CreateMessageRequestKind enum.
+func (e CreateMessageRequestKind) Valid() bool {
+	switch e {
+	case CreateMessageRequestKindAnswer:
+		return true
+	case CreateMessageRequestKindComment:
+		return true
+	case CreateMessageRequestKindQuestion:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateMessageRequestRole.
+const (
+	CreateMessageRequestRoleBuilder   CreateMessageRequestRole = "builder"
+	CreateMessageRequestRoleHuman     CreateMessageRequestRole = "human"
+	CreateMessageRequestRoleInspector CreateMessageRequestRole = "inspector"
+)
+
+// Valid indicates whether the value is a known member of the CreateMessageRequestRole enum.
+func (e CreateMessageRequestRole) Valid() bool {
+	switch e {
+	case CreateMessageRequestRoleBuilder:
+		return true
+	case CreateMessageRequestRoleHuman:
+		return true
+	case CreateMessageRequestRoleInspector:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ItemStatus.
 const (
 	AwaitingReview   ItemStatus = "awaiting_review"
@@ -37,6 +79,48 @@ func (e ItemStatus) Valid() bool {
 	}
 }
 
+// Defines values for MessageKind.
+const (
+	MessageKindAnswer   MessageKind = "answer"
+	MessageKindComment  MessageKind = "comment"
+	MessageKindQuestion MessageKind = "question"
+)
+
+// Valid indicates whether the value is a known member of the MessageKind enum.
+func (e MessageKind) Valid() bool {
+	switch e {
+	case MessageKindAnswer:
+		return true
+	case MessageKindComment:
+		return true
+	case MessageKindQuestion:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MessageRole.
+const (
+	MessageRoleBuilder   MessageRole = "builder"
+	MessageRoleHuman     MessageRole = "human"
+	MessageRoleInspector MessageRole = "inspector"
+)
+
+// Valid indicates whether the value is a known member of the MessageRole enum.
+func (e MessageRole) Valid() bool {
+	switch e {
+	case MessageRoleBuilder:
+		return true
+	case MessageRoleHuman:
+		return true
+	case MessageRoleInspector:
+		return true
+	default:
+		return false
+	}
+}
+
 // CreateItemRequest defines model for CreateItemRequest.
 type CreateItemRequest struct {
 	Description *string `json:"description"`
@@ -47,6 +131,27 @@ type CreateItemRequest struct {
 	// that the user exists; an unknown user is a 400.
 	UserId string `json:"userId"`
 }
+
+// CreateMessageRequest defines model for CreateMessageRequest.
+type CreateMessageRequest struct {
+	Body string `json:"body"`
+
+	// CreatedBy Accounts user id of the author. The board checks with accounts
+	// that the user exists; an unknown user is a 400.
+	CreatedBy string                   `json:"createdBy"`
+	Kind      CreateMessageRequestKind `json:"kind"`
+
+	// ReplyTo Required when kind is answer, and the id of a question on this
+	// item. Omit it for a comment or a question.
+	ReplyTo *string                  `json:"replyTo"`
+	Role    CreateMessageRequestRole `json:"role"`
+}
+
+// CreateMessageRequestKind defines model for CreateMessageRequest.Kind.
+type CreateMessageRequestKind string
+
+// CreateMessageRequestRole defines model for CreateMessageRequest.Role.
+type CreateMessageRequestRole string
 
 // ErrorBody defines model for ErrorBody.
 type ErrorBody struct {
@@ -93,8 +198,54 @@ type ItemList struct {
 	Items []Item `json:"items"`
 }
 
+// Message defines model for Message.
+type Message struct {
+	// Author Display name of the author, or an empty string when accounts
+	// no longer knows that user.
+	Author string `json:"author"`
+	Body   string `json:"body"`
+
+	// CreatedAt RFC3339 timestamp.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// CreatedBy Accounts user id of the author.
+	CreatedBy string `json:"createdBy"`
+
+	// Id Message id (UUID).
+	Id     string      `json:"id"`
+	ItemId string      `json:"itemId"`
+	Kind   MessageKind `json:"kind"`
+
+	// ReplyTo Question this answer replies to. Null otherwise.
+	ReplyTo *string `json:"replyTo"`
+
+	// Resolved True when this message is a question with at least one answer.
+	// False for every other message.
+	Resolved bool        `json:"resolved"`
+	Role     MessageRole `json:"role"`
+
+	// StationId Station whose conversation holds the message. Null means the
+	// Inbox conversation.
+	StationId *string `json:"stationId"`
+}
+
+// MessageKind defines model for Message.Kind.
+type MessageKind string
+
+// MessageRole defines model for Message.Role.
+type MessageRole string
+
+// MessageList defines model for MessageList.
+type MessageList struct {
+	// Messages The conversation, oldest first. Empty when there are none.
+	Messages []Message `json:"messages"`
+}
+
 // Error defines model for Error.
 type Error = ErrorResponse
+
+// NotFound defines model for NotFound.
+type NotFound = ErrorResponse
 
 // ListItemsParams defines parameters for ListItems.
 type ListItemsParams struct {
@@ -103,8 +254,18 @@ type ListItemsParams struct {
 	StationId *string `form:"stationId,omitempty" json:"stationId,omitempty"`
 }
 
+// ListMessagesParams defines parameters for ListMessages.
+type ListMessagesParams struct {
+	// StationId A station id, or inbox. Omit the parameter to use the item's
+	// current station, which is the Inbox when the item has none.
+	StationId *string `form:"stationId,omitempty" json:"stationId,omitempty"`
+}
+
 // CreateItemJSONRequestBody defines body for CreateItem for application/json ContentType.
 type CreateItemJSONRequestBody = CreateItemRequest
+
+// CreateMessageJSONRequestBody defines body for CreateMessage for application/json ContentType.
+type CreateMessageJSONRequestBody = CreateMessageRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -120,6 +281,12 @@ type ServerInterface interface {
 	// CreateItem Store a board item for a user.
 	// (POST /v1/items)
 	CreateItem(w http.ResponseWriter, r *http.Request)
+	// ListMessages List one conversation, oldest first.
+	// (GET /v1/items/{itemId}/messages)
+	ListMessages(w http.ResponseWriter, r *http.Request, itemId string, params ListMessagesParams)
+	// CreateMessage Append a message to the conversation.
+	// (POST /v1/items/{itemId}/messages)
+	CreateMessage(w http.ResponseWriter, r *http.Request, itemId string)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -146,6 +313,18 @@ func (_ Unimplemented) ListItems(w http.ResponseWriter, r *http.Request, params 
 // CreateItem Store a board item for a user.
 // (POST /v1/items)
 func (_ Unimplemented) CreateItem(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListMessages List one conversation, oldest first.
+// (GET /v1/items/{itemId}/messages)
+func (_ Unimplemented) ListMessages(w http.ResponseWriter, r *http.Request, itemId string, params ListMessagesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateMessage Append a message to the conversation.
+// (POST /v1/items/{itemId}/messages)
+func (_ Unimplemented) CreateMessage(w http.ResponseWriter, r *http.Request, itemId string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -224,6 +403,74 @@ func (siw *ServerInterfaceWrapper) CreateItem(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateItem(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMessages operation middleware
+func (siw *ServerInterfaceWrapper) ListMessages(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMessagesParams
+
+	// ------------- Optional query parameter "stationId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "stationId", r.URL.Query(), &params.StationId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stationId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMessages(w, r, itemId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateMessage operation middleware
+func (siw *ServerInterfaceWrapper) CreateMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateMessage(w, r, itemId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -358,6 +605,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/items", wrapper.CreateItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/items/{itemId}/messages", wrapper.ListMessages)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/items/{itemId}/messages", wrapper.CreateMessage)
 	})
 
 	return r
