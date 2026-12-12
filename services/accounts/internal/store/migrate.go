@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"embed"
 	"errors"
@@ -15,6 +16,18 @@ import (
 
 //go:embed migrations/*.sql
 var migrations embed.FS
+
+// migrationsTable records which accounts migrations have run. It carries
+// the service prefix, so the accounts schema can share a database with the
+// other services (ADR 0001).
+const migrationsTable = "accounts_schema_migrations"
+
+// legacyMigrationsTable is where accounts recorded its migrations before
+// ADR 0001: golang-migrate's default name.
+const legacyMigrationsTable = "schema_migrations"
+
+// adoptLock serializes adoptLegacyHistory across processes.
+const adoptLock = "assemble_accounts_schema_migrations"
 
 // Migrate applies the embedded SQL migrations and then closes the connection
 // it opens. The application pool should be a different *sql.DB: the migrate
@@ -35,11 +48,17 @@ func Migrate(dsn string) error {
 	}
 	defer db.Close()
 
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := adoptLegacyHistory(ctx, db); err != nil {
+		return fmt.Errorf("adopt %s: %w", legacyMigrationsTable, err)
+	}
+
 	src, err := iofs.New(migrations, "migrations")
 	if err != nil {
 		return err
 	}
-	driver, err := migmysql.WithInstance(db, &migmysql.Config{})
+	driver, err := migmysql.WithInstance(db, &migmysql.Config{MigrationsTable: migrationsTable})
 	if err != nil {
 		return err
 	}
@@ -58,4 +77,56 @@ func Migrate(dsn string) error {
 		return fmt.Errorf("migrate: %w", upErr)
 	}
 	return nil
+}
+
+// adoptLegacyHistory renames schema_migrations to accounts_schema_migrations
+// in a database that accounts migrated before ADR 0001, so the migrations
+// recorded there are not applied a second time. It does nothing once
+// accounts_schema_migrations exists, and it leaves schema_migrations alone
+// unless the accounts users table sits next to it: only then is the table
+// known to be accounts'. A named lock keeps two processes that start
+// together from both trying the rename.
+func adoptLegacyHistory(ctx context.Context, db *sql.DB) error {
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	var locked sql.NullInt64
+	if err := conn.QueryRowContext(ctx, "SELECT GET_LOCK(?, 30)", adoptLock).Scan(&locked); err != nil {
+		return err
+	}
+	if !locked.Valid || locked.Int64 != 1 {
+		return errors.New("timed out waiting for the migration lock")
+	}
+	defer func() {
+		_, _ = conn.ExecContext(context.Background(), "SELECT RELEASE_LOCK(?)", adoptLock)
+	}()
+
+	exists := func(table string) (bool, error) {
+		var n int
+		err := conn.QueryRowContext(ctx, `
+			SELECT COUNT(*) FROM information_schema.tables
+			WHERE table_schema = DATABASE() AND table_name = ?`, table).Scan(&n)
+		return n > 0, err
+	}
+	for _, check := range []struct {
+		table string
+		want  bool
+	}{
+		{migrationsTable, false},
+		{legacyMigrationsTable, true},
+		{"users", true},
+	} {
+		ok, err := exists(check.table)
+		if err != nil {
+			return err
+		}
+		if ok != check.want {
+			return nil
+		}
+	}
+	_, err = conn.ExecContext(ctx, "RENAME TABLE "+legacyMigrationsTable+" TO "+migrationsTable)
+	return err
 }

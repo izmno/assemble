@@ -16,8 +16,9 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-// migrationsTable is separate from accounts so both services can migrate
-// the same database.
+// migrationsTable records which board migrations have run. It carries the
+// service prefix, so the board schema can share a database with the other
+// services (ADR 0001).
 const migrationsTable = "board_schema_migrations"
 
 // Migrate applies the embedded SQL migrations and then closes the connection
