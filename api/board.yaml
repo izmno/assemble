@@ -19,7 +19,19 @@ info:
     list every item, pass inbox for the Inbox, or pass a station id to list
     that station.
 
+    Each item has a conversation per station, plus one for the Inbox.
+    Messages are comments, questions, or answers, and they are append-only.
+    A comment or question joins the item's current station (the Inbox when
+    stationId is null). An answer stays on the station of the question it
+    replies to, even if the item has since moved. A question is resolved
+    when it has at least one answer.
+
+    GET /v1/items/{itemId}/messages takes an optional stationId query
+    parameter. Omit it to read the item's current station, pass inbox for
+    the Inbox, or pass a station id. POST appends a message.
+
     Errors use `{ "error": { "code": string, "message": string } }`.
+    invalid_request is 400. not_found is 404.
 servers:
   - url: /
 paths:
@@ -82,10 +94,75 @@ paths:
                 $ref: "#/components/schemas/Item"
         "400":
           $ref: "#/components/responses/Error"
+  /v1/items/{itemId}/messages:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        description: Item id.
+        schema:
+          type: string
+    get:
+      operationId: listMessages
+      summary: List one conversation, oldest first.
+      description: |
+        Omit stationId to read the item's current station. inbox reads the
+        Inbox conversation. A station id reads that station. Anything else
+        is 400. An unknown item is 404.
+      parameters:
+        - name: stationId
+          in: query
+          required: false
+          description: |
+            A station id, or inbox. Omit the parameter to use the item's
+            current station, which is the Inbox when the item has none.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The conversation, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageList"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: createMessage
+      summary: Append a message to the conversation.
+      description: |
+        A comment or question joins the item's current station. An answer
+        joins the station of the question it replies to. An unknown item
+        is 404. An unknown author is 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMessageRequest"
+      responses:
+        "201":
+          description: The stored message, with the author's current display name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
 components:
   responses:
     Error:
       description: Request failed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: The item does not exist.
       content:
         application/json:
           schema:
@@ -180,6 +257,116 @@ components:
           maxItems: 200
           items:
             $ref: "#/components/schemas/Item"
+    CreateMessageRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+        - role
+        - createdBy
+        - body
+      properties:
+        kind:
+          type: string
+          enum:
+            - comment
+            - question
+            - answer
+        role:
+          type: string
+          enum:
+            - human
+            - builder
+            - inspector
+        createdBy:
+          type: string
+          description: |
+            Accounts user id of the author. The board checks with accounts
+            that the user exists; an unknown user is a 400.
+        body:
+          type: string
+        replyTo:
+          type:
+            - string
+            - "null"
+          description: |
+            Required when kind is answer, and the id of a question on this
+            item. Omit it for a comment or a question.
+    Message:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - itemId
+        - stationId
+        - kind
+        - role
+        - createdBy
+        - author
+        - body
+        - replyTo
+        - resolved
+        - createdAt
+      properties:
+        id:
+          type: string
+          description: Message id (UUID).
+        itemId:
+          type: string
+        stationId:
+          type:
+            - string
+            - "null"
+          description: |
+            Station whose conversation holds the message. Null means the
+            Inbox conversation.
+        kind:
+          type: string
+          enum:
+            - comment
+            - question
+            - answer
+        role:
+          type: string
+          enum:
+            - human
+            - builder
+            - inspector
+        createdBy:
+          type: string
+          description: Accounts user id of the author.
+        author:
+          type: string
+          description: |
+            Display name of the author, or an empty string when accounts
+            no longer knows that user.
+        body:
+          type: string
+        replyTo:
+          type:
+            - string
+            - "null"
+          description: Question this answer replies to. Null otherwise.
+        resolved:
+          type: boolean
+          description: |
+            True when this message is a question with at least one answer.
+            False for every other message.
+        createdAt:
+          type: string
+          format: date-time
+          description: RFC3339 timestamp.
+    MessageList:
+      type: object
+      additionalProperties: false
+      required:
+        - messages
+      properties:
+        messages:
+          type: array
+          description: The conversation, oldest first. Empty when there are none.
+          items:
+            $ref: "#/components/schemas/Message"
     ErrorResponse:
       type: object
       additionalProperties: false
