@@ -1,7 +1,7 @@
 # 0002. MCP server on the official Go SDK, with one place for tool definitions
 
-- Status: Proposed
-- Date: 2026-12-12
+- Status: Accepted
+- Date: 2026-12-13
 
 ## Context
 
@@ -116,11 +116,12 @@ Negative:
 - Without sessions, the server cannot send anything that is not part of a response (rule 4). That rules out sampling and elicitation in tools, notifying clients that the tool list changed, and sending logs outside a call. Each needs a new ADR if it becomes necessary.
 - The tests check that documentation exists and is well formed, not that it is good. Whether a model picks the right tool for a task can only be measured by evaluating it against a model. That is not part of this decision, and description changes rely on review until it is.
 
-## Migration
+## Implementation
 
-This record is proposed. No code follows it yet. To conform:
+The code conforms as of #23:
 
-- Add `github.com/modelcontextprotocol/go-sdk` to `go.mod`.
-- In `services/mcp/internal/httpapi`, keep the probes, logging, panic recovery and `Origin` check. Replace the `/mcp` handling (`mcp`, `readRPC`, `oneObject`, `validID`, the `rpc*` types and the `protocolVersion` constant) with one stateless SDK handler (rule 3).
-- Create `services/mcp/internal/tools` with the registration function, the conformance tests and an empty golden file. The server then exposes no tools, which is the scaffold's current behavior, through the SDK.
-- Update `services/mcp/internal/httpapi/doc.go` and the README, which today describe the hand-written behavior.
+- **Protocol and transport (rules 1–5).** `github.com/modelcontextprotocol/go-sdk` v1.9.1 serves `/mcp` through one `StreamableHTTPHandler` with `Stateless: true`, built in `services/mcp/internal/httpapi`. The hand-written JSON-RPC handling is gone. The probes, request logging, panic recovery, `Origin` allow-list and `MCP_PUBLIC_URL` switch are unchanged. The SDK enforces the 1 MiB body limit.
+- **Where tools are defined (rules 6–8).** `services/mcp/internal/tools` builds the one server (`NewServer`) and holds the registration list. A tool is a `def[In, Out]` literal in `<name>.go` that embeds `<name>.md` and `<name>.examples.json`. The SDK's `ReadOnlyHint` and `IdempotentHint` are plain bools, so definitions state the four hints through a `yes`/`no` type whose zero value means unset. Startup fails when an example does not match its tool's input schema.
+- **Checks (rules 13–14).** `tools_test.go` applies the conformance checks to every registered tool and compares `tools/list` with `testdata/tools_list.golden.json`. A test-only `echo_text` tool shows that each check fails when it should.
+
+No tools are registered yet. Which tools to expose, and how MCP clients authenticate, are out of scope here.

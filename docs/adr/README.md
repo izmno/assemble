@@ -13,4 +13,4 @@ This directory records the architecturally significant decisions made for Assemb
 | ADR | Title | Status |
 | --- | --- | --- |
 | [0001](0001-logical-database-schemas-per-service.md) | Logical database schemas per service | Accepted |
-| [0002](0002-mcp-server-on-the-official-go-sdk.md) | MCP server on the official Go SDK, with one place for tool definitions | Proposed |
+| [0002](0002-mcp-server-on-the-official-go-sdk.md) | MCP server on the official Go SDK, with one place for tool definitions | Accepted |
