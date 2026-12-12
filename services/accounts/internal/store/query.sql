@@ -55,6 +55,20 @@ SELECT
 FROM users
 WHERE id = ?;
 
+-- name: ListUsersByID :many
+SELECT
+    id,
+    issuer,
+    subject,
+    email,
+    display_name,
+    avatar_url,
+    created_at,
+    updated_at,
+    last_login_at
+FROM users
+WHERE id IN (sqlc.slice('ids'));
+
 -- name: InsertSession :exec
 INSERT INTO sessions (
     id,

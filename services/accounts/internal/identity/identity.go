@@ -17,6 +17,9 @@ const (
 	maxAvatarURL   = 2048
 )
 
+// MaxLookup is the most distinct user ids one Users call accepts.
+const MaxLookup = 200
+
 // Sentinel errors returned by Service. Callers map them to HTTP statuses.
 var (
 	ErrNotFound        = errors.New("not found")
@@ -61,6 +64,7 @@ type Store interface {
 	InsertUser(ctx context.Context, u User) error
 	UpdateLogin(ctx context.Context, u User) error
 	FindUser(ctx context.Context, id string) (User, error)
+	FindUsers(ctx context.Context, ids []string) ([]User, error)
 	UpdateDisplayName(ctx context.Context, id, name string, updated time.Time) (User, error)
 	InsertSession(ctx context.Context, s Session) error
 	FindSession(ctx context.Context, id string) (Session, error)
@@ -211,6 +215,28 @@ func (s *Service) UpdateDisplayName(ctx context.Context, userID, name string) (U
 		return User{}, ErrInvalid
 	}
 	return s.store.UpdateDisplayName(ctx, userID, name, s.now())
+}
+
+// Users returns the users with the given ids, in no particular order.
+// Repeated ids are looked up once and unknown ids are left out. No ids, an
+// empty id, or more than MaxLookup distinct ids is ErrInvalid.
+func (s *Service) Users(ctx context.Context, ids []string) ([]User, error) {
+	seen := make(map[string]struct{}, len(ids))
+	unique := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id == "" {
+			return nil, ErrInvalid
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	if len(unique) == 0 || len(unique) > MaxLookup {
+		return nil, ErrInvalid
+	}
+	return s.store.FindUsers(ctx, unique)
 }
 
 func validateIdentity(in Identity) error {
