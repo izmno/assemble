@@ -4,6 +4,7 @@ sql:
     schema:
       - services/accounts/internal/store/migrations/000001_users.up.sql
       - services/accounts/internal/store/migrations/000002_sessions.up.sql
+      - services/accounts/internal/store/migrations/000003_prefix_tables.up.sql
     queries: services/accounts/internal/store/query.sql
     gen:
       go:
@@ -13,10 +14,15 @@ sql:
         emit_pointers_for_null_types: true
         emit_empty_slices: true
         omit_unused_structs: false
+        # Model names stay unprefixed: the package already says accounts.
+        rename:
+          accounts_user: User
+          accounts_session: Session
   - engine: mysql
     schema:
       - services/stations/internal/store/migrations/000001_stations.up.sql
       - services/stations/internal/store/migrations/000002_station_configs.up.sql
+      - services/stations/internal/store/migrations/000003_prefix_tables.up.sql
     queries: services/stations/internal/store/query.sql
     gen:
       go:
@@ -26,10 +32,16 @@ sql:
         emit_pointers_for_null_types: true
         emit_empty_slices: true
         omit_unused_structs: false
+        # Model names stay unprefixed: the package already says stations.
+        rename:
+          stations_line_lock: LineLock
+          stations_station: Station
+          stations_station_config: StationConfig
   - engine: mysql
     schema:
-      - services/accounts/internal/store/migrations/000001_users.up.sql
       - services/board/internal/store/migrations/000001_items.up.sql
+      - services/board/internal/store/migrations/000002_drop_items_user_fk.up.sql
+      - services/board/internal/store/migrations/000003_prefix_tables.up.sql
     queries: services/board/internal/store/query.sql
     gen:
       go:
@@ -39,3 +51,6 @@ sql:
         emit_pointers_for_null_types: true
         emit_empty_slices: true
         omit_unused_structs: false
+        # Model names stay unprefixed: the package already says board.
+        rename:
+          board_item: Item

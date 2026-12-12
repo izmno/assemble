@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -176,6 +177,48 @@ func TestLogoutIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestUsersSkipsUnknownAndRepeatedIDs(t *testing.T) {
+	store := newMem()
+	svc := New(store, time.Hour)
+	ada, _, err := svc.Login(context.Background(), Identity{Issuer: "https://idp.example", Subject: "ada", Email: "ada@example.com", DisplayName: "Ada"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	grace, _, err := svc.Login(context.Background(), Identity{Issuer: "https://idp.example", Subject: "grace", Email: "grace@example.com", DisplayName: "Grace"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.Users(context.Background(), []string{ada.ID, "missing", grace.ID, ada.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{}
+	for _, u := range got {
+		names[u.ID] = u.DisplayName
+	}
+	if len(got) != 2 || names[ada.ID] != "Ada" || names[grace.ID] != "Grace" {
+		t.Fatalf("users %+v", got)
+	}
+}
+
+func TestUsersRejectsBadInput(t *testing.T) {
+	svc := New(newMem(), time.Hour)
+	tooMany := make([]string, MaxLookup+1)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("user-%d", i)
+	}
+	atLimit := append([]string(nil), tooMany[:MaxLookup]...)
+	atLimit = append(atLimit, tooMany[0])
+	for _, ids := range [][]string{nil, {}, {""}, {"a", ""}, tooMany} {
+		if _, err := svc.Users(context.Background(), ids); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%d ids: %v", len(ids), err)
+		}
+	}
+	if _, err := svc.Users(context.Background(), atLimit); err != nil {
+		t.Fatalf("repeated ids count once: %v", err)
+	}
+}
+
 func TestLoginRejectsBadIdentity(t *testing.T) {
 	svc := New(newMem(), time.Hour)
 	_, _, err := svc.Login(context.Background(), Identity{Issuer: "https://idp", Subject: "ada", Email: "not-an-email"})
@@ -258,6 +301,18 @@ func (m *memStore) FindUser(_ context.Context, id string) (User, error) {
 		return User{}, ErrNotFound
 	}
 	return u, nil
+}
+
+func (m *memStore) FindUsers(_ context.Context, ids []string) ([]User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []User{}
+	for _, id := range ids {
+		if u, ok := m.byID[id]; ok {
+			out = append(out, u)
+		}
+	}
+	return out, nil
 }
 
 func (m *memStore) UpdateDisplayName(_ context.Context, id, name string, updated time.Time) (User, error) {

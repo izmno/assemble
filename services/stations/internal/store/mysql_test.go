@@ -45,7 +45,7 @@ func TestMain(m *testing.M) {
 func TestMigrationUpDownAndIdempotent(t *testing.T) {
 	db := reset(t)
 	var lockRows int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM line_lock`).Scan(&lockRows); err != nil {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM stations_line_lock`).Scan(&lockRows); err != nil {
 		t.Fatal(err)
 	}
 	if lockRows != 1 {
@@ -54,11 +54,11 @@ func TestMigrationUpDownAndIdempotent(t *testing.T) {
 	var configs int
 	if err := db.QueryRow(`
 		SELECT COUNT(*) FROM information_schema.tables
-		WHERE table_schema = DATABASE() AND table_name = 'station_configs'`).Scan(&configs); err != nil {
+		WHERE table_schema = DATABASE() AND table_name = 'stations_station_configs'`).Scan(&configs); err != nil {
 		t.Fatal(err)
 	}
 	if configs != 1 {
-		t.Fatalf("station_configs %d", configs)
+		t.Fatalf("stations_station_configs %d", configs)
 	}
 	if err := Migrate(testDSN); err != nil {
 		t.Fatal(err)
@@ -69,7 +69,9 @@ func TestMigrationUpDownAndIdempotent(t *testing.T) {
 	var tables int
 	if err := db.QueryRow(`
 		SELECT COUNT(*) FROM information_schema.tables
-		WHERE table_schema = DATABASE() AND table_name IN ('stations', 'line_lock', 'station_configs')`).Scan(&tables); err != nil {
+		WHERE table_schema = DATABASE() AND table_name IN (
+			'stations', 'line_lock', 'station_configs',
+			'stations_stations', 'stations_line_lock', 'stations_station_configs')`).Scan(&tables); err != nil {
 		t.Fatal(err)
 	}
 	if tables != 0 {
@@ -317,9 +319,9 @@ func reset(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 	for _, stmt := range []string{
-		`DROP TABLE IF EXISTS station_configs`,
-		`DROP TABLE IF EXISTS stations`,
-		`DROP TABLE IF EXISTS line_lock`,
+		`DROP TABLE IF EXISTS stations_station_configs`,
+		`DROP TABLE IF EXISTS stations_stations`,
+		`DROP TABLE IF EXISTS stations_line_lock`,
 		`DROP TABLE IF EXISTS stations_schema_migrations`,
 	} {
 		if _, err := db.Exec(stmt); err != nil {

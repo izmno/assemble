@@ -8,11 +8,12 @@ package store
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 )
 
 const deleteSession = `-- name: DeleteSession :exec
-DELETE FROM sessions
+DELETE FROM accounts_sessions
 WHERE id = ?
 `
 
@@ -23,7 +24,7 @@ func (q *Queries) DeleteSession(ctx context.Context, id string) error {
 
 const getSession = `-- name: GetSession :one
 SELECT id, user_id, expires_at, created_at
-FROM sessions
+FROM accounts_sessions
 WHERE id = ?
 `
 
@@ -50,7 +51,7 @@ SELECT
     created_at,
     updated_at,
     last_login_at
-FROM users
+FROM accounts_users
 WHERE id = ?
 `
 
@@ -82,7 +83,7 @@ SELECT
     created_at,
     updated_at,
     last_login_at
-FROM users
+FROM accounts_users
 WHERE issuer = ? AND subject = ?
 `
 
@@ -109,7 +110,7 @@ func (q *Queries) GetUserByIssuerSubject(ctx context.Context, arg GetUserByIssue
 }
 
 const insertSession = `-- name: InsertSession :exec
-INSERT INTO sessions (
+INSERT INTO accounts_sessions (
     id,
     user_id,
     expires_at,
@@ -137,7 +138,7 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) er
 }
 
 const insertUser = `-- name: InsertUser :exec
-INSERT INTO users (
+INSERT INTO accounts_users (
     id,
     issuer,
     subject,
@@ -179,8 +180,66 @@ func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) error {
 	return err
 }
 
+const listUsersByID = `-- name: ListUsersByID :many
+SELECT
+    id,
+    issuer,
+    subject,
+    email,
+    display_name,
+    avatar_url,
+    created_at,
+    updated_at,
+    last_login_at
+FROM accounts_users
+WHERE id IN (/*SLICE:ids*/?)
+`
+
+func (q *Queries) ListUsersByID(ctx context.Context, ids []string) ([]User, error) {
+	query := listUsersByID
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []User{}
+	for rows.Next() {
+		var i User
+		if err := rows.Scan(
+			&i.ID,
+			&i.Issuer,
+			&i.Subject,
+			&i.Email,
+			&i.DisplayName,
+			&i.AvatarUrl,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.LastLoginAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateDisplayName = `-- name: UpdateDisplayName :execresult
-UPDATE users
+UPDATE accounts_users
 SET display_name = ?,
     updated_at = ?
 WHERE id = ?
@@ -197,7 +256,7 @@ func (q *Queries) UpdateDisplayName(ctx context.Context, arg UpdateDisplayNamePa
 }
 
 const updateUserOnLogin = `-- name: UpdateUserOnLogin :exec
-UPDATE users
+UPDATE accounts_users
 SET email = ?,
     avatar_url = ?,
     last_login_at = ?,

@@ -85,7 +85,7 @@ func (m *MySQL) List(ctx context.Context) ([]line.Station, error) {
 	return out, nil
 }
 
-// Update implements line.Store. The line_lock row is locked for the whole
+// Update implements line.Store. The stations_line_lock row is locked for the whole
 // callback so concurrent adds run one after another.
 func (m *MySQL) Update(ctx context.Context, fn func(line.Tx) error) error {
 	tx, err := m.db.BeginTx(ctx, nil)
@@ -95,7 +95,7 @@ func (m *MySQL) Update(ctx context.Context, fn func(line.Tx) error) error {
 	defer func() { _ = tx.Rollback() }()
 
 	var lockID int
-	if err := tx.QueryRowContext(ctx, "SELECT id FROM line_lock WHERE id = 1 FOR UPDATE").Scan(&lockID); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT id FROM stations_line_lock WHERE id = 1 FOR UPDATE").Scan(&lockID); err != nil {
 		return fmt.Errorf("lock line: %w", err)
 	}
 	if err := fn(&mysqlTx{q: New(tx)}); err != nil {
@@ -124,7 +124,7 @@ func (t *mysqlTx) ShiftFrom(ctx context.Context, position int) error {
 	// Increment from the highest position down so the unique position index
 	// never sees two rows with the same value mid-update.
 	_, err := t.q.db.ExecContext(ctx, `
-		UPDATE stations
+		UPDATE stations_stations
 		SET position = position + 1
 		WHERE position >= ?
 		ORDER BY position DESC`, position)
@@ -197,7 +197,7 @@ func (m *MySQL) SaveConfig(ctx context.Context, id string, expectedRevision int,
 	defer func() { _ = tx.Rollback() }()
 
 	var stationID string
-	err = tx.QueryRowContext(ctx, `SELECT id FROM stations WHERE id = ? FOR UPDATE`, id).Scan(&stationID)
+	err = tx.QueryRowContext(ctx, `SELECT id FROM stations_stations WHERE id = ? FOR UPDATE`, id).Scan(&stationID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return line.ErrNotFound
 	}

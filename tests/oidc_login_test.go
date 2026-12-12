@@ -110,6 +110,7 @@ func TestOIDCLogin(t *testing.T) {
 			"BOARD_HTTP_ADDR=" + boardAddr,
 			"BOARD_DB_DSN=" + dsn,
 			"BOARD_LOG_LEVEL=info",
+			"BOARD_ACCOUNTS_BASE_URL=http://" + accountsAddr,
 		})
 		waitReady(t, "http://"+boardAddr+"/readyz")
 		start(t, bin, []string{"gateway"}, []string{

@@ -1,5 +1,6 @@
 # Same image, one container per service. MySQL and the mock IdP match compose.yaml.
 # The gateway calls accounts, stations, and the board over the Docker network.
+# The board calls accounts for creator names.
 #
 #   docker compose -f compose.services.yaml up --build
 
@@ -86,6 +87,7 @@ services:
       BOARD_HTTP_ADDR: ":8080"
       BOARD_LOG_LEVEL: info
       BOARD_DB_DSN: "assemble:assemble@tcp(mysql:3306)/assemble?parseTime=true&charset=utf8mb4&loc=UTC"
+      BOARD_ACCOUNTS_BASE_URL: http://accounts:8080
     ports:
       - "8083:8080"
     depends_on:

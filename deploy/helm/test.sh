@@ -55,6 +55,7 @@ names = [e["name"] for e in container["env"]]
 assert "GATEWAY_ACCOUNTS_BASE_URL" not in names
 assert "GATEWAY_STATIONS_BASE_URL" not in names
 assert "GATEWAY_BOARD_BASE_URL" not in names
+assert "BOARD_ACCOUNTS_BASE_URL" not in names
 assert "GATEWAY_OIDC_ISSUER" in names
 assert "ACCOUNTS_DB_DSN" in names
 assert "STATIONS_DB_DSN" in names
@@ -83,6 +84,10 @@ st = next(d for d in split if d["kind"] == "Deployment" and d["metadata"]["name"
 assert st["spec"]["template"]["spec"]["containers"][0]["args"] == ["stations"]
 board = next(d for d in split if d["kind"] == "Deployment" and d["metadata"]["name"].endswith("-board"))
 assert board["spec"]["template"]["spec"]["containers"][0]["args"] == ["board"]
+board_env = {e["name"]: e.get("value") for e in board["spec"]["template"]["spec"]["containers"][0]["env"]}
+assert board_env["BOARD_ACCOUNTS_BASE_URL"].startswith("http://")
+assert board_env["BOARD_ACCOUNTS_BASE_URL"].endswith(":8080")
+assert "accounts" in board_env["BOARD_ACCOUNTS_BASE_URL"]
 
 ing = docs("ingress.yaml")
 ingress = next(d for d in ing if d["kind"] == "Ingress")

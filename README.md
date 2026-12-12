@@ -72,7 +72,7 @@ Stop compose with `task dev:down`.
 
 ### Services in separate processes
 
-`compose.services.yaml` runs the same image once per service. Accounts, stations, and the board listen on their own ports. The gateway uses `GATEWAY_ACCOUNTS_BASE_URL`, `GATEWAY_STATIONS_BASE_URL`, and `GATEWAY_BOARD_BASE_URL`. The board uses the same database as accounts, and accounts must finish migrating before the board starts.
+`compose.services.yaml` runs the same image once per service. Accounts, stations, and the board listen on their own ports. The gateway uses `GATEWAY_ACCOUNTS_BASE_URL`, `GATEWAY_STATIONS_BASE_URL`, and `GATEWAY_BOARD_BASE_URL`. The board calls accounts for creator names through `BOARD_ACCOUNTS_BASE_URL`. Each service can have a database of its own or share one; see [Storage](#storage).
 
 ```bash
 docker compose -f compose.services.yaml up --build
@@ -102,6 +102,7 @@ services:
     environment:
       BOARD_HTTP_ADDR: ":8080"
       BOARD_DB_DSN: "assemble:assemble@tcp(mysql:3306)/assemble?parseTime=true"
+      BOARD_ACCOUNTS_BASE_URL: http://accounts:8080
     healthcheck:
       test: ["CMD", "/assemble", "board", "healthcheck"]
   gateway:
@@ -136,7 +137,7 @@ services:
 | `assemble stations` | Stations only. |
 | `assemble stations migrate` | Apply the stations SQL migrations and exit. |
 | `assemble stations healthcheck` | Exit 0 when the stations `/readyz` is 200. |
-| `assemble board` | Board only. Requires the accounts migrations to have run. |
+| `assemble board` | Board only. Requires `BOARD_ACCOUNTS_BASE_URL`. |
 | `assemble board migrate` | Apply the board SQL migrations and exit. |
 | `assemble board healthcheck` | Exit 0 when the board `/readyz` is 200. |
 | `assemble healthcheck` | Probe the public gateway listener. Use this on the all-in-one container. |
@@ -175,7 +176,7 @@ Do not add a permissive CORS policy later without keeping this header check, and
 
 ## Configuration
 
-[groundwork](https://github.com/Izmno/groundwork) loads a struct from the environment. Prefixes are `GATEWAY_` and `ACCOUNTS_`. Secret fields also accept a `_FILE` variable (for example `GATEWAY_OIDC_CLIENT_SECRET_FILE`) whose file contents are the value. # pragma: allowlist secret
+[groundwork](https://github.com/Izmno/groundwork) loads a struct from the environment. Prefixes are `GATEWAY_`, `ACCOUNTS_`, `STATIONS_`, and `BOARD_`. Secret fields also accept a `_FILE` variable (for example `GATEWAY_OIDC_CLIENT_SECRET_FILE`) whose file contents are the value. # pragma: allowlist secret
 
 | Variable | Required | Default |
 | --- | --- | --- |
@@ -198,18 +199,31 @@ Do not add a permissive CORS policy later without keeping this header check, and
 | `ACCOUNTS_SESSION_TTL` | | `168h` |
 | `STATIONS_HTTP_ADDR` | | `:8080` (used by `assemble stations`, ignored by `assemble all`) |
 | `STATIONS_LOG_LEVEL` | | `info` |
-| `STATIONS_DB_DSN` | yes | MySQL DSN. May name the same database as accounts. |
+| `STATIONS_DB_DSN` | yes | MySQL DSN. A database of its own or a shared one |
 | `BOARD_HTTP_ADDR` | | `:8080` (used by `assemble board`, ignored by `assemble all`) |
 | `BOARD_LOG_LEVEL` | | `info` |
-| `BOARD_DB_DSN` | yes | MySQL DSN. Same database as `ACCOUNTS_DB_DSN` |
+| `BOARD_DB_DSN` | yes | MySQL DSN. A database of its own or a shared one |
+| `BOARD_ACCOUNTS_BASE_URL` | board only | ignored by `assemble all` |
 
 `parseTime=true` is forced on the application pool. The DSN should name the database, for example `user:pass@tcp(mysql:3306)/assemble`.
 
-In `assemble all`, each service still reads its own prefix. Log levels stay independent. The gateway does not open a connection to accounts, stations, or the board: it calls those HTTP handlers inside the process, through the same clients it uses for remote services. `GATEWAY_ACCOUNTS_BASE_URL`, `GATEWAY_STATIONS_BASE_URL`, and `GATEWAY_BOARD_BASE_URL` are not read.
+In `assemble all`, each service still reads its own prefix. Log levels stay independent. The gateway does not open a connection to accounts, stations, or the board: it calls those HTTP handlers inside the process, through the same clients it uses for remote services. `GATEWAY_ACCOUNTS_BASE_URL`, `GATEWAY_STATIONS_BASE_URL`, and `GATEWAY_BOARD_BASE_URL` are not read. The board calls accounts the same way and does not read `BOARD_ACCOUNTS_BASE_URL`.
 
 ## Storage
 
-Migrations are [golang-migrate](https://github.com/golang-migrate/migrate) SQL files under each service's `internal/store/migrations`, embedded in the binary. Up and down files are separate, so sqlc can take only the `.up.sql` files as its schema. Queries are SQL in `query.sql` and generated with sqlc (`database/sql`, no ORM). Accounts, stations, and the board each migrate on startup. They can share one database: stations records its version in `stations_schema_migrations` and the board records its version in `board_schema_migrations`, not in accounts' `schema_migrations`. golang-migrate locks, so running migrate again does not corrupt the schema. The board's `items` table references `users`, which means the accounts migrations have to be applied first. Lists read `users.display_name`, so the name on an item is the creator's current name.
+Each service owns a logical schema ([ADR 0001](docs/adr/0001-logical-database-schemas-per-service.md)). The same build runs with one database per service or with every service in one database: point the DSNs at the same database or at different ones.
+
+| Service | Prefix | Tables | Migration history |
+| --- | --- | --- | --- |
+| accounts | `accounts_` | `accounts_users`, `accounts_sessions` | `accounts_schema_migrations` |
+| stations | `stations_` | `stations_stations`, `stations_station_configs`, `stations_line_lock` | `stations_schema_migrations` |
+| board | `board_` | `board_items` | `board_schema_migrations` |
+
+Every table, and every index and constraint a migration names, carries its service's prefix, so schemas cannot collide in a shared database. No service reads another service's tables, and no foreign key crosses services. The board stores the creator's accounts user id on each item and reads the display name from the accounts API when it returns items, so the name is the creator's current one. A creator that accounts no longer knows is shown with an empty name.
+
+Migrations are [golang-migrate](https://github.com/golang-migrate/migrate) SQL files under each service's `internal/store/migrations`, embedded in the binary. Up and down files are separate, so sqlc can take only the `.up.sql` files as its schema. Queries are SQL in `query.sql` and generated with sqlc (`database/sql`, no ORM). Accounts, stations, and the board each migrate on startup, in any order, and golang-migrate locks, so running migrate again does not corrupt the schema. `tests/schemas_test.go` checks that one shared database and separate databases end up with the same schema.
+
+Databases created before ADR 0001 upgrade in place on startup: the renames keep every row, accounts moves its history from `schema_migrations` to `accounts_schema_migrations`, and the board drops its foreign key to `users`. Moving a service to a database of its own after that is a copy of its prefixed tables, migration history included, and a DSN change.
 
 Users are keyed by `(issuer, subject)`. Sessions are random UUIDs.
 
@@ -236,7 +250,7 @@ Shutdown waits 5 seconds in the draining state before stopping the listener, so 
 
 ## Helm
 
-The chart is `deploy/helm/assemble`. It does not install MySQL. You bring the database and set `ACCOUNTS_DB_DSN`, `STATIONS_DB_DSN`, and `BOARD_DB_DSN`. `BOARD_DB_DSN` must name the same database as accounts.
+The chart is `deploy/helm/assemble`. It does not install MySQL. You bring the database and set `ACCOUNTS_DB_DSN`, `STATIONS_DB_DSN`, and `BOARD_DB_DSN`. They can name one shared database or one database each.
 
 `mode: all` is the default: one Deployment with args `["all"]`. `mode: split` is one Deployment per key under `services`. Published charts set `appVersion` and the default image tag to the release version without the `v` (`1.2.3` when the git tag is `v1.2.3`).
 

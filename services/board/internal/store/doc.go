@@ -1,7 +1,9 @@
 // Package store is the MySQL persistence for board items.
 //
-// Migrations live in their own table, board_schema_migrations, so they can
-// share a database with accounts. The items table references users, and
-// lists join users so the display name is current at read time. Apply the
-// accounts migrations before these.
+// The board prefix is board_ (ADR 0001). Every table, and every index and
+// constraint the migrations name, starts with it, and migrations record
+// their state in board_schema_migrations. The schema can share a database
+// with other services or have one of its own. Rows keep the creator's
+// accounts user id without a foreign key; display names come from the
+// accounts API.
 package store

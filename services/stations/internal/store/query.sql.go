@@ -21,7 +21,7 @@ SELECT
     send_back,
     revision,
     updated_at
-FROM station_configs
+FROM stations_station_configs
 WHERE station_id = ?
 `
 
@@ -43,7 +43,7 @@ func (q *Queries) GetStationConfig(ctx context.Context, stationID string) (Stati
 }
 
 const insertStation = `-- name: InsertStation :exec
-INSERT INTO stations (
+INSERT INTO stations_stations (
     id,
     name,
     name_key,
@@ -77,7 +77,7 @@ func (q *Queries) InsertStation(ctx context.Context, arg InsertStationParams) er
 }
 
 const insertStationConfig = `-- name: InsertStationConfig :exec
-INSERT INTO station_configs (
+INSERT INTO stations_station_configs (
     station_id,
     guidelines,
     builder_instructions,
@@ -121,7 +121,7 @@ func (q *Queries) InsertStationConfig(ctx context.Context, arg InsertStationConf
 
 const listStations = `-- name: ListStations :many
 SELECT id, name, artifact, position, created_at
-FROM stations
+FROM stations_stations
 ORDER BY position ASC
 `
 
@@ -164,7 +164,7 @@ func (q *Queries) ListStations(ctx context.Context) ([]ListStationsRow, error) {
 
 const listStationsForUpdate = `-- name: ListStationsForUpdate :many
 SELECT id, name, artifact, position, created_at
-FROM stations
+FROM stations_stations
 ORDER BY position ASC
 FOR UPDATE
 `
@@ -207,7 +207,7 @@ func (q *Queries) ListStationsForUpdate(ctx context.Context) ([]ListStationsForU
 }
 
 const stationID = `-- name: StationID :one
-SELECT id FROM stations WHERE id = ?
+SELECT id FROM stations_stations WHERE id = ?
 `
 
 func (q *Queries) StationID(ctx context.Context, id string) (string, error) {
@@ -218,7 +218,7 @@ func (q *Queries) StationID(ctx context.Context, id string) (string, error) {
 }
 
 const updateStationConfig = `-- name: UpdateStationConfig :execrows
-UPDATE station_configs
+UPDATE stations_station_configs
 SET
     guidelines = ?,
     builder_instructions = ?,

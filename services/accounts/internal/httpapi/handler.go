@@ -28,6 +28,7 @@ type identityAPI interface {
 	Authenticate(ctx context.Context, sessionID string) (identity.User, identity.Session, error)
 	Logout(ctx context.Context, sessionID string) error
 	UpdateDisplayName(ctx context.Context, userID, name string) (identity.User, error)
+	Users(ctx context.Context, ids []string) ([]identity.User, error)
 }
 
 // New builds the handler. ready reports whether the process should take
@@ -122,6 +123,20 @@ func (h *Server) DeleteSession(w http.ResponseWriter, r *http.Request, id string
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// ListUsers implements ServerInterface.
+func (h *Server) ListUsers(w http.ResponseWriter, r *http.Request, params ListUsersParams) {
+	users, err := h.users.Users(r.Context(), params.Id)
+	if err != nil {
+		h.writeIdentityError(w, err)
+		return
+	}
+	out := make([]User, 0, len(users))
+	for _, u := range users {
+		out = append(out, toUser(u))
+	}
+	writeJSON(w, http.StatusOK, UserList{Users: out})
 }
 
 // UpdateUser implements ServerInterface.

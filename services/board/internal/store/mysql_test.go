@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"runtime"
+	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,31 +20,47 @@ import (
 	"github.com/Izmno/assemble/services/board/internal/store" // pragma: allowlist secret
 )
 
-func TestMySQLItemsSurviveRestart(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
-	defer cancel()
+// testDSN is BOARD_TEST_DSN, or a MySQL container started for this package.
+// It is empty when neither is available, and the tests skip.
+var testDSN string
 
-	dsn := os.Getenv("BOARD_TEST_DSN")
-	if dsn == "" {
-		if _, lookErr := exec.LookPath("docker"); lookErr != nil {
-			t.Skip("docker or BOARD_TEST_DSN is required")
-		}
-		mysqlC, err := mysql.Run(ctx, "mysql:8.4",
-			mysql.WithDatabase("assemble"),
-			mysql.WithUsername("assemble"),
-			mysql.WithPassword("assemble"),
-		)
-		if err != nil {
-			t.Fatalf("mysql: %v", err)
-		}
-		t.Cleanup(func() { _ = mysqlC.Terminate(context.Background()) })
-		dsn, err = mysqlC.ConnectionString(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
+func TestMain(m *testing.M) {
+	testDSN = os.Getenv("BOARD_TEST_DSN")
+	if testDSN != "" {
+		os.Exit(m.Run())
 	}
+	if _, err := exec.LookPath("docker"); err != nil {
+		os.Exit(m.Run())
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	mysqlC, err := mysql.Run(ctx, "mysql:8.4",
+		mysql.WithDatabase("assemble"),
+		mysql.WithUsername("assemble"),
+		mysql.WithPassword("assemble"),
+	)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "mysql: %v\n", err)
+		os.Exit(1)
+	}
+	testDSN, err = mysqlC.ConnectionString(ctx)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "dsn: %v\n", err)
+		_ = mysqlC.Terminate(context.Background())
+		os.Exit(1)
+	}
+	code := m.Run()
+	_ = mysqlC.Terminate(context.Background())
+	os.Exit(code)
+}
 
-	db, err := store.Open(dsn)
+// emptyDB drops every table the tests create and returns an open pool.
+func emptyDB(ctx context.Context, t *testing.T) *sql.DB {
+	t.Helper()
+	if testDSN == "" {
+		t.Skip("docker or BOARD_TEST_DSN is required")
+	}
+	db, err := store.Open(testDSN)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,12 +68,39 @@ func TestMySQLItemsSurviveRestart(t *testing.T) {
 	if err := store.Wait(ctx, db, 30*time.Second); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, `DROP TABLE IF EXISTS items, board_schema_migrations, users`); err != nil {
+	if _, err := db.ExecContext(ctx, `DROP TABLE IF EXISTS board_items, items, board_schema_migrations, users`); err != nil {
 		t.Fatal(err)
 	}
-	if err := execFile(ctx, db, filepath.Join(repoRoot(t), "services/accounts/internal/store/migrations/000001_users.up.sql")); err != nil {
+	return db
+}
+
+func tables(ctx context.Context, t *testing.T, db *sql.DB) string {
+	t.Helper()
+	rows, err := db.QueryContext(ctx, `SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()`)
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, name)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(names)
+	return strings.Join(names, ",")
+}
+
+func TestMySQLItemsSurviveRestart(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	dsn := testDSN
+	db := emptyDB(ctx, t)
 	if err := store.Migrate(dsn); err != nil {
 		t.Fatal(err)
 	}
@@ -69,25 +112,18 @@ func TestMySQLItemsSurviveRestart(t *testing.T) {
 	if err := db.QueryRowContext(ctx, `SELECT version, dirty FROM board_schema_migrations`).Scan(&version, &dirty); err != nil {
 		t.Fatal(err)
 	}
-	if version != 1 || dirty {
+	if version != 3 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
-	var accountsTable int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'schema_migrations'`).Scan(&accountsTable); err != nil {
-		t.Fatal(err)
-	}
-	if accountsTable != 0 {
-		t.Fatal("board migrate wrote accounts schema_migrations")
+	// The board migrates into a database without any accounts table, and
+	// creates nothing but its own.
+	if got := tables(ctx, t, db); got != "board_items,board_schema_migrations" {
+		t.Fatalf("tables %s", got)
 	}
 
-	if err := insertUser(ctx, db, "user-ada", "ada", "Ada Lovelace"); err != nil {
-		t.Fatal(err)
-	}
-	if err := insertUser(ctx, db, "user-grace", "grace", "Grace Hopper"); err != nil {
-		t.Fatal(err)
-	}
+	users := &directory{names: map[string]string{"user-ada": "Ada Lovelace", "user-grace": "Grace Hopper"}}
 
-	svc := items.New(store.NewMySQL(db))
+	svc := items.New(store.NewMySQL(db), users)
 	start := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	var n int
 	svc.SetClock(func() time.Time {
@@ -154,10 +190,8 @@ func TestMySQLItemsSurviveRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, `UPDATE users SET display_name = ? WHERE id = ?`, "Ada King", "user-ada"); err != nil {
-		t.Fatal(err)
-	}
-	svc = items.New(store.NewMySQL(db))
+	users.rename("user-ada", "Ada King")
+	svc = items.New(store.NewMySQL(db), users)
 	listed, err = svc.List(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -237,42 +271,88 @@ func TestMySQLItemsSurviveRestart(t *testing.T) {
 	}
 }
 
-func insertUser(ctx context.Context, db *sql.DB, id, subject, name string) error {
-	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-	_, err := db.ExecContext(ctx, `
-		INSERT INTO users (
-			id, issuer, subject, email, display_name, avatar_url,
-			created_at, updated_at, last_login_at
-		) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
-		id, "https://idp.example", subject, subject+"@example.com", name, now, now, now,
-	)
-	return err
+// directory stands in for the accounts API.
+type directory struct {
+	mu    sync.Mutex
+	names map[string]string
 }
 
-func execFile(ctx context.Context, db *sql.DB, path string) error {
-	raw, err := os.ReadFile(path)
+func (d *directory) rename(id, name string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.names[id] = name
+}
+
+func (d *directory) DisplayNames(_ context.Context, ids []string) (map[string]string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := map[string]string{}
+	for _, id := range ids {
+		if name, ok := d.names[id]; ok {
+			out[id] = name
+		}
+	}
+	return out, nil
+}
+
+func TestMigrateDropsLegacyUserForeignKey(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	db := emptyDB(ctx, t)
+	// The state a shared database was in before ADR 0001: version 1 applied,
+	// with items referencing the accounts users table.
+	for _, stmt := range []string{
+		`CREATE TABLE users (id CHAR(36) NOT NULL, PRIMARY KEY (id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+		`CREATE TABLE items (
+			id CHAR(36) NOT NULL,
+			title VARCHAR(200) NOT NULL,
+			description VARCHAR(5000) NULL,
+			source TEXT NULL,
+			created_by CHAR(36) NOT NULL,
+			created_at DATETIME(6) NOT NULL,
+			seq BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			PRIMARY KEY (id),
+			UNIQUE KEY items_seq (seq),
+			KEY items_recent (created_at, seq),
+			CONSTRAINT items_user_fk FOREIGN KEY (created_by) REFERENCES users (id)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+		`CREATE TABLE board_schema_migrations (version BIGINT NOT NULL, dirty BOOLEAN NOT NULL, PRIMARY KEY (version))`,
+		`INSERT INTO board_schema_migrations (version, dirty) VALUES (1, false)`,
+		`INSERT INTO users (id) VALUES ('user-ada')`,
+		`INSERT INTO items (id, title, created_by, created_at) VALUES ('item-1', 'Kept', 'user-ada', '2026-12-11 12:00:00')`,
+	} {
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := store.Migrate(testDSN); err != nil {
+		t.Fatal(err)
+	}
+
+	var refs, idx int
+	if err := db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM information_schema.referential_constraints
+		WHERE constraint_schema = DATABASE() AND table_name = 'board_items'`).Scan(&refs); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM information_schema.statistics
+		WHERE table_schema = DATABASE() AND table_name = 'board_items' AND index_name = 'items_user_fk'`).Scan(&idx); err != nil {
+		t.Fatal(err)
+	}
+	if refs != 0 || idx != 0 {
+		t.Fatalf("foreign keys %d, leftover index %d", refs, idx)
+	}
+	// Without the constraint, the users table can go and the item stays.
+	if _, err := db.ExecContext(ctx, `DROP TABLE users`); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := store.NewMySQL(db).List(ctx)
 	if err != nil {
-		return err
+		t.Fatal(err)
 	}
-	_, err = db.ExecContext(ctx, string(raw))
-	return err
-}
-
-func repoRoot(t *testing.T) string {
-	t.Helper()
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("caller")
-	}
-	dir := filepath.Dir(file)
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("go.mod not found")
-		}
-		dir = parent
+	if len(listed) != 1 || listed[0].ID != "item-1" || listed[0].UserID != "user-ada" {
+		t.Fatalf("items %+v", listed)
 	}
 }

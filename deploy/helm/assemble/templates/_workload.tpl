@@ -67,6 +67,10 @@ spec:
             - name: GATEWAY_BOARD_BASE_URL
               value: {{ printf "http://%s:%v" (include "assemble.serviceName" (dict "root" $root "name" "board")) ($root.Values.services.board.service.port | default $root.Values.service.port) | quote }}
             {{- end }}
+            {{- if and (eq $name "board") (not (hasKey $c.env "BOARD_ACCOUNTS_BASE_URL")) }}
+            - name: BOARD_ACCOUNTS_BASE_URL
+              value: {{ printf "http://%s:%v" (include "assemble.serviceName" (dict "root" $root "name" "accounts")) ($root.Values.services.accounts.service.port | default $root.Values.service.port) | quote }}
+            {{- end }}
             {{- range $key := $c.secretEnv }}
             - name: {{ $key }}
               valueFrom:

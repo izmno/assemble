@@ -1,16 +1,16 @@
 -- name: ListStations :many
 SELECT id, name, artifact, position, created_at
-FROM stations
+FROM stations_stations
 ORDER BY position ASC;
 
 -- name: ListStationsForUpdate :many
 SELECT id, name, artifact, position, created_at
-FROM stations
+FROM stations_stations
 ORDER BY position ASC
 FOR UPDATE;
 
 -- name: InsertStation :exec
-INSERT INTO stations (
+INSERT INTO stations_stations (
     id,
     name,
     name_key,
@@ -22,7 +22,7 @@ INSERT INTO stations (
 );
 
 -- name: StationID :one
-SELECT id FROM stations WHERE id = ?;
+SELECT id FROM stations_stations WHERE id = ?;
 
 -- name: GetStationConfig :one
 SELECT
@@ -35,11 +35,11 @@ SELECT
     send_back,
     revision,
     updated_at
-FROM station_configs
+FROM stations_station_configs
 WHERE station_id = ?;
 
 -- name: InsertStationConfig :exec
-INSERT INTO station_configs (
+INSERT INTO stations_station_configs (
     station_id,
     guidelines,
     builder_instructions,
@@ -54,7 +54,7 @@ INSERT INTO station_configs (
 );
 
 -- name: UpdateStationConfig :execrows
-UPDATE station_configs
+UPDATE stations_station_configs
 SET
     guidelines = ?,
     builder_instructions = ?,

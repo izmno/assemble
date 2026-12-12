@@ -71,6 +71,38 @@ paths:
       responses:
         "204":
           description: Deleted. An unknown id also returns 204.
+  /v1/users:
+    get:
+      operationId: listUsers
+      summary: Look up users by id.
+      description: |
+        Returns the users whose ids are given, in no particular order. An id
+        that does not name a user is left out of the result, so the caller
+        can tell which references no longer resolve. Other services call
+        this instead of reading the accounts tables (ADR 0001).
+      parameters:
+        - name: id
+          in: query
+          required: true
+          style: form
+          explode: true
+          description: A user id. Repeat the parameter for more users.
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 200
+            items:
+              type: string
+              minLength: 1
+      responses:
+        "200":
+          description: The users that exist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserList"
+        "400":
+          $ref: "#/components/responses/Error"
   /v1/users/{id}:
     parameters:
       - $ref: "#/components/parameters/UserID"
@@ -141,6 +173,17 @@ components:
           type: string
           format: date-time
           description: RFC3339 timestamp.
+    UserList:
+      type: object
+      additionalProperties: false
+      required:
+        - users
+      properties:
+        users:
+          type: array
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/User"
     CreateSessionRequest:
       type: object
       additionalProperties: false
