@@ -9,6 +9,20 @@ import (
 	"time"
 )
 
+type Artifact struct {
+	ID        string
+	ItemID    string
+	StationID string
+	Version   uint32
+	Type      string
+	Status    string
+	Content   string
+	Note      sql.NullString
+	CreatedBy string
+	CreatedAt time.Time
+	Seq       uint64
+}
+
 type Item struct {
 	ID              string
 	Title           string

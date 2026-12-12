@@ -22,15 +22,16 @@ import (
 
 	"github.com/Izmno/groundwork/app" // pragma: allowlist secret
 
-	"github.com/Izmno/assemble/pkg/httpsvc"                      // pragma: allowlist secret
-	"github.com/Izmno/assemble/pkg/inproc"                       // pragma: allowlist secret
-	"github.com/Izmno/assemble/pkg/runtime"                      // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/accounts" // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/config"   // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/httpapi"  // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/items"    // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/messages" // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/store"    // pragma: allowlist secret
+	"github.com/Izmno/assemble/pkg/httpsvc"                       // pragma: allowlist secret
+	"github.com/Izmno/assemble/pkg/inproc"                        // pragma: allowlist secret
+	"github.com/Izmno/assemble/pkg/runtime"                       // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/accounts"  // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/artifacts" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/config"    // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/httpapi"   // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/items"     // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/messages"  // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/store"     // pragma: allowlist secret
 )
 
 // Run serves the board HTTP API until the process is signaled.
@@ -105,7 +106,8 @@ func setup(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, co
 	}
 	svc := items.New(store.NewMySQL(db), users)
 	msgs := messages.New(store.NewMessages(db), users)
-	handler := httpapi.Router(httpapi.New(svc, msgs, db, func() bool {
+	arts := artifacts.New(store.NewArtifacts(db), users)
+	handler := httpapi.Router(httpapi.New(svc, msgs, arts, db, func() bool {
 		return a.State() == app.StateRunning
 	}, log))
 	// The pool is registered before HTTP so it stops last, after requests drain.

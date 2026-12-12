@@ -12,18 +12,20 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/Izmno/assemble/pkg/item"                         // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/items"    // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/messages" // pragma: allowlist secret
+	"github.com/Izmno/assemble/pkg/item"                          // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/artifacts" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/items"     // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/messages"  // pragma: allowlist secret
 )
 
 // Server serves the board API.
 type Server struct {
-	items    itemAPI
-	messages messageAPI
-	db       *sql.DB
-	ready    func() bool
-	log      *slog.Logger
+	items     itemAPI
+	messages  messageAPI
+	artifacts artifactAPI
+	db        *sql.DB
+	ready     func() bool
+	log       *slog.Logger
 }
 
 type itemAPI interface {
@@ -36,13 +38,17 @@ type messageAPI interface {
 	List(ctx context.Context, itemID string, stationID *string) ([]messages.Message, error)
 }
 
+type artifactAPI interface {
+	Create(ctx context.Context, itemID string, in artifacts.Input) (artifacts.Artifact, error)
+}
+
 // New builds the handler. ready reports whether the process should take
 // traffic; a nil ready func is treated as ready. db is pinged by /readyz.
-func New(items itemAPI, msgs messageAPI, db *sql.DB, ready func() bool, log *slog.Logger) *Server {
+func New(items itemAPI, msgs messageAPI, artifacts artifactAPI, db *sql.DB, ready func() bool, log *slog.Logger) *Server {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Server{items: items, messages: msgs, db: db, ready: ready, log: log}
+	return &Server{items: items, messages: msgs, artifacts: artifacts, db: db, ready: ready, log: log}
 }
 
 // Router is the HTTP handler, including logging and panic recovery.
@@ -152,6 +158,65 @@ func (h *Server) CreateMessage(w http.ResponseWriter, r *http.Request, itemID st
 		return
 	}
 	writeJSON(w, http.StatusCreated, toMessage(created))
+}
+
+// CreateArtifact implements ServerInterface.
+func (h *Server) CreateArtifact(w http.ResponseWriter, r *http.Request, itemID string) {
+	var body CreateArtifactRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	created, err := h.artifacts.Create(r.Context(), itemID, artifacts.Input{
+		UserID:  body.UserId,
+		Content: body.Content,
+		Type:    body.Type,
+		Note:    body.Note,
+	})
+	if err != nil {
+		h.writeArtifactError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, toArtifact(created))
+}
+
+func (h *Server) writeArtifactError(w http.ResponseWriter, err error) {
+	var invalid *item.Invalid
+	if errors.As(err, &invalid) {
+		message := "invalid request"
+		if invalid != nil && invalid.Message != "" {
+			message = invalid.Message
+		}
+		writeError(w, http.StatusBadRequest, "invalid_request", message)
+		return
+	}
+	if errors.Is(err, artifacts.ErrItemNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "item not found")
+		return
+	}
+	if errors.Is(err, artifacts.ErrUnknownUser) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "unknown user")
+		return
+	}
+	if errors.Is(err, artifacts.ErrNotAccepting) {
+		writeError(w, http.StatusConflict, "not_accepting_artifact", "item is not accepting an artifact")
+		return
+	}
+	h.log.Error("create artifact", "err", err)
+	writeError(w, http.StatusInternalServerError, "internal", "internal error")
+}
+
+func toArtifact(art artifacts.Artifact) Artifact {
+	return Artifact{
+		Version:   art.Version,
+		StationId: art.StationID,
+		Type:      art.Type,
+		Status:    art.Status,
+		Content:   art.Content,
+		Note:      art.Note,
+		CreatedBy: art.CreatedBy,
+		CreatedAt: art.CreatedAt,
+	}
 }
 
 func (h *Server) writeMessageError(w http.ResponseWriter, err error) {

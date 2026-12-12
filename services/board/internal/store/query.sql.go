@@ -76,6 +76,52 @@ func (q *Queries) GetMessage(ctx context.Context, id string) (GetMessageRow, err
 	return i, err
 }
 
+const insertArtifact = `-- name: InsertArtifact :exec
+INSERT INTO board_artifacts (
+    id,
+    item_id,
+    station_id,
+    version,
+    type,
+    status,
+    content,
+    note,
+    created_by,
+    created_at
+) VALUES (
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+)
+`
+
+type InsertArtifactParams struct {
+	ID        string
+	ItemID    string
+	StationID string
+	Version   uint32
+	Type      string
+	Status    string
+	Content   string
+	Note      sql.NullString
+	CreatedBy string
+	CreatedAt time.Time
+}
+
+func (q *Queries) InsertArtifact(ctx context.Context, arg InsertArtifactParams) error {
+	_, err := q.db.ExecContext(ctx, insertArtifact,
+		arg.ID,
+		arg.ItemID,
+		arg.StationID,
+		arg.Version,
+		arg.Type,
+		arg.Status,
+		arg.Content,
+		arg.Note,
+		arg.CreatedBy,
+		arg.CreatedAt,
+	)
+	return err
+}
+
 const insertItem = `-- name: InsertItem :exec
 INSERT INTO board_items (
     id,
@@ -160,6 +206,17 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) er
 		arg.CreatedAt,
 	)
 	return err
+}
+
+const itemExists = `-- name: ItemExists :one
+SELECT id FROM board_items WHERE id = ?
+`
+
+func (q *Queries) ItemExists(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRowContext(ctx, itemExists, id)
+	var id_2 string
+	err := row.Scan(&id_2)
+	return id_2, err
 }
 
 const listInboxItems = `-- name: ListInboxItems :many
@@ -478,4 +535,75 @@ func (q *Queries) ListStationMessages(ctx context.Context, arg ListStationMessag
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockItem = `-- name: LockItem :one
+SELECT id, station_id, status
+FROM board_items
+WHERE id = ?
+FOR UPDATE
+`
+
+type LockItemRow struct {
+	ID        string
+	StationID sql.NullString
+	Status    string
+}
+
+func (q *Queries) LockItem(ctx context.Context, id string) (LockItemRow, error) {
+	row := q.db.QueryRowContext(ctx, lockItem, id)
+	var i LockItemRow
+	err := row.Scan(&i.ID, &i.StationID, &i.Status)
+	return i, err
+}
+
+const maxArtifactVersion = `-- name: MaxArtifactVersion :one
+SELECT CAST(COALESCE(MAX(version), 0) AS SIGNED) AS version
+FROM board_artifacts
+WHERE item_id = ? AND station_id = ?
+`
+
+type MaxArtifactVersionParams struct {
+	ItemID    string
+	StationID string
+}
+
+func (q *Queries) MaxArtifactVersion(ctx context.Context, arg MaxArtifactVersionParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, maxArtifactVersion, arg.ItemID, arg.StationID)
+	var version int64
+	err := row.Scan(&version)
+	return version, err
+}
+
+const setItemStatus = `-- name: SetItemStatus :exec
+UPDATE board_items
+SET status = ?, status_changed_at = ?
+WHERE id = ?
+`
+
+type SetItemStatusParams struct {
+	Status          string
+	StatusChangedAt time.Time
+	ID              string
+}
+
+func (q *Queries) SetItemStatus(ctx context.Context, arg SetItemStatusParams) error {
+	_, err := q.db.ExecContext(ctx, setItemStatus, arg.Status, arg.StatusChangedAt, arg.ID)
+	return err
+}
+
+const supersedeArtifacts = `-- name: SupersedeArtifacts :exec
+UPDATE board_artifacts
+SET status = 'superseded'
+WHERE item_id = ? AND station_id = ? AND status = 'current'
+`
+
+type SupersedeArtifactsParams struct {
+	ItemID    string
+	StationID string
+}
+
+func (q *Queries) SupersedeArtifacts(ctx context.Context, arg SupersedeArtifactsParams) error {
+	_, err := q.db.ExecContext(ctx, supersedeArtifacts, arg.ItemID, arg.StationID)
+	return err
 }
