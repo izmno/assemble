@@ -5,6 +5,7 @@ sql:
       - services/accounts/internal/store/migrations/000001_users.up.sql
       - services/accounts/internal/store/migrations/000002_sessions.up.sql
       - services/accounts/internal/store/migrations/000003_prefix_tables.up.sql
+      - services/accounts/internal/store/migrations/000004_api_keys.up.sql
     queries: services/accounts/internal/store/query.sql
     gen:
       go:
@@ -18,6 +19,7 @@ sql:
         rename:
           accounts_user: User
           accounts_session: Session
+          accounts_api_key: ApiKey
   - engine: mysql
     schema:
       - services/stations/internal/store/migrations/000001_stations.up.sql

@@ -9,6 +9,18 @@ import (
 	"time"
 )
 
+type ApiKey struct {
+	ID         string
+	UserID     string
+	Name       string
+	Prefix     string
+	KeyHash    string
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+	LastUsedAt sql.NullTime
+	DeletedAt  sql.NullTime
+}
+
 type Session struct {
 	ID        string
 	UserID    string

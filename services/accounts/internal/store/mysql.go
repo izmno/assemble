@@ -15,15 +15,16 @@ import (
 // duplicateKey is the MySQL ER_DUP_ENTRY error number.
 const duplicateKey uint16 = 1062
 
-// MySQL implements identity.Store.
+// MySQL implements identity.Store and apikeys.Store.
 type MySQL struct {
-	q *Queries
+	db *sql.DB
+	q  *Queries
 }
 
 // NewMySQL wraps a pool. The pool must be opened with parseTime enabled;
 // Open does that.
 func NewMySQL(db *sql.DB) *MySQL {
-	return &MySQL{q: New(db)}
+	return &MySQL{db: db, q: New(db)}
 }
 
 // Open returns a pool. parseTime and a UTC location are forced so DATETIME

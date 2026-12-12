@@ -4,8 +4,8 @@ info:
   version: 0.1.0
   description: |
     Internal API of the accounts service. The gateway is the only caller.
-    This service owns users and server-side sessions. The browser does not
-    call it.
+    This service owns users, server-side sessions, and API keys. The browser
+    does not call it.
 
     Errors use `{ "error": { "code": string, "message": string } }`.
 servers:
@@ -126,6 +126,69 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /v1/users/{userId}/api-keys:
+    parameters:
+      - $ref: "#/components/parameters/ApiKeyUserID"
+    post:
+      operationId: createApiKey
+      summary: Create an API key for a user.
+      description: |
+        Returns the secret once. A later list returns the prefix only.
+        A user may hold ten keys that are not deleted and not expired.
+        Expired keys stay in the list until they are deleted.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateApiKeyRequest"
+      responses:
+        "201":
+          description: The key was created. The secret is only in this response.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedApiKey"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: The user already holds ten active keys.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    get:
+      operationId: listApiKeys
+      summary: List a user's API keys.
+      description: |
+        Newest first. Deleted keys are omitted. Expired keys are included
+        until they are deleted. The secret is not included.
+      responses:
+        "200":
+          description: The user's keys.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiKeyList"
+        "404":
+          $ref: "#/components/responses/Error"
+  /v1/users/{userId}/api-keys/{keyId}:
+    parameters:
+      - $ref: "#/components/parameters/ApiKeyUserID"
+      - $ref: "#/components/parameters/ApiKeyID"
+    delete:
+      operationId: deleteApiKey
+      summary: Delete one of a user's API keys.
+      description: |
+        Sets deleted_at. The row stays stored. An unknown key, a key that
+        belongs to someone else, or a key that is already deleted is 404.
+      responses:
+        "204":
+          description: Deleted.
+        "404":
+          $ref: "#/components/responses/Error"
 components:
   parameters:
     SessionID:
@@ -136,6 +199,18 @@ components:
         type: string
     UserID:
       name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    ApiKeyUserID:
+      name: userId
+      in: path
+      required: true
+      schema:
+        type: string
+    ApiKeyID:
+      name: keyId
       in: path
       required: true
       schema:
@@ -241,6 +316,90 @@ components:
           $ref: "#/components/schemas/Session"
         user:
           $ref: "#/components/schemas/User"
+    CreateApiKeyRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Display name stored after trimming whitespace. 1 to 64 characters.
+    ApiKey:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - prefix
+        - createdAt
+        - expiresAt
+        - lastUsedAt
+      properties:
+        id:
+          type: string
+          description: Key id (UUID).
+        name:
+          type: string
+        prefix:
+          type: string
+          description: First eight characters of the secret.
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: Unused. Always null.
+    CreatedApiKey:
+      type: object
+      additionalProperties: false
+      required:
+        - secret
+        - id
+        - name
+        - prefix
+        - createdAt
+        - expiresAt
+        - lastUsedAt
+      properties:
+        secret:
+          type: string
+          description: The API key secret. Returned only from create.
+        id:
+          type: string
+        name:
+          type: string
+        prefix:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+    ApiKeyList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApiKey"
     ErrorResponse:
       type: object
       additionalProperties: false

@@ -101,7 +101,7 @@ func TestMigrateDownAndUpAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _ = m.Close()
-	for _, table := range []string{"users", "sessions", "accounts_users", "accounts_sessions"} {
+	for _, table := range []string{"users", "sessions", "accounts_users", "accounts_sessions", "accounts_api_keys"} {
 		if tableExists(t, db, table) {
 			t.Fatalf("%s left after down", table)
 		}

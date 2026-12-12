@@ -12,6 +12,24 @@ import (
 	"time"
 )
 
+const countActiveApiKeys = `-- name: CountActiveApiKeys :one
+SELECT COUNT(*)
+FROM accounts_api_keys
+WHERE user_id = ? AND deleted_at IS NULL AND expires_at > ?
+`
+
+type CountActiveApiKeysParams struct {
+	UserID    string
+	ExpiresAt time.Time
+}
+
+func (q *Queries) CountActiveApiKeys(ctx context.Context, arg CountActiveApiKeysParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countActiveApiKeys, arg.UserID, arg.ExpiresAt)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteSession = `-- name: DeleteSession :exec
 DELETE FROM accounts_sessions
 WHERE id = ?
@@ -109,6 +127,43 @@ func (q *Queries) GetUserByIssuerSubject(ctx context.Context, arg GetUserByIssue
 	return i, err
 }
 
+const insertApiKey = `-- name: InsertApiKey :exec
+INSERT INTO accounts_api_keys (
+    id,
+    user_id,
+    name,
+    prefix,
+    key_hash,
+    created_at,
+    expires_at
+) VALUES (
+    ?, ?, ?, ?, ?, ?, ?
+)
+`
+
+type InsertApiKeyParams struct {
+	ID        string
+	UserID    string
+	Name      string
+	Prefix    string
+	KeyHash   string
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
+func (q *Queries) InsertApiKey(ctx context.Context, arg InsertApiKeyParams) error {
+	_, err := q.db.ExecContext(ctx, insertApiKey,
+		arg.ID,
+		arg.UserID,
+		arg.Name,
+		arg.Prefix,
+		arg.KeyHash,
+		arg.CreatedAt,
+		arg.ExpiresAt,
+	)
+	return err
+}
+
 const insertSession = `-- name: InsertSession :exec
 INSERT INTO accounts_sessions (
     id,
@@ -180,6 +235,54 @@ func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) error {
 	return err
 }
 
+const listApiKeysByUser = `-- name: ListApiKeysByUser :many
+SELECT id, user_id, name, prefix, created_at, expires_at, last_used_at
+FROM accounts_api_keys
+WHERE user_id = ? AND deleted_at IS NULL
+ORDER BY created_at DESC
+`
+
+type ListApiKeysByUserRow struct {
+	ID         string
+	UserID     string
+	Name       string
+	Prefix     string
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+	LastUsedAt sql.NullTime
+}
+
+func (q *Queries) ListApiKeysByUser(ctx context.Context, userID string) ([]ListApiKeysByUserRow, error) {
+	rows, err := q.db.QueryContext(ctx, listApiKeysByUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListApiKeysByUserRow{}
+	for rows.Next() {
+		var i ListApiKeysByUserRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Name,
+			&i.Prefix,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.LastUsedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUsersByID = `-- name: ListUsersByID :many
 SELECT
     id,
@@ -236,6 +339,37 @@ func (q *Queries) ListUsersByID(ctx context.Context, ids []string) ([]User, erro
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockAccountsUser = `-- name: LockAccountsUser :one
+SELECT id FROM accounts_users WHERE id = ? FOR UPDATE
+`
+
+func (q *Queries) LockAccountsUser(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRowContext(ctx, lockAccountsUser, id)
+	var id_2 string
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
+const softDeleteApiKey = `-- name: SoftDeleteApiKey :execrows
+UPDATE accounts_api_keys
+SET deleted_at = ?
+WHERE id = ? AND user_id = ? AND deleted_at IS NULL
+`
+
+type SoftDeleteApiKeyParams struct {
+	DeletedAt sql.NullTime
+	ID        string
+	UserID    string
+}
+
+func (q *Queries) SoftDeleteApiKey(ctx context.Context, arg SoftDeleteApiKeyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, softDeleteApiKey, arg.DeletedAt, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const updateDisplayName = `-- name: UpdateDisplayName :execresult

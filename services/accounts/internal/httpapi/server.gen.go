@@ -13,6 +13,33 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// ApiKey defines model for ApiKey.
+type ApiKey struct {
+	CreatedAt time.Time `json:"createdAt"`
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// Id Key id (UUID).
+	Id string `json:"id"`
+
+	// LastUsedAt Unused. Always null.
+	LastUsedAt *time.Time `json:"lastUsedAt"`
+	Name       string     `json:"name"`
+
+	// Prefix First eight characters of the secret.
+	Prefix string `json:"prefix"`
+}
+
+// ApiKeyList defines model for ApiKeyList.
+type ApiKeyList struct {
+	Items []ApiKey `json:"items"`
+}
+
+// CreateApiKeyRequest defines model for CreateApiKeyRequest.
+type CreateApiKeyRequest struct {
+	// Name Display name stored after trimming whitespace. 1 to 64 characters.
+	Name string `json:"name"`
+}
+
 // CreateSessionRequest defines model for CreateSessionRequest.
 type CreateSessionRequest struct {
 	AvatarUrl   *string `json:"avatarUrl"`
@@ -20,6 +47,19 @@ type CreateSessionRequest struct {
 	Email       string  `json:"email"`
 	Issuer      string  `json:"issuer"`
 	Subject     string  `json:"subject"`
+}
+
+// CreatedApiKey defines model for CreatedApiKey.
+type CreatedApiKey struct {
+	CreatedAt  time.Time  `json:"createdAt"`
+	ExpiresAt  time.Time  `json:"expiresAt"`
+	Id         string     `json:"id"`
+	LastUsedAt *time.Time `json:"lastUsedAt"`
+	Name       string     `json:"name"`
+	Prefix     string     `json:"prefix"`
+
+	// Secret The API key secret. Returned only from create.
+	Secret string `json:"secret"`
 }
 
 // ErrorBody defines model for ErrorBody.
@@ -70,6 +110,12 @@ type UserList struct {
 	Users []User `json:"users"`
 }
 
+// ApiKeyID defines model for ApiKeyID.
+type ApiKeyID = string
+
+// ApiKeyUserID defines model for ApiKeyUserID.
+type ApiKeyUserID = string
+
 // SessionID defines model for SessionID.
 type SessionID = string
 
@@ -90,6 +136,9 @@ type CreateSessionJSONRequestBody = CreateSessionRequest
 
 // UpdateUserJSONRequestBody defines body for UpdateUser for application/json ContentType.
 type UpdateUserJSONRequestBody = UpdateUserRequest
+
+// CreateApiKeyJSONRequestBody defines body for CreateApiKey for application/json ContentType.
+type CreateApiKeyJSONRequestBody = CreateApiKeyRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -114,6 +163,15 @@ type ServerInterface interface {
 	// UpdateUser Update a user's display name.
 	// (PATCH /v1/users/{id})
 	UpdateUser(w http.ResponseWriter, r *http.Request, id UserID)
+	// ListApiKeys List a user's API keys.
+	// (GET /v1/users/{userId}/api-keys)
+	ListApiKeys(w http.ResponseWriter, r *http.Request, userId ApiKeyUserID)
+	// CreateApiKey Create an API key for a user.
+	// (POST /v1/users/{userId}/api-keys)
+	CreateApiKey(w http.ResponseWriter, r *http.Request, userId ApiKeyUserID)
+	// DeleteApiKey Delete one of a user's API keys.
+	// (DELETE /v1/users/{userId}/api-keys/{keyId})
+	DeleteApiKey(w http.ResponseWriter, r *http.Request, userId ApiKeyUserID, keyId ApiKeyID)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -158,6 +216,24 @@ func (_ Unimplemented) ListUsers(w http.ResponseWriter, r *http.Request, params 
 // UpdateUser Update a user's display name.
 // (PATCH /v1/users/{id})
 func (_ Unimplemented) UpdateUser(w http.ResponseWriter, r *http.Request, id UserID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListApiKeys List a user's API keys.
+// (GET /v1/users/{userId}/api-keys)
+func (_ Unimplemented) ListApiKeys(w http.ResponseWriter, r *http.Request, userId ApiKeyUserID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateApiKey Create an API key for a user.
+// (POST /v1/users/{userId}/api-keys)
+func (_ Unimplemented) CreateApiKey(w http.ResponseWriter, r *http.Request, userId ApiKeyUserID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteApiKey Delete one of a user's API keys.
+// (DELETE /v1/users/{userId}/api-keys/{keyId})
+func (_ Unimplemented) DeleteApiKey(w http.ResponseWriter, r *http.Request, userId ApiKeyUserID, keyId ApiKeyID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -323,6 +399,93 @@ func (siw *ServerInterfaceWrapper) UpdateUser(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// ListApiKeys operation middleware
+func (siw *ServerInterfaceWrapper) ListApiKeys(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "userId" -------------
+	var userId ApiKeyUserID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userId", chi.URLParam(r, "userId"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListApiKeys(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateApiKey operation middleware
+func (siw *ServerInterfaceWrapper) CreateApiKey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "userId" -------------
+	var userId ApiKeyUserID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userId", chi.URLParam(r, "userId"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateApiKey(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteApiKey operation middleware
+func (siw *ServerInterfaceWrapper) DeleteApiKey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "userId" -------------
+	var userId ApiKeyUserID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userId", chi.URLParam(r, "userId"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "keyId" -------------
+	var keyId ApiKeyID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "keyId", chi.URLParam(r, "keyId"), &keyId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "keyId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteApiKey(w, r, userId, keyId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -457,6 +620,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/v1/users/{id}", wrapper.UpdateUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/users/{userId}/api-keys", wrapper.ListApiKeys)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/users/{userId}/api-keys", wrapper.CreateApiKey)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/users/{userId}/api-keys/{keyId}", wrapper.DeleteApiKey)
 	})
 
 	return r
