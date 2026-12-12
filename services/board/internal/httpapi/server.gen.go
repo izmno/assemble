@@ -55,6 +55,27 @@ func (e CreateMessageRequestRole) Valid() bool {
 	}
 }
 
+// Defines values for DecisionRecordDecision.
+const (
+	DecisionRecordDecisionApprove        DecisionRecordDecision = "approve"
+	DecisionRecordDecisionRequestChanges DecisionRecordDecision = "request_changes"
+	DecisionRecordDecisionSendBack       DecisionRecordDecision = "send_back"
+)
+
+// Valid indicates whether the value is a known member of the DecisionRecordDecision enum.
+func (e DecisionRecordDecision) Valid() bool {
+	switch e {
+	case DecisionRecordDecisionApprove:
+		return true
+	case DecisionRecordDecisionRequestChanges:
+		return true
+	case DecisionRecordDecisionSendBack:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ItemStatus.
 const (
 	AwaitingReview   ItemStatus = "awaiting_review"
@@ -123,19 +144,19 @@ func (e MessageRole) Valid() bool {
 
 // Defines values for ReviewRequestDecision.
 const (
-	Approve        ReviewRequestDecision = "approve"
-	RequestChanges ReviewRequestDecision = "request_changes"
-	SendBack       ReviewRequestDecision = "send_back"
+	ReviewRequestDecisionApprove        ReviewRequestDecision = "approve"
+	ReviewRequestDecisionRequestChanges ReviewRequestDecision = "request_changes"
+	ReviewRequestDecisionSendBack       ReviewRequestDecision = "send_back"
 )
 
 // Valid indicates whether the value is a known member of the ReviewRequestDecision enum.
 func (e ReviewRequestDecision) Valid() bool {
 	switch e {
-	case Approve:
+	case ReviewRequestDecisionApprove:
 		return true
-	case RequestChanges:
+	case ReviewRequestDecisionRequestChanges:
 		return true
-	case SendBack:
+	case ReviewRequestDecisionSendBack:
 		return true
 	default:
 		return false
@@ -218,6 +239,33 @@ type CreateMessageRequestKind string
 
 // CreateMessageRequestRole defines model for CreateMessageRequest.Role.
 type CreateMessageRequestRole string
+
+// DecisionList defines model for DecisionList.
+type DecisionList struct {
+	Decisions []DecisionRecord `json:"decisions"`
+
+	// NextCursor Null on the last page.
+	NextCursor *string `json:"nextCursor"`
+}
+
+// DecisionRecord defines model for DecisionRecord.
+type DecisionRecord struct {
+	// At RFC 3339 UTC, microsecond precision.
+	At       time.Time              `json:"at"`
+	Decision DecisionRecordDecision `json:"decision"`
+
+	// ItemId Item id (UUID).
+	ItemId string `json:"itemId"`
+
+	// StationId Station that recorded the decision. Never null.
+	StationId string `json:"stationId"`
+
+	// TargetStationId Station the item was sent back to. Null unless send_back.
+	TargetStationId *string `json:"targetStationId"`
+}
+
+// DecisionRecordDecision defines model for DecisionRecord.Decision.
+type DecisionRecordDecision string
 
 // ErrorBody defines model for ErrorBody.
 type ErrorBody struct {
@@ -331,6 +379,13 @@ type Error = ErrorResponse
 // NotFound defines model for NotFound.
 type NotFound = ErrorResponse
 
+// ListDecisionsParams defines parameters for ListDecisions.
+type ListDecisionsParams struct {
+	Decision *string `form:"decision,omitempty" json:"decision,omitempty"`
+	Since    *string `form:"since,omitempty" json:"since,omitempty"`
+	Cursor   *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // ListItemsParams defines parameters for ListItems.
 type ListItemsParams struct {
 	// StationId A station id, or inbox for items with no station. Omit the
@@ -365,6 +420,9 @@ type ServerInterface interface {
 	// Readyz Readiness.
 	// (GET /readyz)
 	Readyz(w http.ResponseWriter, r *http.Request)
+	// ListDecisions List recorded decisions, newest first, 100 per page.
+	// (GET /v1/decisions)
+	ListDecisions(w http.ResponseWriter, r *http.Request, params ListDecisionsParams)
 	// ListItems List board items, newest first, at most 200.
 	// (GET /v1/items)
 	ListItems(w http.ResponseWriter, r *http.Request, params ListItemsParams)
@@ -397,6 +455,12 @@ func (_ Unimplemented) Healthz(w http.ResponseWriter, r *http.Request) {
 // Readyz Readiness.
 // (GET /readyz)
 func (_ Unimplemented) Readyz(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListDecisions List recorded decisions, newest first, 100 per page.
+// (GET /v1/decisions)
+func (_ Unimplemented) ListDecisions(w http.ResponseWriter, r *http.Request, params ListDecisionsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -464,6 +528,65 @@ func (siw *ServerInterfaceWrapper) Readyz(w http.ResponseWriter, r *http.Request
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.Readyz(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListDecisions operation middleware
+func (siw *ServerInterfaceWrapper) ListDecisions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListDecisionsParams
+
+	// ------------- Optional query parameter "decision" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "decision", r.URL.Query(), &params.Decision, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "decision"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "decision", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "since" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "since", r.URL.Query(), &params.Since, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "since"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "since", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDecisions(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -777,6 +900,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/items/{itemId}/review", wrapper.ReviewItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/decisions", wrapper.ListDecisions)
 	})
 
 	return r

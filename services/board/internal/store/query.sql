@@ -189,3 +189,20 @@ UPDATE board_artifacts SET status = 'outdated' WHERE item_id = ? AND station_id 
 
 -- name: MoveItem :exec
 UPDATE board_items SET station_id = ?, status = ?, status_changed_at = ? WHERE id = ?;
+
+-- name: ListDecisions :many
+SELECT item_id, station_id, decision, target_station_id, created_at, seq
+FROM board_decisions
+WHERE created_at >= sqlc.arg(since)
+    AND (created_at < sqlc.arg(before_at) OR (created_at = sqlc.arg(before_at) AND seq < sqlc.arg(before_seq)))
+ORDER BY created_at DESC, seq DESC
+LIMIT 101;
+
+-- name: ListDecisionsByType :many
+SELECT item_id, station_id, decision, target_station_id, created_at, seq
+FROM board_decisions
+WHERE decision = sqlc.arg(decision)
+    AND created_at >= sqlc.arg(since)
+    AND (created_at < sqlc.arg(before_at) OR (created_at = sqlc.arg(before_at) AND seq < sqlc.arg(before_seq)))
+ORDER BY created_at DESC, seq DESC
+LIMIT 101;

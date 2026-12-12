@@ -14,6 +14,7 @@ import (
 
 	"github.com/Izmno/assemble/pkg/item"                          // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/artifacts" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/decisions" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/items"     // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/messages"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/review"    // pragma: allowlist secret
@@ -25,6 +26,7 @@ type Server struct {
 	messages  messageAPI
 	artifacts artifactAPI
 	reviews   reviewAPI
+	decisions decisionAPI
 	db        *sql.DB
 	ready     func() bool
 	log       *slog.Logger
@@ -48,6 +50,10 @@ type reviewAPI interface {
 	Decide(ctx context.Context, itemID string, in review.Input) (items.Item, error)
 }
 
+type decisionAPI interface {
+	List(ctx context.Context, query decisions.Query) (decisions.Page, error)
+}
+
 // New builds the handler. ready reports whether the process should take
 // traffic; a nil ready func is treated as ready. db is pinged by /readyz.
 func New(items itemAPI, msgs messageAPI, artifacts artifactAPI, reviews reviewAPI, db *sql.DB, ready func() bool, log *slog.Logger) *Server {
@@ -55,6 +61,13 @@ func New(items itemAPI, msgs messageAPI, artifacts artifactAPI, reviews reviewAP
 		log = slog.Default()
 	}
 	return &Server{items: items, messages: msgs, artifacts: artifacts, reviews: reviews, db: db, ready: ready, log: log}
+}
+
+// WithDecisions sets the lister for recorded decisions. ListDecisions
+// answers 500 when it was never called.
+func (h *Server) WithDecisions(api decisionAPI) *Server {
+	h.decisions = api
+	return h
 }
 
 // Router is the HTTP handler, including logging and panic recovery.
@@ -110,6 +123,32 @@ func (h *Server) ListItems(w http.ResponseWriter, r *http.Request, params ListIt
 		return
 	}
 	writeJSON(w, http.StatusOK, ItemList{Items: toItems(list)})
+}
+
+// ListDecisions implements ServerInterface.
+func (h *Server) ListDecisions(w http.ResponseWriter, r *http.Request, params ListDecisionsParams) {
+	if len(r.URL.Query()["decision"]) > 1 || len(r.URL.Query()["since"]) > 1 || len(r.URL.Query()["cursor"]) > 1 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	if h.decisions == nil {
+		h.log.Error("list decisions", "err", "decision list is not configured")
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	page, err := h.decisions.List(r.Context(), decisions.Query{
+		Decision: params.Decision,
+		Since:    params.Since,
+		Cursor:   params.Cursor,
+	})
+	if err != nil {
+		h.writeDecisionError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, DecisionList{
+		Decisions:  toDecisionRecords(page.Decisions),
+		NextCursor: page.Next,
+	})
 }
 
 // CreateItem implements ServerInterface.
@@ -204,6 +243,34 @@ func (h *Server) ReviewItem(w http.ResponseWriter, r *http.Request, itemID strin
 		return
 	}
 	writeJSON(w, http.StatusOK, toItem(decided))
+}
+
+func (h *Server) writeDecisionError(w http.ResponseWriter, err error) {
+	var invalid *item.Invalid
+	if errors.As(err, &invalid) {
+		message := "invalid request"
+		if invalid != nil && invalid.Message != "" {
+			message = invalid.Message
+		}
+		writeError(w, http.StatusBadRequest, "invalid_request", message)
+		return
+	}
+	h.log.Error("list decisions", "err", err)
+	writeError(w, http.StatusInternalServerError, "internal", "internal error")
+}
+
+func toDecisionRecords(list []decisions.Decision) []DecisionRecord {
+	out := make([]DecisionRecord, 0, len(list))
+	for _, row := range list {
+		out = append(out, DecisionRecord{
+			ItemId:          row.ItemID,
+			Decision:        DecisionRecordDecision(row.Decision),
+			StationId:       row.StationID,
+			TargetStationId: row.TargetStationID,
+			At:              row.At,
+		})
+	}
+	return out
 }
 
 func (h *Server) writeReviewError(w http.ResponseWriter, err error) {
