@@ -1,11 +1,11 @@
 -- name: ListStations :many
-SELECT id, name, artifact, position, created_at
+SELECT id, name, artifact, position, created_at, wip_limit
 FROM stations_stations
 WHERE deleted_at IS NULL
 ORDER BY position ASC;
 
 -- name: ListStationsForUpdate :many
-SELECT id, name, artifact, position, created_at
+SELECT id, name, artifact, position, created_at, wip_limit
 FROM stations_stations
 WHERE deleted_at IS NULL
 ORDER BY position ASC
@@ -18,9 +18,10 @@ INSERT INTO stations_stations (
     name_key,
     artifact,
     position,
-    created_at
+    created_at,
+    wip_limit
 ) VALUES (
-    ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?
 );
 
 -- name: StationID :one
@@ -34,6 +35,11 @@ WHERE id = ? AND deleted_at IS NULL;
 -- name: SetStationPosition :exec
 UPDATE stations_stations
 SET position = ?
+WHERE id = ? AND deleted_at IS NULL;
+
+-- name: SetStationWipLimit :exec
+UPDATE stations_stations
+SET wip_limit = ?
 WHERE id = ? AND deleted_at IS NULL;
 
 -- name: SoftDeleteStation :execrows

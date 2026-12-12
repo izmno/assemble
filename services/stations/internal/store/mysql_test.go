@@ -494,6 +494,185 @@ func TestMySQLConcurrentEditsStayContiguous(t *testing.T) {
 	}
 }
 
+func TestMySQLWipLimitRoundTripAndReuse(t *testing.T) {
+	db := reset(t)
+	svc := line.New(NewMySQL(db))
+	ctx := context.Background()
+	plain, err := svc.Add(ctx, line.Create{Name: "Input", Artifact: "entry"})
+	if err != nil || plain.WipLimit != nil {
+		t.Fatalf("plain %+v %v", plain, err)
+	}
+	one := 1
+	low, err := svc.Add(ctx, line.Create{Name: "Spec", Artifact: "page", WipLimit: &one})
+	if err != nil || low.WipLimit == nil || *low.WipLimit != 1 {
+		t.Fatalf("one %+v %v", low, err)
+	}
+	ninety := 99
+	top, err := svc.Add(ctx, line.Create{Name: "Review", Artifact: "notes", WipLimit: &ninety})
+	if err != nil || top.WipLimit == nil || *top.WipLimit != 99 {
+		t.Fatalf("top %+v %v", top, err)
+	}
+	if got := wipColumn(t, db, plain.ID); got.Valid {
+		t.Fatalf("null column %+v", got)
+	}
+	if got := wipColumn(t, db, low.ID); !got.Valid || got.Int16 != 1 {
+		t.Fatalf("column %+v", got)
+	}
+	if _, err := svc.SaveConfig(ctx, top.ID, line.ConfigUpdate{Guidelines: "keep", SendBack: "none"}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, n := range []int{0, -1, 100} {
+		bad := n
+		if _, err := svc.Update(ctx, low.ID, line.UpdateStation{Name: sp("Renamed"), WipLimit: line.OptionalInt{Set: true, Value: &bad}}); !errors.Is(err, line.ErrInvalid) {
+			t.Fatalf("update %d: %v", n, err)
+		}
+	}
+	if got := wipColumn(t, db, low.ID); !got.Valid || got.Int16 != 1 {
+		t.Fatalf("rejected write %+v", got)
+	}
+	renamed, err := svc.Update(ctx, low.ID, line.UpdateStation{Name: sp("  SPEC ")})
+	if err != nil || renamed.Name != "SPEC" || renamed.WipLimit == nil || *renamed.WipLimit != 1 {
+		t.Fatalf("preserve %+v %v", renamed, err)
+	}
+	pos := 1
+	moved, err := svc.Update(ctx, low.ID, line.UpdateStation{Position: &pos})
+	if err != nil || moved.Position != 1 || moved.WipLimit == nil || *moved.WipLimit != 1 {
+		t.Fatalf("move %+v %v", moved, err)
+	}
+	cleared, err := svc.Update(ctx, low.ID, line.UpdateStation{WipLimit: line.OptionalInt{Set: true}})
+	if err != nil || cleared.WipLimit != nil {
+		t.Fatalf("clear %+v %v", cleared, err)
+	}
+	if got := wipColumn(t, db, low.ID); got.Valid {
+		t.Fatalf("cleared %+v", got)
+	}
+	four := 4
+	set, err := svc.Update(ctx, top.ID, line.UpdateStation{WipLimit: line.OptionalInt{Set: true, Value: &four}})
+	if err != nil || set.WipLimit == nil || *set.WipLimit != 4 || set.Position != 3 {
+		t.Fatalf("set %+v %v", set, err)
+	}
+
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(testDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	svc = line.New(NewMySQL(reopened))
+	rows, err := svc.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 || rows[0].Name != "SPEC" || rows[0].WipLimit != nil || rows[2].Name != "Review" || rows[2].WipLimit == nil || *rows[2].WipLimit != 4 {
+		t.Fatalf("reopened %+v", rows)
+	}
+	cfg, err := svc.Config(ctx, top.ID)
+	if err != nil || cfg.Guidelines != "keep" || cfg.Revision != 1 {
+		t.Fatalf("config %+v %v", cfg, err)
+	}
+	if err := svc.Remove(ctx, top.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(ctx, top.ID, line.UpdateStation{WipLimit: line.OptionalInt{Set: true, Value: &one}}); !errors.Is(err, line.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if got := wipColumn(t, reopened, top.ID); !got.Valid || got.Int16 != 4 {
+		t.Fatalf("deleted column %+v", got)
+	}
+	again, err := svc.Add(ctx, line.Create{Name: "Review", Artifact: "fresh"})
+	if err != nil || again.ID == top.ID || again.WipLimit != nil {
+		t.Fatalf("reuse %+v %v", again, err)
+	}
+	if got := wipColumn(t, reopened, again.ID); got.Valid {
+		t.Fatalf("new column %+v", got)
+	}
+	var active, dead int
+	if err := reopened.QueryRow(`SELECT (SELECT COUNT(*) FROM stations_stations WHERE name_key = 'review' AND deleted_at IS NULL), (SELECT COUNT(*) FROM stations_stations WHERE name_key = 'review' AND deleted_at IS NOT NULL)`).Scan(&active, &dead); err != nil {
+		t.Fatal(err)
+	}
+	if active != 1 || dead != 1 {
+		t.Fatalf("active %d dead %d", active, dead)
+	}
+}
+
+func TestWipLimitMigrationLeavesExistingNull(t *testing.T) {
+	wipe(t)
+	steps(t, 4)
+	db := mustOpen(t)
+	created := time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC)
+	ids := []string{
+		"11111111-1111-4111-8111-111111111111",
+		"22222222-2222-4222-8222-222222222222",
+		"33333333-3333-4333-8333-333333333333",
+		"44444444-4444-4444-8444-444444444444",
+	}
+	mustExec(t, db, `INSERT INTO stations_stations (id, name, name_key, artifact, position, created_at) VALUES (?, 'Spec', 'spec', 'page', 1, ?)`, ids[0], created)
+	mustExec(t, db, `INSERT INTO stations_stations (id, name, name_key, artifact, position, created_at) VALUES (?, 'Build', 'build', 'change', 2, ?)`, ids[1], created)
+	mustExec(t, db, `INSERT INTO stations_stations (id, name, name_key, artifact, position, created_at) VALUES (?, 'Review', 'review', 'notes', 3, ?)`, ids[2], created)
+	mustExec(t, db, `INSERT INTO stations_stations (id, name, name_key, artifact, position, created_at, deleted_at) VALUES (?, 'Old', 'old', 'gone', 1, ?, ?)`, ids[3], created, created)
+	mustExec(t, db, `INSERT INTO stations_station_configs (station_id, guidelines, builder_instructions, inspector_enabled, inspector_instructions, inspector_blocks_approval, send_back, revision, updated_at) VALUES (?, 'keep', '', 0, '', 0, 'any_earlier', 4, ?)`, ids[0], created)
+	db.Close()
+
+	steps(t, 1)
+	db = mustOpen(t)
+	var dataType, nullable string
+	mustScan(t, db, `SELECT DATA_TYPE, IS_NULLABLE FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'stations_stations' AND column_name = 'wip_limit'`, []any{&dataType, &nullable})
+	if dataType != "smallint" || nullable != "YES" {
+		t.Fatalf("column %s nullable %s", dataType, nullable)
+	}
+	var nulls int
+	mustScan(t, db, `SELECT COUNT(*) FROM stations_stations WHERE wip_limit IS NOT NULL`, []any{&nulls})
+	if nulls != 0 {
+		t.Fatal(nulls)
+	}
+	svc := line.New(NewMySQL(db))
+	rows, err := svc.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("len %d", len(rows))
+	}
+	for i, row := range rows {
+		if row.WipLimit != nil || row.Name != []string{"Spec", "Build", "Review"}[i] {
+			t.Fatalf("row %d %+v", i, row)
+		}
+	}
+	var guidelines string
+	var revision int
+	var updated time.Time
+	mustScan(t, db, `SELECT guidelines, revision, updated_at FROM stations_station_configs WHERE station_id = ?`, []any{&guidelines, &revision, &updated}, ids[0])
+	if guidelines != "keep" || revision != 4 || !updated.Equal(created) {
+		t.Fatalf("config %s %d %s", guidelines, revision, updated)
+	}
+	db.Close()
+
+	steps(t, -1)
+	db = mustOpen(t)
+	t.Cleanup(func() { _ = db.Close() })
+	var column, stations int
+	mustScan(t, db, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'stations_stations' AND column_name = 'wip_limit'`, []any{&column})
+	mustScan(t, db, `SELECT COUNT(*) FROM stations_stations`, []any{&stations})
+	mustScan(t, db, `SELECT guidelines, revision, updated_at FROM stations_station_configs WHERE station_id = ?`, []any{&guidelines, &revision, &updated}, ids[0])
+	if column != 0 || stations != 4 || guidelines != "keep" || revision != 4 || !updated.Equal(created) {
+		t.Fatalf("down column %d stations %d config %s %d %s", column, stations, guidelines, revision, updated)
+	}
+}
+
+func wipColumn(t *testing.T, db *sql.DB, id string) sql.NullInt16 {
+	t.Helper()
+	var v sql.NullInt16
+	if err := db.QueryRow(`SELECT wip_limit FROM stations_stations WHERE id = ?`, id).Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func sp(s string) *string { return &s }
+
 func TestExistingRowsSurviveSoftDeleteMigration(t *testing.T) {
 	wipe(t)
 	steps(t, 2)

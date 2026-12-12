@@ -214,6 +214,7 @@ func toStation(s line.Station) Station {
 		Name:      s.Name,
 		Artifact:  s.Artifact,
 		Position:  s.Position,
+		WipLimit:  s.WipLimit,
 		CreatedAt: s.CreatedAt,
 	}
 }
@@ -226,6 +227,7 @@ type rawStationFields struct {
 	Name     json.RawMessage `json:"name"`
 	Artifact json.RawMessage `json:"artifact"`
 	Position json.RawMessage `json:"position"`
+	WipLimit json.RawMessage `json:"wipLimit"`
 }
 
 func decodeCreate(body []byte) (line.Create, error) {
@@ -250,7 +252,11 @@ func decodeCreate(body []byte) (line.Create, error) {
 	if err != nil {
 		return line.Create{}, err
 	}
-	return line.Create{Name: name, Artifact: artifact, Position: position}, nil
+	wip, err := jsonWipLimit(raw.WipLimit)
+	if err != nil {
+		return line.Create{}, err
+	}
+	return line.Create{Name: name, Artifact: artifact, Position: position, WipLimit: wip.Value}, nil
 }
 
 func decodeUpdate(body []byte) (line.UpdateStation, error) {
@@ -279,7 +285,29 @@ func decodeUpdate(body []byte) (line.UpdateStation, error) {
 	if err != nil {
 		return line.UpdateStation{}, err
 	}
-	return line.UpdateStation{Name: name, Artifact: artifact, Position: position}, nil
+	wip, err := jsonWipLimit(raw.WipLimit)
+	if err != nil {
+		return line.UpdateStation{}, err
+	}
+	return line.UpdateStation{Name: name, Artifact: artifact, Position: position, WipLimit: wip}, nil
+}
+
+// jsonWipLimit parses a wipLimit token. An omitted field is unset. JSON null
+// is set with a nil value, which clears the limit on edit and stores no
+// limit on create. Any other non-integer token is rejected.
+func jsonWipLimit(raw json.RawMessage) (line.OptionalInt, error) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return line.OptionalInt{}, nil
+	}
+	if bytes.Equal(raw, []byte("null")) {
+		return line.OptionalInt{Set: true}, nil
+	}
+	n, err := jsonPosition(raw)
+	if err != nil {
+		return line.OptionalInt{}, err
+	}
+	return line.OptionalInt{Set: true, Value: n}, nil
 }
 
 func optionalString(raw json.RawMessage) (*string, error) {

@@ -50,9 +50,10 @@ INSERT INTO stations_stations (
     name_key,
     artifact,
     position,
-    created_at
+    created_at,
+    wip_limit
 ) VALUES (
-    ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?
 )
 `
 
@@ -63,6 +64,7 @@ type InsertStationParams struct {
 	Artifact  string
 	Position  int32
 	CreatedAt time.Time
+	WipLimit  sql.NullInt16
 }
 
 func (q *Queries) InsertStation(ctx context.Context, arg InsertStationParams) error {
@@ -73,6 +75,7 @@ func (q *Queries) InsertStation(ctx context.Context, arg InsertStationParams) er
 		arg.Artifact,
 		arg.Position,
 		arg.CreatedAt,
+		arg.WipLimit,
 	)
 	return err
 }
@@ -121,7 +124,7 @@ func (q *Queries) InsertStationConfig(ctx context.Context, arg InsertStationConf
 }
 
 const listStations = `-- name: ListStations :many
-SELECT id, name, artifact, position, created_at
+SELECT id, name, artifact, position, created_at, wip_limit
 FROM stations_stations
 WHERE deleted_at IS NULL
 ORDER BY position ASC
@@ -133,6 +136,7 @@ type ListStationsRow struct {
 	Artifact  string
 	Position  int32
 	CreatedAt time.Time
+	WipLimit  sql.NullInt16
 }
 
 func (q *Queries) ListStations(ctx context.Context) ([]ListStationsRow, error) {
@@ -150,6 +154,7 @@ func (q *Queries) ListStations(ctx context.Context) ([]ListStationsRow, error) {
 			&i.Artifact,
 			&i.Position,
 			&i.CreatedAt,
+			&i.WipLimit,
 		); err != nil {
 			return nil, err
 		}
@@ -165,7 +170,7 @@ func (q *Queries) ListStations(ctx context.Context) ([]ListStationsRow, error) {
 }
 
 const listStationsForUpdate = `-- name: ListStationsForUpdate :many
-SELECT id, name, artifact, position, created_at
+SELECT id, name, artifact, position, created_at, wip_limit
 FROM stations_stations
 WHERE deleted_at IS NULL
 ORDER BY position ASC
@@ -178,6 +183,7 @@ type ListStationsForUpdateRow struct {
 	Artifact  string
 	Position  int32
 	CreatedAt time.Time
+	WipLimit  sql.NullInt16
 }
 
 func (q *Queries) ListStationsForUpdate(ctx context.Context) ([]ListStationsForUpdateRow, error) {
@@ -195,6 +201,7 @@ func (q *Queries) ListStationsForUpdate(ctx context.Context) ([]ListStationsForU
 			&i.Artifact,
 			&i.Position,
 			&i.CreatedAt,
+			&i.WipLimit,
 		); err != nil {
 			return nil, err
 		}
@@ -222,6 +229,22 @@ type SetStationPositionParams struct {
 
 func (q *Queries) SetStationPosition(ctx context.Context, arg SetStationPositionParams) error {
 	_, err := q.db.ExecContext(ctx, setStationPosition, arg.Position, arg.ID)
+	return err
+}
+
+const setStationWipLimit = `-- name: SetStationWipLimit :exec
+UPDATE stations_stations
+SET wip_limit = ?
+WHERE id = ? AND deleted_at IS NULL
+`
+
+type SetStationWipLimitParams struct {
+	WipLimit sql.NullInt16
+	ID       string
+}
+
+func (q *Queries) SetStationWipLimit(ctx context.Context, arg SetStationWipLimitParams) error {
+	_, err := q.db.ExecContext(ctx, setStationWipLimit, arg.WipLimit, arg.ID)
 	return err
 }
 
