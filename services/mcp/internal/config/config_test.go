@@ -17,6 +17,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.HTTP.Addr != ":8084" || cfg.Log.Level.String() != "INFO" || cfg.PublicURL != "" || len(cfg.AllowedOrigins) != 0 {
 		t.Fatalf("%+v", cfg)
 	}
+	if cfg.OIDC.Issuer != "" || cfg.Accounts.BaseURL != "" || len(cfg.OIDC.Audiences) != 0 {
+		t.Fatalf("auth %+v %+v", cfg.OIDC, cfg.Accounts)
+	}
 }
 
 func TestLoadAcceptsPublicURLAndOrigins(t *testing.T) {
@@ -47,6 +50,67 @@ func TestLoadRejectsAllowedOrigins(t *testing.T) {
 		}))
 		if err == nil || !strings.Contains(err.Error(), "MCP_ALLOWED_ORIGINS") {
 			t.Fatalf("%q: %v", raw, err)
+		}
+	}
+}
+
+func TestResourceURL(t *testing.T) {
+	c := config.Config{PublicURL: "https://assemble.example.com/mcp/"}
+	if c.ResourceURL() != "https://assemble.example.com/mcp" || c.MetadataPath() != "/.well-known/oauth-protected-resource/mcp" {
+		t.Fatalf("%s %s", c.ResourceURL(), c.MetadataPath())
+	}
+	if c.MetadataURL() != "https://assemble.example.com/.well-known/oauth-protected-resource/mcp" {
+		t.Fatal(c.MetadataURL())
+	}
+	c.PublicURL = "https://assemble.example.com"
+	if c.ResourceURL() != "https://assemble.example.com/mcp" || len(c.AcceptedAudiences()) != 1 || c.AcceptedAudiences()[0] != c.ResourceURL() {
+		t.Fatalf("%s %v", c.ResourceURL(), c.AcceptedAudiences())
+	}
+	c.PublicURL = "https://assemble.example.com/edge/mcp"
+	if c.ResourceURL() != "https://assemble.example.com/edge/mcp" || c.MetadataPath() != "/.well-known/oauth-protected-resource/edge/mcp" {
+		t.Fatalf("%s %s", c.ResourceURL(), c.MetadataPath())
+	}
+	if c.MetadataURL() != "https://assemble.example.com/.well-known/oauth-protected-resource/edge/mcp" {
+		t.Fatal(c.MetadataURL())
+	}
+	c.OIDC.Audiences = []string{"https://a.example", "https://b.example"}
+	if got := c.AcceptedAudiences(); len(got) != 2 || got[0] != "https://a.example" || got[1] != "https://b.example" {
+		t.Fatal(got)
+	}
+}
+
+func TestLoadOIDCAndAccounts(t *testing.T) {
+	cfg, err := conf.Load[config.Config](conf.Prefix("MCP"), conf.Strict(), conf.FromMap(map[string]string{
+		"MCP_PUBLIC_URL":        "https://assemble.example.com/mcp",
+		"MCP_OIDC_ISSUER":       "https://idp.example/realms/assemble",
+		"MCP_OIDC_AUDIENCES":    "https://a.example, https://b.example",
+		"MCP_ACCOUNTS_BASE_URL": "http://accounts.example",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OIDC.Issuer != "https://idp.example/realms/assemble" || cfg.Accounts.BaseURL != "http://accounts.example" || len(cfg.OIDC.Audiences) != 2 {
+		t.Fatalf("%+v %+v", cfg.OIDC, cfg.Accounts)
+	}
+}
+
+func TestLoadRejectsOIDCAndAccounts(t *testing.T) {
+	cases := []struct {
+		key, val string
+	}{
+		{key: "MCP_OIDC_ISSUER", val: "idp.example"},
+		{key: "MCP_OIDC_ISSUER", val: "ftp://idp.example"},
+		{key: "MCP_OIDC_AUDIENCES", val: ",https://a.example"},
+		{key: "MCP_ACCOUNTS_BASE_URL", val: "/accounts"},
+		{key: "MCP_ACCOUNTS_BASE_URL", val: "accounts.example"},
+	}
+	for _, tc := range cases {
+		_, err := conf.Load[config.Config](conf.Prefix("MCP"), conf.Strict(), conf.FromMap(map[string]string{
+			"MCP_PUBLIC_URL": "https://assemble.example.com/mcp",
+			tc.key:           tc.val,
+		}))
+		if err == nil || !strings.Contains(err.Error(), tc.key) {
+			t.Fatalf("%s=%q: %v", tc.key, tc.val, err)
 		}
 	}
 }
