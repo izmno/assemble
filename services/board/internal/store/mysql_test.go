@@ -68,7 +68,7 @@ func emptyDB(ctx context.Context, t *testing.T) *sql.DB {
 	if err := store.Wait(ctx, db, 30*time.Second); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, `DROP TABLE IF EXISTS items, board_schema_migrations, users`); err != nil {
+	if _, err := db.ExecContext(ctx, `DROP TABLE IF EXISTS board_items, items, board_schema_migrations, users`); err != nil {
 		t.Fatal(err)
 	}
 	return db
@@ -112,12 +112,12 @@ func TestMySQLItemsSurviveRestart(t *testing.T) {
 	if err := db.QueryRowContext(ctx, `SELECT version, dirty FROM board_schema_migrations`).Scan(&version, &dirty); err != nil {
 		t.Fatal(err)
 	}
-	if version != 2 || dirty {
+	if version != 3 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
 	// The board migrates into a database without any accounts table, and
 	// creates nothing but its own.
-	if got := tables(ctx, t, db); got != "board_schema_migrations,items" {
+	if got := tables(ctx, t, db); got != "board_items,board_schema_migrations" {
 		t.Fatalf("tables %s", got)
 	}
 
@@ -333,12 +333,12 @@ func TestMigrateDropsLegacyUserForeignKey(t *testing.T) {
 	var refs, idx int
 	if err := db.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM information_schema.referential_constraints
-		WHERE constraint_schema = DATABASE() AND table_name = 'items'`).Scan(&refs); err != nil {
+		WHERE constraint_schema = DATABASE() AND table_name = 'board_items'`).Scan(&refs); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM information_schema.statistics
-		WHERE table_schema = DATABASE() AND table_name = 'items' AND index_name = 'items_user_fk'`).Scan(&idx); err != nil {
+		WHERE table_schema = DATABASE() AND table_name = 'board_items' AND index_name = 'items_user_fk'`).Scan(&idx); err != nil {
 		t.Fatal(err)
 	}
 	if refs != 0 || idx != 0 {

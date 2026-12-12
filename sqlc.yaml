@@ -41,6 +41,7 @@ sql:
     schema:
       - services/board/internal/store/migrations/000001_items.up.sql
       - services/board/internal/store/migrations/000002_drop_items_user_fk.up.sql
+      - services/board/internal/store/migrations/000003_prefix_tables.up.sql
     queries: services/board/internal/store/query.sql
     gen:
       go:
@@ -50,3 +51,6 @@ sql:
         emit_pointers_for_null_types: true
         emit_empty_slices: true
         omit_unused_structs: false
+        # Model names stay unprefixed: the package already says board.
+        rename:
+          board_item: Item

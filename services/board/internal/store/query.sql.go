@@ -12,7 +12,7 @@ import (
 )
 
 const insertItem = `-- name: InsertItem :exec
-INSERT INTO items (
+INSERT INTO board_items (
     id,
     title,
     description,
@@ -53,7 +53,7 @@ SELECT
     source,
     created_by,
     created_at
-FROM items
+FROM board_items
 ORDER BY created_at DESC, seq DESC
 LIMIT 200
 `
