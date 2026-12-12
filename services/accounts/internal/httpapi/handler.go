@@ -38,6 +38,7 @@ type apiKeyAPI interface {
 	Create(ctx context.Context, userID, name string) (apikeys.Created, error)
 	List(ctx context.Context, userID string) ([]apikeys.Key, error)
 	Delete(ctx context.Context, userID, keyID string) error
+	Verify(ctx context.Context, secret string) (apikeys.Key, error)
 }
 
 // New builds the handler. ready reports whether the process should take
@@ -207,10 +208,43 @@ func (h *Server) DeleteApiKey(w http.ResponseWriter, r *http.Request, userID Api
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// VerifyApiKey implements ServerInterface.
+//
+//nolint:revive // name matches generated operationId verifyApiKey
+func (h *Server) VerifyApiKey(w http.ResponseWriter, r *http.Request) {
+	var body VerifyApiKeyRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	key, err := h.keys.Verify(r.Context(), body.Key)
+	if err != nil {
+		h.writeKeyError(w, err)
+		return
+	}
+	users, err := h.users.Users(r.Context(), []string{key.UserID})
+	if err != nil {
+		h.writeIdentityError(w, err)
+		return
+	}
+	if len(users) != 1 {
+		writeError(w, http.StatusUnauthorized, "unauthenticated", "authentication required")
+		return
+	}
+	writeJSON(w, http.StatusOK, VerifiedApiKey{
+		ApiKey: struct {
+			Id string `json:"id"`
+		}{Id: key.ID},
+		User: toUser(users[0]),
+	})
+}
+
 func (h *Server) writeKeyError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, apikeys.ErrInvalid):
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+	case errors.Is(err, apikeys.ErrUnauthenticated):
+		writeError(w, http.StatusUnauthorized, "unauthenticated", "authentication required")
 	case errors.Is(err, apikeys.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "not found")
 	case errors.Is(err, apikeys.ErrLimitReached):

@@ -91,6 +91,42 @@ func (m *Memory) Delete(ctx context.Context, userID, keyID string, deletedAt tim
 	return ErrNotFound
 }
 
+// FindActive implements Store.
+func (m *Memory) FindActive(ctx context.Context, keyHash string, now time.Time) (Key, string, error) {
+	if err := ctx.Err(); err != nil {
+		return Key{}, "", err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, row := range m.rows {
+		if row.hash == keyHash && row.deletedAt == nil && row.key.ExpiresAt.After(now) {
+			return row.key, row.hash, nil
+		}
+	}
+	return Key{}, "", ErrNotFound
+}
+
+// Touch implements Store. Zero matching rows is a nil error.
+func (m *Memory) Touch(ctx context.Context, keyID string, at, notAfter time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.rows {
+		row := &m.rows[i]
+		if row.key.ID != keyID || row.deletedAt != nil {
+			continue
+		}
+		if row.key.LastUsedAt == nil || !row.key.LastUsedAt.After(notAfter) {
+			used := at
+			row.key.LastUsedAt = &used
+		}
+		return nil
+	}
+	return nil
+}
+
 type memTx struct {
 	rows []record
 }

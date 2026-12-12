@@ -189,6 +189,41 @@ paths:
           description: Deleted.
         "404":
           $ref: "#/components/responses/Error"
+  /v1/api-keys/verify:
+    post:
+      operationId: verifyApiKey
+      summary: Verify an API key and record that it was used.
+      description: |
+        A blank or missing key is 400 invalid_request "invalid request".
+        Every refusal — unknown, malformed, deleted, expired, or a missing
+        owner — is 401 unauthenticated "authentication required", and those
+        responses share one body. A key that verifies updates lastUsedAt
+        at most once per minute.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyApiKeyRequest"
+      responses:
+        "200":
+          description: The key is active and its owner exists.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifiedApiKey"
+        "400":
+          description: invalid_request, "invalid request".
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: unauthenticated, "authentication required".
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   parameters:
     SessionID:
@@ -357,7 +392,7 @@ components:
             - string
             - "null"
           format: date-time
-          description: Unused. Always null.
+          description: When the key last passed verification, updated at most once per minute; null until first use.
     CreatedApiKey:
       type: object
       additionalProperties: false
@@ -400,6 +435,33 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ApiKey"
+    VerifyApiKeyRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - key
+      properties:
+        key:
+          type: string
+          minLength: 1
+          description: The API key secret.
+    VerifiedApiKey:
+      type: object
+      additionalProperties: false
+      required:
+        - apiKey
+        - user
+      properties:
+        apiKey:
+          type: object
+          additionalProperties: false
+          required:
+            - id
+          properties:
+            id:
+              type: string
+        user:
+          $ref: "#/components/schemas/User"
     ErrorResponse:
       type: object
       additionalProperties: false
