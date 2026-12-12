@@ -12,8 +12,7 @@ import (
 
 // Config is the board process configuration.
 // Names are prefixed with BOARD_. The DSN is secret and also accepts
-// BOARD_DB_DSN_FILE. It must name the same database accounts uses: items
-// reference the users table.
+// BOARD_DB_DSN_FILE.
 type Config struct {
 	HTTP struct {
 		Addr string `env:"ADDR" default:":8080" desc:"Listen address"`
@@ -22,7 +21,7 @@ type Config struct {
 		Level slog.Level `env:"LEVEL" default:"info" desc:"Log level (debug, info, warn, error)"`
 	} `env:"LOG"`
 	DB struct {
-		DSN string `env:"DSN" conf:"required,notempty,secret" desc:"MySQL DSN for the shared assemble database"`
+		DSN string `env:"DSN" conf:"required,notempty,secret" desc:"MySQL DSN (user:pass@tcp(host:3306)/assemble)"`
 	} `env:"DB"`
 	Accounts struct {
 		// BaseURL is required for `assemble board`. `assemble all` calls

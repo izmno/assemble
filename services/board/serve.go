@@ -5,9 +5,8 @@
 // does not open a port: assemble all is the only public listener, and that
 // listener is the gateway.
 //
-// Items are stored in the same MySQL database as accounts. BOARD_DB_DSN must
-// name that database. Accounts migrations create the users table and must
-// run first; this service's migrations use board_schema_migrations.
+// BOARD_DB_DSN may name a database of its own or one shared with the other
+// services. The migrations do not depend on any other service's schema.
 //
 // Creator names come from the accounts API. Run expects
 // BOARD_ACCOUNTS_BASE_URL; Mount, used by assemble all, calls the in-process

@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"time"
 
@@ -11,9 +10,6 @@ import (
 
 	"github.com/Izmno/assemble/services/board/internal/items" // pragma: allowlist secret
 )
-
-// noReferencedRow is MySQL ER_NO_REFERENCED_ROW_2.
-const noReferencedRow uint16 = 1452
 
 // MySQL implements items.Store.
 type MySQL struct {
@@ -71,7 +67,7 @@ func Wait(ctx context.Context, db *sql.DB, timeout time.Duration) error {
 
 // Insert implements items.Store.
 func (m *MySQL) Insert(ctx context.Context, rec items.Record) error {
-	err := m.q.InsertItem(ctx, InsertItemParams{
+	return m.q.InsertItem(ctx, InsertItemParams{
 		ID:          rec.ID,
 		Title:       rec.Title,
 		Description: nullString(rec.Description),
@@ -79,10 +75,6 @@ func (m *MySQL) Insert(ctx context.Context, rec items.Record) error {
 		CreatedBy:   rec.UserID,
 		CreatedAt:   rec.CreatedAt,
 	})
-	if isNoReference(err) {
-		return items.ErrNotFound
-	}
-	return err
 }
 
 // List implements items.Store. The query already returns at most 200 rows,
@@ -119,11 +111,6 @@ func stringPtr(v sql.NullString) *string {
 	}
 	s := v.String
 	return &s
-}
-
-func isNoReference(err error) bool {
-	var me *mysql.MySQLError
-	return errors.As(err, &me) && me.Number == noReferencedRow
 }
 
 var _ items.Store = (*MySQL)(nil)

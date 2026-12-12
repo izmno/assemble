@@ -28,8 +28,8 @@ sql:
         omit_unused_structs: false
   - engine: mysql
     schema:
-      - services/accounts/internal/store/migrations/000001_users.up.sql
       - services/board/internal/store/migrations/000001_items.up.sql
+      - services/board/internal/store/migrations/000002_drop_items_user_fk.up.sql
     queries: services/board/internal/store/query.sql
     gen:
       go:
