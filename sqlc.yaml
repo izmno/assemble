@@ -22,6 +22,7 @@ sql:
     schema:
       - services/stations/internal/store/migrations/000001_stations.up.sql
       - services/stations/internal/store/migrations/000002_station_configs.up.sql
+      - services/stations/internal/store/migrations/000003_prefix_tables.up.sql
     queries: services/stations/internal/store/query.sql
     gen:
       go:
@@ -31,6 +32,11 @@ sql:
         emit_pointers_for_null_types: true
         emit_empty_slices: true
         omit_unused_structs: false
+        # Model names stay unprefixed: the package already says stations.
+        rename:
+          stations_line_lock: LineLock
+          stations_station: Station
+          stations_station_config: StationConfig
   - engine: mysql
     schema:
       - services/board/internal/store/migrations/000001_items.up.sql
