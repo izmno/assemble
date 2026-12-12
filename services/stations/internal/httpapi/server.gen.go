@@ -45,6 +45,9 @@ type CreateStationRequest struct {
 
 	// Position 1-based. Omitted means the end of the line.
 	Position *int `json:"position,omitempty"`
+
+	// WipLimit Soft cap of 1 to 99. Omitted or null means no limit.
+	WipLimit *int `json:"wipLimit"`
 }
 
 // ErrorBody defines model for ErrorBody.
@@ -75,6 +78,9 @@ type Station struct {
 	Id        string    `json:"id"`
 	Name      string    `json:"name"`
 	Position  int       `json:"position"`
+
+	// WipLimit Soft cap of 1 to 99. Null means no limit.
+	WipLimit *int `json:"wipLimit"`
 }
 
 // StationConfig defines model for StationConfig.
@@ -104,13 +110,16 @@ type StationList struct {
 	Stations []Station `json:"stations"`
 }
 
-// UpdateStationRequest Any subset of the fields. An empty object changes nothing. Null is rejected.
+// UpdateStationRequest Any subset of the fields. An empty object changes nothing. Null is rejected for name, artifact, and position. Null wipLimit clears the limit.
 type UpdateStationRequest struct {
 	Artifact *string `json:"artifact,omitempty"`
 	Name     *string `json:"name,omitempty"`
 
 	// Position 1-based index among stations on the line.
 	Position *int `json:"position,omitempty"`
+
+	// WipLimit Soft cap of 1 to 99. Omitted means unchanged. Null clears the limit.
+	WipLimit *int `json:"wipLimit"`
 }
 
 // StationId defines model for StationId.
@@ -145,7 +154,7 @@ type ServerInterface interface {
 	// DeleteStation Remove a station from the line.
 	// (DELETE /v1/stations/{stationId})
 	DeleteStation(w http.ResponseWriter, r *http.Request, stationId StationId)
-	// UpdateStation Rename a station, change its artifact, or move it.
+	// UpdateStation Change a station's name, artifact, position, or work-in-progress limit.
 	// (PATCH /v1/stations/{stationId})
 	UpdateStation(w http.ResponseWriter, r *http.Request, stationId StationId)
 	// GetStationConfig Read one station's configuration.
@@ -189,7 +198,7 @@ func (_ Unimplemented) DeleteStation(w http.ResponseWriter, r *http.Request, sta
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateStation Rename a station, change its artifact, or move it.
+// UpdateStation Change a station's name, artifact, position, or work-in-progress limit.
 // (PATCH /v1/stations/{stationId})
 func (_ Unimplemented) UpdateStation(w http.ResponseWriter, r *http.Request, stationId StationId) {
 	w.WriteHeader(http.StatusNotImplemented)

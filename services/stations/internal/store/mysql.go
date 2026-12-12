@@ -80,7 +80,7 @@ func (m *MySQL) List(ctx context.Context) ([]line.Station, error) {
 	}
 	out := make([]line.Station, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, toStation(row.ID, row.Name, row.Artifact, row.Position, row.CreatedAt))
+		out = append(out, toStation(row.ID, row.Name, row.Artifact, row.Position, row.CreatedAt, row.WipLimit))
 	}
 	return out, nil
 }
@@ -115,7 +115,7 @@ func (t *mysqlTx) Stations(ctx context.Context) ([]line.Station, error) {
 	}
 	out := make([]line.Station, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, toStation(row.ID, row.Name, row.Artifact, row.Position, row.CreatedAt))
+		out = append(out, toStation(row.ID, row.Name, row.Artifact, row.Position, row.CreatedAt, row.WipLimit))
 	}
 	return out, nil
 }
@@ -157,6 +157,14 @@ func (t *mysqlTx) Update(ctx context.Context, id string, in line.UpdateStation) 
 			return line.ErrNameTaken
 		}
 		if err != nil {
+			return err
+		}
+	}
+	if in.WipLimit.Set {
+		if err := t.q.SetStationWipLimit(ctx, SetStationWipLimitParams{
+			WipLimit: nullWip(in.WipLimit.Value),
+			ID:       id,
+		}); err != nil {
 			return err
 		}
 	}
@@ -241,6 +249,7 @@ func (t *mysqlTx) Insert(ctx context.Context, s line.Station) error {
 		Artifact:  s.Artifact,
 		Position:  int32(s.Position),
 		CreatedAt: s.CreatedAt,
+		WipLimit:  nullWip(s.WipLimit),
 	})
 	if isNameDuplicate(err) {
 		return line.ErrNameTaken
@@ -248,14 +257,30 @@ func (t *mysqlTx) Insert(ctx context.Context, s line.Station) error {
 	return err
 }
 
-func toStation(id, name, artifact string, position int32, created time.Time) line.Station {
+func toStation(id, name, artifact string, position int32, created time.Time, wip sql.NullInt16) line.Station {
 	return line.Station{
 		ID:        id,
 		Name:      name,
 		Artifact:  artifact,
 		Position:  int(position),
 		CreatedAt: created.UTC(),
+		WipLimit:  wipPtr(wip),
 	}
+}
+
+func nullWip(v *int) sql.NullInt16 {
+	if v == nil {
+		return sql.NullInt16{}
+	}
+	return sql.NullInt16{Int16: int16(*v), Valid: true}
+}
+
+func wipPtr(v sql.NullInt16) *int {
+	if !v.Valid {
+		return nil
+	}
+	n := int(v.Int16)
+	return &n
 }
 
 func isNameDuplicate(err error) bool {

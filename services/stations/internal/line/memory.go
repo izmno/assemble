@@ -91,6 +91,9 @@ func (t *memTx) Update(ctx context.Context, id string, in UpdateStation) error {
 	if in.Artifact != nil {
 		t.rows[idx].Artifact = *in.Artifact
 	}
+	if in.WipLimit.Set {
+		t.rows[idx].WipLimit = in.WipLimit.Value
+	}
 	if in.Position != nil {
 		reposition(t.rows, idx, *in.Position)
 	}

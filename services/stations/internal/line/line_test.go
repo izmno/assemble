@@ -78,6 +78,9 @@ func TestAddRejectsBadLabelsAndPositions(t *testing.T) {
 		{Name: "Zero", Artifact: "entry", Position: ptr(0)},
 		{Name: "Neg", Artifact: "entry", Position: ptr(-1)},
 		{Name: "Far", Artifact: "entry", Position: ptr(3)},
+		{Name: "ZeroLimit", Artifact: "entry", WipLimit: ptr(0)},
+		{Name: "NegLimit", Artifact: "entry", WipLimit: ptr(-1)},
+		{Name: "BigLimit", Artifact: "entry", WipLimit: ptr(100)},
 	}
 	for _, in := range cases {
 		if _, err := svc.Add(context.Background(), in); !errors.Is(err, ErrInvalid) {
@@ -257,6 +260,10 @@ func TestUpdateValidationAndEmpty(t *testing.T) {
 		{Position: ptr(0)},
 		{Position: ptr(-1)},
 		{Position: ptr(3)},
+		{WipLimit: OptionalInt{Set: true, Value: ptr(0)}},
+		{WipLimit: OptionalInt{Set: true, Value: ptr(-1)}},
+		{WipLimit: OptionalInt{Set: true, Value: ptr(100)}},
+		{Name: sp("Renamed"), WipLimit: OptionalInt{Set: true, Value: ptr(0)}},
 	}
 	for _, in := range bad {
 		if _, err := svc.Update(context.Background(), first.ID, in); !errors.Is(err, ErrInvalid) {
@@ -330,6 +337,106 @@ func TestRemoveClosesGapAndFreesName(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertLine(t, svc, []string{"Alpha", "bravo", "Charlie"})
+}
+
+func TestWipLimitStoredClearedAndReused(t *testing.T) {
+	svc := New(unopenedStore{})
+	for _, n := range []int{0, -1, 100} {
+		_, err := svc.Add(context.Background(), Create{Name: "Spec", Artifact: "page", WipLimit: ptr(n)})
+		var invalid *Invalid
+		if !errors.As(err, &invalid) || invalid.Message != "wipLimit must be 1 to 99" {
+			t.Fatalf("add %d: %v", n, err)
+		}
+		_, err = svc.Update(context.Background(), "missing", UpdateStation{Name: sp("Other"), WipLimit: OptionalInt{Set: true, Value: ptr(n)}})
+		if !errors.As(err, &invalid) || invalid.Message != "wipLimit must be 1 to 99" {
+			t.Fatalf("update %d: %v", n, err)
+		}
+	}
+
+	svc = New(NewMemory())
+	omitted, err := svc.Add(context.Background(), Create{Name: "Input", Artifact: "entry"})
+	if err != nil || omitted.WipLimit != nil {
+		t.Fatalf("omitted %+v %v", omitted, err)
+	}
+	limit := 1
+	low, err := svc.Add(context.Background(), Create{Name: "Spec", Artifact: "page", WipLimit: &limit})
+	if err != nil || low.WipLimit == nil || *low.WipLimit != 1 {
+		t.Fatalf("one %+v %v", low, err)
+	}
+	limit = 0
+	if low.WipLimit == nil || *low.WipLimit != 1 {
+		t.Fatal("caller pointer alias")
+	}
+	high := 99
+	top, err := svc.Add(context.Background(), Create{Name: "Review", Artifact: "notes", WipLimit: &high, Position: ptr(1)})
+	if err != nil || top.WipLimit == nil || *top.WipLimit != 99 || top.Position != 1 {
+		t.Fatalf("ninety-nine %+v %v", top, err)
+	}
+
+	kept, err := svc.Update(context.Background(), low.ID, UpdateStation{Artifact: sp("  page  ")})
+	if err != nil || kept.Artifact != "page" || kept.WipLimit == nil || *kept.WipLimit != 1 {
+		t.Fatalf("preserve %+v %v", kept, err)
+	}
+	empty, err := svc.Update(context.Background(), low.ID, UpdateStation{})
+	if err != nil || empty != kept {
+		t.Fatalf("empty %+v %+v %v", empty, kept, err)
+	}
+	pos := 2
+	moved, err := svc.Update(context.Background(), low.ID, UpdateStation{Position: &pos})
+	if err != nil || moved.Position != 2 || moved.WipLimit == nil || *moved.WipLimit != 1 {
+		t.Fatalf("move %+v %v", moved, err)
+	}
+	cleared, err := svc.Update(context.Background(), low.ID, UpdateStation{WipLimit: OptionalInt{Set: true}})
+	if err != nil || cleared.WipLimit != nil || cleared.Position != 2 {
+		t.Fatalf("clear %+v %v", cleared, err)
+	}
+	next := 4
+	set, err := svc.Update(context.Background(), top.ID, UpdateStation{Name: sp("  Review  "), WipLimit: OptionalInt{Set: true, Value: &next}})
+	if err != nil || set.Name != "Review" || set.WipLimit == nil || *set.WipLimit != 4 {
+		t.Fatalf("set %+v %v", set, err)
+	}
+	next = 100
+	if set.WipLimit == nil || *set.WipLimit != 4 {
+		t.Fatal("update pointer alias")
+	}
+	rows, err := svc.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows[0].Name != "Review" || rows[0].WipLimit == nil || *rows[0].WipLimit != 4 || rows[1].Name != "Spec" || rows[1].WipLimit != nil || rows[2].Name != "Input" || rows[2].WipLimit != nil {
+		t.Fatalf("list %+v", rows)
+	}
+
+	if err := svc.Remove(context.Background(), top.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(context.Background(), top.ID, UpdateStation{WipLimit: OptionalInt{Set: true, Value: ptr(2)}}); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	again, err := svc.Add(context.Background(), Create{Name: "review", Artifact: "fresh"})
+	if err != nil || again.ID == top.ID || again.WipLimit != nil {
+		t.Fatalf("reuse %+v %v", again, err)
+	}
+}
+
+// unopenedStore fails when a transaction starts. Invalid limits must be
+// rejected before the service asks the store to open one.
+type unopenedStore struct{}
+
+func (unopenedStore) List(context.Context) ([]Station, error) {
+	return nil, errors.New("list")
+}
+
+func (unopenedStore) Update(context.Context, func(Tx) error) error {
+	return errors.New("transaction opened")
+}
+
+func (unopenedStore) ReadConfig(context.Context, string) (Config, bool, error) {
+	return Config{}, false, errors.New("config")
+}
+
+func (unopenedStore) SaveConfig(context.Context, string, int, Config) error {
+	return errors.New("config")
 }
 
 func mustAdd(t *testing.T, svc *Service, name, artifact string) Station {

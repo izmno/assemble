@@ -46,7 +46,7 @@ func TestStationConfigRoundTrip(t *testing.T) {
 	}
 
 	rows := listStations(t, srv)
-	if len(rows) != 1 || rows[0]["name"] != "Proposal" || len(rows[0]) != 5 {
+	if len(rows) != 1 || rows[0]["name"] != "Proposal" || len(rows[0]) != 6 || rows[0]["wipLimit"] != nil {
 		t.Fatalf("list changed %#v", rows[0])
 	}
 }

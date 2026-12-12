@@ -42,8 +42,11 @@ func TestStationsAPIContract(t *testing.T) {
 	}
 
 	created := postStation(t, srv, `{"name":"  Input  ","artifact":" Input entry "}`, http.StatusCreated)
-	if created["name"] != "Input" || created["artifact"] != "Input entry" || created["position"] != 1.0 {
+	if created["name"] != "Input" || created["artifact"] != "Input entry" || created["position"] != 1.0 || created["wipLimit"] != nil {
 		t.Fatalf("first %#v", created)
+	}
+	if _, ok := created["wipLimit"]; !ok {
+		t.Fatal("wipLimit omitted")
 	}
 	if created["id"] == "" || created["createdAt"] == "" {
 		t.Fatalf("missing fields %#v", created)
@@ -63,6 +66,9 @@ func TestStationsAPIContract(t *testing.T) {
 	for _, row := range listStations(t, srv) {
 		names = append(names, row["name"].(string))
 		if row["id"] == "" || row["artifact"] == "" || row["createdAt"] == "" || row["position"] == nil {
+			t.Fatalf("row %#v", row)
+		}
+		if _, ok := row["wipLimit"]; !ok {
 			t.Fatalf("row %#v", row)
 		}
 	}
@@ -114,6 +120,15 @@ func TestStationsAPIRejectsInvalid(t *testing.T) {
 		`{"name":"a","artifact":"b","position":2.0}`,
 		`{"name":"a","artifact":"b","position":"1"}`,
 		`{"name":"a","artifact":"b","position":null}`,
+		`{"name":"a","artifact":"b","wipLimit":0}`,
+		`{"name":"a","artifact":"b","wipLimit":-1}`,
+		`{"name":"a","artifact":"b","wipLimit":100}`,
+		`{"name":"a","artifact":"b","wipLimit":1.5}`,
+		`{"name":"a","artifact":"b","wipLimit":"3"}`,
+		`{"name":"a","artifact":"b","wipLimit":1e1}`,
+		`{"name":"a","artifact":"b","wipLimit":true}`,
+		`{"name":"a","artifact":"b","wipLimit":[]}`,
+		`{"name":"a","artifact":"b","wipLimit":{}}`,
 		`{"name":"a","artifact":"b","extra":1}`,
 		`{"name":"a","artifact":"b"}{"name":"c","artifact":"d"}`,
 	}
@@ -272,7 +287,7 @@ func TestUpdateAndDeleteMatrix(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got["id"] != idA || got["createdAt"] != a["createdAt"] || got["name"] != "Input" || got["artifact"] != "entry" || got["position"] != 1.0 {
+			if _, ok := got["wipLimit"]; !ok || got["wipLimit"] != nil || got["id"] != idA || got["createdAt"] != a["createdAt"] || got["name"] != "Input" || got["artifact"] != "entry" || got["position"] != 1.0 {
 				t.Fatalf("empty %#v", got)
 			}
 			continue
@@ -300,6 +315,133 @@ func TestUpdateAndDeleteMatrix(t *testing.T) {
 	assertCode(t, put, "not_found")
 	if postStation(t, srv, `{"name":"Review","artifact":"notes"}`, http.StatusCreated)["position"] != 3.0 {
 		t.Fatal("name was not freed")
+	}
+}
+
+func TestWipLimitCreateEditClearAndReuse(t *testing.T) {
+	srv := newStations(t)
+	none := postStation(t, srv, `{"name":"Input","artifact":"entry","wipLimit":null}`, http.StatusCreated)
+	if _, ok := none["wipLimit"]; !ok || none["wipLimit"] != nil {
+		t.Fatalf("null %#v", none)
+	}
+	one := postStation(t, srv, `{"name":"Spec","artifact":"page","wipLimit":1}`, http.StatusCreated)
+	if one["wipLimit"] != 1.0 || one["position"] != 2.0 {
+		t.Fatalf("one %#v", one)
+	}
+	top := postStation(t, srv, `{"name":"Review","artifact":"notes","wipLimit":99}`, http.StatusCreated)
+	if top["wipLimit"] != 99.0 || top["position"] != 3.0 {
+		t.Fatalf("top %#v", top)
+	}
+	id := one["id"].(string)
+	topID := top["id"].(string)
+
+	rangeResp := callStation(t, srv, http.MethodPatch, id, `{"name":"Renamed","wipLimit":0}`)
+	assertMessage(t, rangeResp, "invalid_request", "wipLimit must be 1 to 99")
+	tokenResp := callStation(t, srv, http.MethodPatch, id, `{"name":"Renamed","wipLimit":"3"}`)
+	assertMessage(t, tokenResp, "invalid_request", "invalid request")
+	for _, body := range []string{
+		`{"wipLimit":-1}`,
+		`{"wipLimit":100}`,
+		`{"wipLimit":1.5}`,
+		`{"wipLimit":1e1}`,
+		`{"wipLimit":true}`,
+		`{"wipLimit":[]}`,
+		`{"wipLimit":{}}`,
+		`{"artifact":"other","wipLimit":false}`,
+	} {
+		resp := callStation(t, srv, http.MethodPatch, id, body)
+		if resp.StatusCode != http.StatusBadRequest {
+			raw, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			t.Fatalf("%s -> %d %s", body, resp.StatusCode, raw)
+		}
+		assertCode(t, resp, "invalid_request")
+	}
+	rows := listStations(t, srv)
+	if rows[1]["name"] != "Spec" || rows[1]["artifact"] != "page" || rows[1]["wipLimit"] != 1.0 {
+		t.Fatalf("edit applied %#v", rows)
+	}
+
+	preserved := patchStation(t, srv, id, `{"name":"  SPEC "}`)
+	if preserved["name"] != "SPEC" || preserved["artifact"] != "page" || preserved["wipLimit"] != 1.0 || preserved["createdAt"] != one["createdAt"] {
+		t.Fatalf("preserve %#v", preserved)
+	}
+	same := patchStation(t, srv, id, `{}`)
+	if same["name"] != "SPEC" || same["wipLimit"] != 1.0 || same["position"] != 2.0 {
+		t.Fatalf("empty %#v", same)
+	}
+	moved := patchStation(t, srv, id, `{"position":1}`)
+	if moved["position"] != 1.0 || moved["wipLimit"] != 1.0 || moved["name"] != "SPEC" {
+		t.Fatalf("move %#v", moved)
+	}
+	cleared := patchStation(t, srv, id, `{"wipLimit":null}`)
+	if _, ok := cleared["wipLimit"]; !ok || cleared["wipLimit"] != nil || cleared["position"] != 1.0 {
+		t.Fatalf("clear %#v", cleared)
+	}
+	set := patchStation(t, srv, topID, `{"wipLimit":4}`)
+	if set["wipLimit"] != 4.0 || set["name"] != "Review" || set["position"] != 3.0 {
+		t.Fatalf("set %#v", set)
+	}
+	cfg, err := http.Get(srv.URL + "/v1/stations/" + topID + "/config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Body.Close()
+	if cfg.StatusCode != http.StatusOK {
+		t.Fatalf("config %d", cfg.StatusCode)
+	}
+
+	deleted := callStation(t, srv, http.MethodDelete, topID, ``)
+	if deleted.StatusCode != http.StatusNoContent {
+		raw, _ := io.ReadAll(deleted.Body)
+		deleted.Body.Close()
+		t.Fatalf("delete %d %s", deleted.StatusCode, raw)
+	}
+	deleted.Body.Close()
+	gone := callStation(t, srv, http.MethodPatch, topID, `{"wipLimit":2}`)
+	if gone.StatusCode != http.StatusNotFound {
+		gone.Body.Close()
+		t.Fatalf("deleted patch %d", gone.StatusCode)
+	}
+	assertCode(t, gone, "not_found")
+	again := postStation(t, srv, `{"name":"Review","artifact":"fresh"}`, http.StatusCreated)
+	if _, ok := again["wipLimit"]; !ok || again["wipLimit"] != nil || again["id"] == topID {
+		t.Fatalf("reuse %#v", again)
+	}
+	if again["position"] != 3.0 {
+		t.Fatalf("position %#v", again)
+	}
+}
+
+func patchStation(t *testing.T, srv *httptest.Server, id, body string) map[string]any {
+	t.Helper()
+	resp := callStation(t, srv, http.MethodPatch, id, body)
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("patch %s: %d %s", trim(body), resp.StatusCode, raw)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func assertMessage(t *testing.T, resp *http.Response, code, message string) {
+	t.Helper()
+	defer resp.Body.Close()
+	var body struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Error.Code != code || body.Error.Message != message {
+		t.Fatalf("error %+v", body.Error)
 	}
 }
 

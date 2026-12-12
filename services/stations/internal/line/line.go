@@ -36,27 +36,39 @@ func (e *Invalid) Error() string {
 
 func (e *Invalid) Unwrap() error { return ErrInvalid }
 
-// Station is one step on the line.
+// Station is one step on the line. WipLimit is nil when the station has no limit.
 type Station struct {
 	ID        string
 	Name      string
 	Artifact  string
 	Position  int
 	CreatedAt time.Time
+	WipLimit  *int
 }
 
-// Create is a request to add a station. A nil Position means the end of the line.
+// Create is a request to add a station. A nil Position means the end of the
+// line. A nil WipLimit means the station has no limit.
 type Create struct {
 	Name     string
 	Artifact string
 	Position *int
+	WipLimit *int
 }
 
-// UpdateStation is an edit to one station. A nil field is left unchanged.
+// OptionalInt is a partial edit of an integer field.
+// Set is false when the caller omitted the field. Set with a nil Value clears it.
+type OptionalInt struct {
+	Set   bool
+	Value *int
+}
+
+// UpdateStation is an edit to one station. A nil Name, Artifact, or Position
+// is left unchanged. WipLimit.Set reports whether that field was sent.
 type UpdateStation struct {
 	Name     *string
 	Artifact *string
 	Position *int
+	WipLimit OptionalInt
 }
 
 // Tx is the locked view of the line used while changing stations.
@@ -116,6 +128,10 @@ func (s *Service) Add(ctx context.Context, in Create) (Station, error) {
 	if err != nil {
 		return Station{}, err
 	}
+	wip, err := cleanWip(in.WipLimit)
+	if err != nil {
+		return Station{}, err
+	}
 	var created Station
 	err = s.store.Update(ctx, func(tx Tx) error {
 		rows, err := tx.Stations(ctx)
@@ -146,6 +162,7 @@ func (s *Service) Add(ctx context.Context, in Create) (Station, error) {
 			Artifact:  artifact,
 			Position:  k,
 			CreatedAt: s.now(),
+			WipLimit:  wip,
 		}
 		return tx.Insert(ctx, created)
 	})
@@ -210,7 +227,25 @@ func cleanUpdate(in UpdateStation) (UpdateStation, error) {
 		}
 		out.Artifact = &v
 	}
+	if in.WipLimit.Set {
+		v, err := cleanWip(in.WipLimit.Value)
+		if err != nil {
+			return UpdateStation{}, err
+		}
+		out.WipLimit = OptionalInt{Set: true, Value: v}
+	}
 	return out, nil
+}
+
+func cleanWip(v *int) (*int, error) {
+	if v == nil {
+		return nil, nil
+	}
+	if *v < 1 || *v > 99 {
+		return nil, &Invalid{Message: "wipLimit must be 1 to 99"}
+	}
+	n := *v
+	return &n, nil
 }
 
 func checkUpdate(rows []Station, cur Station, in UpdateStation) error {
@@ -236,6 +271,9 @@ func applyUpdate(cur Station, in UpdateStation) Station {
 	}
 	if in.Position != nil {
 		cur.Position = *in.Position
+	}
+	if in.WipLimit.Set {
+		cur.WipLimit = in.WipLimit.Value
 	}
 	return cur
 }

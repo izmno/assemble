@@ -23,6 +23,7 @@ type Station struct {
 	DeletedAt      sql.NullTime
 	ActiveNameKey  sql.NullString
 	ActivePosition sql.NullInt32
+	WipLimit       sql.NullInt16
 }
 
 type StationConfig struct {

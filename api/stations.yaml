@@ -10,11 +10,15 @@ info:
     Station names and artifacts are stored trimmed. Names are unique under
     case-insensitive comparison among stations on the line. Positions of
     those stations are the consecutive integers 1..N, and N is at most 20.
+    wipLimit is an optional soft cap of 1 to 99. Null means no limit. The
+    service stores and returns it and never refuses a request because of it.
 
-    PATCH changes the name, artifact, or position of one station. DELETE
+    PATCH changes the name, artifact, position, or wipLimit of one station.
+    An omitted wipLimit is left unchanged, and null clears it. DELETE
     removes a station from the line. The station row and its configuration
     stay stored, later positions close up, and the name and position can be
-    reused. A removed station is left out of the list. PATCH, DELETE, and
+    reused. A new station with a reused name starts with wipLimit null.
+    A removed station is left out of the list. PATCH, DELETE, and
     /config return 404 for an unknown or removed station.
 
     Errors use `{ "error": { "code": string, "message": string } }`.
@@ -73,7 +77,7 @@ paths:
       - $ref: "#/components/parameters/StationId"
     patch:
       operationId: updateStation
-      summary: Rename a station, change its artifact, or move it.
+      summary: Change a station's name, artifact, position, or work-in-progress limit.
       requestBody:
         required: true
         content:
@@ -166,6 +170,7 @@ components:
         - name
         - artifact
         - position
+        - wipLimit
         - createdAt
       properties:
         id:
@@ -177,6 +182,13 @@ components:
         position:
           type: integer
           minimum: 1
+        wipLimit:
+          description: Soft cap of 1 to 99. Null means no limit.
+          type:
+            - integer
+            - "null"
+          minimum: 1
+          maximum: 99
         createdAt:
           type: string
           format: date-time
@@ -204,10 +216,17 @@ components:
         position:
           type: integer
           description: 1-based. Omitted means the end of the line.
+        wipLimit:
+          description: Soft cap of 1 to 99. Omitted or null means no limit.
+          type:
+            - integer
+            - "null"
+          minimum: 1
+          maximum: 99
     UpdateStationRequest:
       type: object
       additionalProperties: false
-      description: Any subset of the fields. An empty object changes nothing. Null is rejected.
+      description: Any subset of the fields. An empty object changes nothing. Null is rejected for name, artifact, and position. Null wipLimit clears the limit.
       properties:
         name:
           type: string
@@ -217,6 +236,13 @@ components:
           type: integer
           minimum: 1
           description: 1-based index among stations on the line.
+        wipLimit:
+          description: Soft cap of 1 to 99. Omitted means unchanged. Null clears the limit.
+          type:
+            - integer
+            - "null"
+          minimum: 1
+          maximum: 99
     StationConfig:
       type: object
       additionalProperties: false
