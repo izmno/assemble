@@ -10,11 +10,14 @@ import (
 )
 
 type Item struct {
-	ID          string
-	Title       string
-	Description sql.NullString
-	Source      sql.NullString
-	CreatedBy   string
-	CreatedAt   time.Time
-	Seq         uint64
+	ID              string
+	Title           string
+	Description     sql.NullString
+	Source          sql.NullString
+	CreatedBy       string
+	CreatedAt       time.Time
+	Seq             uint64
+	StationID       sql.NullString
+	Status          string
+	StatusChangedAt time.Time
 }

@@ -37,14 +37,20 @@ func TestCreateAndListReadsCurrentName(t *testing.T) {
 	if got.Description == nil || *got.Description != desc || got.Source == nil || *got.Source != source {
 		t.Fatalf("fields %+v", got)
 	}
+	if got.StationID != nil || got.Status != StatusInProgress || !got.StatusChangedAt.Equal(got.CreatedAt) {
+		t.Fatalf("station %+v", got)
+	}
 
 	store.setUser("user-a", "Ada King")
-	listed, err := svc.List(context.Background())
+	listed, err := svc.List(context.Background(), Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(listed) != 1 || listed[0].CreatedBy != "Ada King" || listed[0].Title != "Rate-limit login" {
 		t.Fatalf("list %+v", listed)
+	}
+	if listed[0].StationID != nil || listed[0].Status != StatusInProgress || !listed[0].StatusChangedAt.Equal(listed[0].CreatedAt) {
+		t.Fatalf("listed station %+v", listed[0])
 	}
 }
 
@@ -78,7 +84,7 @@ func TestInvalidTitleIsNotStored(t *testing.T) {
 	if _, err := svc.Create(context.Background(), "user-a", item.Input{Title: "   "}); !errors.Is(err, item.ErrInvalid) {
 		t.Fatal(err)
 	}
-	listed, err := svc.List(context.Background())
+	listed, err := svc.List(context.Background(), Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +121,7 @@ func TestSharedListOrdersNewestFirstAndCaps(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	listed, err := svc.List(context.Background())
+	listed, err := svc.List(context.Background(), Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +177,7 @@ func TestSameTimestampUsesInsertionOrder(t *testing.T) {
 	if _, err := svc.Create(context.Background(), "user-a", item.Input{Title: "newer"}); err != nil {
 		t.Fatal(err)
 	}
-	listed, err := svc.List(context.Background())
+	listed, err := svc.List(context.Background(), Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +214,7 @@ func TestConcurrentCreatesBothSucceed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	listed, err := svc.List(context.Background())
+	listed, err := svc.List(context.Background(), Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +224,7 @@ func TestConcurrentCreatesBothSucceed(t *testing.T) {
 }
 
 func TestEmptyList(t *testing.T) {
-	listed, err := New(newMem(), newUsers()).List(context.Background())
+	listed, err := New(newMem(), newUsers()).List(context.Background(), Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +256,7 @@ func TestListToleratesRemovedCreator(t *testing.T) {
 		}
 	}
 	store.users.remove("user-b")
-	listed, err := svc.List(context.Background())
+	listed, err := svc.List(context.Background(), Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,8 +291,91 @@ func TestUsersErrorFailsCreateAndList(t *testing.T) {
 	if len(store.items) != 1 {
 		t.Fatalf("stored %d", len(store.items))
 	}
-	if _, err := svc.List(context.Background()); err == nil {
+	if _, err := svc.List(context.Background(), Filter{}); err == nil {
 		t.Fatal("list succeeded")
+	}
+}
+
+func TestParseFilter(t *testing.T) {
+	got, err := ParseFilter(nil)
+	if err != nil || got != (Filter{}) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	inbox := "inbox"
+	got, err = ParseFilter(&inbox)
+	if err != nil || got != (Filter{Inbox: true}) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	upper := "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE"
+	lower := "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	got, err = ParseFilter(&upper)
+	if err != nil || got != (Filter{StationID: lower}) {
+		t.Fatalf("upper %+v %v", got, err)
+	}
+	mixed := "AaAaAaAa-BbBb-4CcC-8DdD-EeEeEeEeEeEe"
+	got, err = ParseFilter(&mixed)
+	if err != nil || got.StationID != lower {
+		t.Fatalf("mixed %+v %v", got, err)
+	}
+	for _, raw := range []string{
+		"",
+		"Inbox",
+		"first",
+		"0123456789abcdef0123456789abcdef",
+		"urn:uuid:" + lower,
+	} {
+		_, err := ParseFilter(&raw)
+		var invalid *item.Invalid
+		if !errors.As(err, &invalid) || invalid.Message != "stationId must be a station id or inbox" {
+			t.Fatalf("%q %v", raw, err)
+		}
+	}
+}
+
+func TestListFilterInboxAndStation(t *testing.T) {
+	store := newMem()
+	store.setUser("user-a", "Ada")
+	svc := New(store, store.users)
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	svc.now = func() time.Time { return now }
+	if _, err := svc.Create(context.Background(), "user-a", item.Input{Title: "inbox"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(context.Background(), "user-a", item.Input{Title: "placed"}); err != nil {
+		t.Fatal(err)
+	}
+	station := "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	store.mu.Lock()
+	store.items[1].rec.StationID = &station
+	store.mu.Unlock()
+
+	inbox, err := svc.List(context.Background(), Filter{Inbox: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inbox) != 1 || inbox[0].Title != "inbox" || inbox[0].StationID != nil {
+		t.Fatalf("inbox %+v", inbox)
+	}
+	placed, err := svc.List(context.Background(), Filter{StationID: station})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(placed) != 1 || placed[0].Title != "placed" || placed[0].StationID == nil || *placed[0].StationID != station {
+		t.Fatalf("station %+v", placed)
+	}
+	unknown, err := svc.List(context.Background(), Filter{StationID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(unknown) != 0 {
+		t.Fatalf("unknown %+v", unknown)
+	}
+	all, err := svc.List(context.Background(), Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 2 || all[0].Title != "placed" || all[1].Title != "inbox" {
+		t.Fatalf("all %+v", all)
 	}
 }
 
@@ -320,7 +409,7 @@ func (m *memStore) Insert(_ context.Context, rec Record) error {
 	return nil
 }
 
-func (m *memStore) List(context.Context) ([]Record, error) {
+func (m *memStore) List(_ context.Context, f Filter) ([]Record, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rows := append([]memItem(nil), m.items...)
@@ -333,9 +422,21 @@ func (m *memStore) List(context.Context) ([]Record, error) {
 	}
 	out := make([]Record, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, row.rec)
+		if matchFilter(row.rec, f) {
+			out = append(out, row.rec)
+		}
 	}
 	return out, nil
+}
+
+func matchFilter(rec Record, f Filter) bool {
+	if f.Inbox {
+		return rec.StationID == nil
+	}
+	if f.StationID != "" {
+		return rec.StationID != nil && *rec.StationID == f.StationID
+	}
+	return true
 }
 
 func newer(a, b memItem) bool {

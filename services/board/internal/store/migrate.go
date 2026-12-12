@@ -25,6 +25,16 @@ const migrationsTable = "board_schema_migrations"
 // it opens. The application pool should be a different *sql.DB: the migrate
 // driver wants multi-statement execution, and request queries do not.
 func Migrate(dsn string) error {
+	return apply(dsn, func(m *migrate.Migrate) error { return m.Up() })
+}
+
+// Steps applies n migrations and then closes the connection it opens.
+// A negative n migrates down. No change is not an error.
+func Steps(dsn string, n int) error {
+	return apply(dsn, func(m *migrate.Migrate) error { return m.Steps(n) })
+}
+
+func apply(dsn string, run func(*migrate.Migrate) error) error {
 	cfg, err := mysql.ParseDSN(dsn)
 	if err != nil {
 		return fmt.Errorf("parse dsn: %w", err)
@@ -52,15 +62,15 @@ func Migrate(dsn string) error {
 	if err != nil {
 		return err
 	}
-	upErr := m.Up()
+	runErr := run(m)
 	// Close releases the connection the driver keeps checked out. Without
 	// that, db.Close waits for it. Closing the database twice is harmless.
 	_, _ = m.Close()
-	if errors.Is(upErr, migrate.ErrNoChange) {
+	if errors.Is(runErr, migrate.ErrNoChange) {
 		return nil
 	}
-	if upErr != nil {
-		return fmt.Errorf("migrate: %w", upErr)
+	if runErr != nil {
+		return fmt.Errorf("migrate: %w", runErr)
 	}
 	return nil
 }

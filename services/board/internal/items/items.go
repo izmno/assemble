@@ -1,10 +1,12 @@
 // Package items stores board items and reads each creator's current name
-// from the accounts service.
+// from the accounts service. Each item has a current station, none while it
+// is in the Inbox, and a status.
 package items
 
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,37 +17,93 @@ import (
 // MaxList is the most items a list returns. Newest items are kept.
 const MaxList = 200
 
+// StatusInProgress is the status stored for a newly created item.
+const StatusInProgress = "in_progress"
+
 // ErrNotFound means the creator does not exist.
 var ErrNotFound = errors.New("not found")
 
 // Item is a board entry with the creator's display name at read time.
 // CreatedBy is empty when the creator no longer exists in accounts.
+// StationID is nil while the item is in the Inbox.
 type Item struct {
-	ID          string
-	Title       string
-	Description *string
-	Source      *string
-	CreatedBy   string
-	CreatedAt   time.Time
+	ID              string
+	Title           string
+	Description     *string
+	Source          *string
+	CreatedBy       string
+	CreatedAt       time.Time
+	StationID       *string
+	Status          string
+	StatusChangedAt time.Time
 }
 
 // Record is a stored row. It keeps the creator's accounts user id, not the
-// display name.
+// display name. StationID is nil while the item is in the Inbox.
 type Record struct {
-	ID          string
-	Title       string
-	Description *string
-	Source      *string
-	UserID      string
-	CreatedAt   time.Time
+	ID              string
+	Title           string
+	Description     *string
+	Source          *string
+	UserID          string
+	CreatedAt       time.Time
+	StationID       *string
+	Status          string
+	StatusChangedAt time.Time
+}
+
+// Filter chooses which items List returns. The zero value lists every item.
+// Inbox lists items with no station. StationID lists one station. When both
+// are set, Inbox wins.
+type Filter struct {
+	Inbox     bool
+	StationID string
+}
+
+// ParseFilter reads the stationId query value. A nil raw value lists every
+// item. "inbox" lists items with no station. A canonical UUID lists that
+// station, stored in lowercase. Any other value is invalid.
+func ParseFilter(raw *string) (Filter, error) {
+	if raw == nil {
+		return Filter{}, nil
+	}
+	if *raw == "inbox" {
+		return Filter{Inbox: true}, nil
+	}
+	if canonicalUUID(*raw) {
+		return Filter{StationID: strings.ToLower(*raw)}, nil
+	}
+	return Filter{}, &item.Invalid{Message: "stationId must be a station id or inbox"}
+}
+
+func canonicalUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if s[i] != '-' {
+				return false
+			}
+			continue
+		}
+		if !hexDigit(s[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func hexDigit(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
 }
 
 // Store is the persistence used by Service.
 type Store interface {
 	Insert(ctx context.Context, rec Record) error
-	// List returns the newest records, at most MaxList, newest first.
+	// List returns records matching f, at most MaxList, newest first.
 	// Records that share CreatedAt are in reverse insertion order.
-	List(ctx context.Context) ([]Record, error)
+	List(ctx context.Context, f Filter) ([]Record, error)
 }
 
 // Users resolves accounts user ids to current display names. An id that
@@ -99,13 +157,17 @@ func (s *Service) Create(ctx context.Context, userID string, in item.Input) (Ite
 	if !ok {
 		return Item{}, ErrNotFound
 	}
+	createdAt := s.now().UTC().Truncate(time.Microsecond)
 	rec := Record{
-		ID:          s.ids(),
-		Title:       norm.Title,
-		Description: norm.Description,
-		Source:      norm.Source,
-		UserID:      userID,
-		CreatedAt:   s.now().UTC().Truncate(time.Microsecond),
+		ID:              s.ids(),
+		Title:           norm.Title,
+		Description:     norm.Description,
+		Source:          norm.Source,
+		UserID:          userID,
+		CreatedAt:       createdAt,
+		StationID:       nil,
+		Status:          StatusInProgress,
+		StatusChangedAt: createdAt,
 	}
 	if err := s.store.Insert(ctx, rec); err != nil {
 		return Item{}, err
@@ -113,10 +175,11 @@ func (s *Service) Create(ctx context.Context, userID string, in item.Input) (Ite
 	return toItem(rec, name), nil
 }
 
-// List returns the newest items, at most MaxList, newest first.
-// Items that share createdAt stay in reverse insertion order.
-func (s *Service) List(ctx context.Context) ([]Item, error) {
-	recs, err := s.store.List(ctx)
+// List returns the newest items matching f, at most MaxList, newest first.
+// The zero Filter lists every item. Items that share createdAt stay in
+// reverse insertion order.
+func (s *Service) List(ctx context.Context, f Filter) ([]Item, error) {
+	recs, err := s.store.List(ctx, f)
 	if err != nil {
 		return nil, err
 	}
@@ -147,11 +210,14 @@ func (s *Service) List(ctx context.Context) ([]Item, error) {
 
 func toItem(rec Record, name string) Item {
 	return Item{
-		ID:          rec.ID,
-		Title:       rec.Title,
-		Description: rec.Description,
-		Source:      rec.Source,
-		CreatedBy:   name,
-		CreatedAt:   rec.CreatedAt,
+		ID:              rec.ID,
+		Title:           rec.Title,
+		Description:     rec.Description,
+		Source:          rec.Source,
+		CreatedBy:       name,
+		CreatedAt:       rec.CreatedAt,
+		StationID:       rec.StationID,
+		Status:          rec.Status,
+		StatusChangedAt: rec.StatusChangedAt,
 	}
 }

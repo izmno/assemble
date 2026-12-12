@@ -68,34 +68,67 @@ func Wait(ctx context.Context, db *sql.DB, timeout time.Duration) error {
 // Insert implements items.Store.
 func (m *MySQL) Insert(ctx context.Context, rec items.Record) error {
 	return m.q.InsertItem(ctx, InsertItemParams{
-		ID:          rec.ID,
-		Title:       rec.Title,
-		Description: nullString(rec.Description),
-		Source:      nullString(rec.Source),
-		CreatedBy:   rec.UserID,
-		CreatedAt:   rec.CreatedAt,
+		ID:              rec.ID,
+		Title:           rec.Title,
+		Description:     nullString(rec.Description),
+		Source:          nullString(rec.Source),
+		CreatedBy:       rec.UserID,
+		CreatedAt:       rec.CreatedAt,
+		StationID:       nullString(rec.StationID),
+		Status:          rec.Status,
+		StatusChangedAt: rec.StatusChangedAt,
 	})
 }
 
-// List implements items.Store. The query already returns at most 200 rows,
-// newest first, with later inserts first when created_at ties.
-func (m *MySQL) List(ctx context.Context) ([]items.Record, error) {
-	rows, err := m.q.ListItems(ctx)
+// List implements items.Store. Inbox wins when both Inbox and StationID are
+// set. Each query returns at most 200 rows, newest first, with later inserts
+// first when created_at ties.
+func (m *MySQL) List(ctx context.Context, f items.Filter) ([]items.Record, error) {
+	switch {
+	case f.Inbox:
+		rows, err := m.q.ListInboxItems(ctx)
+		return records(rows, err, func(row ListInboxItemsRow) items.Record {
+			return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
+				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt)
+		})
+	case f.StationID != "":
+		rows, err := m.q.ListStationItems(ctx, sql.NullString{String: f.StationID, Valid: true})
+		return records(rows, err, func(row ListStationItemsRow) items.Record {
+			return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
+				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt)
+		})
+	default:
+		rows, err := m.q.ListItems(ctx)
+		return records(rows, err, func(row ListItemsRow) items.Record {
+			return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
+				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt)
+		})
+	}
+}
+
+func records[T any](rows []T, err error, conv func(T) items.Record) ([]items.Record, error) {
 	if err != nil {
 		return nil, err
 	}
 	out := make([]items.Record, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, items.Record{
-			ID:          row.ID,
-			Title:       row.Title,
-			Description: stringPtr(row.Description),
-			Source:      stringPtr(row.Source),
-			UserID:      row.CreatedBy,
-			CreatedAt:   row.CreatedAt.UTC(),
-		})
+		out = append(out, conv(row))
 	}
 	return out, nil
+}
+
+func recordFrom(id, title string, description, source sql.NullString, createdBy string, createdAt time.Time, stationID sql.NullString, status string, statusChangedAt time.Time) items.Record {
+	return items.Record{
+		ID:              id,
+		Title:           title,
+		Description:     stringPtr(description),
+		Source:          stringPtr(source),
+		UserID:          createdBy,
+		CreatedAt:       createdAt.UTC(),
+		StationID:       stringPtr(stationID),
+		Status:          status,
+		StatusChangedAt: statusChangedAt.UTC(),
+	}
 }
 
 func nullString(v *string) sql.NullString {
