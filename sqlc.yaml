@@ -58,6 +58,7 @@ sql:
       - services/board/internal/store/migrations/000005_messages.up.sql
       - services/board/internal/store/migrations/000006_artifacts.up.sql
       - services/board/internal/store/migrations/000007_review_decisions.up.sql
+      - services/board/internal/store/migrations/000008_decision_target.up.sql
     queries: services/board/internal/store/query.sql
     gen:
       go:

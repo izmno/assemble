@@ -33,6 +33,7 @@ type Decision struct {
 	DecidedBy       string
 	CreatedAt       time.Time
 	Seq             uint64
+	TargetStationID sql.NullString
 }
 
 type Item struct {

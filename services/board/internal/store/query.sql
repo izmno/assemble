@@ -181,8 +181,11 @@ WHERE q.item_id = ? AND q.station_id = ? AND q.kind = 'question'
 
 -- name: InsertDecision :exec
 INSERT INTO board_decisions (
-    id, item_id, station_id, artifact_version, decision, comment, decided_by, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+    id, item_id, station_id, artifact_version, decision, target_station_id, comment, decided_by, created_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: OutdateArtifact :exec
+UPDATE board_artifacts SET status = 'outdated' WHERE item_id = ? AND station_id = ? AND status = 'current';
 
 -- name: MoveItem :exec
 UPDATE board_items SET station_id = ?, status = ?, status_changed_at = ? WHERE id = ?;

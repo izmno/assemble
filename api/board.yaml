@@ -37,14 +37,16 @@ info:
     item accepts an artifact only while it is at a station and its status
     is in_progress or changes_requested.
 
-    POST /v1/items/{itemId}/review records an approve or request_changes
-    decision on the current artifact version. approve moves the item to the
-    next station, or sets it done on the last station. request_changes keeps
-    the station. The comment is not part of the item response.
+    POST /v1/items/{itemId}/review records an approve, request_changes, or
+    send_back decision on the current artifact version. approve moves the item
+    to the next station, or sets it done on the last station. request_changes
+    keeps the station. send_back moves the item to an earlier station and
+    marks current artifacts at later stations outdated. The comment is not
+    part of the item response.
 
     Errors use `{ "error": { "code": string, "message": string } }`.
     invalid_request is 400. not_found is 404. not_accepting_artifact,
-    not_reviewable, and open_questions are 409.
+    not_reviewable, open_questions, and send_back_not_allowed are 409.
 servers:
   - url: /
 paths:
@@ -211,10 +213,10 @@ paths:
           type: string
     post:
       operationId: reviewItem
-      summary: Approve an item or request changes.
+      summary: Approve an item, request changes, or send it back.
       description: |
-        An unknown item is 404. An unknown user is 400. not_reviewable and
-        open_questions are 409.
+        An unknown item is 404. An unknown user is 400. not_reviewable,
+        open_questions, and send_back_not_allowed are 409.
       requestBody:
         required: true
         content:
@@ -505,7 +507,8 @@ components:
           type: string
           description: |
             current while this is the latest version at its station, then
-            superseded. Unknown status values should be treated as superseded.
+            superseded or outdated. Unknown status values should be treated
+            as superseded.
         content:
           type: string
         note:
@@ -536,6 +539,15 @@ components:
           enum:
             - approve
             - request_changes
+            - send_back
+        targetStationId:
+          type:
+            - string
+            - "null"
+          description: |
+            Station the item returns to. Required for send_back. Rejected
+            when the decision is approve or request_changes. Null and
+            omitted are the same as absent.
         comment:
           type:
             - string

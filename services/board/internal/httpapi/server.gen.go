@@ -125,6 +125,7 @@ func (e MessageRole) Valid() bool {
 const (
 	Approve        ReviewRequestDecision = "approve"
 	RequestChanges ReviewRequestDecision = "request_changes"
+	SendBack       ReviewRequestDecision = "send_back"
 )
 
 // Valid indicates whether the value is a known member of the ReviewRequestDecision enum.
@@ -133,6 +134,8 @@ func (e ReviewRequestDecision) Valid() bool {
 	case Approve:
 		return true
 	case RequestChanges:
+		return true
+	case SendBack:
 		return true
 	default:
 		return false
@@ -157,7 +160,8 @@ type Artifact struct {
 	StationId string `json:"stationId"`
 
 	// Status current while this is the latest version at its station, then
-	// superseded. Unknown status values should be treated as superseded.
+	// superseded or outdated. Unknown status values should be treated
+	// as superseded.
 	Status string `json:"status"`
 
 	// Type Kind of artifact. text is the only type the board accepts.
@@ -307,7 +311,12 @@ type MessageList struct {
 type ReviewRequest struct {
 	Comment  *string               `json:"comment"`
 	Decision ReviewRequestDecision `json:"decision"`
-	UserId   string                `json:"userId"`
+
+	// TargetStationId Station the item returns to. Required for send_back. Rejected
+	// when the decision is approve or request_changes. Null and
+	// omitted are the same as absent.
+	TargetStationId *string `json:"targetStationId"`
+	UserId          string  `json:"userId"`
 }
 
 // ReviewRequestDecision defines model for ReviewRequest.Decision.
@@ -371,7 +380,7 @@ type ServerInterface interface {
 	// CreateMessage Append a message to the conversation.
 	// (POST /v1/items/{itemId}/messages)
 	CreateMessage(w http.ResponseWriter, r *http.Request, itemId string)
-	// ReviewItem Approve an item or request changes.
+	// ReviewItem Approve an item, request changes, or send it back.
 	// (POST /v1/items/{itemId}/review)
 	ReviewItem(w http.ResponseWriter, r *http.Request, itemId string)
 }
@@ -421,7 +430,7 @@ func (_ Unimplemented) CreateMessage(w http.ResponseWriter, r *http.Request, ite
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ReviewItem Approve an item or request changes.
+// ReviewItem Approve an item, request changes, or send it back.
 // (POST /v1/items/{itemId}/review)
 func (_ Unimplemented) ReviewItem(w http.ResponseWriter, r *http.Request, itemId string) {
 	w.WriteHeader(http.StatusNotImplemented)

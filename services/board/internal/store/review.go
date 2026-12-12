@@ -33,8 +33,9 @@ func (r *Reviews) GetItem(ctx context.Context, id string) (review.ItemRecord, er
 }
 
 // Decide implements review.Store. It locks the item, passes that row to build,
-// then inserts the decision and a comment and moves the item. An error from
-// build is returned unchanged and the transaction rolls back.
+// then inserts the decision and a comment, outdates the planned stations, and
+// moves the item. An error from build is returned unchanged and the
+// transaction rolls back.
 func (r *Reviews) Decide(ctx context.Context, itemID string, build func(review.State) (review.Plan, error)) (review.ItemRecord, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -53,17 +54,25 @@ func (r *Reviews) Decide(ctx context.Context, itemID string, build func(review.S
 	}
 	if err := q.InsertDecision(ctx, InsertDecisionParams{
 		ID: plan.ID, ItemID: plan.ItemID, StationID: plan.StationID, Decision: plan.Decision,
-		ArtifactVersion: uint32(plan.ArtifactVersion), Comment: nullString(plan.Comment),
+		ArtifactVersion: uint32(plan.ArtifactVersion), TargetStationID: nullString(plan.TargetStationID),
+		Comment:   nullString(plan.Comment),
 		DecidedBy: plan.UserID, CreatedAt: plan.At,
 	}); err != nil {
 		return review.ItemRecord{}, err
 	}
 	if err := q.InsertMessage(ctx, InsertMessageParams{
 		ID: plan.MessageID, ItemID: plan.ItemID, Kind: messages.KindComment, Role: messages.RoleHuman,
-		StationID: sql.NullString{String: plan.StationID, Valid: true},
+		StationID: sql.NullString{String: plan.MessageStationID, Valid: true},
 		CreatedBy: plan.UserID, Body: plan.Body, CreatedAt: plan.At,
 	}); err != nil {
 		return review.ItemRecord{}, err
+	}
+	for _, stationID := range plan.Outdate {
+		if err := q.OutdateArtifact(ctx, OutdateArtifactParams{
+			ItemID: plan.ItemID, StationID: stationID,
+		}); err != nil {
+			return review.ItemRecord{}, err
+		}
 	}
 	if err := q.MoveItem(ctx, MoveItemParams{
 		StationID: sql.NullString{String: plan.NextStationID, Valid: true},
