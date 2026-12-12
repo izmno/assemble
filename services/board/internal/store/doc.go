@@ -1,5 +1,5 @@
 // Package store is the MySQL persistence for board items, conversations,
-// and artifact versions.
+// artifact versions, and review decisions.
 //
 // The board prefix is board_ (ADR 0001). Every table, and every index and
 // constraint the migrations name, starts with it, and migrations record
@@ -9,5 +9,6 @@
 // item has a station id, null while it is in the Inbox, and a status.
 // Messages belong to an item and to one station, or to the Inbox when
 // station id is null. An artifact version belongs to an item and a station,
-// one row per version.
+// one row per version. A review decision belongs to one artifact version
+// at one station, one row per decision.
 package store

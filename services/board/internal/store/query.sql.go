@@ -11,6 +11,63 @@ import (
 	"time"
 )
 
+const countOpenQuestions = `-- name: CountOpenQuestions :one
+SELECT COUNT(*) FROM board_messages q
+WHERE q.item_id = ? AND q.station_id = ? AND q.kind = 'question'
+    AND NOT EXISTS (SELECT 1 FROM board_messages a WHERE a.reply_to = q.id)
+`
+
+type CountOpenQuestionsParams struct {
+	ItemID    string
+	StationID sql.NullString
+}
+
+func (q *Queries) CountOpenQuestions(ctx context.Context, arg CountOpenQuestionsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countOpenQuestions, arg.ItemID, arg.StationID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const getCurrentArtifactVersion = `-- name: GetCurrentArtifactVersion :one
+SELECT version FROM board_artifacts WHERE item_id = ? AND station_id = ? AND status = 'current'
+`
+
+type GetCurrentArtifactVersionParams struct {
+	ItemID    string
+	StationID string
+}
+
+func (q *Queries) GetCurrentArtifactVersion(ctx context.Context, arg GetCurrentArtifactVersionParams) (uint32, error) {
+	row := q.db.QueryRowContext(ctx, getCurrentArtifactVersion, arg.ItemID, arg.StationID)
+	var version uint32
+	err := row.Scan(&version)
+	return version, err
+}
+
+const getItem = `-- name: GetItem :one
+SELECT id, title, description, source, created_by, created_at, seq, station_id, status, status_changed_at
+FROM board_items WHERE id = ?
+`
+
+func (q *Queries) GetItem(ctx context.Context, id string) (Item, error) {
+	row := q.db.QueryRowContext(ctx, getItem, id)
+	var i Item
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Description,
+		&i.Source,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.Seq,
+		&i.StationID,
+		&i.Status,
+		&i.StatusChangedAt,
+	)
+	return i, err
+}
+
 const getItemPlacement = `-- name: GetItemPlacement :one
 SELECT id, station_id
 FROM board_items
@@ -117,6 +174,37 @@ func (q *Queries) InsertArtifact(ctx context.Context, arg InsertArtifactParams) 
 		arg.Content,
 		arg.Note,
 		arg.CreatedBy,
+		arg.CreatedAt,
+	)
+	return err
+}
+
+const insertDecision = `-- name: InsertDecision :exec
+INSERT INTO board_decisions (
+    id, item_id, station_id, artifact_version, decision, comment, decided_by, created_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertDecisionParams struct {
+	ID              string
+	ItemID          string
+	StationID       string
+	ArtifactVersion uint32
+	Decision        string
+	Comment         sql.NullString
+	DecidedBy       string
+	CreatedAt       time.Time
+}
+
+func (q *Queries) InsertDecision(ctx context.Context, arg InsertDecisionParams) error {
+	_, err := q.db.ExecContext(ctx, insertDecision,
+		arg.ID,
+		arg.ItemID,
+		arg.StationID,
+		arg.ArtifactVersion,
+		arg.Decision,
+		arg.Comment,
+		arg.DecidedBy,
 		arg.CreatedAt,
 	)
 	return err
@@ -573,6 +661,27 @@ func (q *Queries) MaxArtifactVersion(ctx context.Context, arg MaxArtifactVersion
 	var version int64
 	err := row.Scan(&version)
 	return version, err
+}
+
+const moveItem = `-- name: MoveItem :exec
+UPDATE board_items SET station_id = ?, status = ?, status_changed_at = ? WHERE id = ?
+`
+
+type MoveItemParams struct {
+	StationID       sql.NullString
+	Status          string
+	StatusChangedAt time.Time
+	ID              string
+}
+
+func (q *Queries) MoveItem(ctx context.Context, arg MoveItemParams) error {
+	_, err := q.db.ExecContext(ctx, moveItem,
+		arg.StationID,
+		arg.Status,
+		arg.StatusChangedAt,
+		arg.ID,
+	)
+	return err
 }
 
 const setItemStatus = `-- name: SetItemStatus :exec

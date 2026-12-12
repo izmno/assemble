@@ -43,6 +43,16 @@ func TestLoadAccountsBaseURL(t *testing.T) {
 	}
 }
 
+func TestLoadStationsBaseURL(t *testing.T) {
+	cfg, err := conf.Load[config.Config](conf.Prefix("BOARD"), conf.Strict(), conf.FromMap(map[string]string{
+		"BOARD_DB_DSN":            "assemble:assemble@tcp(127.0.0.1:3306)/assemble?parseTime=true",
+		"BOARD_STATIONS_BASE_URL": "http://example.com",
+	}))
+	if err != nil || cfg.Stations.BaseURL != "http://example.com" {
+		t.Fatalf("%v %q", err, cfg.Stations.BaseURL)
+	}
+}
+
 func TestLoadRejectsBadDSN(t *testing.T) {
 	_, err := conf.Load[config.Config](conf.Prefix("BOARD"), conf.FromMap(map[string]string{
 		"BOARD_DB_DSN": "not a dsn",

@@ -36,7 +36,7 @@ func TestCreateArtifactHTTP(t *testing.T) {
 	svc := artifacts.New(mem, mem)
 	when := time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC)
 	svc.SetClock(func() time.Time { return when })
-	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore(), newAPIStore()), nil, svc, nil, nil, nil)))
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore(), newAPIStore()), nil, svc, nil, nil, nil, nil)))
 	t.Cleanup(srv.Close)
 	url := srv.URL + "/v1/items/" + artItem + "/artifacts"
 	missing := srv.URL + "/v1/items/55555555-5555-4555-8555-555555555555/artifacts"

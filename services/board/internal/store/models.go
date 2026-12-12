@@ -23,6 +23,18 @@ type Artifact struct {
 	Seq       uint64
 }
 
+type Decision struct {
+	ID              string
+	ItemID          string
+	StationID       string
+	ArtifactVersion uint32
+	Decision        string
+	Comment         sql.NullString
+	DecidedBy       string
+	CreatedAt       time.Time
+	Seq             uint64
+}
+
 type Item struct {
 	ID              string
 	Title           string
