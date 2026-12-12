@@ -16,6 +16,7 @@ import (
 	"github.com/Izmno/assemble/services/board/internal/artifacts" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/items"     // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/messages"  // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/review"    // pragma: allowlist secret
 )
 
 // Server serves the board API.
@@ -23,6 +24,7 @@ type Server struct {
 	items     itemAPI
 	messages  messageAPI
 	artifacts artifactAPI
+	reviews   reviewAPI
 	db        *sql.DB
 	ready     func() bool
 	log       *slog.Logger
@@ -42,13 +44,17 @@ type artifactAPI interface {
 	Create(ctx context.Context, itemID string, in artifacts.Input) (artifacts.Artifact, error)
 }
 
+type reviewAPI interface {
+	Decide(ctx context.Context, itemID string, in review.Input) (items.Item, error)
+}
+
 // New builds the handler. ready reports whether the process should take
 // traffic; a nil ready func is treated as ready. db is pinged by /readyz.
-func New(items itemAPI, msgs messageAPI, artifacts artifactAPI, db *sql.DB, ready func() bool, log *slog.Logger) *Server {
+func New(items itemAPI, msgs messageAPI, artifacts artifactAPI, reviews reviewAPI, db *sql.DB, ready func() bool, log *slog.Logger) *Server {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Server{items: items, messages: msgs, artifacts: artifacts, db: db, ready: ready, log: log}
+	return &Server{items: items, messages: msgs, artifacts: artifacts, reviews: reviews, db: db, ready: ready, log: log}
 }
 
 // Router is the HTTP handler, including logging and panic recovery.
@@ -178,6 +184,44 @@ func (h *Server) CreateArtifact(w http.ResponseWriter, r *http.Request, itemID s
 		return
 	}
 	writeJSON(w, http.StatusCreated, toArtifact(created))
+}
+
+// ReviewItem implements ServerInterface.
+func (h *Server) ReviewItem(w http.ResponseWriter, r *http.Request, itemID string) {
+	var body ReviewRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	decided, err := h.reviews.Decide(r.Context(), itemID, review.Input{
+		UserID:   body.UserId,
+		Decision: string(body.Decision),
+		Comment:  body.Comment,
+	})
+	if err != nil {
+		h.writeReviewError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toItem(decided))
+}
+
+func (h *Server) writeReviewError(w http.ResponseWriter, err error) {
+	var invalid *item.Invalid
+	switch {
+	case errors.Is(err, review.ErrItemNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "item not found")
+	case errors.Is(err, review.ErrUnknownUser):
+		writeError(w, http.StatusBadRequest, "invalid_request", "unknown user")
+	case errors.Is(err, review.ErrNotReviewable):
+		writeError(w, http.StatusConflict, "not_reviewable", err.Error())
+	case errors.Is(err, review.ErrOpenQuestions):
+		writeError(w, http.StatusConflict, "open_questions", "a question at this station is unanswered")
+	case errors.As(err, &invalid) && invalid.Message != "":
+		writeError(w, http.StatusBadRequest, "invalid_request", invalid.Message)
+	default:
+		h.log.Error("review item", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+	}
 }
 
 func (h *Server) writeArtifactError(w http.ResponseWriter, err error) {

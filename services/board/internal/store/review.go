@@ -1,0 +1,125 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"github.com/Izmno/assemble/services/board/internal/messages" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/review"   // pragma: allowlist secret
+)
+
+// Reviews is the decision store. It keeps the pool so Decide can run a transaction.
+type Reviews struct {
+	db *sql.DB
+	q  *Queries
+}
+
+// NewReviews wraps a pool opened with Open.
+func NewReviews(db *sql.DB) *Reviews {
+	return &Reviews{db: db, q: New(db)}
+}
+
+// GetItem implements review.Store. A missing row is ErrItemNotFound.
+func (r *Reviews) GetItem(ctx context.Context, id string) (review.ItemRecord, error) {
+	row, err := r.q.GetItem(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return review.ItemRecord{}, review.ErrItemNotFound
+	}
+	if err != nil {
+		return review.ItemRecord{}, err
+	}
+	return itemRecord(row), nil
+}
+
+// Decide implements review.Store. It locks the item, passes that row to build,
+// then inserts the decision and a comment and moves the item. An error from
+// build is returned unchanged and the transaction rolls back.
+func (r *Reviews) Decide(ctx context.Context, itemID string, build func(review.State) (review.Plan, error)) (review.ItemRecord, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return review.ItemRecord{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	q := r.q.WithTx(tx)
+	state, err := lockedState(ctx, q, itemID)
+	if err != nil {
+		return review.ItemRecord{}, err
+	}
+	plan, err := build(state)
+	if err != nil {
+		return review.ItemRecord{}, err
+	}
+	if err := q.InsertDecision(ctx, InsertDecisionParams{
+		ID: plan.ID, ItemID: plan.ItemID, StationID: plan.StationID, Decision: plan.Decision,
+		ArtifactVersion: uint32(plan.ArtifactVersion), Comment: nullString(plan.Comment),
+		DecidedBy: plan.UserID, CreatedAt: plan.At,
+	}); err != nil {
+		return review.ItemRecord{}, err
+	}
+	if err := q.InsertMessage(ctx, InsertMessageParams{
+		ID: plan.MessageID, ItemID: plan.ItemID, Kind: messages.KindComment, Role: messages.RoleHuman,
+		StationID: sql.NullString{String: plan.StationID, Valid: true},
+		CreatedBy: plan.UserID, Body: plan.Body, CreatedAt: plan.At,
+	}); err != nil {
+		return review.ItemRecord{}, err
+	}
+	if err := q.MoveItem(ctx, MoveItemParams{
+		StationID: sql.NullString{String: plan.NextStationID, Valid: true},
+		Status:    plan.NextStatus, StatusChangedAt: plan.At, ID: plan.ItemID,
+	}); err != nil {
+		return review.ItemRecord{}, err
+	}
+	row, err := q.GetItem(ctx, itemID)
+	if err != nil {
+		return review.ItemRecord{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return review.ItemRecord{}, err
+	}
+	return itemRecord(row), nil
+}
+
+func lockedState(ctx context.Context, q *Queries, itemID string) (review.State, error) {
+	row, err := q.LockItem(ctx, itemID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return review.State{}, review.ErrItemNotFound
+	}
+	if err != nil {
+		return review.State{}, err
+	}
+	state := review.State{ID: row.ID, StationID: stringPtr(row.StationID), Status: row.Status}
+	if state.StationID == nil {
+		return state, nil
+	}
+	version, err := q.GetCurrentArtifactVersion(ctx, GetCurrentArtifactVersionParams{
+		ItemID: state.ID, StationID: *state.StationID,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		version, err = 0, nil
+	}
+	if err != nil {
+		return review.State{}, err
+	}
+	open, err := q.CountOpenQuestions(ctx, CountOpenQuestionsParams{
+		ItemID: state.ID, StationID: sql.NullString{String: *state.StationID, Valid: true},
+	})
+	if err != nil {
+		return review.State{}, err
+	}
+	state.CurrentVersion = int(version)
+	state.OpenQuestions = int(open)
+	return state, nil
+}
+
+func itemRecord(row Item) review.ItemRecord {
+	return review.ItemRecord{
+		ID: row.ID, Title: row.Title, UserID: row.CreatedBy, Status: row.Status,
+		Description: stringPtr(row.Description), Source: stringPtr(row.Source),
+		StationID: stringPtr(row.StationID), CreatedAt: row.CreatedAt.UTC(),
+		StatusChangedAt: row.StatusChangedAt.UTC(),
+	}
+}
+
+var _ review.Store = (*Reviews)(nil)

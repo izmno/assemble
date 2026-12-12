@@ -166,3 +166,23 @@ INSERT INTO board_artifacts (
 UPDATE board_items
 SET status = ?, status_changed_at = ?
 WHERE id = ?;
+
+-- name: GetItem :one
+SELECT id, title, description, source, created_by, created_at, seq, station_id, status, status_changed_at
+FROM board_items WHERE id = ?;
+
+-- name: GetCurrentArtifactVersion :one
+SELECT version FROM board_artifacts WHERE item_id = ? AND station_id = ? AND status = 'current';
+
+-- name: CountOpenQuestions :one
+SELECT COUNT(*) FROM board_messages q
+WHERE q.item_id = ? AND q.station_id = ? AND q.kind = 'question'
+    AND NOT EXISTS (SELECT 1 FROM board_messages a WHERE a.reply_to = q.id);
+
+-- name: InsertDecision :exec
+INSERT INTO board_decisions (
+    id, item_id, station_id, artifact_version, decision, comment, decided_by, created_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: MoveItem :exec
+UPDATE board_items SET station_id = ?, status = ?, status_changed_at = ? WHERE id = ?;

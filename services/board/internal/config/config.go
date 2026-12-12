@@ -28,6 +28,11 @@ type Config struct {
 		// accounts in-process and ignores it.
 		BaseURL string `env:"BASE_URL" desc:"Accounts base URL. Required for assemble board; ignored by assemble all"`
 	} `env:"ACCOUNTS"`
+	Stations struct {
+		// BaseURL is optional. `assemble all` calls stations in-process.
+		// When both are absent, approval cannot read the assembly line.
+		BaseURL string `env:"BASE_URL" desc:"Stations base URL. Optional; assemble all calls stations in-process"`
+	} `env:"STATIONS"`
 }
 
 // Load reads Config from the environment.
@@ -35,18 +40,26 @@ func Load() (Config, error) {
 	return conf.Load[Config](conf.Prefix("BOARD"), conf.Strict())
 }
 
-// Validate checks the DSN shape and the accounts URL. The driver error
-// text is not included, because it can echo the DSN.
+// Validate checks the DSN shape and the accounts and stations URLs. The
+// driver error text is not included, because it can echo the DSN.
 func (c Config) Validate() error {
 	var errs []error
 	if _, err := mysql.ParseDSN(c.DB.DSN); err != nil {
 		errs = append(errs, conf.FieldError("DB.DSN", errors.New("must be a MySQL DSN")))
 	}
 	if c.Accounts.BaseURL != "" {
-		u, err := url.Parse(c.Accounts.BaseURL)
-		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-			errs = append(errs, conf.FieldError("Accounts.BaseURL", errors.New("must be an absolute http or https URL")))
-		}
+		errs = append(errs, absoluteURL("Accounts.BaseURL", c.Accounts.BaseURL))
+	}
+	if c.Stations.BaseURL != "" {
+		errs = append(errs, absoluteURL("Stations.BaseURL", c.Stations.BaseURL))
 	}
 	return errors.Join(errs...)
+}
+
+func absoluteURL(field, raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return conf.FieldError(field, errors.New("must be an absolute http or https URL"))
+	}
+	return nil
 }

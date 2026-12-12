@@ -31,6 +31,8 @@ import (
 	"github.com/Izmno/assemble/services/board/internal/httpapi"   // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/items"     // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/messages"  // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/review"    // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/stations"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/store"     // pragma: allowlist secret
 )
 
@@ -107,12 +109,29 @@ func setup(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, co
 	svc := items.New(store.NewMySQL(db), users)
 	msgs := messages.New(store.NewMessages(db), users)
 	arts := artifacts.New(store.NewArtifacts(db), users)
-	handler := httpapi.Router(httpapi.New(svc, msgs, arts, db, func() bool {
+	revs := review.New(store.NewReviews(db), users, stationsClient(cfg, deps, log))
+	handler := httpapi.Router(httpapi.New(svc, msgs, arts, revs, db, func() bool {
 		return a.State() == app.StateRunning
 	}, log))
 	// The pool is registered before HTTP so it stops last, after requests drain.
 	a.Add(app.FromCloser("mysql-board", db))
 	return handler, cfg, nil
+}
+
+// stationsClient prefers the in-process stations handler. A nil return is an
+// untyped nil: a nil *stations.Client must not be stored in a review.Line,
+// or approve would call Line on a typed nil.
+func stationsClient(cfg config.Config, deps runtime.Deps, log *slog.Logger) review.Line {
+	if h := deps.Handler(runtime.Stations); h != nil {
+		log.Info("stations client", "mode", "in-process")
+		return stations.NewWithClient(inproc.BaseURL, inproc.Client(h))
+	}
+	if cfg.Stations.BaseURL == "" {
+		log.Warn("stations line is unavailable")
+		return nil
+	}
+	log.Info("stations client", "mode", "http")
+	return stations.New(cfg.Stations.BaseURL)
 }
 
 func accountsClient(cfg config.Config, deps runtime.Deps, log *slog.Logger) (*accounts.Client, error) {

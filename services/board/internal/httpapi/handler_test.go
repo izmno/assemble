@@ -19,7 +19,7 @@ import (
 func TestCreateAndListItem(t *testing.T) {
 	store := newAPIStore()
 	store.users["user-ada"] = "Ada Lovelace"
-	h := httpapi.Router(httpapi.New(items.New(store, store), nil, nil, nil, nil, nil))
+	h := httpapi.Router(httpapi.New(items.New(store, store), nil, nil, nil, nil, nil, nil))
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 
@@ -90,7 +90,7 @@ func TestCreateAndListItem(t *testing.T) {
 func TestCreateItemRejectsBadJSONAndTitle(t *testing.T) {
 	store := newAPIStore()
 	store.users["user-ada"] = "Ada"
-	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(store, store), nil, nil, nil, nil, nil)))
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(store, store), nil, nil, nil, nil, nil, nil)))
 	t.Cleanup(srv.Close)
 	for _, body := range []string{`not-json`, `{"title":"X","extra":1}`, `{"userId":"user-ada","title":"   "}`} {
 		resp, err := http.Post(srv.URL+"/v1/items", "application/json", strings.NewReader(body))
@@ -115,7 +115,7 @@ func TestCreateItemRejectsBadJSONAndTitle(t *testing.T) {
 }
 
 func TestCreateItemUnknownUser(t *testing.T) {
-	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore(), newAPIStore()), nil, nil, nil, nil, nil)))
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore(), newAPIStore()), nil, nil, nil, nil, nil, nil)))
 	t.Cleanup(srv.Close)
 	resp, err := http.Post(srv.URL+"/v1/items", "application/json", strings.NewReader(`{"userId":"missing","title":"Hello"}`))
 	if err != nil {
@@ -129,7 +129,7 @@ func TestCreateItemUnknownUser(t *testing.T) {
 }
 
 func TestEmptyListAndMethodNotAllowed(t *testing.T) {
-	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore(), newAPIStore()), nil, nil, nil, nil, nil)))
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore(), newAPIStore()), nil, nil, nil, nil, nil, nil)))
 	t.Cleanup(srv.Close)
 	resp, err := http.Get(srv.URL + "/v1/items")
 	if err != nil {
@@ -213,7 +213,7 @@ var (
 )
 
 func TestReadyWithoutDB(t *testing.T) {
-	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore(), newAPIStore()), nil, nil, nil, func() bool { return true }, nil)))
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore(), newAPIStore()), nil, nil, nil, nil, func() bool { return true }, nil)))
 	t.Cleanup(srv.Close)
 	resp, err := http.Get(srv.URL + "/healthz")
 	if err != nil {
@@ -253,7 +253,7 @@ func TestDescriptionIsNotTrimmed(t *testing.T) {
 func TestListStationFilter(t *testing.T) {
 	store := newAPIStore()
 	store.users["user-ada"] = "Ada"
-	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(store, store), nil, nil, nil, nil, nil)))
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(store, store), nil, nil, nil, nil, nil, nil)))
 	t.Cleanup(srv.Close)
 	for _, title := range []string{"inbox", "placed"} {
 		resp, err := http.Post(srv.URL+"/v1/items", "application/json", strings.NewReader(`{"userId":"user-ada","title":"`+title+`"}`))
@@ -289,7 +289,7 @@ func TestListStationFilter(t *testing.T) {
 }
 
 func TestListStationIDRejected(t *testing.T) {
-	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore(), newAPIStore()), nil, nil, nil, nil, nil)))
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore(), newAPIStore()), nil, nil, nil, nil, nil, nil)))
 	t.Cleanup(srv.Close)
 	for _, query := range []string{
 		"stationId=",
@@ -317,7 +317,7 @@ func TestListStationIDRejected(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/v1/items?stationId=inbox&stationId=inbox", nil)
 	rec := httptest.NewRecorder()
 	inbox := "inbox"
-	httpapi.New(items.New(newAPIStore(), newAPIStore()), nil, nil, nil, nil, nil).ListItems(rec, req, httpapi.ListItemsParams{StationId: &inbox})
+	httpapi.New(items.New(newAPIStore(), newAPIStore()), nil, nil, nil, nil, nil, nil).ListItems(rec, req, httpapi.ListItemsParams{StationId: &inbox})
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"invalid_request"`) {
 		t.Fatalf("repeated %d %s", rec.Code, rec.Body.String())
 	}

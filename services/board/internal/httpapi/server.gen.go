@@ -121,6 +121,24 @@ func (e MessageRole) Valid() bool {
 	}
 }
 
+// Defines values for ReviewRequestDecision.
+const (
+	Approve        ReviewRequestDecision = "approve"
+	RequestChanges ReviewRequestDecision = "request_changes"
+)
+
+// Valid indicates whether the value is a known member of the ReviewRequestDecision enum.
+func (e ReviewRequestDecision) Valid() bool {
+	switch e {
+	case Approve:
+		return true
+	case RequestChanges:
+		return true
+	default:
+		return false
+	}
+}
+
 // Artifact defines model for Artifact.
 type Artifact struct {
 	Content string `json:"content"`
@@ -285,6 +303,16 @@ type MessageList struct {
 	Messages []Message `json:"messages"`
 }
 
+// ReviewRequest defines model for ReviewRequest.
+type ReviewRequest struct {
+	Comment  *string               `json:"comment"`
+	Decision ReviewRequestDecision `json:"decision"`
+	UserId   string                `json:"userId"`
+}
+
+// ReviewRequestDecision defines model for ReviewRequest.Decision.
+type ReviewRequestDecision string
+
 // Conflict defines model for Conflict.
 type Conflict = ErrorResponse
 
@@ -317,6 +345,9 @@ type CreateArtifactJSONRequestBody = CreateArtifactRequest
 // CreateMessageJSONRequestBody defines body for CreateMessage for application/json ContentType.
 type CreateMessageJSONRequestBody = CreateMessageRequest
 
+// ReviewItemJSONRequestBody defines body for ReviewItem for application/json ContentType.
+type ReviewItemJSONRequestBody = ReviewRequest
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// Healthz Liveness.
@@ -340,6 +371,9 @@ type ServerInterface interface {
 	// CreateMessage Append a message to the conversation.
 	// (POST /v1/items/{itemId}/messages)
 	CreateMessage(w http.ResponseWriter, r *http.Request, itemId string)
+	// ReviewItem Approve an item or request changes.
+	// (POST /v1/items/{itemId}/review)
+	ReviewItem(w http.ResponseWriter, r *http.Request, itemId string)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -384,6 +418,12 @@ func (_ Unimplemented) ListMessages(w http.ResponseWriter, r *http.Request, item
 // CreateMessage Append a message to the conversation.
 // (POST /v1/items/{itemId}/messages)
 func (_ Unimplemented) CreateMessage(w http.ResponseWriter, r *http.Request, itemId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReviewItem Approve an item or request changes.
+// (POST /v1/items/{itemId}/review)
+func (_ Unimplemented) ReviewItem(w http.ResponseWriter, r *http.Request, itemId string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -565,6 +605,32 @@ func (siw *ServerInterfaceWrapper) CreateMessage(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// ReviewItem operation middleware
+func (siw *ServerInterfaceWrapper) ReviewItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReviewItem(w, r, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -699,6 +765,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/items/{itemId}/artifacts", wrapper.CreateArtifact)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/items/{itemId}/review", wrapper.ReviewItem)
 	})
 
 	return r

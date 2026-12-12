@@ -37,8 +37,14 @@ info:
     item accepts an artifact only while it is at a station and its status
     is in_progress or changes_requested.
 
+    POST /v1/items/{itemId}/review records an approve or request_changes
+    decision on the current artifact version. approve moves the item to the
+    next station, or sets it done on the last station. request_changes keeps
+    the station. The comment is not part of the item response.
+
     Errors use `{ "error": { "code": string, "message": string } }`.
-    invalid_request is 400. not_found is 404. not_accepting_artifact is 409.
+    invalid_request is 400. not_found is 404. not_accepting_artifact,
+    not_reviewable, and open_questions are 409.
 servers:
   - url: /
 paths:
@@ -189,6 +195,39 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Artifact"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/items/{itemId}/review:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        description: Item id.
+        schema:
+          type: string
+    post:
+      operationId: reviewItem
+      summary: Approve an item or request changes.
+      description: |
+        An unknown item is 404. An unknown user is 400. not_reviewable and
+        open_questions are 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewRequest"
+      responses:
+        "200":
+          description: The item after the decision.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
         "400":
           $ref: "#/components/responses/Error"
         "404":
@@ -483,6 +522,24 @@ components:
           type: string
           format: date-time
           description: RFC3339 timestamp.
+    ReviewRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - userId
+        - decision
+      properties:
+        userId:
+          type: string
+        decision:
+          type: string
+          enum:
+            - approve
+            - request_changes
+        comment:
+          type:
+            - string
+            - "null"
     ErrorResponse:
       type: object
       additionalProperties: false

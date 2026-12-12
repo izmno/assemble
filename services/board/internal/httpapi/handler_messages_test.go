@@ -29,7 +29,7 @@ func TestMessagesHTTP(t *testing.T) {
 	mem.names[msgBob] = "Grace"
 	mem.add(msgItem, nil)
 	svc := messages.New(mem, mem)
-	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore(), newAPIStore()), svc, nil, nil, nil, nil)))
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore(), newAPIStore()), svc, nil, nil, nil, nil, nil)))
 	t.Cleanup(srv.Close)
 	url := srv.URL + "/v1/items/" + msgItem + "/messages"
 
@@ -89,7 +89,7 @@ func TestMessagesRejected(t *testing.T) {
 	mem := newMsgMem()
 	mem.names[msgAda] = "Ada"
 	mem.add(msgItem, nil)
-	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore(), newAPIStore()), messages.New(mem, mem), nil, nil, nil, nil)))
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore(), newAPIStore()), messages.New(mem, mem), nil, nil, nil, nil, nil)))
 	t.Cleanup(srv.Close)
 	url := srv.URL + "/v1/items/" + msgItem + "/messages"
 	missing := srv.URL + "/v1/items/22222222-2222-4222-8222-222222222222/messages"
@@ -134,7 +134,7 @@ func TestMessagesRejected(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/v1/items/"+msgItem+"/messages?stationId=inbox&stationId=inbox", nil)
 	rec := httptest.NewRecorder()
 	inbox := "inbox"
-	httpapi.New(items.New(newAPIStore(), newAPIStore()), nil, nil, nil, nil, nil).ListMessages(rec, req, msgItem, httpapi.ListMessagesParams{StationId: &inbox})
+	httpapi.New(items.New(newAPIStore(), newAPIStore()), nil, nil, nil, nil, nil, nil).ListMessages(rec, req, msgItem, httpapi.ListMessagesParams{StationId: &inbox})
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"invalid_request"`) {
 		t.Fatalf("direct %d %s", rec.Code, rec.Body.String())
 	}
