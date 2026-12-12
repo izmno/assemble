@@ -91,6 +91,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stations/{stationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a station from the line.
+         * @description Removes the station when it has no items. When it still has items
+         *     the response is 409 `station_not_empty` with message
+         *     "the station still has items".
+         */
+        delete: operations["deleteStation"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a station's name, artifact, or position.
+         * @description Changes any subset of name, artifact, and position. Omitted fields
+         *     stay as they are. An empty object changes nothing.
+         */
+        patch: operations["updateStation"];
+        trace?: never;
+    };
     "/api/stations/{stationId}/config": {
         parameters: {
             query?: never;
@@ -190,6 +217,12 @@ export interface components {
             /** @description 1-based. Omitted means the end of the line. */
             position?: number;
         };
+        UpdateStationRequest: {
+            name?: string;
+            artifact?: string;
+            /** @description 1-based position on the line. */
+            position?: number;
+        };
         /**
          * @example {
          *       "guidelines": "",
@@ -286,8 +319,9 @@ export interface components {
              *     `forbidden` for a failed CSRF check, `invalid_request` for a bad
              *     body, `not_found` when a station does not exist, `name_taken`
              *     when a station name already exists, `revision_conflict` when a
-             *     configuration save uses a stale revision, and `internal` for an
-             *     unexpected failure.
+             *     configuration save uses a stale revision, `station_not_empty`
+             *     when a station still has items (409, message "the station still
+             *     has items"), and `internal` for an unexpected failure.
              * @example unauthenticated
              */
             code: string;
@@ -493,6 +527,77 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    deleteStation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Must be the value `assemble`. */
+                "X-Requested-With": components["parameters"]["CSRF"];
+            };
+            path: {
+                /** @description Station id from the stations list. */
+                stationId: components["parameters"]["StationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The station was removed. The response has no body. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description The station still has items (`station_not_empty`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateStation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Must be the value `assemble`. */
+                "X-Requested-With": components["parameters"]["CSRF"];
+            };
+            path: {
+                /** @description Station id from the stations list. */
+                stationId: components["parameters"]["StationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateStationRequest"];
+            };
+        };
+        responses: {
+            /** @description The station after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Station"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             409: components["responses"]["Error"];
         };
     };
