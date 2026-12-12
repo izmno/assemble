@@ -13,6 +13,30 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for ItemStatus.
+const (
+	AwaitingReview   ItemStatus = "awaiting_review"
+	ChangesRequested ItemStatus = "changes_requested"
+	Done             ItemStatus = "done"
+	InProgress       ItemStatus = "in_progress"
+)
+
+// Valid indicates whether the value is a known member of the ItemStatus enum.
+func (e ItemStatus) Valid() bool {
+	switch e {
+	case AwaitingReview:
+		return true
+	case ChangesRequested:
+		return true
+	case Done:
+		return true
+	case InProgress:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SendBack.
 const (
 	AnyEarlier   SendBack = "any_earlier"
@@ -180,7 +204,7 @@ type CreateStationRequest struct {
 type ErrorBody struct {
 	// Code Stable machine-readable code. `unauthenticated` is used for 401,
 	// `forbidden` for a failed CSRF check, `invalid_request` for a bad
-	// body, `not_found` when a station does not exist, `name_taken`
+	// body or stationId, `not_found` when a station does not exist, `name_taken`
 	// when a station name already exists, `revision_conflict` when a
 	// configuration save uses a stale revision, `station_not_empty`
 	// when a station still has items (409, message "the station still
@@ -223,8 +247,21 @@ type Item struct {
 	// Id Item id (UUID).
 	Id     string  `json:"id"`
 	Source *string `json:"source"`
-	Title  string  `json:"title"`
+
+	// StationId Station that currently holds the item. Null means the item is
+	// in the Inbox.
+	StationId *string `json:"stationId"`
+
+	// Status Current status of the item.
+	Status *ItemStatus `json:"status,omitempty"`
+
+	// StatusChangedAt When the status last changed. RFC3339 timestamp.
+	StatusChangedAt *time.Time `json:"statusChangedAt,omitempty"`
+	Title           string     `json:"title"`
 }
+
+// ItemStatus Current status of the item.
+type ItemStatus string
 
 // ItemList defines model for ItemList.
 type ItemList struct {
@@ -336,6 +373,12 @@ type StationId = string
 // Error defines model for Error.
 type Error = ErrorResponse
 
+// ListItemsParams defines parameters for ListItems.
+type ListItemsParams struct {
+	// StationId A station id, or `inbox` for items with no station.
+	StationId *string `form:"stationId,omitempty" json:"stationId,omitempty"`
+}
+
 // CreateItemParams defines parameters for CreateItem.
 type CreateItemParams struct {
 	// XRequestedWith Must be the value `assemble`.
@@ -432,7 +475,7 @@ type UpdateStationConfigJSONRequestBody = StationConfigUpdate
 type ServerInterface interface {
 	// ListItems List board items, newest first, at most 200.
 	// (GET /api/items)
-	ListItems(w http.ResponseWriter, r *http.Request)
+	ListItems(w http.ResponseWriter, r *http.Request, params ListItemsParams)
 	// CreateItem Add a board item.
 	// (POST /api/items)
 	CreateItem(w http.ResponseWriter, r *http.Request, params CreateItemParams)
@@ -476,7 +519,7 @@ type Unimplemented struct{}
 
 // ListItems List board items, newest first, at most 200.
 // (GET /api/items)
-func (_ Unimplemented) ListItems(w http.ResponseWriter, r *http.Request) {
+func (_ Unimplemented) ListItems(w http.ResponseWriter, r *http.Request, params ListItemsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -564,8 +607,27 @@ type MiddlewareFunc func(http.Handler) http.Handler
 // ListItems operation middleware
 func (siw *ServerInterfaceWrapper) ListItems(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListItemsParams
+
+	// ------------- Optional query parameter "stationId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "stationId", r.URL.Query(), &params.StationId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stationId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListItems(w, r)
+		siw.Handler.ListItems(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {

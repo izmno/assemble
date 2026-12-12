@@ -15,12 +15,15 @@ import (
 
 // Item is a board entry returned by the board service.
 type Item struct {
-	ID          string    `json:"id"`
-	Title       string    `json:"title"`
-	Description *string   `json:"description"`
-	Source      *string   `json:"source"`
-	CreatedBy   string    `json:"createdBy"`
-	CreatedAt   time.Time `json:"createdAt"`
+	ID              string    `json:"id"`
+	Title           string    `json:"title"`
+	Description     *string   `json:"description"`
+	Source          *string   `json:"source"`
+	CreatedBy       string    `json:"createdBy"`
+	CreatedAt       time.Time `json:"createdAt"`
+	StationID       *string   `json:"stationId"`
+	Status          string    `json:"status"`
+	StatusChangedAt time.Time `json:"statusChangedAt"`
 }
 
 // NewItem is the create body. UserID is the accounts user id.
@@ -84,6 +87,7 @@ func (c *Client) Create(ctx context.Context, in NewItem) (Item, error) {
 }
 
 // ListAtStation returns the items at one station, including every status.
+// The value may also be inbox for items with no station.
 func (c *Client) ListAtStation(ctx context.Context, stationID string) ([]Item, error) {
 	q := url.Values{}
 	q.Set("stationId", stationID)

@@ -276,6 +276,16 @@ paths:
     get:
       operationId: listItems
       summary: List board items, newest first, at most 200.
+      description: |
+        Omit stationId to list every item. inbox lists items with no station.
+        A station id lists that station. Anything else is 400.
+      parameters:
+        - name: stationId
+          in: query
+          required: false
+          description: A station id, or `inbox` for items with no station.
+          schema:
+            type: string
       responses:
         "200":
           description: The newest board items.
@@ -283,6 +293,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ItemList"
+        "400":
+          $ref: "#/components/responses/Error"
         "401":
           $ref: "#/components/responses/Error"
     post:
@@ -609,6 +621,25 @@ components:
           type: string
           format: date-time
           description: RFC3339 timestamp.
+        stationId:
+          type:
+            - string
+            - "null"
+          description: |
+            Station that currently holds the item. Null means the item is
+            in the Inbox.
+        status:
+          type: string
+          description: Current status of the item.
+          enum:
+            - in_progress
+            - awaiting_review
+            - changes_requested
+            - done
+        statusChangedAt:
+          type: string
+          format: date-time
+          description: When the status last changed. RFC3339 timestamp.
     ItemList:
       type: object
       additionalProperties: false
@@ -640,7 +671,7 @@ components:
           description: |
             Stable machine-readable code. `unauthenticated` is used for 401,
             `forbidden` for a failed CSRF check, `invalid_request` for a bad
-            body, `not_found` when a station does not exist, `name_taken`
+            body or stationId, `not_found` when a station does not exist, `name_taken`
             when a station name already exists, `revision_conflict` when a
             configuration save uses a stale revision, `station_not_empty`
             when a station still has items (409, message "the station still

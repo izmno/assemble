@@ -618,7 +618,7 @@ func (b *lineBoard) ListAtStation(_ context.Context, stationID string) ([]board.
 		return nil, b.err
 	}
 	if _, err := uuid.Parse(stationID); err != nil || len(stationID) != 36 {
-		return nil, &board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "invalid station id"}
+		return nil, &board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "stationId must be a station id or inbox"}
 	}
 	if b.items[stationID] == nil {
 		return []board.Item{}, nil
