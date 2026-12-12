@@ -88,3 +88,44 @@ SET
     revision = ?,
     updated_at = ?
 WHERE station_id = ? AND revision = ?;
+
+-- name: InsertConfigRevision :exec
+INSERT INTO stations_config_revisions (
+    station_id,
+    revision,
+    guidelines,
+    builder_instructions,
+    inspector_enabled,
+    inspector_instructions,
+    inspector_blocks_approval,
+    send_back,
+    saved_by,
+    saved_at,
+    changed
+) VALUES (
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+);
+
+-- name: ListConfigRevisions :many
+SELECT revision, saved_by, saved_at, changed
+FROM stations_config_revisions
+WHERE station_id = ?
+ORDER BY revision DESC
+LIMIT 100;
+
+-- name: GetConfigRevision :one
+SELECT
+    station_id,
+    revision,
+    guidelines,
+    builder_instructions,
+    inspector_enabled,
+    inspector_instructions,
+    inspector_blocks_approval,
+    send_back,
+    saved_by,
+    saved_at,
+    changed
+FROM stations_config_revisions
+WHERE station_id = ? AND revision = ?;
+

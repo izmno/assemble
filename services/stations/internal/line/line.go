@@ -85,7 +85,13 @@ type Store interface {
 	List(ctx context.Context) ([]Station, error)
 	Update(ctx context.Context, fn func(Tx) error) error
 	ReadConfig(ctx context.Context, id string) (Config, bool, error)
-	SaveConfig(ctx context.Context, id string, expectedRevision int, next Config) error
+	SaveConfig(ctx context.Context, id string, expectedRevision int, next Config, savedBy *string) error
+	// ListRevisions returns revisions newest first, at most 100.
+	// The bool is false when the station does not exist.
+	ListRevisions(ctx context.Context, id string) ([]Revision, bool, error)
+	// ReadRevision returns the configuration saved at revision.
+	// The bools report whether the station exists and whether the revision does.
+	ReadRevision(ctx context.Context, id string, revision int) (Config, bool, bool, error)
 }
 
 // Service lists and changes stations.

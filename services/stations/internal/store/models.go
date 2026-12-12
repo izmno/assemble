@@ -9,6 +9,20 @@ import (
 	"time"
 )
 
+type ConfigRevision struct {
+	StationID               string
+	Revision                int32
+	Guidelines              string
+	BuilderInstructions     string
+	InspectorEnabled        bool
+	InspectorInstructions   string
+	InspectorBlocksApproval bool
+	SendBack                string
+	SavedBy                 sql.NullString
+	SavedAt                 time.Time
+	Changed                 string
+}
+
 type LineLock struct {
 	ID int8
 }

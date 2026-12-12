@@ -10,9 +10,16 @@ import (
 // Memory is an in-memory Store. Update holds a lock for the whole callback,
 // so concurrent adds keep positions contiguous the same way the MySQL store does.
 type Memory struct {
-	mu      sync.Mutex
-	rows    []Station
-	configs map[string]Config
+	mu        sync.Mutex
+	rows      []Station
+	configs   map[string]Config
+	revisions map[string][]storedRevision
+}
+
+type storedRevision struct {
+	cfg     Config
+	savedBy *string
+	changed []string
 }
 
 // NewMemory returns an empty line.
@@ -145,7 +152,7 @@ func (m *Memory) ReadConfig(ctx context.Context, id string) (Config, bool, error
 }
 
 // SaveConfig implements Store.
-func (m *Memory) SaveConfig(ctx context.Context, id string, expectedRevision int, next Config) error {
+func (m *Memory) SaveConfig(ctx context.Context, id string, expectedRevision int, next Config, savedBy *string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -154,8 +161,10 @@ func (m *Memory) SaveConfig(ctx context.Context, id string, expectedRevision int
 	if !hasStation(m.rows, id) {
 		return ErrNotFound
 	}
+	prev := DefaultConfig()
 	current := 0
 	if cfg, ok := m.configs[id]; ok {
+		prev = cfg
 		current = cfg.Revision
 	}
 	if expectedRevision != current {
@@ -164,8 +173,83 @@ func (m *Memory) SaveConfig(ctx context.Context, id string, expectedRevision int
 	if m.configs == nil {
 		m.configs = map[string]Config{}
 	}
-	m.configs[id] = cloneConfig(next)
+	if m.revisions == nil {
+		m.revisions = map[string][]storedRevision{}
+	}
+	stored := cloneConfig(next)
+	m.configs[id] = stored
+	m.revisions[id] = append(m.revisions[id], storedRevision{
+		cfg:     stored,
+		savedBy: cloneSavedBy(savedBy),
+		changed: ChangedSections(prev, next),
+	})
 	return nil
+}
+
+// ListRevisions implements Store.
+func (m *Memory) ListRevisions(ctx context.Context, id string) ([]Revision, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !hasStation(m.rows, id) {
+		return nil, false, nil
+	}
+	rows := m.revisions[id]
+	start := 0
+	if len(rows) > 100 {
+		start = len(rows) - 100
+	}
+	out := make([]Revision, 0, len(rows)-start)
+	for i := len(rows) - 1; i >= start; i-- {
+		out = append(out, toRevision(rows[i]))
+	}
+	return out, true, nil
+}
+
+// ReadRevision implements Store.
+func (m *Memory) ReadRevision(ctx context.Context, id string, revision int) (Config, bool, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return Config{}, false, false, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !hasStation(m.rows, id) {
+		return Config{}, false, false, nil
+	}
+	for _, row := range m.revisions[id] {
+		if row.cfg.Revision == revision {
+			return cloneConfig(row.cfg), true, true, nil
+		}
+	}
+	return Config{}, true, false, nil
+}
+
+func toRevision(row storedRevision) Revision {
+	rev := Revision{
+		Number:  row.cfg.Revision,
+		SavedBy: cloneSavedBy(row.savedBy),
+		Changed: cloneStrings(row.changed),
+	}
+	if row.cfg.UpdatedAt != nil {
+		rev.SavedAt = row.cfg.UpdatedAt.UTC()
+	}
+	return rev
+}
+
+func cloneSavedBy(savedBy *string) *string {
+	if savedBy == nil {
+		return nil
+	}
+	v := *savedBy
+	return &v
+}
+
+func cloneStrings(in []string) []string {
+	out := make([]string, len(in))
+	copy(out, in)
+	return out
 }
 
 func hasStation(rows []Station, id string) bool {

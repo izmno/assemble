@@ -312,8 +312,9 @@ func (m *MySQL) ReadConfig(ctx context.Context, id string) (line.Config, bool, e
 }
 
 // SaveConfig implements line.Store. The station row is locked so two saves of
-// the same revision cannot both succeed.
-func (m *MySQL) SaveConfig(ctx context.Context, id string, expectedRevision int, next line.Config) error {
+// the same revision cannot both succeed. The revision row is inserted in the
+// same transaction, so a rejected save stores nothing.
+func (m *MySQL) SaveConfig(ctx context.Context, id string, expectedRevision int, next line.Config, savedBy *string) error {
 	if next.UpdatedAt == nil {
 		return errors.New("station config is missing updatedAt")
 	}
@@ -331,14 +332,15 @@ func (m *MySQL) SaveConfig(ctx context.Context, id string, expectedRevision int,
 	if err != nil {
 		return err
 	}
-	if err := writeConfig(ctx, New(tx), stationID, expectedRevision, next); err != nil {
+	if err := writeConfig(ctx, New(tx), stationID, expectedRevision, next, savedBy); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func writeConfig(ctx context.Context, q *Queries, id string, expectedRevision int, next line.Config) error {
+func writeConfig(ctx context.Context, q *Queries, id string, expectedRevision int, next line.Config, savedBy *string) error {
 	row, err := q.GetStationConfig(ctx, id)
+	prev := line.DefaultConfig()
 	saved := true
 	if errors.Is(err, sql.ErrNoRows) {
 		saved = false
@@ -350,15 +352,19 @@ func writeConfig(ctx context.Context, q *Queries, id string, expectedRevision in
 	current := 0
 	if saved {
 		current = int(row.Revision)
+		prev = lineConfig(row)
 	}
 	if expectedRevision != current {
 		return line.ErrRevisionConflict
 	}
-	revision, err := revision32(next.Revision)
-	if err != nil {
+	if err := applyConfig(ctx, q, id, expectedRevision, next, saved); err != nil {
 		return err
 	}
-	expected, err := revision32(expectedRevision)
+	return insertRevision(ctx, q, id, next, savedBy, line.ChangedSections(prev, next))
+}
+
+func applyConfig(ctx context.Context, q *Queries, id string, expectedRevision int, next line.Config, saved bool) error {
+	revision, err := revision32(next.Revision)
 	if err != nil {
 		return err
 	}
@@ -377,6 +383,10 @@ func writeConfig(ctx context.Context, q *Queries, id string, expectedRevision in
 		if isDuplicateKey(err) {
 			return line.ErrRevisionConflict
 		}
+		return err
+	}
+	expected, err := revision32(expectedRevision)
+	if err != nil {
 		return err
 	}
 	n, err := q.UpdateStationConfig(ctx, UpdateStationConfigParams{
@@ -398,6 +408,109 @@ func writeConfig(ctx context.Context, q *Queries, id string, expectedRevision in
 		return line.ErrRevisionConflict
 	}
 	return nil
+}
+
+func insertRevision(ctx context.Context, q *Queries, id string, next line.Config, savedBy *string, changed []string) error {
+	revision, err := revision32(next.Revision)
+	if err != nil {
+		return err
+	}
+	return q.InsertConfigRevision(ctx, InsertConfigRevisionParams{
+		StationID:               id,
+		Revision:                revision,
+		Guidelines:              next.Guidelines,
+		BuilderInstructions:     next.Builder.Instructions,
+		InspectorEnabled:        next.Inspector.Enabled,
+		InspectorInstructions:   next.Inspector.Instructions,
+		InspectorBlocksApproval: next.Inspector.BlocksApproval,
+		SendBack:                next.SendBack,
+		SavedBy:                 nullSavedBy(savedBy),
+		SavedAt:                 next.UpdatedAt.UTC(),
+		Changed:                 strings.Join(changed, ","),
+	})
+}
+
+// ListRevisions implements line.Store. A removed station is not found.
+func (m *MySQL) ListRevisions(ctx context.Context, id string) ([]line.Revision, bool, error) {
+	if _, err := m.q.StationID(ctx, id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	rows, err := m.q.ListConfigRevisions(ctx, id)
+	if err != nil {
+		return nil, false, err
+	}
+	out := make([]line.Revision, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, line.Revision{
+			Number:  int(row.Revision),
+			SavedBy: savedByPtr(row.SavedBy),
+			SavedAt: row.SavedAt.UTC(),
+			Changed: splitChanged(row.Changed),
+		})
+	}
+	return out, true, nil
+}
+
+// ReadRevision implements line.Store. A removed station is not found.
+func (m *MySQL) ReadRevision(ctx context.Context, id string, revision int) (line.Config, bool, bool, error) {
+	if _, err := m.q.StationID(ctx, id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return line.Config{}, false, false, nil
+		}
+		return line.Config{}, false, false, err
+	}
+	if revision < 1 || revision > math.MaxInt32 {
+		return line.Config{}, true, false, nil
+	}
+	row, err := m.q.GetConfigRevision(ctx, GetConfigRevisionParams{StationID: id, Revision: int32(revision)})
+	if errors.Is(err, sql.ErrNoRows) {
+		return line.Config{}, true, false, nil
+	}
+	if err != nil {
+		return line.Config{}, false, false, err
+	}
+	return revisionConfig(row), true, true, nil
+}
+
+func revisionConfig(row ConfigRevision) line.Config {
+	saved := row.SavedAt.UTC()
+	return line.Config{
+		Guidelines: row.Guidelines,
+		Builder:    line.Builder{Instructions: row.BuilderInstructions},
+		Inspector: line.Inspector{
+			Enabled:        row.InspectorEnabled,
+			Instructions:   row.InspectorInstructions,
+			BlocksApproval: row.InspectorBlocksApproval,
+		},
+		SendBack:  row.SendBack,
+		Revision:  int(row.Revision),
+		UpdatedAt: &saved,
+	}
+}
+
+func nullSavedBy(savedBy *string) sql.NullString {
+	if savedBy == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: *savedBy, Valid: true}
+}
+
+func savedByPtr(v sql.NullString) *string {
+	if !v.Valid {
+		return nil
+	}
+	s := v.String
+	return &s
+}
+
+func splitChanged(value string) []string {
+	if value == "" {
+		return []string{}
+	}
+	return strings.Split(value, ",")
 }
 
 func lineConfig(row StationConfig) line.Config {
