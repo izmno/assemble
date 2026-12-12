@@ -7,6 +7,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"time"
 )
 
@@ -122,6 +123,7 @@ func (q *Queries) InsertStationConfig(ctx context.Context, arg InsertStationConf
 const listStations = `-- name: ListStations :many
 SELECT id, name, artifact, position, created_at
 FROM stations
+WHERE deleted_at IS NULL
 ORDER BY position ASC
 `
 
@@ -165,6 +167,7 @@ func (q *Queries) ListStations(ctx context.Context) ([]ListStationsRow, error) {
 const listStationsForUpdate = `-- name: ListStationsForUpdate :many
 SELECT id, name, artifact, position, created_at
 FROM stations
+WHERE deleted_at IS NULL
 ORDER BY position ASC
 FOR UPDATE
 `
@@ -206,8 +209,43 @@ func (q *Queries) ListStationsForUpdate(ctx context.Context) ([]ListStationsForU
 	return items, nil
 }
 
+const setStationPosition = `-- name: SetStationPosition :exec
+UPDATE stations
+SET position = ?
+WHERE id = ? AND deleted_at IS NULL
+`
+
+type SetStationPositionParams struct {
+	Position int32
+	ID       string
+}
+
+func (q *Queries) SetStationPosition(ctx context.Context, arg SetStationPositionParams) error {
+	_, err := q.db.ExecContext(ctx, setStationPosition, arg.Position, arg.ID)
+	return err
+}
+
+const softDeleteStation = `-- name: SoftDeleteStation :execrows
+UPDATE stations
+SET deleted_at = ?
+WHERE id = ? AND deleted_at IS NULL
+`
+
+type SoftDeleteStationParams struct {
+	DeletedAt sql.NullTime
+	ID        string
+}
+
+func (q *Queries) SoftDeleteStation(ctx context.Context, arg SoftDeleteStationParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, softDeleteStation, arg.DeletedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const stationID = `-- name: StationID :one
-SELECT id FROM stations WHERE id = ?
+SELECT id FROM stations WHERE id = ? AND deleted_at IS NULL
 `
 
 func (q *Queries) StationID(ctx context.Context, id string) (string, error) {
@@ -261,4 +299,27 @@ func (q *Queries) UpdateStationConfig(ctx context.Context, arg UpdateStationConf
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const updateStationLabels = `-- name: UpdateStationLabels :exec
+UPDATE stations
+SET name = ?, name_key = ?, artifact = ?
+WHERE id = ? AND deleted_at IS NULL
+`
+
+type UpdateStationLabelsParams struct {
+	Name     string
+	NameKey  string
+	Artifact string
+	ID       string
+}
+
+func (q *Queries) UpdateStationLabels(ctx context.Context, arg UpdateStationLabelsParams) error {
+	_, err := q.db.ExecContext(ctx, updateStationLabels,
+		arg.Name,
+		arg.NameKey,
+		arg.Artifact,
+		arg.ID,
+	)
+	return err
 }

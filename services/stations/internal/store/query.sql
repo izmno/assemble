@@ -1,11 +1,13 @@
 -- name: ListStations :many
 SELECT id, name, artifact, position, created_at
 FROM stations
+WHERE deleted_at IS NULL
 ORDER BY position ASC;
 
 -- name: ListStationsForUpdate :many
 SELECT id, name, artifact, position, created_at
 FROM stations
+WHERE deleted_at IS NULL
 ORDER BY position ASC
 FOR UPDATE;
 
@@ -22,7 +24,22 @@ INSERT INTO stations (
 );
 
 -- name: StationID :one
-SELECT id FROM stations WHERE id = ?;
+SELECT id FROM stations WHERE id = ? AND deleted_at IS NULL;
+
+-- name: UpdateStationLabels :exec
+UPDATE stations
+SET name = ?, name_key = ?, artifact = ?
+WHERE id = ? AND deleted_at IS NULL;
+
+-- name: SetStationPosition :exec
+UPDATE stations
+SET position = ?
+WHERE id = ? AND deleted_at IS NULL;
+
+-- name: SoftDeleteStation :execrows
+UPDATE stations
+SET deleted_at = ?
+WHERE id = ? AND deleted_at IS NULL;
 
 -- name: GetStationConfig :one
 SELECT

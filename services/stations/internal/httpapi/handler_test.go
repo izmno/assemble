@@ -206,6 +206,123 @@ func listStations(t *testing.T, srv *httptest.Server) []map[string]any {
 	return out.Stations
 }
 
+func TestUpdateAndDeleteMatrix(t *testing.T) {
+	srv := newStations(t)
+	a := postStation(t, srv, `{"name":"Input","artifact":"entry"}`, http.StatusCreated)
+	b := postStation(t, srv, `{"name":"Spec","artifact":"page"}`, http.StatusCreated)
+	c := postStation(t, srv, `{"name":"Review","artifact":"notes"}`, http.StatusCreated)
+	putConfig(t, srv, c["id"].(string), configJSON(t, "keep", "", "", false, false, "none", 0, nil), http.StatusOK)
+	idA, idB, idC := a["id"].(string), b["id"].(string), c["id"].(string)
+	steps := []struct {
+		method, id, body, code string
+		status                 int
+	}{
+		{http.MethodPatch, idA, `not json`, "invalid_request", http.StatusBadRequest},
+		{http.MethodPatch, idA, `null`, "invalid_request", http.StatusBadRequest},
+		{http.MethodPatch, idA, `[]`, "invalid_request", http.StatusBadRequest},
+		{http.MethodPatch, idA, `{"name":null}`, "invalid_request", http.StatusBadRequest},
+		{http.MethodPatch, idA, `{"artifact":null}`, "invalid_request", http.StatusBadRequest},
+		{http.MethodPatch, idA, `{"position":null}`, "invalid_request", http.StatusBadRequest},
+		{http.MethodPatch, idA, `{"position":1.5}`, "invalid_request", http.StatusBadRequest},
+		{http.MethodPatch, idA, `{"position":2.0}`, "invalid_request", http.StatusBadRequest},
+		{http.MethodPatch, idA, `{"position":"2"}`, "invalid_request", http.StatusBadRequest},
+		{http.MethodPatch, idA, `{"position":1e1}`, "invalid_request", http.StatusBadRequest},
+		{http.MethodPatch, idA, `{"position":0}`, "invalid_request", http.StatusBadRequest},
+		{http.MethodPatch, idA, `{"position":4}`, "invalid_request", http.StatusBadRequest},
+		{http.MethodPatch, idA, `{"extra":1}`, "invalid_request", http.StatusBadRequest},
+		{http.MethodPatch, idA, `{"name":"Z"}{"name":"Y"}`, "invalid_request", http.StatusBadRequest},
+		{http.MethodPatch, idA, `{"name":"   "}`, "invalid_request", http.StatusBadRequest},
+		{http.MethodPatch, idA, `{"name":"` + strings.Repeat("ü", 65) + `"}`, "invalid_request", http.StatusBadRequest},
+		{http.MethodPatch, idA, `{"name":"Build","position":9}`, "invalid_request", http.StatusBadRequest},
+		{http.MethodPatch, idA, `{"name":"` + strings.Repeat("n", 1<<20) + `"}`, "invalid_request", http.StatusBadRequest},
+		{http.MethodPatch, "missing", `{}`, "not_found", http.StatusNotFound},
+		{http.MethodPatch, idB, `{"name":" input "}`, "name_taken", http.StatusConflict},
+		{http.MethodPatch, idA, `{}`, "", http.StatusOK},
+		{http.MethodPatch, idA, `{"name":"  INPUT "}`, "", http.StatusOK},
+		{http.MethodPatch, idB, `{"artifact":" page "}`, "", http.StatusOK},
+		{http.MethodPatch, idC, `{"position":2}`, "", http.StatusOK},
+		{http.MethodDelete, idC, ``, "", http.StatusNoContent},
+		{http.MethodDelete, idC, ``, "not_found", http.StatusNotFound},
+		{http.MethodPatch, idC, `{"name":"Nope"}`, "not_found", http.StatusNotFound},
+		{http.MethodDelete, "missing", ``, "not_found", http.StatusNotFound},
+	}
+	for _, step := range steps {
+		resp := callStation(t, srv, step.method, step.id, step.body)
+		if resp.StatusCode != step.status {
+			raw, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			t.Fatalf("%s %s -> %d %s", step.method, trim(step.body), resp.StatusCode, raw)
+		}
+		if step.status == http.StatusNoContent {
+			raw, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if len(raw) != 0 {
+				t.Fatalf("body %q", raw)
+			}
+			continue
+		}
+		if step.code != "" {
+			assertCode(t, resp, step.code)
+			continue
+		}
+		if step.body == `{}` {
+			var got map[string]any
+			err := json.NewDecoder(resp.Body).Decode(&got)
+			resp.Body.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got["id"] != idA || got["createdAt"] != a["createdAt"] || got["name"] != "Input" || got["artifact"] != "entry" || got["position"] != 1.0 {
+				t.Fatalf("empty %#v", got)
+			}
+			continue
+		}
+		resp.Body.Close()
+	}
+	rows := listStations(t, srv)
+	if len(rows) != 2 || rows[0]["name"] != "INPUT" || rows[0]["artifact"] != "entry" || rows[0]["position"] != 1.0 || rows[0]["createdAt"] != a["createdAt"] || rows[1]["name"] != "Spec" || rows[1]["artifact"] != "page" || rows[1]["position"] != 2.0 {
+		t.Fatalf("line %#v", rows)
+	}
+	resp, err := http.Get(srv.URL + "/v1/stations/" + idC + "/config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusNotFound {
+		resp.Body.Close()
+		t.Fatalf("config %d", resp.StatusCode)
+	}
+	assertCode(t, resp, "not_found")
+	put := putConfigRaw(t, srv, idC, configJSON(t, "x", "", "", false, false, "any_earlier", 0, nil))
+	if put.StatusCode != http.StatusNotFound {
+		put.Body.Close()
+		t.Fatalf("put %d", put.StatusCode)
+	}
+	assertCode(t, put, "not_found")
+	if postStation(t, srv, `{"name":"Review","artifact":"notes"}`, http.StatusCreated)["position"] != 3.0 {
+		t.Fatal("name was not freed")
+	}
+}
+
+func callStation(t *testing.T, srv *httptest.Server, method, id, body string) *http.Response {
+	t.Helper()
+	var rdr io.Reader
+	if method != http.MethodDelete {
+		rdr = strings.NewReader(body)
+	}
+	req, err := http.NewRequest(method, srv.URL+"/v1/stations/"+id, rdr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rdr != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
 func assertCode(t *testing.T, resp *http.Response, code string) {
 	t.Helper()
 	defer resp.Body.Close()

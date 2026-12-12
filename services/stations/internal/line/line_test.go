@@ -244,8 +244,107 @@ func assertLine(t *testing.T, svc *Service, names []string) {
 	}
 }
 
+func TestUpdateValidationAndEmpty(t *testing.T) {
+	svc := New(NewMemory())
+	first := mustAdd(t, svc, "Input", "entry")
+	mustAdd(t, svc, "Spec", "page")
+	bad := []UpdateStation{
+		{Name: sp(" ")},
+		{Name: sp(strings.Repeat("a", 65))},
+		{Name: sp(strings.Repeat("ü", 65))},
+		{Artifact: sp("  ")},
+		{Artifact: sp(strings.Repeat("b", 65))},
+		{Position: ptr(0)},
+		{Position: ptr(-1)},
+		{Position: ptr(3)},
+	}
+	for _, in := range bad {
+		if _, err := svc.Update(context.Background(), first.ID, in); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%+v: %v", in, err)
+		}
+	}
+	if _, err := svc.Update(context.Background(), "missing", UpdateStation{}); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	got, err := svc.Update(context.Background(), first.ID, UpdateStation{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != first {
+		t.Fatalf("empty %+v", got)
+	}
+	assertLine(t, svc, []string{"Input", "Spec"})
+	if _, err := svc.Add(context.Background(), Create{Name: "Tail", Artifact: "t", Position: ptr(3)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUpdateRenameMoveAndConflict(t *testing.T) {
+	svc := New(NewMemory())
+	now := time.Date(2026, 12, 12, 1, 2, 3, 0, time.UTC)
+	svc.now = func() time.Time { return now }
+	a := mustAdd(t, svc, "Alpha", "a")
+	b := mustAdd(t, svc, "Bravo", "b")
+	mustAdd(t, svc, "Charlie", "c")
+	mustAdd(t, svc, "Delta", "d")
+	pos := 4
+	got, err := svc.Update(context.Background(), b.ID, UpdateStation{Position: &pos})
+	if err != nil || got.Position != 4 || got.ID != b.ID || !got.CreatedAt.Equal(now) {
+		t.Fatalf("down %+v %v", got, err)
+	}
+	assertLine(t, svc, []string{"Alpha", "Charlie", "Delta", "Bravo"})
+	pos = 1
+	name, art := "  bRaVo ", " renamed "
+	got, err = svc.Update(context.Background(), b.ID, UpdateStation{Name: &name, Artifact: &art, Position: &pos})
+	if err != nil || got.Name != "bRaVo" || got.Artifact != "renamed" || got.Position != 1 || got.ID != b.ID || !got.CreatedAt.Equal(a.CreatedAt) {
+		t.Fatalf("up %+v %v", got, err)
+	}
+	assertLine(t, svc, []string{"bRaVo", "Alpha", "Charlie", "Delta"})
+	taken, here := "alpha", 1
+	if _, err := svc.Update(context.Background(), b.ID, UpdateStation{Name: &taken, Position: &here}); !errors.Is(err, ErrNameTaken) {
+		t.Fatal(err)
+	}
+	draft, far := "Draft", 9
+	if _, err := svc.Update(context.Background(), b.ID, UpdateStation{Name: &draft, Position: &far}); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+	assertLine(t, svc, []string{"bRaVo", "Alpha", "Charlie", "Delta"})
+}
+
+func TestRemoveClosesGapAndFreesName(t *testing.T) {
+	svc := New(NewMemory())
+	mustAdd(t, svc, "Alpha", "a")
+	gone := mustAdd(t, svc, "Bravo", "b")
+	mustAdd(t, svc, "Charlie", "c")
+	if err := svc.Remove(context.Background(), gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	assertLine(t, svc, []string{"Alpha", "Charlie"})
+	if err := svc.Remove(context.Background(), gone.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(context.Background(), gone.ID, UpdateStation{}); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, err := svc.Add(context.Background(), Create{Name: "bravo", Artifact: "again", Position: ptr(2)}); err != nil {
+		t.Fatal(err)
+	}
+	assertLine(t, svc, []string{"Alpha", "bravo", "Charlie"})
+}
+
+func mustAdd(t *testing.T, svc *Service, name, artifact string) Station {
+	t.Helper()
+	got, err := svc.Add(context.Background(), Create{Name: name, Artifact: artifact})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
 func nameN(i int) string {
 	return strings.Repeat("S", 1) + string(rune('A'+i%26)) + strings.Repeat("x", i%3)
 }
 
 func ptr(n int) *int { return &n }
+
+func sp(s string) *string { return &s }

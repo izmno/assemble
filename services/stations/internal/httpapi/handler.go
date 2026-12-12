@@ -29,6 +29,8 @@ type Server struct {
 type lineAPI interface {
 	List(ctx context.Context) ([]line.Station, error)
 	Add(ctx context.Context, in line.Create) (line.Station, error)
+	Update(ctx context.Context, id string, in line.UpdateStation) (line.Station, error)
+	Remove(ctx context.Context, id string) error
 	Config(ctx context.Context, id string) (line.Config, error)
 	SaveConfig(ctx context.Context, id string, in line.ConfigUpdate) (line.Config, error)
 }
@@ -111,6 +113,35 @@ func (h *Server) CreateStation(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, toStation(created))
 }
 
+// UpdateStation implements ServerInterface.
+func (h *Server) UpdateStation(w http.ResponseWriter, r *http.Request, stationID string) {
+	body, err := readBody(w, r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	in, err := decodeUpdate(body)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	updated, err := h.line.Update(r.Context(), stationID, in)
+	if err != nil {
+		h.writeLineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toStation(updated))
+}
+
+// DeleteStation implements ServerInterface.
+func (h *Server) DeleteStation(w http.ResponseWriter, r *http.Request, stationID string) {
+	if err := h.line.Remove(r.Context(), stationID); err != nil {
+		h.writeLineError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // GetStationConfig implements ServerInterface.
 func (h *Server) GetStationConfig(w http.ResponseWriter, r *http.Request, stationID string) {
 	cfg, err := h.line.Config(r.Context(), stationID)
@@ -191,7 +222,7 @@ func toStation(s line.Station) Station {
 // exponent or a fractional part. Leading zeros are rejected by the pattern.
 var integerToken = regexp.MustCompile(`^-?(0|[1-9][0-9]*)$`)
 
-type rawCreate struct {
+type rawStationFields struct {
 	Name     json.RawMessage `json:"name"`
 	Artifact json.RawMessage `json:"artifact"`
 	Position json.RawMessage `json:"position"`
@@ -200,7 +231,7 @@ type rawCreate struct {
 func decodeCreate(body []byte) (line.Create, error) {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
-	var raw rawCreate
+	var raw rawStationFields
 	if err := dec.Decode(&raw); err != nil {
 		return line.Create{}, err
 	}
@@ -220,6 +251,46 @@ func decodeCreate(body []byte) (line.Create, error) {
 		return line.Create{}, err
 	}
 	return line.Create{Name: name, Artifact: artifact, Position: position}, nil
+}
+
+func decodeUpdate(body []byte) (line.UpdateStation, error) {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return line.UpdateStation{}, errors.New("expected object")
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	var raw rawStationFields
+	if err := dec.Decode(&raw); err != nil {
+		return line.UpdateStation{}, err
+	}
+	if dec.More() {
+		return line.UpdateStation{}, errors.New("trailing json")
+	}
+	name, err := optionalString(raw.Name)
+	if err != nil {
+		return line.UpdateStation{}, err
+	}
+	artifact, err := optionalString(raw.Artifact)
+	if err != nil {
+		return line.UpdateStation{}, err
+	}
+	position, err := jsonPosition(raw.Position)
+	if err != nil {
+		return line.UpdateStation{}, err
+	}
+	return line.UpdateStation{Name: name, Artifact: artifact, Position: position}, nil
+}
+
+func optionalString(raw json.RawMessage) (*string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	s, err := jsonString(raw)
+	if err != nil {
+		return nil, err
+	}
+	return &s, nil
 }
 
 func jsonString(raw json.RawMessage) (string, error) {

@@ -104,6 +104,15 @@ type StationList struct {
 	Stations []Station `json:"stations"`
 }
 
+// UpdateStationRequest Any subset of the fields. An empty object changes nothing. Null is rejected.
+type UpdateStationRequest struct {
+	Artifact *string `json:"artifact,omitempty"`
+	Name     *string `json:"name,omitempty"`
+
+	// Position 1-based index among stations on the line.
+	Position *int `json:"position,omitempty"`
+}
+
 // StationId defines model for StationId.
 type StationId = string
 
@@ -112,6 +121,9 @@ type Error = ErrorResponse
 
 // CreateStationJSONRequestBody defines body for CreateStation for application/json ContentType.
 type CreateStationJSONRequestBody = CreateStationRequest
+
+// UpdateStationJSONRequestBody defines body for UpdateStation for application/json ContentType.
+type UpdateStationJSONRequestBody = UpdateStationRequest
 
 // UpdateStationConfigJSONRequestBody defines body for UpdateStationConfig for application/json ContentType.
 type UpdateStationConfigJSONRequestBody = StationConfigUpdate
@@ -130,6 +142,12 @@ type ServerInterface interface {
 	// CreateStation Add a station, shifting later positions up by one.
 	// (POST /v1/stations)
 	CreateStation(w http.ResponseWriter, r *http.Request)
+	// DeleteStation Remove a station from the line.
+	// (DELETE /v1/stations/{stationId})
+	DeleteStation(w http.ResponseWriter, r *http.Request, stationId StationId)
+	// UpdateStation Rename a station, change its artifact, or move it.
+	// (PATCH /v1/stations/{stationId})
+	UpdateStation(w http.ResponseWriter, r *http.Request, stationId StationId)
 	// GetStationConfig Read one station's configuration.
 	// (GET /v1/stations/{stationId}/config)
 	GetStationConfig(w http.ResponseWriter, r *http.Request, stationId StationId)
@@ -162,6 +180,18 @@ func (_ Unimplemented) ListStations(w http.ResponseWriter, r *http.Request) {
 // CreateStation Add a station, shifting later positions up by one.
 // (POST /v1/stations)
 func (_ Unimplemented) CreateStation(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteStation Remove a station from the line.
+// (DELETE /v1/stations/{stationId})
+func (_ Unimplemented) DeleteStation(w http.ResponseWriter, r *http.Request, stationId StationId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateStation Rename a station, change its artifact, or move it.
+// (PATCH /v1/stations/{stationId})
+func (_ Unimplemented) UpdateStation(w http.ResponseWriter, r *http.Request, stationId StationId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -233,6 +263,58 @@ func (siw *ServerInterfaceWrapper) CreateStation(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateStation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteStation operation middleware
+func (siw *ServerInterfaceWrapper) DeleteStation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "stationId" -------------
+	var stationId StationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "stationId", chi.URLParam(r, "stationId"), &stationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteStation(w, r, stationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateStation operation middleware
+func (siw *ServerInterfaceWrapper) UpdateStation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "stationId" -------------
+	var stationId StationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "stationId", chi.URLParam(r, "stationId"), &stationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateStation(w, r, stationId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -419,6 +501,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/stations", wrapper.CreateStation)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/stations/{stationId}", wrapper.DeleteStation)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/v1/stations/{stationId}", wrapper.UpdateStation)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/stations/{stationId}/config", wrapper.GetStationConfig)
