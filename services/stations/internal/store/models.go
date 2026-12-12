@@ -5,6 +5,7 @@
 package store
 
 import (
+	"database/sql"
 	"time"
 )
 
@@ -13,12 +14,15 @@ type LineLock struct {
 }
 
 type Station struct {
-	ID        string
-	Name      string
-	NameKey   string
-	Artifact  string
-	Position  int32
-	CreatedAt time.Time
+	ID             string
+	Name           string
+	NameKey        string
+	Artifact       string
+	Position       int32
+	CreatedAt      time.Time
+	DeletedAt      sql.NullTime
+	ActiveNameKey  sql.NullString
+	ActivePosition sql.NullInt32
 }
 
 type StationConfig struct {

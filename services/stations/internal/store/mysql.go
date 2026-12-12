@@ -86,7 +86,7 @@ func (m *MySQL) List(ctx context.Context) ([]line.Station, error) {
 }
 
 // Update implements line.Store. The line_lock row is locked for the whole
-// callback so concurrent adds run one after another.
+// callback so concurrent changes run one after another.
 func (m *MySQL) Update(ctx context.Context, fn func(line.Tx) error) error {
 	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -122,13 +122,115 @@ func (t *mysqlTx) Stations(ctx context.Context) ([]line.Station, error) {
 
 func (t *mysqlTx) ShiftFrom(ctx context.Context, position int) error {
 	// Increment from the highest position down so the unique position index
-	// never sees two rows with the same value mid-update.
+	// never sees two active rows with the same value mid-update.
 	_, err := t.q.db.ExecContext(ctx, `
 		UPDATE stations
 		SET position = position + 1
-		WHERE position >= ?
+		WHERE deleted_at IS NULL AND position >= ?
 		ORDER BY position DESC`, position)
 	return err
+}
+
+func (t *mysqlTx) Update(ctx context.Context, id string, in line.UpdateStation) error {
+	cur, ok, err := t.station(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return line.ErrNotFound
+	}
+	if in.Name != nil || in.Artifact != nil {
+		name, artifact := cur.Name, cur.Artifact
+		if in.Name != nil {
+			name = *in.Name
+		}
+		if in.Artifact != nil {
+			artifact = *in.Artifact
+		}
+		err := t.q.UpdateStationLabels(ctx, UpdateStationLabelsParams{
+			Name:     name,
+			NameKey:  strings.ToLower(name),
+			Artifact: artifact,
+			ID:       id,
+		})
+		if isNameDuplicate(err) {
+			return line.ErrNameTaken
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if in.Position == nil || *in.Position == cur.Position {
+		return nil
+	}
+	return t.moveStation(ctx, id, cur.Position, *in.Position)
+}
+
+func (t *mysqlTx) Remove(ctx context.Context, id string, deletedAt time.Time) error {
+	cur, ok, err := t.station(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return line.ErrNotFound
+	}
+	n, err := t.q.SoftDeleteStation(ctx, SoftDeleteStationParams{
+		DeletedAt: sql.NullTime{Time: deletedAt.UTC(), Valid: true},
+		ID:        id,
+	})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return line.ErrNotFound
+	}
+	_, err = t.q.db.ExecContext(ctx, `
+		UPDATE stations
+		SET position = position - 1
+		WHERE deleted_at IS NULL AND position > ?
+		ORDER BY position ASC`, cur.Position)
+	return err
+}
+
+func (t *mysqlTx) station(ctx context.Context, id string) (line.Station, bool, error) {
+	rows, err := t.Stations(ctx)
+	if err != nil {
+		return line.Station{}, false, err
+	}
+	for _, row := range rows {
+		if row.ID == id {
+			return row, true, nil
+		}
+	}
+	return line.Station{}, false, nil
+}
+
+func (t *mysqlTx) moveStation(ctx context.Context, id string, from, to int) error {
+	if err := t.setPosition(ctx, id, 0); err != nil {
+		return err
+	}
+	var err error
+	if to > from {
+		_, err = t.q.db.ExecContext(ctx, `
+			UPDATE stations
+			SET position = position - 1
+			WHERE deleted_at IS NULL AND id <> ? AND position > ? AND position <= ?
+			ORDER BY position ASC`, id, from, to)
+	} else {
+		_, err = t.q.db.ExecContext(ctx, `
+			UPDATE stations
+			SET position = position + 1
+			WHERE deleted_at IS NULL AND id <> ? AND position >= ? AND position < ?
+			ORDER BY position DESC`, id, to, from)
+	}
+	if err != nil {
+		return err
+	}
+	return t.setPosition(ctx, id, to)
+}
+
+func (t *mysqlTx) setPosition(ctx context.Context, id string, position int) error {
+	return t.q.SetStationPosition(ctx, SetStationPositionParams{Position: int32(position), ID: id})
 }
 
 func (t *mysqlTx) Insert(ctx context.Context, s line.Station) error {
@@ -197,7 +299,7 @@ func (m *MySQL) SaveConfig(ctx context.Context, id string, expectedRevision int,
 	defer func() { _ = tx.Rollback() }()
 
 	var stationID string
-	err = tx.QueryRowContext(ctx, `SELECT id FROM stations WHERE id = ? FOR UPDATE`, id).Scan(&stationID)
+	err = tx.QueryRowContext(ctx, `SELECT id FROM stations WHERE id = ? AND deleted_at IS NULL FOR UPDATE`, id).Scan(&stationID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return line.ErrNotFound
 	}

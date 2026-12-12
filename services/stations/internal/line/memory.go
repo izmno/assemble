@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"time"
 )
 
 // Memory is an in-memory Store. Update holds a lock for the whole callback,
@@ -74,6 +75,53 @@ func (t *memTx) Insert(ctx context.Context, s Station) error {
 	t.rows = append(t.rows, s)
 	slices.SortFunc(t.rows, func(a, b Station) int { return a.Position - b.Position })
 	return nil
+}
+
+func (t *memTx) Update(ctx context.Context, id string, in UpdateStation) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	idx := stationIndex(t.rows, id)
+	if idx < 0 {
+		return ErrNotFound
+	}
+	if in.Name != nil {
+		t.rows[idx].Name = *in.Name
+	}
+	if in.Artifact != nil {
+		t.rows[idx].Artifact = *in.Artifact
+	}
+	if in.Position != nil {
+		reposition(t.rows, idx, *in.Position)
+	}
+	return nil
+}
+
+func (t *memTx) Remove(ctx context.Context, id string, _ time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	idx := stationIndex(t.rows, id)
+	if idx < 0 {
+		return ErrNotFound
+	}
+	pos := t.rows[idx].Position
+	t.rows = slices.Delete(t.rows, idx, idx+1)
+	for i := range t.rows {
+		if t.rows[i].Position > pos {
+			t.rows[i].Position--
+		}
+	}
+	return nil
+}
+
+func stationIndex(rows []Station, id string) int {
+	for i, row := range rows {
+		if row.ID == id {
+			return i
+		}
+	}
+	return -1
 }
 
 // ReadConfig implements Store. The bool is false when the station does not exist.
