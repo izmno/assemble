@@ -11,5 +11,6 @@
 // station id is null. An artifact version belongs to an item and a station,
 // one row per version. A review decision belongs to one artifact version
 // at one station, one row per decision. send_back stores the target station
-// and marks current artifacts at later stations outdated.
+// and marks current artifacts at later stations outdated. Recorded
+// decisions are listed newest first, optionally by type and time.
 package store

@@ -309,6 +309,127 @@ func (q *Queries) ItemExists(ctx context.Context, id string) (string, error) {
 	return id_2, err
 }
 
+const listDecisions = `-- name: ListDecisions :many
+SELECT item_id, station_id, decision, target_station_id, created_at, seq
+FROM board_decisions
+WHERE created_at >= ?
+    AND (created_at < ? OR (created_at = ? AND seq < ?))
+ORDER BY created_at DESC, seq DESC
+LIMIT 101
+`
+
+type ListDecisionsParams struct {
+	Since     time.Time
+	BeforeAt  time.Time
+	BeforeSeq uint64
+}
+
+type ListDecisionsRow struct {
+	ItemID          string
+	StationID       string
+	Decision        string
+	TargetStationID sql.NullString
+	CreatedAt       time.Time
+	Seq             uint64
+}
+
+func (q *Queries) ListDecisions(ctx context.Context, arg ListDecisionsParams) ([]ListDecisionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDecisions,
+		arg.Since,
+		arg.BeforeAt,
+		arg.BeforeAt,
+		arg.BeforeSeq,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDecisionsRow{}
+	for rows.Next() {
+		var i ListDecisionsRow
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.StationID,
+			&i.Decision,
+			&i.TargetStationID,
+			&i.CreatedAt,
+			&i.Seq,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDecisionsByType = `-- name: ListDecisionsByType :many
+SELECT item_id, station_id, decision, target_station_id, created_at, seq
+FROM board_decisions
+WHERE decision = ?
+    AND created_at >= ?
+    AND (created_at < ? OR (created_at = ? AND seq < ?))
+ORDER BY created_at DESC, seq DESC
+LIMIT 101
+`
+
+type ListDecisionsByTypeParams struct {
+	Decision  string
+	Since     time.Time
+	BeforeAt  time.Time
+	BeforeSeq uint64
+}
+
+type ListDecisionsByTypeRow struct {
+	ItemID          string
+	StationID       string
+	Decision        string
+	TargetStationID sql.NullString
+	CreatedAt       time.Time
+	Seq             uint64
+}
+
+func (q *Queries) ListDecisionsByType(ctx context.Context, arg ListDecisionsByTypeParams) ([]ListDecisionsByTypeRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDecisionsByType,
+		arg.Decision,
+		arg.Since,
+		arg.BeforeAt,
+		arg.BeforeAt,
+		arg.BeforeSeq,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDecisionsByTypeRow{}
+	for rows.Next() {
+		var i ListDecisionsByTypeRow
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.StationID,
+			&i.Decision,
+			&i.TargetStationID,
+			&i.CreatedAt,
+			&i.Seq,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listInboxItems = `-- name: ListInboxItems :many
 SELECT
     id,

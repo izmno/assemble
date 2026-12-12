@@ -28,6 +28,7 @@ import (
 	"github.com/Izmno/assemble/services/board/internal/accounts"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/artifacts" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/config"    // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/decisions" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/httpapi"   // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/items"     // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/messages"  // pragma: allowlist secret
@@ -110,9 +111,10 @@ func setup(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, co
 	msgs := messages.New(store.NewMessages(db), users)
 	arts := artifacts.New(store.NewArtifacts(db), users)
 	revs := review.New(store.NewReviews(db), users, stationsClient(cfg, deps, log))
+	decs := decisions.New(store.NewDecisions(db))
 	handler := httpapi.Router(httpapi.New(svc, msgs, arts, revs, db, func() bool {
 		return a.State() == app.StateRunning
-	}, log))
+	}, log).WithDecisions(decs))
 	// The pool is registered before HTTP so it stops last, after requests drain.
 	a.Add(app.FromCloser("mysql-board", db))
 	return handler, cfg, nil

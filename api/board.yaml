@@ -44,6 +44,10 @@ info:
     marks current artifacts at later stations outdated. The comment is not
     part of the item response.
 
+    GET /v1/decisions lists recorded decisions, newest first, at most 100
+    per page. It is read-only and returns ids only. decision, since, and
+    cursor are optional filters; cursor continues the previous page.
+
     Errors use `{ "error": { "code": string, "message": string } }`.
     invalid_request is 400. not_found is 404. not_accepting_artifact,
     not_reviewable, open_questions, and send_back_not_allowed are 409.
@@ -236,6 +240,35 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /v1/decisions:
+    get:
+      operationId: listDecisions
+      summary: List recorded decisions, newest first, 100 per page.
+      parameters:
+        - name: decision
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: since
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Recorded decisions, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionList"
+        "400":
+          $ref: "#/components/responses/Error"
 components:
   responses:
     Error:
@@ -552,6 +585,54 @@ components:
           type:
             - string
             - "null"
+    DecisionRecord:
+      type: object
+      additionalProperties: false
+      required:
+        - itemId
+        - decision
+        - stationId
+        - targetStationId
+        - at
+      properties:
+        itemId:
+          type: string
+          description: Item id (UUID).
+        decision:
+          type: string
+          enum:
+            - approve
+            - request_changes
+            - send_back
+        stationId:
+          type: string
+          description: Station that recorded the decision. Never null.
+        targetStationId:
+          type:
+            - string
+            - "null"
+          description: Station the item was sent back to. Null unless send_back.
+        at:
+          type: string
+          format: date-time
+          description: RFC 3339 UTC, microsecond precision.
+    DecisionList:
+      type: object
+      additionalProperties: false
+      required:
+        - decisions
+        - nextCursor
+      properties:
+        decisions:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/DecisionRecord"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          description: Null on the last page.
     ErrorResponse:
       type: object
       additionalProperties: false
