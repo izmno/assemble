@@ -10,6 +10,7 @@ import (
 	"github.com/Izmno/assemble/services/accounts" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway"  // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/mcp"      // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/stations" // pragma: allowlist secret
 )
 
@@ -17,6 +18,8 @@ import (
 //
 // To add a service:
 //  1. Implement Run, Mount, and Healthcheck under services/<name>.
+//     Run returns an error to refuse startup before listening. Services that
+//     call app.Main exit on their own and are wrapped so Run's error is nil.
 //     Mount registers groundwork services and returns the HTTP handler other
 //     services call in-process, or nil when nothing calls it that way.
 //  2. Append the service below. Order is startup order: Mount may use
@@ -31,7 +34,7 @@ type command struct {
 	name    string
 	summary string
 	subs    []string
-	run     func()
+	run     func() error
 	mount   func(context.Context, *app.App, runtime.Deps) (http.Handler, error)
 	health  func() error
 	migrate func() error
@@ -43,7 +46,7 @@ var serviceList = []command{
 		name:    runtime.Accounts,
 		summary: "Users and sessions",
 		subs:    []string{"serve", "migrate", "healthcheck"},
-		run:     accounts.Run,
+		run:     start(accounts.Run),
 		mount:   accounts.Mount,
 		health:  accounts.Healthcheck,
 		migrate: accounts.Migrate,
@@ -52,7 +55,7 @@ var serviceList = []command{
 		name:    runtime.Stations,
 		summary: "The shared assembly line of stations",
 		subs:    []string{"serve", "migrate", "healthcheck"},
-		run:     stations.Run,
+		run:     start(stations.Run),
 		mount:   stations.Mount,
 		health:  stations.Healthcheck,
 		migrate: stations.Migrate,
@@ -61,7 +64,7 @@ var serviceList = []command{
 		name:    runtime.Board,
 		summary: "Board items",
 		subs:    []string{"serve", "migrate", "healthcheck"},
-		run:     board.Run,
+		run:     start(board.Run),
 		mount:   board.Mount,
 		health:  board.Healthcheck,
 		migrate: board.Migrate,
@@ -70,8 +73,24 @@ var serviceList = []command{
 		name:    runtime.Gateway,
 		summary: "Public API, login, and the web UI",
 		subs:    []string{"serve", "healthcheck"},
-		run:     gateway.Run,
+		run:     start(gateway.Run),
 		mount:   gateway.Mount,
 		health:  gateway.Healthcheck,
 	},
+	{
+		name:    "mcp",
+		summary: "MCP endpoint for AI assistants",
+		subs:    []string{"serve", "healthcheck"},
+		run:     mcp.Run,
+		mount:   mcp.Mount,
+		health:  mcp.Healthcheck,
+	},
+}
+
+// start adapts a listener that exits from app.Main.
+func start(fn func()) func() error {
+	return func() error {
+		fn()
+		return nil
+	}
 }
