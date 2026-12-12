@@ -17,6 +17,7 @@ One image, `ghcr.io/izmno/assemble`, contains the dashboard and every Go service
 | `services/accounts` | Users and sessions in MySQL. |
 | `services/stations` | The shared assembly line of stations. |
 | `services/board` | Board items in the same MySQL database. |
+| `services/mcp` | MCP endpoint for AI assistants. Off unless `MCP_PUBLIC_URL` is set. |
 | `pkg/httpsvc` | Shared HTTP server lifecycle. |
 | `pkg/inproc` | In-process HTTP transport used by `assemble all`. |
 | `pkg/runtime` | Service names and the handler map passed between services. |
@@ -105,6 +106,14 @@ services:
       BOARD_ACCOUNTS_BASE_URL: http://accounts:8080
     healthcheck:
       test: ["CMD", "/assemble", "board", "healthcheck"]
+  mcp:
+    image: ghcr.io/izmno/assemble:dev # pragma: allowlist secret
+    command: ["mcp"]
+    environment:
+      MCP_HTTP_ADDR: ":8080"
+      MCP_PUBLIC_URL: http://localhost:8084
+    healthcheck:
+      test: ["CMD", "/assemble", "mcp", "healthcheck"]
   gateway:
     image: ghcr.io/izmno/assemble:dev # pragma: allowlist secret
     command: ["gateway"]
@@ -140,6 +149,8 @@ services:
 | `assemble board` | Board only. Requires `BOARD_ACCOUNTS_BASE_URL`. |
 | `assemble board migrate` | Apply the board SQL migrations and exit. |
 | `assemble board healthcheck` | Exit 0 when the board `/readyz` is 200. |
+| `assemble mcp` | MCP endpoint. Exits 1 when `MCP_PUBLIC_URL` is unset. |
+| `assemble mcp healthcheck` | Exit 0 when the mcp `/readyz` is 200. |
 | `assemble healthcheck` | Probe the public gateway listener. Use this on the all-in-one container. |
 
 `serve` is the default when a service command has no extra argument. The image has no shell. Healthchecks call `/assemble` directly.
@@ -176,7 +187,7 @@ Do not add a permissive CORS policy later without keeping this header check, and
 
 ## Configuration
 
-[groundwork](https://github.com/Izmno/groundwork) loads a struct from the environment. Prefixes are `GATEWAY_`, `ACCOUNTS_`, `STATIONS_`, and `BOARD_`. Secret fields also accept a `_FILE` variable (for example `GATEWAY_OIDC_CLIENT_SECRET_FILE`) whose file contents are the value. # pragma: allowlist secret
+[groundwork](https://github.com/Izmno/groundwork) loads a struct from the environment. Prefixes are `GATEWAY_`, `ACCOUNTS_`, `STATIONS_`, `BOARD_`, and `MCP_`. Secret fields also accept a `_FILE` variable (for example `GATEWAY_OIDC_CLIENT_SECRET_FILE`) whose file contents are the value. # pragma: allowlist secret
 
 | Variable | Required | Default |
 | --- | --- | --- |
@@ -204,10 +215,16 @@ Do not add a permissive CORS policy later without keeping this header check, and
 | `BOARD_LOG_LEVEL` | | `info` |
 | `BOARD_DB_DSN` | yes | MySQL DSN. A database of its own or a shared one |
 | `BOARD_ACCOUNTS_BASE_URL` | board only | ignored by `assemble all` |
+| `MCP_HTTP_ADDR` | | `:8084` (used by `assemble mcp`, and not ignored by `assemble all`) |
+| `MCP_LOG_LEVEL` | | `info` |
+| `MCP_PUBLIC_URL` | | Empty disables the listener |
+| `MCP_ALLOWED_ORIGINS` | | Comma-separated `http` or `https` origins. The public URL's origin is always allowed |
 
 `parseTime=true` is forced on the application pool. The DSN should name the database, for example `user:pass@tcp(mysql:3306)/assemble`.
 
 In `assemble all`, each service still reads its own prefix. Log levels stay independent. The gateway does not open a connection to accounts, stations, or the board: it calls those HTTP handlers inside the process, through the same clients it uses for remote services. `GATEWAY_ACCOUNTS_BASE_URL`, `GATEWAY_STATIONS_BASE_URL`, and `GATEWAY_BOARD_BASE_URL` are not read. The board calls accounts the same way and does not read `BOARD_ACCOUNTS_BASE_URL`.
+
+The gateway does not serve `/mcp`. The operator's reverse proxy routes `/mcp` to the mcp listener. Helm `mode: all` does not expose it: `MCP_PUBLIC_URL` stays unset, so `assemble all` adds no mcp server. Set `MCP_PUBLIC_URL` to turn the listener on. `assemble all` then also binds `MCP_HTTP_ADDR`.
 
 ## Storage
 
@@ -293,7 +310,7 @@ The binary and the image pick services up from `cmd/assemble/registry.go`. No Do
 
 1. Create `services/<name>` with the same shape as `services/accounts`: a config struct loaded by groundwork under the prefix `<NAME>_`, plus `Run`, `Mount`, and `Healthcheck`.
 2. `Run` is the standalone process. It should listen on its own HTTP address when it has an API.
-3. `Mount(ctx, app, deps) (http.Handler, error)` registers groundwork services (database pools, background workers) on the shared app and returns the HTTP handler other services call. Return nil when nothing calls it in-process. Do not listen in `Mount` unless this service is the public edge. Today only the gateway listens in `assemble all`, so the internal API is not exposed on the public port.
+3. `Mount(ctx, app, deps) (http.Handler, error)` registers groundwork services (database pools, background workers) on the shared app and returns the HTTP handler other services call. Return nil when nothing calls it in-process. Do not listen in `Mount` unless this service is the public edge. The gateway listens in `assemble all`. The mcp service listens only when `MCP_PUBLIC_URL` is set, on `MCP_HTTP_ADDR`, which `assemble all` does not ignore. Internal APIs stay off the public port.
 4. Append the service to `serviceList`. Order is startup order. A service may call handlers registered by earlier entries: `deps.Handler(name)` with `pkg/inproc` and `inproc.BaseURL`. Keep the remote base URL for `Run`, so a compose file can still run one container per service.
 5. Add `api/<name>.yaml` and an oapi-codegen config when the service has an HTTP API. `task gen` should regenerate it.
 6. For `mode: split`, add `services.<name>` in `deploy/helm/assemble/values.yaml` with `args`, `env`, and `secretEnv`. The deployment template already ranges that map. For `mode: all`, add any new variables to `all.env` and `all.secretEnv`.

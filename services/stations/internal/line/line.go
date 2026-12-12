@@ -52,11 +52,20 @@ type Create struct {
 	Position *int
 }
 
-// Tx is the locked view of the line used while adding a station.
+// UpdateStation is an edit to one station. A nil field is left unchanged.
+type UpdateStation struct {
+	Name     *string
+	Artifact *string
+	Position *int
+}
+
+// Tx is the locked view of the line used while changing stations.
 type Tx interface {
 	Stations(ctx context.Context) ([]Station, error)
 	ShiftFrom(ctx context.Context, position int) error
 	Insert(ctx context.Context, s Station) error
+	Update(ctx context.Context, id string, in UpdateStation) error
+	Remove(ctx context.Context, id string, deletedAt time.Time) error
 }
 
 // Store is the persistence needed by Service.
@@ -67,7 +76,7 @@ type Store interface {
 	SaveConfig(ctx context.Context, id string, expectedRevision int, next Config) error
 }
 
-// Service lists and adds stations.
+// Service lists and changes stations.
 type Service struct {
 	store Store
 	now   func() time.Time
@@ -144,6 +153,112 @@ func (s *Service) Add(ctx context.Context, in Create) (Station, error) {
 		return Station{}, err
 	}
 	return created, nil
+}
+
+// Update changes the name, artifact, or position. An empty change returns the station as it is.
+func (s *Service) Update(ctx context.Context, id string, in UpdateStation) (Station, error) {
+	next, err := cleanUpdate(in)
+	if err != nil {
+		return Station{}, err
+	}
+	var updated Station
+	err = s.store.Update(ctx, func(tx Tx) error {
+		rows, err := tx.Stations(ctx)
+		if err != nil {
+			return err
+		}
+		idx := stationIndex(rows, id)
+		if idx < 0 {
+			return ErrNotFound
+		}
+		cur := rows[idx]
+		if err := checkUpdate(rows, cur, next); err != nil {
+			return err
+		}
+		if err := tx.Update(ctx, id, next); err != nil {
+			return err
+		}
+		updated = applyUpdate(cur, next)
+		return nil
+	})
+	if err != nil {
+		return Station{}, err
+	}
+	return updated, nil
+}
+
+// Remove drops a station from the line and shifts later positions down by one.
+func (s *Service) Remove(ctx context.Context, id string) error {
+	return s.store.Update(ctx, func(tx Tx) error {
+		return tx.Remove(ctx, id, s.now())
+	})
+}
+
+func cleanUpdate(in UpdateStation) (UpdateStation, error) {
+	out := UpdateStation{Position: in.Position}
+	if in.Name != nil {
+		v, err := cleanLabel("name", *in.Name)
+		if err != nil {
+			return UpdateStation{}, err
+		}
+		out.Name = &v
+	}
+	if in.Artifact != nil {
+		v, err := cleanLabel("artifact", *in.Artifact)
+		if err != nil {
+			return UpdateStation{}, err
+		}
+		out.Artifact = &v
+	}
+	return out, nil
+}
+
+func checkUpdate(rows []Station, cur Station, in UpdateStation) error {
+	if in.Name != nil {
+		for _, row := range rows {
+			if row.ID != cur.ID && strings.EqualFold(row.Name, *in.Name) {
+				return ErrNameTaken
+			}
+		}
+	}
+	if in.Position != nil && (*in.Position < 1 || *in.Position > len(rows)) {
+		return &Invalid{Message: "position is out of range"}
+	}
+	return nil
+}
+
+func applyUpdate(cur Station, in UpdateStation) Station {
+	if in.Name != nil {
+		cur.Name = *in.Name
+	}
+	if in.Artifact != nil {
+		cur.Artifact = *in.Artifact
+	}
+	if in.Position != nil {
+		cur.Position = *in.Position
+	}
+	return cur
+}
+
+// reposition moves rows[index] to to and shifts stations between the two positions.
+func reposition(rows []Station, index, to int) {
+	from := rows[index].Position
+	if from == to {
+		return
+	}
+	for i := range rows {
+		if i == index {
+			continue
+		}
+		p := rows[i].Position
+		switch {
+		case to > from && p > from && p <= to:
+			rows[i].Position--
+		case to < from && p >= to && p < from:
+			rows[i].Position++
+		}
+	}
+	rows[index].Position = to
 }
 
 func cleanLabel(field, value string) (string, error) {

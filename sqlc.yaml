@@ -22,7 +22,8 @@ sql:
     schema:
       - services/stations/internal/store/migrations/000001_stations.up.sql
       - services/stations/internal/store/migrations/000002_station_configs.up.sql
-      - services/stations/internal/store/migrations/000003_prefix_tables.up.sql
+      - services/stations/internal/store/migrations/000003_station_soft_delete.up.sql
+      - services/stations/internal/store/migrations/000004_prefix_tables.up.sql
     queries: services/stations/internal/store/query.sql
     gen:
       go:

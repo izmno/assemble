@@ -8,8 +8,14 @@ info:
     call it.
 
     Station names and artifacts are stored trimmed. Names are unique under
-    case-insensitive comparison. Positions are the consecutive integers
-    1..N, and N is at most 20.
+    case-insensitive comparison among stations on the line. Positions of
+    those stations are the consecutive integers 1..N, and N is at most 20.
+
+    PATCH changes the name, artifact, or position of one station. DELETE
+    removes a station from the line. The station row and its configuration
+    stay stored, later positions close up, and the name and position can be
+    reused. A removed station is left out of the list. PATCH, DELETE, and
+    /config return 404 for an unknown or removed station.
 
     Errors use `{ "error": { "code": string, "message": string } }`.
 servers:
@@ -62,10 +68,44 @@ paths:
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
+  /v1/stations/{stationId}:
+    parameters:
+      - $ref: "#/components/parameters/StationId"
+    patch:
+      operationId: updateStation
+      summary: Rename a station, change its artifact, or move it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateStationRequest"
+      responses:
+        "200":
+          description: The station after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Station"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteStation
+      summary: Remove a station from the line.
+      responses:
+        "204":
+          description: The station was removed. The response has no body.
+        "404":
+          $ref: "#/components/responses/Error"
   /v1/stations/{stationId}/config:
     get:
       operationId: getStationConfig
       summary: Read one station's configuration.
+      description: Returns 404 when the station is unknown or has been removed.
       parameters:
         - $ref: "#/components/parameters/StationId"
       responses:
@@ -80,6 +120,7 @@ paths:
     put:
       operationId: updateStationConfig
       summary: Replace one station's configuration.
+      description: Returns 404 when the station is unknown or has been removed.
       parameters:
         - $ref: "#/components/parameters/StationId"
       requestBody:
@@ -163,6 +204,19 @@ components:
         position:
           type: integer
           description: 1-based. Omitted means the end of the line.
+    UpdateStationRequest:
+      type: object
+      additionalProperties: false
+      description: Any subset of the fields. An empty object changes nothing. Null is rejected.
+      properties:
+        name:
+          type: string
+        artifact:
+          type: string
+        position:
+          type: integer
+          minimum: 1
+          description: 1-based index among stations on the line.
     StationConfig:
       type: object
       additionalProperties: false

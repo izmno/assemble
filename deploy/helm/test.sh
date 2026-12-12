@@ -65,8 +65,8 @@ assert probes == ["/healthz", "/healthz", "/readyz"]
 assert dep["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
 
 split = docs("split.yaml")
-assert kinds(split).count("Deployment") == 4
-assert kinds(split).count("Service") == 4
+assert kinds(split).count("Deployment") == 5
+assert kinds(split).count("Service") == 5
 gw = next(d for d in split if d["kind"] == "Deployment" and d["metadata"]["name"].endswith("-gateway"))
 gw_env = {e["name"]: e.get("value") for e in gw["spec"]["template"]["spec"]["containers"][0]["env"]}
 assert gw_env["GATEWAY_ACCOUNTS_BASE_URL"].startswith("http://")
@@ -88,6 +88,8 @@ board_env = {e["name"]: e.get("value") for e in board["spec"]["template"]["spec"
 assert board_env["BOARD_ACCOUNTS_BASE_URL"].startswith("http://")
 assert board_env["BOARD_ACCOUNTS_BASE_URL"].endswith(":8080")
 assert "accounts" in board_env["BOARD_ACCOUNTS_BASE_URL"]
+mcp = next(d for d in split if d["kind"] == "Deployment" and d["metadata"]["name"].endswith("-mcp"))
+assert mcp["spec"]["template"]["spec"]["containers"][0]["args"] == ["mcp"]
 
 ing = docs("ingress.yaml")
 ingress = next(d for d in ing if d["kind"] == "Ingress")

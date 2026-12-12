@@ -12,6 +12,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	gosql "github.com/go-sql-driver/mysql"
+	"github.com/golang-migrate/migrate/v4"
+	migmysql "github.com/golang-migrate/migrate/v4/database/mysql"
+	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/testcontainers/testcontainers-go/modules/mysql"
 
 	"github.com/Izmno/assemble/services/stations/internal/line" // pragma: allowlist secret
@@ -306,36 +310,356 @@ func TestMySQLConfigPersistsAndConflicts(t *testing.T) {
 	}
 }
 
+func TestMySQLUpdateMoveAndSoftDelete(t *testing.T) {
+	db := reset(t)
+	svc := line.New(NewMySQL(db))
+	ctx := context.Background()
+	names := []string{"Alpha", "Bravo", "Charlie", "Delta"}
+	ids := make([]string, len(names))
+	var created time.Time
+	for i, name := range names {
+		got, err := svc.Add(ctx, line.Create{Name: name, Artifact: name + " art"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[i] = got.ID
+		if name == "Bravo" {
+			created = got.CreatedAt
+		}
+	}
+	if _, err := svc.SaveConfig(ctx, ids[1], line.ConfigUpdate{Guidelines: "keep-bravo", SendBack: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SaveConfig(ctx, ids[2], line.ConfigUpdate{Guidelines: "keep-charlie", SendBack: "previous_only"}); err != nil {
+		t.Fatal(err)
+	}
+	pos := 4
+	moved, err := svc.Update(ctx, ids[1], line.UpdateStation{Position: &pos})
+	if err != nil || moved.Position != 4 || moved.ID != ids[1] || !moved.CreatedAt.Equal(created) {
+		t.Fatalf("down %+v %v", moved, err)
+	}
+	wantNames(t, svc, "Alpha", "Charlie", "Delta", "Bravo")
+	pos = 1
+	name, art := "  bRaVo ", " renamed "
+	moved, err = svc.Update(ctx, ids[1], line.UpdateStation{Name: &name, Artifact: &art, Position: &pos})
+	if err != nil || moved.Name != "bRaVo" || moved.Artifact != "renamed" || moved.Position != 1 || !moved.CreatedAt.Equal(created) {
+		t.Fatalf("up %+v %v", moved, err)
+	}
+	wantNames(t, svc, "bRaVo", "Alpha", "Charlie", "Delta")
+	cfg, err := svc.Config(ctx, ids[1])
+	if err != nil || cfg.Guidelines != "keep-bravo" || cfg.Revision != 1 {
+		t.Fatalf("config %+v %v", cfg, err)
+	}
+	if err := svc.Remove(ctx, ids[2]); err != nil {
+		t.Fatal(err)
+	}
+	wantNames(t, svc, "bRaVo", "Alpha", "Delta")
+	var deleted sql.NullTime
+	if err := db.QueryRow(`SELECT deleted_at FROM stations_stations WHERE id = ?`, ids[2]).Scan(&deleted); err != nil {
+		t.Fatal(err)
+	}
+	if !deleted.Valid || deleted.Time.IsZero() {
+		t.Fatalf("deleted_at %v", deleted)
+	}
+	var guidelines string
+	if err := db.QueryRow(`SELECT guidelines FROM stations_station_configs WHERE station_id = ?`, ids[2]).Scan(&guidelines); err != nil {
+		t.Fatal(err)
+	}
+	if guidelines != "keep-charlie" {
+		t.Fatalf("config %q", guidelines)
+	}
+	if _, err := svc.Config(ctx, ids[2]); !errors.Is(err, line.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(ctx, ids[2], line.UpdateStation{}); !errors.Is(err, line.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if err := svc.Remove(ctx, ids[2]); !errors.Is(err, line.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, err := svc.SaveConfig(ctx, ids[2], line.ConfigUpdate{SendBack: "none", Revision: 1}); !errors.Is(err, line.ErrNotFound) {
+		t.Fatal(err)
+	}
+	pos = 2
+	again, err := svc.Add(ctx, line.Create{Name: "Charlie", Artifact: "fresh", Position: &pos})
+	if err != nil || again.ID == ids[2] {
+		t.Fatalf("reuse %+v %v", again, err)
+	}
+	wantNames(t, svc, "bRaVo", "Charlie", "Alpha", "Delta")
+	var active, dead int
+	if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM stations_stations WHERE name_key = 'charlie' AND deleted_at IS NULL), (SELECT COUNT(*) FROM stations_stations WHERE name_key = 'charlie' AND deleted_at IS NOT NULL)`).Scan(&active, &dead); err != nil {
+		t.Fatal(err)
+	}
+	if active != 1 || dead != 1 {
+		t.Fatalf("active %d dead %d", active, dead)
+	}
+}
+
+func TestMySQLLimitIgnoresSoftDeleted(t *testing.T) {
+	db := reset(t)
+	svc := line.New(NewMySQL(db))
+	ctx := context.Background()
+	var first string
+	for i := 0; i < line.MaxStations; i++ {
+		got, err := svc.Add(ctx, line.Create{Name: fmt.Sprintf("S%02d", i), Artifact: "a"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			first = got.ID
+		}
+	}
+	if _, err := svc.Add(ctx, line.Create{Name: "Extra", Artifact: "a"}); !errors.Is(err, line.ErrInvalid) {
+		t.Fatal(err)
+	}
+	if err := svc.Remove(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Add(ctx, line.Create{Name: "Extra", Artifact: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Add(ctx, line.Create{Name: "Overflow", Artifact: "a"}); !errors.Is(err, line.ErrInvalid) {
+		t.Fatal(err)
+	}
+	var total, active int
+	if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM stations_stations), (SELECT COUNT(*) FROM stations_stations WHERE deleted_at IS NULL)`).Scan(&total, &active); err != nil {
+		t.Fatal(err)
+	}
+	if total != line.MaxStations+1 || active != line.MaxStations {
+		t.Fatalf("total %d active %d", total, active)
+	}
+}
+
+func TestMySQLConcurrentEditsStayContiguous(t *testing.T) {
+	svc := newService(t)
+	ctx := context.Background()
+	const n = 10
+	ids := make([]string, n)
+	for i := 0; i < n; i++ {
+		got, err := svc.Add(ctx, line.Create{Name: fmt.Sprintf("C%02d", i), Artifact: "a"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[i] = got.ID
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, 8)
+	start := make(chan struct{})
+	pos := 1
+	run := func(i int, fn func() error) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			errs[i] = fn()
+		}()
+	}
+	for i := 0; i < 4; i++ {
+		id := ids[i]
+		run(i, func() error {
+			_, err := svc.Update(ctx, id, line.UpdateStation{Position: &pos})
+			return err
+		})
+	}
+	run(4, func() error { return svc.Remove(ctx, ids[4]) })
+	run(5, func() error { return svc.Remove(ctx, ids[5]) })
+	run(6, func() error {
+		_, err := svc.Add(ctx, line.Create{Name: "NewA", Artifact: "a", Position: &pos})
+		return err
+	})
+	run(7, func() error {
+		_, err := svc.Add(ctx, line.Create{Name: "NewB", Artifact: "a"})
+		return err
+	})
+	close(start)
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("op %d: %v", i, err)
+		}
+	}
+	rows, err := svc.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != n {
+		t.Fatalf("len %d", len(rows))
+	}
+	seen := map[string]bool{}
+	for i, row := range rows {
+		if row.Position != i+1 || seen[strings.ToLower(row.Name)] {
+			t.Fatalf("row %d %+v", i, row)
+		}
+		seen[strings.ToLower(row.Name)] = true
+	}
+}
+
+func TestExistingRowsSurviveSoftDeleteMigration(t *testing.T) {
+	wipe(t)
+	steps(t, 2)
+	db := mustOpen(t)
+	const id, extra = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+	created := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
+	mustExec(t, db, `INSERT INTO stations (id, name, name_key, artifact, position, created_at) VALUES (?, 'Spec', 'spec', 'Spec page', 1, ?)`, id, created)
+	mustExec(t, db, `INSERT INTO station_configs (station_id, guidelines, builder_instructions, inspector_enabled, inspector_instructions, inspector_blocks_approval, send_back, revision, updated_at) VALUES (?, 'keep', '', 0, '', 0, 'any_earlier', 3, ?)`, id, created)
+	db.Close()
+	steps(t, 1)
+	db = mustOpen(t)
+	var name string
+	var position, revision, n int
+	var gotCreated time.Time
+	var deleted sql.NullTime
+	mustScan(t, db, `SELECT name, position, created_at, deleted_at FROM stations WHERE id = ?`, []any{&name, &position, &gotCreated, &deleted}, id)
+	if name != "Spec" || position != 1 || deleted.Valid || !gotCreated.Equal(created) {
+		t.Fatalf("up %s %d %v %v", name, position, gotCreated, deleted)
+	}
+	mustScan(t, db, `SELECT revision FROM station_configs WHERE station_id = ?`, []any{&revision}, id)
+	if revision != 3 {
+		t.Fatal(revision)
+	}
+	indexColumn(t, db, "stations_name_key", "active_name_key")
+	indexColumn(t, db, "stations_position", "active_position")
+	mustExec(t, db, `INSERT INTO stations (id, name, name_key, artifact, position, created_at, deleted_at) VALUES (?, 'Spec', 'spec', 'old', 1, ?, ?)`, extra, created, created)
+	db.Close()
+	steps(t, -1)
+	db = mustOpen(t)
+	t.Cleanup(func() { _ = db.Close() })
+	mustScan(t, db, `SELECT name FROM stations WHERE id = ?`, []any{&name}, id)
+	mustScan(t, db, `SELECT COUNT(*) FROM stations WHERE id = ?`, []any{&n}, extra)
+	if name != "Spec" || n != 0 {
+		t.Fatalf("down name %s extra %d", name, n)
+	}
+	mustScan(t, db, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'stations' AND column_name IN ('deleted_at', 'active_name_key', 'active_position')`, []any{&n})
+	if n != 0 {
+		t.Fatal(n)
+	}
+	indexColumn(t, db, "stations_name_key", "name_key")
+	indexColumn(t, db, "stations_position", "position")
+	mustScan(t, db, `SELECT revision FROM station_configs WHERE station_id = ?`, []any{&revision}, id)
+	if revision != 3 {
+		t.Fatal(revision)
+	}
+}
+
 func newService(t *testing.T) *line.Service {
 	t.Helper()
 	db := reset(t)
 	return line.New(NewMySQL(db))
 }
 
-func reset(t *testing.T) *sql.DB {
+func wantNames(t *testing.T, svc *line.Service, names ...string) {
+	t.Helper()
+	rows, err := svc.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != len(names) {
+		t.Fatalf("len %d %+v", len(rows), rows)
+	}
+	for i, row := range rows {
+		if row.Name != names[i] || row.Position != i+1 {
+			t.Fatalf("row %d %+v want %s", i, row, names[i])
+		}
+	}
+}
+
+func indexColumn(t *testing.T, db *sql.DB, index, column string) {
+	t.Helper()
+	var n int
+	err := db.QueryRow(`
+		SELECT COUNT(*) FROM information_schema.statistics
+		WHERE table_schema = DATABASE() AND table_name = 'stations' AND index_name = ? AND column_name = ?`, index, column).Scan(&n)
+	if err != nil || n != 1 {
+		t.Fatalf("index %s column %s count %d err %v", index, column, n, err)
+	}
+}
+
+func wipe(t *testing.T) {
 	t.Helper()
 	db, err := Open(testDSN)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer db.Close()
 	for _, stmt := range []string{
 		`DROP TABLE IF EXISTS stations_station_configs`,
 		`DROP TABLE IF EXISTS stations_stations`,
 		`DROP TABLE IF EXISTS stations_line_lock`,
+		// Left by tests that step down below 000004_prefix_tables.
+		`DROP TABLE IF EXISTS station_configs`,
+		`DROP TABLE IF EXISTS stations`,
+		`DROP TABLE IF EXISTS line_lock`,
 		`DROP TABLE IF EXISTS stations_schema_migrations`,
 	} {
 		if _, err := db.Exec(stmt); err != nil {
-			_ = db.Close()
 			t.Fatal(err)
 		}
 	}
-	if err := db.Close(); err != nil {
+}
+
+func mustOpen(t *testing.T) *sql.DB {
+	t.Helper()
+	db, err := Open(testDSN)
+	if err != nil {
 		t.Fatal(err)
 	}
+	return db
+}
+
+func mustExec(t *testing.T, db *sql.DB, query string, args ...any) {
+	t.Helper()
+	if _, err := db.Exec(query, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func mustScan(t *testing.T, db *sql.DB, query string, dest []any, args ...any) {
+	t.Helper()
+	if err := db.QueryRow(query, args...).Scan(dest...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func steps(t *testing.T, n int) {
+	t.Helper()
+	cfg, err := gosql.ParseDSN(testDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ParseTime, cfg.MultiStatements = true, true
+	if cfg.Loc == nil {
+		cfg.Loc = time.UTC
+	}
+	db, err := sql.Open("mysql", cfg.FormatDSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	src, err := iofs.New(migrations, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	driver, err := migmysql.WithInstance(db, &migmysql.Config{MigrationsTable: migrationsTable})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := migrate.NewWithInstance("iofs", src, "mysql", driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if err := m.Steps(n); err != nil && !errors.Is(err, migrate.ErrNoChange) {
+		t.Fatal(err)
+	}
+}
+
+func reset(t *testing.T) *sql.DB {
+	t.Helper()
+	wipe(t)
 	if err := Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	db, err = Open(testDSN)
+	db, err := Open(testDSN)
 	if err != nil {
 		t.Fatal(err)
 	}

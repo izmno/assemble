@@ -189,3 +189,18 @@ services:
       - GATEWAY_SESSION_SECRET
     extraEnv: []
     resources: {}
+  mcp:
+    replicaCount: 1
+    args:
+      - mcp
+    containerPort: 8080
+    service:
+      enabled: true
+      port: 8080
+    env:
+      MCP_HTTP_ADDR: ":8080"
+      MCP_LOG_LEVEL: info
+      MCP_PUBLIC_URL: https://assemble.example.com
+    secretEnv: []
+    extraEnv: []
+    resources: {}

@@ -1,6 +1,9 @@
 package main
 
 import (
+	"io"
+	"os"
+	"strings"
 	"testing"
 )
 
@@ -33,6 +36,51 @@ func TestMigrateRejectsBadConfig(t *testing.T) {
 	if code := dispatch([]string{"accounts", "migrate"}); code != 1 {
 		t.Fatalf("accounts migrate: %d", code)
 	}
+}
+
+func TestMCPDisabled(t *testing.T) {
+	t.Setenv("MCP_PUBLIC_URL", "")
+	t.Setenv("MCP_ALLOWED_ORIGINS", "")
+	if code := dispatch([]string{"mcp", "migrate"}); code != 2 {
+		t.Fatalf("migrate %d", code)
+	}
+	if code := dispatch([]string{"mcp", "healthcheck"}); code != 1 {
+		t.Fatalf("healthcheck %d", code)
+	}
+	stderr := capture(t, &os.Stderr, func() {
+		if code := dispatch([]string{"mcp"}); code != 1 {
+			t.Fatalf("serve %d", code)
+		}
+	})
+	if !strings.Contains(stderr, "MCP_PUBLIC_URL") {
+		t.Fatalf("serve stderr %q", stderr)
+	}
+	stdout := capture(t, &os.Stdout, func() {
+		if code := dispatch([]string{"help"}); code != 0 {
+			t.Fatalf("help %d", code)
+		}
+	})
+	if !strings.Contains(stdout, "mcp [serve|healthcheck]") || !strings.Contains(stdout, "MCP endpoint for AI assistants") {
+		t.Fatalf("help:\n%s", stdout)
+	}
+}
+
+func capture(t *testing.T, target **os.File, fn func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := *target
+	*target = w
+	defer func() { *target = old }()
+	fn()
+	_ = w.Close()
+	out, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
 }
 
 func TestBoardMigrateRejectsBadConfig(t *testing.T) {
