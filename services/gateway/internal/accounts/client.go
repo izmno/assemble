@@ -109,6 +109,29 @@ func (c *Client) DeleteSession(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/v1/sessions/"+url.PathEscape(id), nil, http.StatusNoContent, nil)
 }
 
+// Users returns the accounts records for ids. An empty ids slice returns an
+// empty slice and does not call accounts. Ids that accounts does not know
+// are omitted.
+func (c *Client) Users(ctx context.Context, ids []string) ([]User, error) {
+	if len(ids) == 0 {
+		return []User{}, nil
+	}
+	q := url.Values{}
+	for _, id := range ids {
+		q.Add("id", id)
+	}
+	var out struct {
+		Users []User `json:"users"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/users?"+q.Encode(), nil, http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	if out.Users == nil {
+		out.Users = []User{}
+	}
+	return out.Users, nil
+}
+
 // UpdateDisplayName sets the user's display name.
 func (c *Client) UpdateDisplayName(ctx context.Context, userID, name string) (User, error) {
 	var out User

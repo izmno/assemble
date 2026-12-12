@@ -303,6 +303,10 @@ type fakeAccounts struct {
 	deleted   string
 	renamed   string
 	bySession map[string]accounts.User
+	byID      map[string]accounts.User
+	lookups   [][]string
+	usersErr  error
+	sessions  int
 }
 
 func (f *fakeAccounts) CreateSession(_ context.Context, in accounts.Identity) (accounts.User, accounts.Session, error) {
@@ -311,6 +315,7 @@ func (f *fakeAccounts) CreateSession(_ context.Context, in accounts.Identity) (a
 }
 
 func (f *fakeAccounts) Session(_ context.Context, id string) (accounts.User, error) {
+	f.sessions++
 	if id == "" {
 		return accounts.User{}, &accounts.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated", Message: "authentication required"}
 	}
@@ -335,9 +340,31 @@ func (f *fakeAccounts) UpdateDisplayName(_ context.Context, _, name string) (acc
 	return f.user, nil
 }
 
+func (f *fakeAccounts) Users(_ context.Context, ids []string) ([]accounts.User, error) {
+	f.lookups = append(f.lookups, append([]string(nil), ids...))
+	if f.usersErr != nil {
+		return nil, f.usersErr
+	}
+	out := make([]accounts.User, 0, len(ids))
+	for _, id := range ids {
+		if u, ok := f.byID[id]; ok {
+			out = append(out, u)
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeAccounts) Ready(context.Context) error { return nil }
 
-type fakeStations struct{}
+type fakeStations struct {
+	historyFn func(id string) (json.RawMessage, error)
+	configFn  func(id string, revision int) (json.RawMessage, error)
+	historyN  int
+	configN   int
+	putUser   string
+	putBody   []byte
+	putN      int
+}
 
 func (f *fakeStations) List(context.Context) ([]gwstations.Station, error) {
 	return []gwstations.Station{}, nil
@@ -357,7 +384,26 @@ func (f *fakeStations) GetConfig(context.Context, string) (json.RawMessage, erro
 	return json.RawMessage(`{"guidelines":"","builder":{"instructions":""},"inspector":{"enabled":false,"instructions":"","blocksApproval":false},"sendBack":"any_earlier","revision":0,"updatedAt":null}`), nil
 }
 
-func (f *fakeStations) PutConfig(context.Context, string, []byte) (json.RawMessage, error) {
+func (f *fakeStations) History(_ context.Context, id string) (json.RawMessage, error) {
+	f.historyN++
+	if f.historyFn != nil {
+		return f.historyFn(id)
+	}
+	return json.RawMessage(`{"revisions":[]}`), nil
+}
+
+func (f *fakeStations) ConfigAt(_ context.Context, id string, revision int) (json.RawMessage, error) {
+	f.configN++
+	if f.configFn != nil {
+		return f.configFn(id, revision)
+	}
+	return nil, &gwstations.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "revision not found"}
+}
+
+func (f *fakeStations) PutConfig(_ context.Context, _ string, userID string, body []byte) (json.RawMessage, error) {
+	f.putN++
+	f.putUser = userID
+	f.putBody = append([]byte(nil), body...)
 	return json.RawMessage(`{"guidelines":"","builder":{"instructions":""},"inspector":{"enabled":false,"instructions":"","blocksApproval":false},"sendBack":"any_earlier","revision":1,"updatedAt":"2026-12-11T20:00:00Z"}`), nil
 }
 

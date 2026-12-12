@@ -272,6 +272,52 @@ paths:
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
+  /api/stations/{stationId}/config/history:
+    get:
+      operationId: listStationConfigRevisions
+      summary: List saved configuration revisions, newest first.
+      description: |
+        At most 100 revisions. `savedBy` is the saver's display name, or
+        null when the saver is unknown. A station that has never been saved
+        returns an empty list. Returns 404 when the station is unknown or
+        has been removed.
+      parameters:
+        - $ref: "#/components/parameters/StationId"
+      responses:
+        "200":
+          description: The revisions, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfigRevisionList"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/stations/{stationId}/config/history/{revision}:
+    get:
+      operationId: getStationConfigRevision
+      summary: Read one saved configuration revision.
+      description: |
+        Returns the configuration as it was saved at that revision.
+        Unknown stations, removed stations, revision 0, and a revision
+        that was never saved respond 404. A non-integer revision is 400.
+      parameters:
+        - $ref: "#/components/parameters/StationId"
+        - $ref: "#/components/parameters/Revision"
+      responses:
+        "200":
+          description: The configuration at that revision.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StationConfig"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
   /api/items:
     get:
       operationId: listItems
@@ -339,6 +385,14 @@ components:
       description: Station id from the stations list.
       schema:
         type: string
+    Revision:
+      name: revision
+      in: path
+      required: true
+      description: Saved configuration revision. The first save is revision 1.
+      schema:
+        type: integer
+        minimum: 1
   responses:
     Error:
       description: Request failed.
@@ -535,6 +589,45 @@ components:
             - string
             - "null"
           format: date-time
+    ConfigRevision:
+      type: object
+      additionalProperties: false
+      required:
+        - revision
+        - savedBy
+        - savedAt
+        - changed
+      properties:
+        revision:
+          type: integer
+          minimum: 1
+          description: Saved revision number. The first save is 1.
+        savedBy:
+          description: Display name of the user who saved this revision, or null when that user is unknown.
+          type:
+            - string
+            - "null"
+        savedAt:
+          type: string
+          format: date-time
+          description: RFC3339 time of the save.
+        changed:
+          type: array
+          description: Names of fields that changed in this revision. Empty when none are reported.
+          items:
+            type: string
+    ConfigRevisionList:
+      type: object
+      additionalProperties: false
+      required:
+        - revisions
+      properties:
+        revisions:
+          type: array
+          maxItems: 100
+          description: Newest first.
+          items:
+            $ref: "#/components/schemas/ConfigRevision"
     BuilderConfig:
       type: object
       additionalProperties: false
@@ -671,7 +764,8 @@ components:
           description: |
             Stable machine-readable code. `unauthenticated` is used for 401,
             `forbidden` for a failed CSRF check, `invalid_request` for a bad
-            body or stationId, `not_found` when a station does not exist, `name_taken`
+            body, stationId, or revision, `not_found` when a station or
+            configuration revision does not exist, `name_taken`
             when a station name already exists, `revision_conflict` when a
             configuration save uses a stale revision, `station_not_empty`
             when a station still has items (409, message "the station still

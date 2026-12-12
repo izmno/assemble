@@ -147,6 +147,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stations/{stationId}/config/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List saved configuration revisions, newest first.
+         * @description At most 100 revisions. `savedBy` is the saver's display name, or
+         *     null when the saver is unknown. A station that has never been saved
+         *     returns an empty list. Returns 404 when the station is unknown or
+         *     has been removed.
+         */
+        get: operations["listStationConfigRevisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stations/{stationId}/config/history/{revision}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one saved configuration revision.
+         * @description Returns the configuration as it was saved at that revision.
+         *     Unknown stations, removed stations, revision 0, and a revision
+         *     that was never saved respond 404. A non-integer revision is 400.
+         */
+        get: operations["getStationConfigRevision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/items": {
         parameters: {
             query?: never;
@@ -274,6 +319,23 @@ export interface components {
              */
             updatedAt?: string | null;
         };
+        ConfigRevision: {
+            /** @description Saved revision number. The first save is 1. */
+            revision: number;
+            /** @description Display name of the user who saved this revision, or null when that user is unknown. */
+            savedBy: string | null;
+            /**
+             * Format: date-time
+             * @description RFC3339 time of the save.
+             */
+            savedAt: string;
+            /** @description Names of fields that changed in this revision. Empty when none are reported. */
+            changed: string[];
+        };
+        ConfigRevisionList: {
+            /** @description Newest first. */
+            revisions: components["schemas"]["ConfigRevision"][];
+        };
         BuilderConfig: {
             /** @description Builder instruction text. The limit counts Unicode code points. */
             instructions: string;
@@ -336,7 +398,8 @@ export interface components {
             /**
              * @description Stable machine-readable code. `unauthenticated` is used for 401,
              *     `forbidden` for a failed CSRF check, `invalid_request` for a bad
-             *     body or stationId, `not_found` when a station does not exist, `name_taken`
+             *     body, stationId, or revision, `not_found` when a station or
+             *     configuration revision does not exist, `name_taken`
              *     when a station name already exists, `revision_conflict` when a
              *     configuration save uses a stale revision, `station_not_empty`
              *     when a station still has items (409, message "the station still
@@ -364,6 +427,8 @@ export interface components {
         CSRF: "assemble";
         /** @description Station id from the stations list. */
         StationId: string;
+        /** @description Saved configuration revision. The first save is revision 1. */
+        Revision: number;
     };
     requestBodies: never;
     headers: never;
@@ -678,6 +743,59 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    listStationConfigRevisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Station id from the stations list. */
+                stationId: components["parameters"]["StationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The revisions, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigRevisionList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    getStationConfigRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Station id from the stations list. */
+                stationId: components["parameters"]["StationId"];
+                /** @description Saved configuration revision. The first save is revision 1. */
+                revision: components["parameters"]["Revision"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The configuration at that revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StationConfig"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     listItems: {

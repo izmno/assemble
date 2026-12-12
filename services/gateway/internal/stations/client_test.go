@@ -103,3 +103,35 @@ func TestClientMapsNameTaken(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestConfigHistoryAndPutUser(t *testing.T) {
+	var method, path, user string
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, path, user = r.Method, r.URL.EscapedPath(), r.Header.Get("X-User-Id")
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/config/history"):
+			_, _ = io.WriteString(w, `{"revisions":[]}`)
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/config/history/"):
+			_, _ = io.WriteString(w, `{"revision":2}`)
+		default:
+			_, _ = io.WriteString(w, `{"revision":3}`)
+		}
+	})
+	c := stations.NewWithClient(inproc.BaseURL, inproc.Client(h))
+	raw, err := c.History(context.Background(), "a/b")
+	if err != nil || method != http.MethodGet || path != "/v1/stations/a%2Fb/config/history" || string(raw) != `{"revisions":[]}` {
+		t.Fatalf("history %s %s %s %v", method, path, raw, err)
+	}
+	raw, err = c.ConfigAt(context.Background(), "a/b", 2)
+	if err != nil || path != "/v1/stations/a%2Fb/config/history/2" || string(raw) != `{"revision":2}` {
+		t.Fatalf("at %s %s %v", path, raw, err)
+	}
+	if _, err = c.PutConfig(context.Background(), "a/b", "user-1", []byte(`{}`)); err != nil || user != "user-1" || method != http.MethodPut || path != "/v1/stations/a%2Fb/config" {
+		t.Fatalf("put %s %s user %q err %v", method, path, user, err)
+	}
+	user = "stale"
+	if _, err = c.PutConfig(context.Background(), "a/b", "", []byte(`{}`)); err != nil || user != "" {
+		t.Fatalf("empty user %q err %v", user, err)
+	}
+}
