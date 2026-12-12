@@ -54,6 +54,12 @@ func TestCreateItemReturnsTheItem(t *testing.T) {
 	if _, err := time.Parse(time.RFC3339Nano, item.CreatedAt); err != nil {
 		t.Fatalf("createdAt %q: %v", item.CreatedAt, err)
 	}
+	if item.StationID != nil || !strings.Contains(string(resp.body), `"stationId":null`) {
+		t.Fatalf("station %s", resp.body)
+	}
+	if item.Status != "in_progress" || item.StatusChangedAt != item.CreatedAt {
+		t.Fatalf("placement %+v", item)
+	}
 	if len(items.userIDs) != 1 || items.userIDs[0] != "user-ada" {
 		t.Fatalf("user ids %+v", items.userIDs)
 	}
@@ -265,6 +271,109 @@ func TestListIsSharedNewestFirstAndCapped(t *testing.T) {
 	}
 }
 
+func TestListItemsFiltersByStation(t *testing.T) {
+	items := &fakeBoard{}
+	srv := httptest.NewServer(httpapi.Router(newItemsHandler(t, adaUser(), items, nil)))
+	t.Cleanup(srv.Close)
+
+	station := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	other := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	unknown := "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+	inboxAt := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
+	stationAt := time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC)
+	otherAt := time.Date(2026, 12, 12, 3, 0, 0, 0, time.UTC)
+	items.add(board.Item{
+		ID: "inbox-item", Title: "Inbox item", CreatedAt: inboxAt,
+		Status: "in_progress", StatusChangedAt: inboxAt,
+	})
+	items.add(board.Item{
+		ID: "at-station", Title: "At station", CreatedAt: stationAt,
+		StationID: &station, Status: "awaiting_review",
+		StatusChangedAt: time.Date(2026, 12, 12, 2, 0, 0, 0, time.UTC),
+	})
+	items.add(board.Item{
+		ID: "at-other", Title: "At other", CreatedAt: otherAt,
+		StationID: &other, Status: "done", StatusChangedAt: otherAt,
+	})
+
+	var list struct {
+		Items []itemJSON `json:"items"`
+	}
+	all := doItem(t, srv.URL, http.MethodGet, "sess", false, "")
+	if all.status != http.StatusOK {
+		t.Fatalf("all %d %s", all.status, all.body)
+	}
+	if err := json.Unmarshal(all.body, &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 3 || list.Items[0].Title != "At other" || list.Items[1].Title != "At station" || list.Items[2].Title != "Inbox item" {
+		t.Fatalf("order %+v", list.Items)
+	}
+	if list.Items[2].StationID != nil || list.Items[2].Status != "in_progress" || list.Items[2].StatusChangedAt != list.Items[2].CreatedAt {
+		t.Fatalf("inbox item %+v", list.Items[2])
+	}
+	if len(items.filters) != 0 || items.lists != 1 {
+		t.Fatalf("unfiltered filters %+v lists %d", items.filters, items.lists)
+	}
+
+	byStation := doItemQuery(t, srv.URL, http.MethodGet, "sess", "stationId="+station, false, "")
+	if byStation.status != http.StatusOK {
+		t.Fatalf("station %d %s", byStation.status, byStation.body)
+	}
+	if err := json.Unmarshal(byStation.body, &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 1 || list.Items[0].ID != "at-station" || list.Items[0].Status != "awaiting_review" || list.Items[0].StationID == nil || *list.Items[0].StationID != station {
+		t.Fatalf("station %+v", list.Items)
+	}
+
+	inbox := doItemQuery(t, srv.URL, http.MethodGet, "sess", "stationId=inbox", false, "")
+	if inbox.status != http.StatusOK || !strings.Contains(string(inbox.body), `"stationId":null`) {
+		t.Fatalf("inbox %d %s", inbox.status, inbox.body)
+	}
+	if err := json.Unmarshal(inbox.body, &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 1 || list.Items[0].Title != "Inbox item" || list.Items[0].StationID != nil {
+		t.Fatalf("inbox items %+v", list.Items)
+	}
+
+	missing := doItemQuery(t, srv.URL, http.MethodGet, "sess", "stationId="+unknown, false, "")
+	if missing.status != http.StatusOK || strings.TrimSpace(string(missing.body)) != `{"items":[]}` {
+		t.Fatalf("unknown %d %s", missing.status, missing.body)
+	}
+
+	for _, query := range []string{"stationId=nope", "stationId="} {
+		resp := doItemQuery(t, srv.URL, http.MethodGet, "sess", query, false, "")
+		if resp.status != http.StatusBadRequest || !strings.Contains(string(resp.body), `"invalid_request"`) || !strings.Contains(string(resp.body), "stationId must be a station id or inbox") {
+			t.Fatalf("%s -> %d %s", query, resp.status, resp.body)
+		}
+	}
+	want := []string{station, "inbox", unknown, "nope", ""}
+	if strings.Join(items.filters, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("filters %#v", items.filters)
+	}
+
+	lists, filters := items.lists, len(items.filters)
+	unauth := doItemQuery(t, srv.URL, http.MethodGet, "", "stationId=nope", false, "")
+	if unauth.status != http.StatusUnauthorized || !strings.Contains(string(unauth.body), `"unauthenticated"`) {
+		t.Fatalf("unauth %d %s", unauth.status, unauth.body)
+	}
+	if items.lists != lists || len(items.filters) != filters {
+		t.Fatalf("board called lists %d filters %#v", items.lists, items.filters)
+	}
+
+	items.fail = io.ErrClosedPipe
+	down := doItemQuery(t, srv.URL, http.MethodGet, "sess", "stationId=inbox", false, "")
+	if down.status != http.StatusInternalServerError || !strings.Contains(string(down.body), `"internal"`) {
+		t.Fatalf("down %d %s", down.status, down.body)
+	}
+	plain := doItem(t, srv.URL, http.MethodGet, "sess", false, "")
+	if plain.status != http.StatusInternalServerError || !strings.Contains(string(plain.body), `"internal"`) {
+		t.Fatalf("plain %d %s", plain.status, plain.body)
+	}
+}
+
 func TestItemMethodsAreRejectedAndLogsOmitContents(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&buf, nil))
@@ -354,12 +463,15 @@ func newItemsHandler(t *testing.T, users *fakeAccounts, items *fakeBoard, log *s
 }
 
 type itemJSON struct {
-	ID          string  `json:"id"`
-	Title       string  `json:"title"`
-	Description *string `json:"description"`
-	Source      *string `json:"source"`
-	CreatedBy   string  `json:"createdBy"`
-	CreatedAt   string  `json:"createdAt"`
+	ID              string  `json:"id"`
+	Title           string  `json:"title"`
+	Description     *string `json:"description"`
+	Source          *string `json:"source"`
+	CreatedBy       string  `json:"createdBy"`
+	CreatedAt       string  `json:"createdAt"`
+	StationID       *string `json:"stationId"`
+	Status          string  `json:"status"`
+	StatusChangedAt string  `json:"statusChangedAt"`
 }
 
 type httpResult struct {
@@ -369,11 +481,20 @@ type httpResult struct {
 
 func doItem(t *testing.T, base, method, session string, csrf bool, body string) httpResult {
 	t.Helper()
+	return doItemQuery(t, base, method, session, "", csrf, body)
+}
+
+func doItemQuery(t *testing.T, base, method, session, rawQuery string, csrf bool, body string) httpResult {
+	t.Helper()
 	var reader io.Reader
 	if body != "" {
 		reader = strings.NewReader(body)
 	}
-	req, err := http.NewRequest(method, base+"/api/items", reader)
+	target := base + "/api/items"
+	if rawQuery != "" {
+		target += "?" + rawQuery
+	}
+	req, err := http.NewRequest(method, target, reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,6 +525,8 @@ type fakeBoard struct {
 	userIDs []string
 	items   []board.Item
 	creates int
+	lists   int
+	filters []string
 	fail    error
 }
 
@@ -414,31 +537,81 @@ func (f *fakeBoard) Create(_ context.Context, in board.NewItem) (board.Item, err
 		return board.Item{}, f.fail
 	}
 	f.creates++
+	now := time.Now().UTC().Truncate(time.Second)
 	item := board.Item{
-		ID:          uuid.NewString(),
-		Title:       in.Title,
-		Description: in.Description,
-		Source:      in.Source,
-		CreatedBy:   f.lookup(in.UserID),
-		CreatedAt:   time.Now().UTC().Truncate(time.Second),
+		ID:              uuid.NewString(),
+		Title:           in.Title,
+		Description:     in.Description,
+		Source:          in.Source,
+		CreatedBy:       f.lookup(in.UserID),
+		CreatedAt:       now,
+		Status:          "in_progress",
+		StatusChangedAt: now,
 	}
 	f.userIDs = append(f.userIDs, in.UserID)
 	f.items = append(f.items, item)
 	return item, nil
 }
 
-func (f *fakeBoard) ListAtStation(context.Context, string) ([]board.Item, error) {
+func (f *fakeBoard) add(item board.Item) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.items = append(f.items, item)
+	f.userIDs = append(f.userIDs, "user-ada")
+}
+
+func (f *fakeBoard) ListAtStation(_ context.Context, stationID string) ([]board.Item, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.filters = append(f.filters, stationID)
 	if f.fail != nil {
 		return nil, f.fail
 	}
-	return []board.Item{}, nil
+	if stationID != "inbox" && !canonicalStationID(stationID) {
+		return nil, &board.APIError{
+			Status:  http.StatusBadRequest,
+			Code:    "invalid_request",
+			Message: "stationId must be a station id or inbox",
+		}
+	}
+	out := make([]board.Item, 0)
+	for i := len(f.items) - 1; i >= 0; i-- {
+		item := f.items[i]
+		item.CreatedBy = f.lookup(f.userIDs[i])
+		if stationID == "inbox" {
+			if item.StationID != nil {
+				continue
+			}
+		} else if item.StationID == nil || *item.StationID != stationID {
+			continue
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+func canonicalStationID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if s[i] != '-' {
+				return false
+			}
+			continue
+		}
+		if (s[i] < '0' || s[i] > '9') && (s[i] < 'a' || s[i] > 'f') && (s[i] < 'A' || s[i] > 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 func (f *fakeBoard) List(context.Context) ([]board.Item, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.lists++
 	if f.fail != nil {
 		return nil, f.fail
 	}

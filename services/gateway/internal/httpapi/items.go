@@ -17,11 +17,19 @@ type itemAPI interface {
 }
 
 // ListItems implements ServerInterface.
-func (h *Server) ListItems(w http.ResponseWriter, r *http.Request) {
+func (h *Server) ListItems(w http.ResponseWriter, r *http.Request, params ListItemsParams) {
 	if _, ok := h.currentUser(w, r); !ok {
 		return
 	}
-	list, err := h.items.List(r.Context())
+	var (
+		list []board.Item
+		err  error
+	)
+	if params.StationId != nil {
+		list, err = h.items.ListAtStation(r.Context(), *params.StationId)
+	} else {
+		list, err = h.items.List(r.Context())
+	}
 	if err != nil {
 		h.writeBoardError(w, "list items", err)
 		return
@@ -98,12 +106,17 @@ func toItems(list []board.Item) []Item {
 }
 
 func toItem(it board.Item) Item {
+	status := ItemStatus(it.Status)
+	changed := it.StatusChangedAt
 	return Item{
-		Id:          it.ID,
-		Title:       it.Title,
-		Description: it.Description,
-		Source:      it.Source,
-		CreatedBy:   it.CreatedBy,
-		CreatedAt:   it.CreatedAt,
+		Id:              it.ID,
+		Title:           it.Title,
+		Description:     it.Description,
+		Source:          it.Source,
+		CreatedBy:       it.CreatedBy,
+		CreatedAt:       it.CreatedAt,
+		StationId:       it.StationID,
+		Status:          &status,
+		StatusChangedAt: &changed,
 	}
 }

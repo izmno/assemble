@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Izmno/assemble/pkg/inproc"                      // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway/internal/board" // pragma: allowlist secret
@@ -81,6 +82,34 @@ func TestListAtStationEncodesQuery(t *testing.T) {
 	empty, err := c.ListAtStation(context.Background(), "none")
 	if err != nil || empty == nil || len(empty) != 0 {
 		t.Fatalf("empty %#v %v", empty, err)
+	}
+}
+
+func TestListAtStationInboxDecodesItem(t *testing.T) {
+	var got string
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.RawQuery
+		if r.URL.Path != "/v1/items" {
+			t.Errorf("path %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"items":[{"id":"item-1","title":"Inbox work","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-11T12:00:00Z","stationId":null,"status":"in_progress","statusChangedAt":"2026-12-11T12:00:00Z"}]}`)
+	})
+	c := board.NewWithClient(inproc.BaseURL, inproc.Client(h))
+	items, err := c.ListAtStation(context.Background(), "inbox")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "stationId=inbox" || len(items) != 1 {
+		t.Fatalf("query %q items %+v", got, items)
+	}
+	it := items[0]
+	want := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	if it.ID != "item-1" || it.Title != "Inbox work" || it.CreatedBy != "Ada" || it.Description != nil || it.Source != nil {
+		t.Fatalf("item %+v", it)
+	}
+	if it.StationID != nil || it.Status != "in_progress" || !it.CreatedAt.Equal(want) || !it.StatusChangedAt.Equal(want) {
+		t.Fatalf("placement %+v", it)
 	}
 }
 

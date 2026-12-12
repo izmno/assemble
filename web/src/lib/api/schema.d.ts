@@ -154,7 +154,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List board items, newest first, at most 200. */
+        /**
+         * List board items, newest first, at most 200.
+         * @description Omit stationId to list every item. inbox lists items with no station.
+         *     A station id lists that station. Anything else is 400.
+         */
         get: operations["listItems"];
         put?: never;
         /** Add a board item. */
@@ -306,6 +310,21 @@ export interface components {
              * @description RFC3339 timestamp.
              */
             createdAt: string;
+            /**
+             * @description Station that currently holds the item. Null means the item is
+             *     in the Inbox.
+             */
+            stationId?: string | null;
+            /**
+             * @description Current status of the item.
+             * @enum {string}
+             */
+            status?: "in_progress" | "awaiting_review" | "changes_requested" | "done";
+            /**
+             * Format: date-time
+             * @description When the status last changed. RFC3339 timestamp.
+             */
+            statusChangedAt?: string;
         };
         ItemList: {
             items: components["schemas"]["Item"][];
@@ -317,7 +336,7 @@ export interface components {
             /**
              * @description Stable machine-readable code. `unauthenticated` is used for 401,
              *     `forbidden` for a failed CSRF check, `invalid_request` for a bad
-             *     body, `not_found` when a station does not exist, `name_taken`
+             *     body or stationId, `not_found` when a station does not exist, `name_taken`
              *     when a station name already exists, `revision_conflict` when a
              *     configuration save uses a stale revision, `station_not_empty`
              *     when a station still has items (409, message "the station still
@@ -663,7 +682,10 @@ export interface operations {
     };
     listItems: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description A station id, or `inbox` for items with no station. */
+                stationId?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -679,6 +701,7 @@ export interface operations {
                     "application/json": components["schemas"]["ItemList"];
                 };
             };
+            400: components["responses"]["Error"];
             401: components["responses"]["Error"];
         };
     };
