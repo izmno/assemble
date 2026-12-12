@@ -49,6 +49,41 @@ func TestClientOverInProc(t *testing.T) {
 	}
 }
 
+func TestListAtStationEncodesQuery(t *testing.T) {
+	var got string
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.RawQuery
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Query().Get("stationId") {
+		case "bad":
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":{"code":"invalid_request","message":"stationId must be a station id or inbox"}}`)
+		case "none":
+			_, _ = io.WriteString(w, `{"items":null}`)
+		default:
+			if r.URL.Path != "/v1/items" {
+				t.Errorf("path %s", r.URL.Path)
+			}
+			_, _ = io.WriteString(w, `{"items":[{"id":"i1","title":"Done work","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-11T12:00:00Z","status":"done"}]}`)
+		}
+	})
+	c := board.NewWithClient(inproc.BaseURL, inproc.Client(h))
+	items, err := c.ListAtStation(context.Background(), "a b&c/d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "stationId=a+b%26c%2Fd" || len(items) != 1 || items[0].Title != "Done work" {
+		t.Fatalf("query %q items %+v", got, items)
+	}
+	if _, err := c.ListAtStation(context.Background(), "bad"); !board.IsStatus(err, http.StatusBadRequest) || !strings.Contains(err.Error(), "station id") {
+		t.Fatal(err)
+	}
+	empty, err := c.ListAtStation(context.Background(), "none")
+	if err != nil || empty == nil || len(empty) != 0 {
+		t.Fatalf("empty %#v %v", empty, err)
+	}
+}
+
 func TestClientOverInProcStatus(t *testing.T) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

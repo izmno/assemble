@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -80,6 +81,22 @@ func (c *Client) Create(ctx context.Context, in NewItem) (Item, error) {
 		return Item{}, err
 	}
 	return out, nil
+}
+
+// ListAtStation returns the items at one station, including every status.
+func (c *Client) ListAtStation(ctx context.Context, stationID string) ([]Item, error) {
+	q := url.Values{}
+	q.Set("stationId", stationID)
+	var out struct {
+		Items []Item `json:"items"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/items?"+q.Encode(), nil, http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	if out.Items == nil {
+		out.Items = []Item{}
+	}
+	return out.Items, nil
 }
 
 // List returns the newest items, at most 200.

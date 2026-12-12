@@ -8,6 +8,7 @@ info:
     flow; the browser never sees OIDC tokens.
 
     State-changing requests (POST /auth/logout, PATCH /api/me, POST /api/stations,
+    PATCH /api/stations/{stationId}, DELETE /api/stations/{stationId},
     PUT /api/stations/{stationId}/config, and POST /api/items) must send the
     header `X-Requested-With: assemble`.
     The session cookie is SameSite=Lax, and the gateway does not enable CORS,
@@ -158,6 +159,64 @@ paths:
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
+  /api/stations/{stationId}:
+    patch:
+      operationId: updateStation
+      summary: Change a station's name, artifact, or position.
+      description: |
+        Changes any subset of name, artifact, and position. Omitted fields
+        stay as they are. An empty object changes nothing.
+      parameters:
+        - $ref: "#/components/parameters/StationId"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateStationRequest"
+      responses:
+        "200":
+          description: The station after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Station"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteStation
+      summary: Remove a station from the line.
+      description: |
+        Removes the station when it has no items. When it still has items
+        the response is 409 `station_not_empty` with message
+        "the station still has items".
+      parameters:
+        - $ref: "#/components/parameters/StationId"
+        - $ref: "#/components/parameters/CSRF"
+      responses:
+        "204":
+          description: The station was removed. The response has no body.
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: The station still has items (`station_not_empty`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/stations/{stationId}/config:
     get:
       operationId: getStationConfig
@@ -378,6 +437,18 @@ components:
           type: integer
           minimum: 1
           description: 1-based. Omitted means the end of the line.
+    UpdateStationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        artifact:
+          type: string
+        position:
+          type: integer
+          minimum: 1
+          description: 1-based position on the line.
     StationConfig:
       type: object
       additionalProperties: false
@@ -571,8 +642,9 @@ components:
             `forbidden` for a failed CSRF check, `invalid_request` for a bad
             body, `not_found` when a station does not exist, `name_taken`
             when a station name already exists, `revision_conflict` when a
-            configuration save uses a stale revision, and `internal` for an
-            unexpected failure.
+            configuration save uses a stale revision, `station_not_empty`
+            when a station still has items (409, message "the station still
+            has items"), and `internal` for an unexpected failure.
           examples:
             - unauthenticated
         message:

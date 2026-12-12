@@ -427,6 +427,15 @@ func (f *fakeBoard) Create(_ context.Context, in board.NewItem) (board.Item, err
 	return item, nil
 }
 
+func (f *fakeBoard) ListAtStation(context.Context, string) ([]board.Item, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fail != nil {
+		return nil, f.fail
+	}
+	return []board.Item{}, nil
+}
+
 func (f *fakeBoard) List(context.Context) ([]board.Item, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

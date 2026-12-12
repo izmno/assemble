@@ -2,18 +2,24 @@ package httpapi_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/Izmno/assemble/pkg/inproc"                                    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway/internal/accounts"            // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway/internal/auth"                // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/gateway/internal/board"               // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway/internal/httpapi"             // pragma: allowlist secret
 	gwstations "github.com/Izmno/assemble/services/gateway/internal/stations" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/stations"                             // pragma: allowlist secret
@@ -258,6 +264,136 @@ func TestConcurrentCreateKeepsAContiguousLine(t *testing.T) {
 	}
 }
 
+func TestUpdateAndDeleteStation(t *testing.T) {
+	env := newLine(t, &lineBoard{})
+	srv := env.srv
+	a := postStation(t, srv, `{"name":"Input","artifact":"Input entry"}`, http.StatusCreated)
+	b := postStation(t, srv, `{"name":"Spec","artifact":"Spec page"}`, http.StatusCreated)
+	c := postStation(t, srv, `{"name":"Review","artifact":"Review notes"}`, http.StatusCreated)
+	idA, idB, idC := a["id"].(string), b["id"].(string), c["id"].(string)
+
+	renamed := patchStationAPI(t, srv, idB, `{"name":"  Specification ","artifact":"Spec document"}`)
+	if renamed["name"] != "Specification" || renamed["artifact"] != "Spec document" || renamed["position"] != 2.0 || renamed["id"] != idB || renamed["createdAt"] != b["createdAt"] {
+		t.Fatalf("rename %#v", renamed)
+	}
+	moved := patchStationAPI(t, srv, idC, `{"position":1}`)
+	if moved["name"] != "Review" || moved["position"] != 1.0 {
+		t.Fatalf("move %#v", moved)
+	}
+	if strings.Join(stationNames(t, srv), ",") != "Review,Input,Specification" {
+		t.Fatalf("names %v", stationNames(t, srv))
+	}
+	for i, row := range getStations(t, srv) {
+		if row["position"] != float64(i+1) {
+			t.Fatalf("position %#v", row)
+		}
+	}
+	same := patchStationAPI(t, srv, idA, `{}`)
+	if same["name"] != "Input" || same["artifact"] != "Input entry" || same["position"] != 2.0 {
+		t.Fatalf("empty %#v", same)
+	}
+
+	writes, calls := env.stations.mutations(), env.board.called()
+	over := strings.Repeat("x", 1<<20+1)
+	for _, body := range []string{`{"wipLimit":1}`, `{"nope":true}`, `[]`, `not json`, `null`, over} {
+		resp := callStationID(t, srv, http.MethodPatch, idA, body, true, "assemble")
+		if resp.StatusCode != http.StatusBadRequest {
+			resp.Body.Close()
+			t.Fatalf("invalid %d", resp.StatusCode)
+		}
+		assertExactError(t, resp, "invalid_request", "invalid request")
+	}
+	if env.stations.mutations() != writes || env.board.called() != calls {
+		t.Fatal("invalid patch called downstream")
+	}
+
+	writes = env.stations.mutations()
+	resp := callStationID(t, srv, http.MethodPatch, idA, `{"position":0}`, true, "assemble")
+	assertExactError(t, resp, "invalid_request", "position is out of range")
+	if env.stations.mutations() == writes {
+		t.Fatal("validation was not forwarded")
+	}
+	unknown := "00000000-0000-4000-8000-000000000000"
+	resp = callStationID(t, srv, http.MethodPatch, unknown, `{"name":"Other"}`, true, "assemble")
+	assertExactError(t, resp, "not_found", "station not found")
+	resp = callStationID(t, srv, http.MethodPatch, idB, `{"name":" input "}`, true, "assemble")
+	assertExactError(t, resp, "name_taken", "a station with this name already exists")
+
+	env.board.set(idC, []board.Item{{ID: "item-done", Title: "done"}})
+	writes = env.stations.mutations()
+	resp = callStationID(t, srv, http.MethodDelete, idC, "", true, "assemble")
+	assertExactError(t, resp, "station_not_empty", "the station still has items")
+	if env.stations.mutations() != writes || strings.Join(stationNames(t, srv), ",") != "Review,Input,Specification" {
+		t.Fatal("occupied station was removed")
+	}
+
+	resp = callStationID(t, srv, http.MethodDelete, idA, "", true, "assemble")
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent || len(raw) != 0 {
+		t.Fatalf("delete %d %q", resp.StatusCode, raw)
+	}
+	rows := getStations(t, srv)
+	if len(rows) != 2 || rows[0]["name"] != "Review" || rows[0]["position"] != 1.0 || rows[1]["name"] != "Specification" || rows[1]["position"] != 2.0 {
+		t.Fatalf("shifted %#v", rows)
+	}
+
+	resp = callStationID(t, srv, http.MethodDelete, unknown, "", true, "assemble")
+	assertExactError(t, resp, "not_found", "station not found")
+	writes = env.stations.mutations()
+	resp = callStationID(t, srv, http.MethodDelete, "not-a-uuid", "", true, "assemble")
+	assertExactError(t, resp, "not_found", "station not found")
+	if env.stations.mutations() != writes {
+		t.Fatal("non-uuid called stations")
+	}
+
+	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodPost} {
+		resp = callStationID(t, srv, method, idC, `{}`, true, "assemble")
+		if resp.StatusCode != http.StatusMethodNotAllowed {
+			resp.Body.Close()
+			t.Fatalf("%s %d", method, resp.StatusCode)
+		}
+		assertExactError(t, resp, "method_not_allowed", "method not allowed")
+	}
+
+	fresh := newLine(t, &lineBoard{})
+	for _, method := range []string{http.MethodPatch, http.MethodDelete} {
+		resp = callStationID(t, fresh.srv, method, idA, `{}`, false, "")
+		if resp.StatusCode != http.StatusUnauthorized {
+			resp.Body.Close()
+			t.Fatalf("no session %s %d", method, resp.StatusCode)
+		}
+		assertExactError(t, resp, "unauthenticated", "authentication required")
+		for _, header := range []string{"", "nope"} {
+			resp = callStationID(t, fresh.srv, method, idA, `{}`, true, header)
+			if resp.StatusCode != http.StatusForbidden {
+				resp.Body.Close()
+				t.Fatalf("csrf %s %q %d", method, header, resp.StatusCode)
+			}
+			assertExactError(t, resp, "forbidden", "missing X-Requested-With header")
+		}
+	}
+	if fresh.board.called() != 0 || fresh.stations.mutations() != 0 {
+		t.Fatal("auth failure called downstream")
+	}
+
+	down := newLine(t, &lineBoard{err: errors.New("unavailable")})
+	resp = callStationID(t, down.srv, http.MethodDelete, idA, "", true, "assemble")
+	assertExactError(t, resp, "internal", "internal error")
+	if down.stations.mutations() != 0 {
+		t.Fatal("board failure called stations")
+	}
+
+	boom := newLine(t, nil)
+	kept := postStation(t, boom.srv, `{"name":"Input","artifact":"Input entry"}`, http.StatusCreated)
+	boom.stations.setFail(http.StatusInternalServerError)
+	resp = callStationID(t, boom.srv, http.MethodPatch, kept["id"].(string), `{"name":"Changed"}`, true, "assemble")
+	assertExactError(t, resp, "internal", "internal error")
+	if names := stationNames(t, boom.srv); len(names) != 1 || names[0] != "Input" {
+		t.Fatalf("500 applied %#v", names)
+	}
+}
+
 func TestMeIsUnchanged(t *testing.T) {
 	srv := newLineGateway(t)
 	req, err := http.NewRequest(http.MethodGet, srv.URL+"/api/me", nil)
@@ -288,10 +424,25 @@ func TestMeIsUnchanged(t *testing.T) {
 
 func newLineGateway(t *testing.T) *httptest.Server {
 	t.Helper()
-	client := gwstations.NewWithClient(inproc.BaseURL, inproc.Client(stations.MemoryHandler()))
+	return newLine(t, nil).srv
+}
+
+type lineFix struct {
+	srv      *httptest.Server
+	board    *lineBoard
+	stations *stationTap
+}
+
+func newLine(t *testing.T, items *lineBoard) *lineFix {
+	t.Helper()
+	if items == nil {
+		items = &lineBoard{}
+	}
+	tap := &stationTap{next: stations.MemoryHandler()}
+	client := gwstations.NewWithClient(inproc.BaseURL, inproc.Client(tap))
 	h := httpapi.New(&fakeOIDC{}, &fakeAccounts{
 		user: accounts.User{ID: "user-1", Email: "ada@example.com", DisplayName: "Ada", CreatedAt: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)},
-	}, client, &fakeBoard{}, auth.Cookies{
+	}, client, items, auth.Cookies{
 		SessionName: "assemble_session",
 		TxnName:     "assemble_oidc",
 		Secret:      []byte("0123456789abcdef0123456789abcdef"),
@@ -299,7 +450,7 @@ func newLineGateway(t *testing.T) *httptest.Server {
 	}, nil, nil)
 	srv := httptest.NewServer(httpapi.Router(h))
 	t.Cleanup(srv.Close)
-	return srv
+	return &lineFix{srv: srv, board: items, stations: tap}
 }
 
 func postStation(t *testing.T, srv *httptest.Server, body string, want int) map[string]any {
@@ -373,4 +524,148 @@ func stationNames(t *testing.T, srv *httptest.Server) []string {
 		names[i] = row["name"].(string)
 	}
 	return names
+}
+
+func patchStationAPI(t *testing.T, srv *httptest.Server, id, body string) map[string]any {
+	t.Helper()
+	resp := callStationID(t, srv, http.MethodPatch, id, body, true, "assemble")
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("patch %d %s", resp.StatusCode, raw)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"id", "name", "artifact", "position", "createdAt"} {
+		if out[key] == nil || out[key] == "" {
+			t.Fatalf("missing %s in %#v", key, out)
+		}
+	}
+	if _, ok := out["wipLimit"]; ok || len(out) != 5 {
+		t.Fatalf("shape %#v", out)
+	}
+	return out
+}
+
+func callStationID(t *testing.T, srv *httptest.Server, method, id, body string, session bool, csrf string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(method, srv.URL+"/api/stations/"+url.PathEscape(id), strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if csrf != "" {
+		req.Header.Set("X-Requested-With", csrf)
+	}
+	if session {
+		req.AddCookie(&http.Cookie{Name: "assemble_session", Value: "sess"})
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func assertExactError(t *testing.T, resp *http.Response, code, message string) {
+	t.Helper()
+	defer resp.Body.Close()
+	var body struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Error.Code != code || body.Error.Message != message {
+		t.Fatalf("error %+v want %s %q", body.Error, code, message)
+	}
+}
+
+type lineBoard struct {
+	mu    sync.Mutex
+	items map[string][]board.Item
+	err   error
+	calls int
+}
+
+func (b *lineBoard) set(id string, items []board.Item) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.items == nil {
+		b.items = map[string][]board.Item{}
+	}
+	b.items[id] = items
+}
+
+func (b *lineBoard) called() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.calls
+}
+
+func (b *lineBoard) ListAtStation(_ context.Context, stationID string) ([]board.Item, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.calls++
+	if b.err != nil {
+		return nil, b.err
+	}
+	if _, err := uuid.Parse(stationID); err != nil || len(stationID) != 36 {
+		return nil, &board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "invalid station id"}
+	}
+	if b.items[stationID] == nil {
+		return []board.Item{}, nil
+	}
+	return b.items[stationID], nil
+}
+
+func (b *lineBoard) Create(context.Context, board.NewItem) (board.Item, error) {
+	return board.Item{}, nil
+}
+
+func (b *lineBoard) List(context.Context) ([]board.Item, error) { return []board.Item{}, nil }
+
+func (b *lineBoard) Ready(context.Context) error { return nil }
+
+type stationTap struct {
+	next   http.Handler
+	mu     sync.Mutex
+	writes int
+	fail   int
+}
+
+func (s *stationTap) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	write := r.Method == http.MethodPatch || r.Method == http.MethodDelete
+	s.mu.Lock()
+	if write {
+		s.writes++
+	}
+	fail := s.fail
+	s.mu.Unlock()
+	if write && fail != 0 {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(fail)
+		_, _ = io.WriteString(w, `{"error":{"code":"internal","message":"stations unavailable"}}`)
+		return
+	}
+	s.next.ServeHTTP(w, r)
+}
+
+func (s *stationTap) mutations() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.writes
+}
+
+func (s *stationTap) setFail(status int) {
+	s.mu.Lock()
+	s.fail = status
+	s.mu.Unlock()
 }
