@@ -1,0 +1,258 @@
+package store_test
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Izmno/assemble/pkg/item"                          // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/artifacts" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/items"     // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/store"     // pragma: allowlist secret
+)
+
+func TestMigrateArtifactsFromVersion5(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	db := emptyDB(ctx, t)
+	if err := store.Migrate(testDSN); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Steps(testDSN, -1); err != nil {
+		t.Fatal(err)
+	}
+	if version, dirty := migrationVersion(ctx, t, db); version != 5 || dirty {
+		t.Fatalf("version %d dirty %v", version, dirty)
+	}
+	ids := []string{
+		"11111111-1111-4111-8111-111111111111",
+		"22222222-2222-4222-8222-222222222222",
+		"33333333-3333-4333-8333-333333333333",
+	}
+	for _, id := range ids {
+		if _, err := db.ExecContext(ctx, `
+			INSERT INTO board_items (id, title, created_by, created_at, status, status_changed_at)
+			VALUES (?, 'Kept', 'user-ada', '2026-12-11 12:00:00.123456', 'in_progress', '2026-12-11 12:00:00.123456')`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Migrate(testDSN); err != nil {
+		t.Fatal(err)
+	}
+	if version, dirty := migrationVersion(ctx, t, db); version != 6 || dirty {
+		t.Fatalf("version %d dirty %v", version, dirty)
+	}
+	if got := artifactTable(ctx, t, db); got != 1 {
+		t.Fatalf("table %d", got)
+	}
+	if got := artifactIndexes(ctx, t, db); got != 3 {
+		t.Fatalf("indexes %d", got)
+	}
+	if got := artifactForeignKeys(ctx, t, db); got != 1 {
+		t.Fatalf("foreign keys %d", got)
+	}
+	if got := itemCount(ctx, t, db); got != 3 {
+		t.Fatalf("items %d", got)
+	}
+	if err := store.Steps(testDSN, -1); err != nil {
+		t.Fatal(err)
+	}
+	if version, dirty := migrationVersion(ctx, t, db); version != 5 || dirty {
+		t.Fatalf("down %d dirty %v", version, dirty)
+	}
+	if got := artifactTable(ctx, t, db); got != 0 {
+		t.Fatalf("table %d", got)
+	}
+	if got := itemCount(ctx, t, db); got != 3 {
+		t.Fatalf("items %d", got)
+	}
+}
+
+func TestMySQLArtifactStations(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	db := emptyDB(ctx, t)
+	if err := store.Migrate(testDSN); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		ada      = "user-ada"
+		stationA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+		stationB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	)
+	users := &directory{names: map[string]string{ada: "Ada"}}
+	created, err := items.New(store.NewMySQL(db), users).Create(ctx, ada, item.Input{Title: "Dark mode"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE board_items SET station_id = ?, status = 'in_progress' WHERE id = ?`, stationA, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	svc := artifacts.New(store.NewArtifacts(db), users)
+	when := time.Date(2026, 12, 12, 8, 0, 0, 123456789, time.UTC)
+	svc.SetClock(func() time.Time { return when })
+	first, err := svc.Create(ctx, created.ID, artifacts.Input{UserID: ada, Content: "v1"})
+	if err != nil || first.Version != 1 || first.StationID != stationA || first.Status != artifacts.StatusCurrent || !first.CreatedAt.Equal(when.UTC().Truncate(time.Microsecond)) {
+		t.Fatalf("%v %+v", err, first)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE board_items SET station_id = ?, status = 'in_progress' WHERE id = ?`, stationB, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	second, err := svc.Create(ctx, created.ID, artifacts.Input{UserID: ada, Content: "v2"})
+	if err != nil || second.Version != 1 || second.StationID != stationB {
+		t.Fatalf("%v %+v", err, second)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE board_items SET status = 'changes_requested' WHERE id = ?`, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	note := "  keep  "
+	third, err := svc.Create(ctx, created.ID, artifacts.Input{UserID: ada, Content: "v3", Note: &note})
+	if err != nil || third.Version != 2 || third.StationID != stationB || third.Note == nil || *third.Note != "keep" || third.CreatedBy != "Ada" {
+		t.Fatalf("%v %+v", err, third)
+	}
+	got := artifactRows(ctx, t, db, created.ID)
+	want := []string{
+		"1 " + stationA + " current v1",
+		"1 " + stationB + " superseded v2",
+		"2 " + stationB + " current v3",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("%q", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %q want %q", got, want)
+		}
+	}
+	var status string
+	var changed time.Time
+	if err := db.QueryRowContext(ctx, `SELECT status, status_changed_at FROM board_items WHERE id = ?`, created.ID).Scan(&status, &changed); err != nil {
+		t.Fatal(err)
+	}
+	if status != "awaiting_review" || !changed.Equal(third.CreatedAt) {
+		t.Fatalf("status %s changed %s", status, changed)
+	}
+}
+
+func TestMySQLArtifactSubmitRace(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	db := emptyDB(ctx, t)
+	if err := store.Migrate(testDSN); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		ada     = "user-ada"
+		station = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	)
+	users := &directory{names: map[string]string{ada: "Ada"}}
+	created, err := items.New(store.NewMySQL(db), users).Create(ctx, ada, item.Input{Title: "Race"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE board_items SET station_id = ?, status = 'in_progress' WHERE id = ?`, station, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	svc := artifacts.New(store.NewArtifacts(db), users)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	var mu sync.Mutex
+	okN, deny := 0, 0
+	var other error
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, err := svc.Create(ctx, created.ID, artifacts.Input{UserID: ada, Content: "race"})
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err == nil:
+				okN++
+			case errors.Is(err, artifacts.ErrNotAccepting):
+				deny++
+			case other == nil:
+				other = err
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if okN != 1 || deny != 7 || other != nil {
+		t.Fatalf("ok %d deny %d err %v", okN, deny, other)
+	}
+	var current int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM board_artifacts WHERE item_id = ? AND status = 'current'`, created.ID).Scan(&current); err != nil {
+		t.Fatal(err)
+	}
+	if current != 1 {
+		t.Fatalf("current %d", current)
+	}
+}
+
+func artifactRows(ctx context.Context, t *testing.T, db *sql.DB, itemID string) []string {
+	t.Helper()
+	rows, err := db.QueryContext(ctx, `
+		SELECT version, station_id, status, content
+		FROM board_artifacts WHERE item_id = ?
+		ORDER BY station_id, version`, itemID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var version int
+		var stationID, status, content string
+		if err := rows.Scan(&version, &stationID, &status, &content); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, strconv.Itoa(version)+" "+stationID+" "+status+" "+content)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func artifactTable(ctx context.Context, t *testing.T, db *sql.DB) int {
+	t.Helper()
+	return schemaCount(ctx, t, db, `
+		SELECT COUNT(*) FROM information_schema.tables
+		WHERE table_schema = DATABASE() AND table_name = 'board_artifacts'`)
+}
+
+func artifactIndexes(ctx context.Context, t *testing.T, db *sql.DB) int {
+	t.Helper()
+	return schemaCount(ctx, t, db, `
+		SELECT COUNT(DISTINCT index_name) FROM information_schema.statistics
+		WHERE table_schema = DATABASE() AND table_name = 'board_artifacts'
+			AND index_name IN ('board_artifacts_seq', 'board_artifacts_version', 'board_artifacts_current')`)
+}
+
+func artifactForeignKeys(ctx context.Context, t *testing.T, db *sql.DB) int {
+	t.Helper()
+	return schemaCount(ctx, t, db, `
+		SELECT COUNT(*) FROM information_schema.referential_constraints
+		WHERE constraint_schema = DATABASE() AND table_name = 'board_artifacts'
+			AND constraint_name = 'board_artifacts_item_fk'`)
+}
+
+func itemCount(ctx context.Context, t *testing.T, db *sql.DB) int {
+	t.Helper()
+	return schemaCount(ctx, t, db, `SELECT COUNT(*) FROM board_items`)
+}
+
+func schemaCount(ctx context.Context, t *testing.T, db *sql.DB, query string) int {
+	t.Helper()
+	var n int
+	if err := db.QueryRowContext(ctx, query).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}

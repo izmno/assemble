@@ -126,3 +126,43 @@ SELECT
 FROM board_messages m
 WHERE m.item_id = ? AND m.station_id = ?
 ORDER BY m.created_at ASC, m.seq ASC;
+
+-- name: ItemExists :one
+SELECT id FROM board_items WHERE id = ?;
+
+-- name: LockItem :one
+SELECT id, station_id, status
+FROM board_items
+WHERE id = ?
+FOR UPDATE;
+
+-- name: MaxArtifactVersion :one
+SELECT CAST(COALESCE(MAX(version), 0) AS SIGNED) AS version
+FROM board_artifacts
+WHERE item_id = ? AND station_id = ?;
+
+-- name: SupersedeArtifacts :exec
+UPDATE board_artifacts
+SET status = 'superseded'
+WHERE item_id = ? AND station_id = ? AND status = 'current';
+
+-- name: InsertArtifact :exec
+INSERT INTO board_artifacts (
+    id,
+    item_id,
+    station_id,
+    version,
+    type,
+    status,
+    content,
+    note,
+    created_by,
+    created_at
+) VALUES (
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+);
+
+-- name: SetItemStatus :exec
+UPDATE board_items
+SET status = ?, status_changed_at = ?
+WHERE id = ?;

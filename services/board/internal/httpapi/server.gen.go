@@ -121,6 +121,50 @@ func (e MessageRole) Valid() bool {
 	}
 }
 
+// Artifact defines model for Artifact.
+type Artifact struct {
+	Content string `json:"content"`
+
+	// CreatedAt RFC3339 timestamp.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// CreatedBy Display name of the user who submitted the version, read from
+	// accounts.
+	CreatedBy string `json:"createdBy"`
+
+	// Note Optional note. Always present; null when the version has none.
+	Note *string `json:"note"`
+
+	// StationId Station that holds this version. Never null.
+	StationId string `json:"stationId"`
+
+	// Status current while this is the latest version at its station, then
+	// superseded. Unknown status values should be treated as superseded.
+	Status string `json:"status"`
+
+	// Type Kind of artifact. text is the only type the board accepts.
+	Type string `json:"type"`
+
+	// Version Version number at this station, starting at 1.
+	Version int `json:"version"`
+}
+
+// CreateArtifactRequest defines model for CreateArtifactRequest.
+type CreateArtifactRequest struct {
+	Content string `json:"content"`
+
+	// Note Optional note. Null and whitespace are stored as absent.
+	Note *string `json:"note"`
+
+	// Type Optional. Omitted means text. Any other value, including an
+	// empty string, is a 400.
+	Type *string `json:"type,omitempty"`
+
+	// UserId Accounts user id of the submitter. The board checks with accounts
+	// that the user exists; an unknown user is a 400.
+	UserId string `json:"userId"`
+}
+
 // CreateItemRequest defines model for CreateItemRequest.
 type CreateItemRequest struct {
 	Description *string `json:"description"`
@@ -241,6 +285,9 @@ type MessageList struct {
 	Messages []Message `json:"messages"`
 }
 
+// Conflict defines model for Conflict.
+type Conflict = ErrorResponse
+
 // Error defines model for Error.
 type Error = ErrorResponse
 
@@ -264,6 +311,9 @@ type ListMessagesParams struct {
 // CreateItemJSONRequestBody defines body for CreateItem for application/json ContentType.
 type CreateItemJSONRequestBody = CreateItemRequest
 
+// CreateArtifactJSONRequestBody defines body for CreateArtifact for application/json ContentType.
+type CreateArtifactJSONRequestBody = CreateArtifactRequest
+
 // CreateMessageJSONRequestBody defines body for CreateMessage for application/json ContentType.
 type CreateMessageJSONRequestBody = CreateMessageRequest
 
@@ -281,6 +331,9 @@ type ServerInterface interface {
 	// CreateItem Store a board item for a user.
 	// (POST /v1/items)
 	CreateItem(w http.ResponseWriter, r *http.Request)
+	// CreateArtifact Submit the next artifact version for an item.
+	// (POST /v1/items/{itemId}/artifacts)
+	CreateArtifact(w http.ResponseWriter, r *http.Request, itemId string)
 	// ListMessages List one conversation, oldest first.
 	// (GET /v1/items/{itemId}/messages)
 	ListMessages(w http.ResponseWriter, r *http.Request, itemId string, params ListMessagesParams)
@@ -313,6 +366,12 @@ func (_ Unimplemented) ListItems(w http.ResponseWriter, r *http.Request, params 
 // CreateItem Store a board item for a user.
 // (POST /v1/items)
 func (_ Unimplemented) CreateItem(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateArtifact Submit the next artifact version for an item.
+// (POST /v1/items/{itemId}/artifacts)
+func (_ Unimplemented) CreateArtifact(w http.ResponseWriter, r *http.Request, itemId string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -403,6 +462,32 @@ func (siw *ServerInterfaceWrapper) CreateItem(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateItem(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateArtifact operation middleware
+func (siw *ServerInterfaceWrapper) CreateArtifact(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateArtifact(w, r, itemId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -611,6 +696,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/items/{itemId}/messages", wrapper.CreateMessage)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/items/{itemId}/artifacts", wrapper.CreateArtifact)
 	})
 
 	return r
