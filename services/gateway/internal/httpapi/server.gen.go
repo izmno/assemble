@@ -184,6 +184,27 @@ type BuilderConfig struct {
 	Instructions string `json:"instructions"`
 }
 
+// ConfigRevision defines model for ConfigRevision.
+type ConfigRevision struct {
+	// Changed Names of fields that changed in this revision. Empty when none are reported.
+	Changed []string `json:"changed"`
+
+	// Revision Saved revision number. The first save is 1.
+	Revision int `json:"revision"`
+
+	// SavedAt RFC3339 time of the save.
+	SavedAt time.Time `json:"savedAt"`
+
+	// SavedBy Display name of the user who saved this revision, or null when that user is unknown.
+	SavedBy *string `json:"savedBy"`
+}
+
+// ConfigRevisionList defines model for ConfigRevisionList.
+type ConfigRevisionList struct {
+	// Revisions Newest first.
+	Revisions []ConfigRevision `json:"revisions"`
+}
+
 // CreateItemRequest defines model for CreateItemRequest.
 type CreateItemRequest struct {
 	Description *string `json:"description"`
@@ -204,7 +225,8 @@ type CreateStationRequest struct {
 type ErrorBody struct {
 	// Code Stable machine-readable code. `unauthenticated` is used for 401,
 	// `forbidden` for a failed CSRF check, `invalid_request` for a bad
-	// body or stationId, `not_found` when a station does not exist, `name_taken`
+	// body, stationId, or revision, `not_found` when a station or
+	// configuration revision does not exist, `name_taken`
 	// when a station name already exists, `revision_conflict` when a
 	// configuration save uses a stale revision, `station_not_empty`
 	// when a station still has items (409, message "the station still
@@ -367,6 +389,9 @@ type User struct {
 // CSRF defines model for CSRF.
 type CSRF string
 
+// Revision defines model for Revision.
+type Revision = int
+
 // StationId defines model for StationId.
 type StationId = string
 
@@ -503,6 +528,12 @@ type ServerInterface interface {
 	// UpdateStationConfig Replace one station's configuration.
 	// (PUT /api/stations/{stationId}/config)
 	UpdateStationConfig(w http.ResponseWriter, r *http.Request, stationId StationId, params UpdateStationConfigParams)
+	// ListStationConfigRevisions List saved configuration revisions, newest first.
+	// (GET /api/stations/{stationId}/config/history)
+	ListStationConfigRevisions(w http.ResponseWriter, r *http.Request, stationId StationId)
+	// GetStationConfigRevision Read one saved configuration revision.
+	// (GET /api/stations/{stationId}/config/history/{revision})
+	GetStationConfigRevision(w http.ResponseWriter, r *http.Request, stationId StationId, revision Revision)
 	// Callback Finish login, set the session cookie, and redirect.
 	// (GET /auth/callback)
 	Callback(w http.ResponseWriter, r *http.Request, params CallbackParams)
@@ -574,6 +605,18 @@ func (_ Unimplemented) GetStationConfig(w http.ResponseWriter, r *http.Request, 
 // UpdateStationConfig Replace one station's configuration.
 // (PUT /api/stations/{stationId}/config)
 func (_ Unimplemented) UpdateStationConfig(w http.ResponseWriter, r *http.Request, stationId StationId, params UpdateStationConfigParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListStationConfigRevisions List saved configuration revisions, newest first.
+// (GET /api/stations/{stationId}/config/history)
+func (_ Unimplemented) ListStationConfigRevisions(w http.ResponseWriter, r *http.Request, stationId StationId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetStationConfigRevision Read one saved configuration revision.
+// (GET /api/stations/{stationId}/config/history/{revision})
+func (_ Unimplemented) GetStationConfigRevision(w http.ResponseWriter, r *http.Request, stationId StationId, revision Revision) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -988,6 +1031,67 @@ func (siw *ServerInterfaceWrapper) UpdateStationConfig(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// ListStationConfigRevisions operation middleware
+func (siw *ServerInterfaceWrapper) ListStationConfigRevisions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "stationId" -------------
+	var stationId StationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "stationId", chi.URLParam(r, "stationId"), &stationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListStationConfigRevisions(w, r, stationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetStationConfigRevision operation middleware
+func (siw *ServerInterfaceWrapper) GetStationConfigRevision(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "stationId" -------------
+	var stationId StationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "stationId", chi.URLParam(r, "stationId"), &stationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "revision" -------------
+	var revision Revision
+
+	err = runtime.BindStyledParameterWithOptions("simple", "revision", chi.URLParam(r, "revision"), &revision, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "revision", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetStationConfigRevision(w, r, stationId, revision)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // Callback operation middleware
 func (siw *ServerInterfaceWrapper) Callback(w http.ResponseWriter, r *http.Request) {
 
@@ -1271,6 +1375,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/api/stations/{stationId}/config", wrapper.UpdateStationConfig)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/stations/{stationId}/config/history", wrapper.ListStationConfigRevisions)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/stations/{stationId}/config/history/{revision}", wrapper.GetStationConfigRevision)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/items", wrapper.ListItems)

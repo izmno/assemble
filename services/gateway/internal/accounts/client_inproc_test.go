@@ -52,3 +52,30 @@ func TestClientOverInProcStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestUsersLookup(t *testing.T) {
+	called := 0
+	var ids []string
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called++
+		if r.URL.Path != "/v1/users" || r.Method != http.MethodGet {
+			t.Errorf("request %s %s", r.Method, r.URL.Path)
+		}
+		ids = r.URL.Query()["id"]
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"users":[{"id":"u1","email":"ada@example.com","displayName":"Ada","avatarUrl":null,"createdAt":"2026-12-08T12:00:00Z"}]}`)
+	})
+	c := accounts.NewWithClient(inproc.BaseURL, inproc.Client(h))
+	users, err := c.Users(context.Background(), nil)
+	if err != nil || len(users) != 0 || called != 0 {
+		t.Fatalf("empty %+v err %v called %d", users, err, called)
+	}
+	users, err = c.Users(context.Background(), []string{})
+	if err != nil || len(users) != 0 || called != 0 {
+		t.Fatalf("empty slice %+v err %v called %d", users, err, called)
+	}
+	users, err = c.Users(context.Background(), []string{"u1", "u2"})
+	if err != nil || called != 1 || len(ids) != 2 || ids[0] != "u1" || ids[1] != "u2" || len(users) != 1 || users[0].DisplayName != "Ada" || users[0].Email != "ada@example.com" {
+		t.Fatalf("users %+v ids %v called %d err %v", users, ids, called, err)
+	}
+}

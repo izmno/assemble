@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -105,11 +106,32 @@ func (c *Client) GetConfig(ctx context.Context, id string) (json.RawMessage, err
 	return out, nil
 }
 
-// PutConfig replaces a station's configuration. body is the raw JSON object
-// from the public request.
-func (c *Client) PutConfig(ctx context.Context, id string, body []byte) (json.RawMessage, error) {
+// History returns the raw revision-list JSON for a station.
+func (c *Client) History(ctx context.Context, id string) (json.RawMessage, error) {
 	var out json.RawMessage
-	if err := c.do(ctx, http.MethodPut, configPath(id), body, http.StatusOK, &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, configPath(id)+"/history", nil, http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ConfigAt returns the raw configuration JSON at a saved revision.
+func (c *Client) ConfigAt(ctx context.Context, id string, revision int) (json.RawMessage, error) {
+	var out json.RawMessage
+	path := configPath(id) + "/history/" + strconv.Itoa(revision)
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// PutConfig replaces a station's configuration. body is the raw JSON object
+// from the public request. A non-empty userID is sent as X-User-Id. The
+// header is omitted when userID is empty, and this client never copies an
+// X-User-Id header from the public request.
+func (c *Client) PutConfig(ctx context.Context, id, userID string, body []byte) (json.RawMessage, error) {
+	var out json.RawMessage
+	if err := c.doUser(ctx, http.MethodPut, configPath(id), body, userID, http.StatusOK, &out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -142,6 +164,10 @@ func (c *Client) Ready(ctx context.Context) error {
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body []byte, want int, dst any) error {
+	return c.doUser(ctx, method, path, body, "", want, dst)
+}
+
+func (c *Client) doUser(ctx context.Context, method, path string, body []byte, userID string, want int, dst any) error {
 	var r io.Reader
 	if body != nil {
 		r = bytes.NewReader(body)
@@ -152,6 +178,9 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte, want 
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if userID != "" {
+		req.Header.Set("X-User-Id", userID)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

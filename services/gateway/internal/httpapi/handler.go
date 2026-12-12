@@ -41,6 +41,7 @@ type accountAPI interface {
 	Session(ctx context.Context, id string) (accounts.User, error)
 	DeleteSession(ctx context.Context, id string) error
 	UpdateDisplayName(ctx context.Context, userID, name string) (accounts.User, error)
+	Users(ctx context.Context, ids []string) ([]accounts.User, error)
 	Ready(ctx context.Context) error
 }
 
@@ -50,7 +51,9 @@ type stationAPI interface {
 	Update(ctx context.Context, id string, body []byte) (stations.Station, error)
 	Delete(ctx context.Context, id string) error
 	GetConfig(ctx context.Context, id string) (json.RawMessage, error)
-	PutConfig(ctx context.Context, id string, body []byte) (json.RawMessage, error)
+	History(ctx context.Context, id string) (json.RawMessage, error)
+	ConfigAt(ctx context.Context, id string, revision int) (json.RawMessage, error)
+	PutConfig(ctx context.Context, id, userID string, body []byte) (json.RawMessage, error)
 	Ready(ctx context.Context) error
 }
 
@@ -306,7 +309,8 @@ func (h *Server) UpdateStationConfig(w http.ResponseWriter, r *http.Request, sta
 		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
 		return
 	}
-	if _, ok := h.currentUser(w, r); !ok {
+	user, ok := h.currentUser(w, r)
+	if !ok {
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
@@ -314,7 +318,8 @@ func (h *Server) UpdateStationConfig(w http.ResponseWriter, r *http.Request, sta
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
-	raw, err := h.stations.PutConfig(r.Context(), stationID, body)
+	// user.ID is the session user. The public X-User-Id header is not forwarded.
+	raw, err := h.stations.PutConfig(r.Context(), stationID, user.ID, body)
 	if err != nil {
 		h.writeStationError(w, err)
 		return
