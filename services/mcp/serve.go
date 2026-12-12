@@ -1,5 +1,8 @@
 // Package mcp runs the MCP endpoint for AI assistants.
 //
+// The protocol comes from the official MCP Go SDK, served statelessly, and
+// every tool is defined in internal/tools (ADR 0002).
+//
 // The listener is off unless MCP_PUBLIC_URL is set. Run and Healthcheck
 // fail closed when it is unset. Mount adds no server in that case, so
 // assemble all keeps running with only the gateway port. When the URL is
@@ -15,11 +18,13 @@ import (
 	"net/http"
 
 	"github.com/Izmno/groundwork/app" // pragma: allowlist secret
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/Izmno/assemble/pkg/httpsvc"                   // pragma: allowlist secret
 	"github.com/Izmno/assemble/pkg/runtime"                   // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/mcp/internal/config"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/mcp/internal/httpapi" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/mcp/internal/tools"   // pragma: allowlist secret
 )
 
 const name = "mcp"
@@ -35,10 +40,14 @@ func Run() error {
 	if err := requirePublicURL(cfg); err != nil {
 		return err
 	}
+	srv, err := newServer(cfg)
+	if err != nil {
+		return err
+	}
 	logger := runtime.ProcessLogger()
 	slog.SetDefault(logger)
 	app.Main(func(ctx context.Context, a *app.App) error {
-		a.Add(httpsvc.New("http", cfg.HTTP.Addr, handler(a, cfg)))
+		a.Add(httpsvc.New("http", cfg.HTTP.Addr, handler(a, cfg, srv)))
 		return a.Run(ctx)
 	}, app.WithLogger(logger), app.WithDrainDelay(runtime.DrainDelay))
 	return nil
@@ -55,7 +64,11 @@ func Mount(_ context.Context, a *app.App, _ runtime.Deps) (http.Handler, error) 
 	if cfg.PublicURL == "" {
 		return nil, nil
 	}
-	a.Add(httpsvc.New(name, cfg.HTTP.Addr, handler(a, cfg)))
+	srv, err := newServer(cfg)
+	if err != nil {
+		return nil, err
+	}
+	a.Add(httpsvc.New(name, cfg.HTTP.Addr, handler(a, cfg, srv)))
 	return nil, nil
 }
 
@@ -79,11 +92,17 @@ func requirePublicURL(cfg config.Config) error {
 	return nil
 }
 
-func handler(a *app.App, cfg config.Config) http.Handler {
+// newServer builds the process's one MCP server with every tool
+// registered (ADR 0002, rule 2). A broken tool definition stops startup.
+func newServer(cfg config.Config) (*sdk.Server, error) {
+	return tools.NewServer(tools.Deps{}, runtime.Logger(name, cfg.Log.Level))
+}
+
+func handler(a *app.App, cfg config.Config, srv *sdk.Server) http.Handler {
 	allowed := make([]string, 0, 1+len(cfg.AllowedOrigins))
 	allowed = append(allowed, cfg.PublicURL)
 	allowed = append(allowed, cfg.AllowedOrigins...)
-	return httpapi.New(allowed, func() bool {
+	return httpapi.New(srv, allowed, func() bool {
 		return a.State() == app.StateRunning
 	}, runtime.Logger(name, cfg.Log.Level))
 }

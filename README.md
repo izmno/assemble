@@ -17,7 +17,7 @@ One image, `ghcr.io/izmno/assemble`, contains the dashboard and every Go service
 | `services/accounts` | Users and sessions in MySQL. |
 | `services/stations` | The shared assembly line of stations. |
 | `services/board` | Board items in the same MySQL database. |
-| `services/mcp` | MCP endpoint for AI assistants. Off unless `MCP_PUBLIC_URL` is set. |
+| `services/mcp` | MCP endpoint for AI assistants, on the official MCP Go SDK. Off unless `MCP_PUBLIC_URL` is set. |
 | `pkg/httpsvc` | Shared HTTP server lifecycle. |
 | `pkg/inproc` | In-process HTTP transport used by `assemble all`. |
 | `pkg/runtime` | Service names and the handler map passed between services. |
@@ -225,6 +225,10 @@ Do not add a permissive CORS policy later without keeping this header check, and
 In `assemble all`, each service still reads its own prefix. Log levels stay independent. The gateway does not open a connection to accounts, stations, or the board: it calls those HTTP handlers inside the process, through the same clients it uses for remote services. `GATEWAY_ACCOUNTS_BASE_URL`, `GATEWAY_STATIONS_BASE_URL`, and `GATEWAY_BOARD_BASE_URL` are not read. The board calls accounts the same way and does not read `BOARD_ACCOUNTS_BASE_URL`.
 
 The gateway does not serve `/mcp`. The operator's reverse proxy routes `/mcp` to the mcp listener. Helm `mode: all` does not expose it: `MCP_PUBLIC_URL` stays unset, so `assemble all` adds no mcp server. Set `MCP_PUBLIC_URL` to turn the listener on. `assemble all` then also binds `MCP_HTTP_ADDR`.
+
+The mcp service runs on the official [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk), statelessly ([ADR 0002](docs/adr/0002-mcp-server-on-the-official-go-sdk.md)). It accepts protocol `2026-07-28` and the older versions the SDK supports. It issues no session id and answers `GET` and `DELETE` on `/mcp` with 405, so any replica serves any request. Tools are defined in `services/mcp/internal/tools`. `testdata/tools_list.golden.json` there is exactly what a client sees; regenerate it with `go test ./services/mcp/... -update`. No tools are exposed yet.
+
+The SDK rejects a request with 403 when it reaches the listener on a loopback address with a Host header that is not localhost, to prevent DNS rebinding. A reverse proxy on the same host that forwards to `127.0.0.1` must send the upstream address as Host, not the public name.
 
 ## Storage
 

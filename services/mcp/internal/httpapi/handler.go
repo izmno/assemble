@@ -1,28 +1,27 @@
 package httpapi
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const (
-	protocolVersion = "2026-07-28"
-	maxBody         = 1 << 20 // 1 MiB
-)
+// maxBody limits a request body. The SDK answers 413 above it.
+const maxBody = 1 << 20 // 1 MiB
 
-// New builds the MCP HTTP handler.
+// New builds the MCP HTTP handler. srv answers /mcp through one stateless
+// SDK handler (ADR 0002): no sessions, so any replica serves any request.
 // allowed lists origins that may send an Origin header. Comparison uses
 // the lowercased scheme://host[:port], so a public URL with a path still
 // matches its origin. A nil ready func is treated as ready. A nil log
 // uses slog.Default.
-func New(allowed []string, ready func() bool, log *slog.Logger) http.Handler {
+func New(srv *mcp.Server, allowed []string, ready func() bool, log *slog.Logger) http.Handler {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -32,7 +31,12 @@ func New(allowed []string, ready func() bool, log *slog.Logger) http.Handler {
 			norm = append(norm, origin)
 		}
 	}
-	h := &handler{allowed: norm, ready: ready, log: log}
+	sdk := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{
+		Stateless:           true,
+		Logger:              log,
+		MaxRequestBodyBytes: maxBody,
+	})
+	h := &handler{allowed: norm, ready: ready, log: log, sdk: sdk}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", h.serve)
 	return h.wrap(mux)
@@ -42,6 +46,7 @@ type handler struct {
 	allowed []string
 	ready   func() bool
 	log     *slog.Logger
+	sdk     http.Handler
 }
 
 func (h *handler) wrap(next http.Handler) http.Handler {
@@ -87,33 +92,13 @@ func (h *handler) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// mcp checks origin, method, protocol version, then one JSON-RPC object.
+// mcp checks the origin, then hands the request to the SDK.
 func (h *handler) mcp(w http.ResponseWriter, r *http.Request) {
 	if !originAllowed(r.Header.Get("Origin"), h.allowed) {
 		writeError(w, http.StatusForbidden, "forbidden", "origin is not allowed")
 		return
 	}
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
-		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
-		return
-	}
-	if r.Header.Get("MCP-Protocol-Version") != protocolVersion {
-		writeError(w, http.StatusBadRequest, "unsupported_protocol_version", "supported protocol version: "+protocolVersion)
-		return
-	}
-	req, ok := readRPC(w, r)
-	if !ok {
-		return
-	}
-	switch req.Method {
-	case "server/discover":
-		writeResult(w, req.ID, map[string]any{"name": "assemble", "version": "0.2.0", "protocolVersion": protocolVersion, "capabilities": map[string]any{"tools": map[string]any{}}})
-	case "tools/list":
-		writeResult(w, req.ID, map[string]any{"tools": []any{}})
-	default:
-		writeRPCError(w, req.ID, -32601, "method not found")
-	}
+	h.sdk.ServeHTTP(w, r)
 }
 
 func originAllowed(raw string, allowed []string) bool {
@@ -142,74 +127,6 @@ func normalizeOrigin(raw string) (string, bool) {
 		return "", false
 	}
 	return scheme + "://" + strings.ToLower(u.Host), true
-}
-
-type rpcRequest struct {
-	JSONRPC string          `json:"jsonrpc"`
-	Method  string          `json:"method"`
-	ID      json.RawMessage `json:"id"`
-}
-
-func readRPC(w http.ResponseWriter, r *http.Request) (rpcRequest, bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-	body, err := io.ReadAll(r.Body)
-	if err != nil || !oneObject(body) {
-		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
-		return rpcRequest{}, false
-	}
-	var req rpcRequest
-	if err := json.Unmarshal(body, &req); err != nil || req.JSONRPC != "2.0" || req.Method == "" || !validID(req.ID) {
-		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
-		return rpcRequest{}, false
-	}
-	return req, true
-}
-
-// oneObject reports whether body is a single JSON value. Trailing data is rejected.
-func oneObject(body []byte) bool {
-	dec := json.NewDecoder(bytes.NewReader(body))
-	var first json.RawMessage
-	if err := dec.Decode(&first); err != nil || len(first) == 0 || first[0] != '{' {
-		return false
-	}
-	var extra json.RawMessage
-	return errors.Is(dec.Decode(&extra), io.EOF)
-}
-
-func validID(raw json.RawMessage) bool {
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return false
-	}
-	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return false
-	}
-	switch v.(type) {
-	case string, float64:
-		return true
-	default:
-		return false
-	}
-}
-
-type rpcResponse struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id"`
-	Result  any             `json:"result,omitempty"`
-	Error   *rpcError       `json:"error,omitempty"`
-}
-
-type rpcError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
-
-func writeResult(w http.ResponseWriter, id json.RawMessage, result any) {
-	writeJSON(w, http.StatusOK, rpcResponse{JSONRPC: "2.0", ID: id, Result: result})
-}
-
-func writeRPCError(w http.ResponseWriter, id json.RawMessage, code int, message string) {
-	writeJSON(w, http.StatusOK, rpcResponse{JSONRPC: "2.0", ID: id, Error: &rpcError{Code: code, Message: message}})
 }
 
 type errorBody struct {
@@ -256,4 +173,10 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 		w.wrote = true
 	}
 	return w.ResponseWriter.Write(b)
+}
+
+// Unwrap lets http.ResponseController reach the underlying writer, so the
+// SDK can flush event streams through this wrapper.
+func (w *statusWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
 }
