@@ -71,7 +71,7 @@ type Store interface {
 	DeleteSession(ctx context.Context, id string) error
 }
 
-// Service implements login, session lookup, and profile updates.
+// Service implements login, sessions, profile updates, and user lookup.
 type Service struct {
 	store Store
 	ttl   time.Duration
@@ -217,6 +217,17 @@ func (s *Service) UpdateDisplayName(ctx context.Context, userID, name string) (U
 	return s.store.UpdateDisplayName(ctx, userID, name, s.now())
 }
 
+// Lookup returns the user for a sign-in issuer and subject.
+// It does not create a user or a session. The pair is looked up as given.
+// A blank value, after trimming space, or a value longer than 255 bytes is
+// ErrInvalid.
+func (s *Service) Lookup(ctx context.Context, issuer, subject string) (User, error) {
+	if err := validateIssuerSubject(issuer, subject); err != nil {
+		return User{}, err
+	}
+	return s.store.FindUserByIssuerSubject(ctx, issuer, subject)
+}
+
 // Users returns the users with the given ids, in no particular order.
 // Repeated ids are looked up once and unknown ids are left out. No ids, an
 // empty id, or more than MaxLookup distinct ids is ErrInvalid.
@@ -240,14 +251,21 @@ func (s *Service) Users(ctx context.Context, ids []string) ([]User, error) {
 }
 
 func validateIdentity(in Identity) error {
-	if strings.TrimSpace(in.Issuer) == "" || len(in.Issuer) > maxIssuer {
-		return ErrInvalid
-	}
-	if strings.TrimSpace(in.Subject) == "" || len(in.Subject) > maxSubject {
-		return ErrInvalid
+	if err := validateIssuerSubject(in.Issuer, in.Subject); err != nil {
+		return err
 	}
 	email := strings.TrimSpace(in.Email)
 	if email == "" || len(email) > maxEmail || !strings.Contains(email, "@") {
+		return ErrInvalid
+	}
+	return nil
+}
+
+func validateIssuerSubject(issuer, subject string) error {
+	if strings.TrimSpace(issuer) == "" || len(issuer) > maxIssuer {
+		return ErrInvalid
+	}
+	if strings.TrimSpace(subject) == "" || len(subject) > maxSubject {
 		return ErrInvalid
 	}
 	return nil

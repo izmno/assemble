@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -216,6 +217,72 @@ func TestUsersRejectsBadInput(t *testing.T) {
 	}
 	if _, err := svc.Users(context.Background(), atLimit); err != nil {
 		t.Fatalf("repeated ids count once: %v", err)
+	}
+}
+
+func TestLookup(t *testing.T) {
+	store := newMem()
+	svc := New(store, time.Hour)
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	svc.now = func() time.Time { return now }
+	want := User{
+		ID: "user-ada", Issuer: "https://idp.example", Subject: "ada",
+		Email: "ada@example.com", DisplayName: "Ada",
+		CreatedAt: now, UpdatedAt: now, LastLoginAt: now,
+	}
+	if err := store.InsertUser(context.Background(), want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.Lookup(context.Background(), want.Issuer, want.Subject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Fatalf("user %+v", got)
+	}
+	if _, err := svc.Lookup(context.Background(), want.Issuer, "missing"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err %v", err)
+	}
+	if _, err := svc.Lookup(context.Background(), " "+want.Issuer, want.Subject); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("lookup trimmed the issuer: %v", err)
+	}
+	if _, err := svc.Lookup(context.Background(), strings.Repeat("b", maxIssuer), "ada"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("255-byte issuer: %v", err)
+	}
+	over := strings.Repeat("é", 128) // 256 bytes, 128 runes
+	for _, tc := range []struct{ issuer, subject string }{
+		{"", "ada"},
+		{"https://idp.example", ""},
+		{"  ", "ada"},
+		{"https://idp.example", " \t "},
+		{over, "ada"},
+		{"https://idp.example", strings.Repeat("x", maxSubject+1)},
+	} {
+		if _, err := svc.Lookup(context.Background(), tc.issuer, tc.subject); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("Lookup(%q, %q) err %v", tc.issuer, tc.subject, err)
+		}
+	}
+	if store.inserts != 1 || len(store.users) != 1 || len(store.sessions) != 0 {
+		t.Fatalf("inserts %d users %d sessions %d", store.inserts, len(store.users), len(store.sessions))
+	}
+}
+
+func TestLookupLeavesLoginUntouched(t *testing.T) {
+	store := newMem()
+	svc := New(store, time.Hour)
+	u, _, err := svc.Login(context.Background(), Identity{
+		Issuer: "https://idp.example", Subject: "ada", Email: "ada@example.com", DisplayName: "Ada",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions := len(store.sessions)
+	got, err := svc.Lookup(context.Background(), u.Issuer, u.Subject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != u || len(store.sessions) != sessions || store.inserts != 1 {
+		t.Fatalf("user %+v sessions %d inserts %d", got, len(store.sessions), store.inserts)
 	}
 }
 

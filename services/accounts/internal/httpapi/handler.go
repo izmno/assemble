@@ -32,6 +32,7 @@ type identityAPI interface {
 	Logout(ctx context.Context, sessionID string) error
 	UpdateDisplayName(ctx context.Context, userID, name string) (identity.User, error)
 	Users(ctx context.Context, ids []string) ([]identity.User, error)
+	Lookup(ctx context.Context, issuer, subject string) (identity.User, error)
 }
 
 type apiKeyAPI interface {
@@ -136,8 +137,29 @@ func (h *Server) DeleteSession(w http.ResponseWriter, r *http.Request, id string
 }
 
 // ListUsers implements ServerInterface.
+// Issuer or subject selects a read-only identity lookup. That mode calls the
+// store only when issuer and subject each appear once and id is absent or empty.
 func (h *Server) ListUsers(w http.ResponseWriter, r *http.Request, params ListUsersParams) {
-	users, err := h.users.Users(r.Context(), params.Id)
+	q := r.URL.Query()
+	issuers, subjects := q["issuer"], q["subject"]
+	if len(issuers) > 0 || len(subjects) > 0 {
+		if len(issuers) != 1 || len(subjects) != 1 || !idsEmpty(q["id"]) {
+			writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+			return
+		}
+		user, err := h.users.Lookup(r.Context(), issuers[0], subjects[0])
+		if err != nil {
+			h.writeIdentityError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, toUser(user))
+		return
+	}
+	var ids []string
+	if params.Id != nil {
+		ids = *params.Id
+	}
+	users, err := h.users.Users(r.Context(), ids)
 	if err != nil {
 		h.writeIdentityError(w, err)
 		return
@@ -147,6 +169,16 @@ func (h *Server) ListUsers(w http.ResponseWriter, r *http.Request, params ListUs
 		out = append(out, toUser(u))
 	}
 	writeJSON(w, http.StatusOK, UserList{Users: out})
+}
+
+// idsEmpty reports whether every id value is blank. A missing id is empty.
+func idsEmpty(ids []string) bool {
+	for _, id := range ids {
+		if id != "" {
+			return false
+		}
+	}
+	return true
 }
 
 // UpdateUser implements ServerInterface.

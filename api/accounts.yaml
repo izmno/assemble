@@ -74,16 +74,22 @@ paths:
   /v1/users:
     get:
       operationId: listUsers
-      summary: Look up users by id.
+      summary: Look up users by id, or one user by sign-in identity.
       description: |
-        Returns the users whose ids are given, in no particular order. An id
-        that does not name a user is left out of the result, so the caller
-        can tell which references no longer resolve. Other services call
-        this instead of reading the accounts tables (ADR 0001).
+        Internal and read-only. This never creates a user or a session.
+
+        Pass id to look up users by id. The response is a UserList, in no
+        particular order. An id that does not name a user is left out, so
+        the caller can tell which references no longer resolve. Other
+        services call this instead of reading the accounts tables (ADR 0001).
+
+        Pass issuer and subject, and no id, to look up that one user. The
+        response is a User. An unknown identity is 404. Issuer or subject
+        alone, a repeated value, or an id combined with an identity is 400.
       parameters:
         - name: id
           in: query
-          required: true
+          required: false
           style: form
           explode: true
           description: A user id. Repeat the parameter for more users.
@@ -94,14 +100,36 @@ paths:
             items:
               type: string
               minLength: 1
+        - name: issuer
+          in: query
+          required: false
+          description: Sign-in issuer. Send with subject, and without id.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+        - name: subject
+          in: query
+          required: false
+          description: Sign-in subject. Send with issuer, and without id.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
       responses:
         "200":
-          description: The users that exist.
+          description: |
+            A UserList when looking up by id, or a User when looking up by
+            issuer and subject.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/UserList"
+                oneOf:
+                  - $ref: "#/components/schemas/UserList"
+                  - $ref: "#/components/schemas/User"
         "400":
+          $ref: "#/components/responses/Error"
+        "404":
           $ref: "#/components/responses/Error"
   /v1/users/{id}:
     parameters:
