@@ -8,7 +8,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Izmno/assemble/pkg/item" // pragma: allowlist secret
+	"github.com/Izmno/assemble/pkg/item"                         // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/stations" // pragma: allowlist secret
 )
 
 const (
@@ -80,6 +81,7 @@ func TestNotAccepting(t *testing.T) {
 	}{
 		{"inbox", nil, statusInProgress},
 		{"awaiting_review", &station, "awaiting_review"},
+		{"inspecting", &station, StatusInspecting},
 		{"done", &station, "done"},
 	}
 	for _, tc := range cases {
@@ -259,17 +261,35 @@ func invalidMessage(err error) string {
 }
 
 type mem struct {
-	items    map[string]ItemState
-	rows     []Record
-	names    map[string]string
-	userErr  error
-	exists   int
-	lookups  int
-	submits  int
-	lists    int
-	gets     int
-	asked    []string
-	storeErr error
+	items          map[string]ItemState
+	rows           []Record
+	names          map[string]string
+	userErr        error
+	exists         int
+	lookups        int
+	submits        int
+	lists          int
+	gets           int
+	asked          []string
+	storeErr       error
+	inspector      stations.Inspector
+	inspectErr     error
+	inspects       int
+	inspected      string
+	useLock        bool
+	lockStation    *string
+	statusAt       time.Time
+	inspectCalls   int
+	kept           []keptInspection
+	bodies         []string
+	failNamesAfter int
+}
+
+type keptInspection struct {
+	item, station, user string
+	version             int
+	active              bool
+	rec                 InspectionRecord
 }
 
 func newMem() *mem {
@@ -284,6 +304,17 @@ func (m *mem) setStatus(id, status string) {
 	st := m.items[id]
 	st.Status = status
 	m.items[id] = st
+}
+
+func (m *mem) ItemStation(_ context.Context, id string) (bool, *string, error) {
+	if m.storeErr != nil {
+		return false, nil, m.storeErr
+	}
+	st, ok := m.items[id]
+	if !ok {
+		return false, nil, nil
+	}
+	return true, st.StationID, nil
 }
 
 func (m *mem) ItemExists(_ context.Context, id string) (bool, error) {
@@ -323,12 +354,27 @@ func (m *mem) Get(_ context.Context, itemID, stationID string, version int) (Rec
 	return Record{}, ErrNotFound
 }
 
-func (m *mem) Submit(_ context.Context, itemID string, build func(ItemState, int) (Record, error)) (Record, error) {
+func (m *mem) ListInspections(_ context.Context, itemID, stationID string, version int) ([]InspectionRecord, error) {
+	if m.storeErr != nil {
+		return nil, m.storeErr
+	}
+	return m.active(itemID, stationID, version), nil
+}
+
+func (m *mem) Submit(_ context.Context, itemID string, sub Submission, build func(ItemState, int) (Record, error)) (Record, error) {
 	m.submits++
 	state, ok := m.items[itemID]
 	if !ok {
 		return Record{}, ErrItemNotFound
 	}
+	locked := state.StationID
+	if m.useLock {
+		locked = m.lockStation
+	}
+	if !sameStation(locked, sub.StationID) {
+		return Record{}, ErrNotAccepting
+	}
+	state.StationID = locked
 	latest := 0
 	if state.StationID != nil {
 		for _, row := range m.rows {
@@ -347,9 +393,81 @@ func (m *mem) Submit(_ context.Context, itemID string, build func(ItemState, int
 		}
 	}
 	m.rows = append(m.rows, rec)
-	state.Status = "awaiting_review"
+	state.Status = sub.Status
+	m.statusAt = rec.CreatedAt
 	m.items[itemID] = state
 	return rec, nil
+}
+
+func (m *mem) Inspect(_ context.Context, itemID string, version int, build func(Locked) (Plan, error)) (Record, []InspectionRecord, error) {
+	m.inspectCalls++
+	if m.storeErr != nil {
+		return Record{}, nil, m.storeErr
+	}
+	st, ok := m.items[itemID]
+	if !ok {
+		return Record{}, nil, ErrItemNotFound
+	}
+	locked := Locked{ID: st.ID, StationID: st.StationID, Status: st.Status}
+	if st.StationID != nil {
+		for i := range m.rows {
+			row := m.rows[i]
+			if row.ItemID == itemID && row.StationID == *st.StationID && row.Version == version {
+				locked.Artifact = &row
+				break
+			}
+		}
+	}
+	plan, err := build(locked)
+	if err != nil {
+		return Record{}, nil, err
+	}
+	m.keep(plan)
+	if plan.NextStatus != "" {
+		st.Status = plan.NextStatus
+		m.statusAt = plan.At
+		m.items[itemID] = st
+	}
+	return *locked.Artifact, m.active(plan.ItemID, plan.StationID, plan.Version), nil
+}
+
+func (m *mem) keep(plan Plan) {
+	for i := range m.kept {
+		if m.kept[i].active && m.kept[i].item == plan.ItemID && m.kept[i].station == plan.StationID && m.kept[i].version == plan.Version && m.kept[i].user == plan.UserID {
+			m.kept[i].active = false
+		}
+	}
+	m.kept = append(m.kept, keptInspection{
+		item: plan.ItemID, station: plan.StationID, user: plan.UserID, version: plan.Version, active: true,
+		rec: InspectionRecord{UserID: plan.UserID, Kind: plan.Kind, Verdict: plan.Verdict, Findings: append([]Finding{}, plan.Findings...), Summary: plan.Summary, At: plan.At},
+	})
+	m.bodies = append(m.bodies, plan.Body)
+}
+
+func (m *mem) active(itemID, stationID string, version int) []InspectionRecord {
+	out := make([]InspectionRecord, 0)
+	for _, row := range m.kept {
+		if row.active && row.item == itemID && row.station == stationID && row.version == version {
+			out = append(out, row.rec)
+		}
+	}
+	return out
+}
+
+func (m *mem) Inspector(_ context.Context, id string) (stations.Inspector, error) {
+	m.inspects++
+	m.inspected = id
+	if m.inspectErr != nil {
+		return stations.Inspector{}, m.inspectErr
+	}
+	return m.inspector, nil
+}
+
+func sameStation(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }
 
 func (m *mem) DisplayNames(_ context.Context, ids []string) (map[string]string, error) {
@@ -357,6 +475,9 @@ func (m *mem) DisplayNames(_ context.Context, ids []string) (map[string]string, 
 	m.asked = append([]string(nil), ids...)
 	if m.userErr != nil {
 		return nil, m.userErr
+	}
+	if m.failNamesAfter > 0 && m.lookups >= m.failNamesAfter {
+		return nil, errors.New("accounts down")
 	}
 	out := map[string]string{}
 	for _, id := range ids {

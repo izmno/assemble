@@ -76,12 +76,67 @@ func (e DecisionRecordDecision) Valid() bool {
 	}
 }
 
+// Defines values for FindingSeverity.
+const (
+	Major FindingSeverity = "major"
+	Minor FindingSeverity = "minor"
+)
+
+// Valid indicates whether the value is a known member of the FindingSeverity enum.
+func (e FindingSeverity) Valid() bool {
+	switch e {
+	case Major:
+		return true
+	case Minor:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InspectionKind.
+const (
+	InspectionKindAgent InspectionKind = "agent"
+	InspectionKindHuman InspectionKind = "human"
+)
+
+// Valid indicates whether the value is a known member of the InspectionKind enum.
+func (e InspectionKind) Valid() bool {
+	switch e {
+	case InspectionKindAgent:
+		return true
+	case InspectionKindHuman:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InspectionVerdict.
+const (
+	InspectionVerdictFindings InspectionVerdict = "findings"
+	InspectionVerdictPass     InspectionVerdict = "pass"
+)
+
+// Valid indicates whether the value is a known member of the InspectionVerdict enum.
+func (e InspectionVerdict) Valid() bool {
+	switch e {
+	case InspectionVerdictFindings:
+		return true
+	case InspectionVerdictPass:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ItemStatus.
 const (
 	AwaitingReview   ItemStatus = "awaiting_review"
 	ChangesRequested ItemStatus = "changes_requested"
 	Done             ItemStatus = "done"
 	InProgress       ItemStatus = "in_progress"
+	Inspecting       ItemStatus = "inspecting"
 )
 
 // Valid indicates whether the value is a known member of the ItemStatus enum.
@@ -94,6 +149,8 @@ func (e ItemStatus) Valid() bool {
 	case Done:
 		return true
 	case InProgress:
+		return true
+	case Inspecting:
 		return true
 	default:
 		return false
@@ -142,6 +199,42 @@ func (e MessageRole) Valid() bool {
 	}
 }
 
+// Defines values for RecordInspectionRequestKind.
+const (
+	RecordInspectionRequestKindAgent RecordInspectionRequestKind = "agent"
+	RecordInspectionRequestKindHuman RecordInspectionRequestKind = "human"
+)
+
+// Valid indicates whether the value is a known member of the RecordInspectionRequestKind enum.
+func (e RecordInspectionRequestKind) Valid() bool {
+	switch e {
+	case RecordInspectionRequestKindAgent:
+		return true
+	case RecordInspectionRequestKindHuman:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RecordInspectionRequestVerdict.
+const (
+	RecordInspectionRequestVerdictFindings RecordInspectionRequestVerdict = "findings"
+	RecordInspectionRequestVerdictPass     RecordInspectionRequestVerdict = "pass"
+)
+
+// Valid indicates whether the value is a known member of the RecordInspectionRequestVerdict enum.
+func (e RecordInspectionRequestVerdict) Valid() bool {
+	switch e {
+	case RecordInspectionRequestVerdictFindings:
+		return true
+	case RecordInspectionRequestVerdictPass:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ReviewRequestDecision.
 const (
 	ReviewRequestDecisionApprove        ReviewRequestDecision = "approve"
@@ -173,6 +266,9 @@ type Artifact struct {
 	// CreatedBy Display name of the user who submitted the version, read from
 	// accounts.
 	CreatedBy string `json:"createdBy"`
+
+	// Inspections Active inspections of this version, oldest first. Empty when there are none.
+	Inspections []Inspection `json:"inspections"`
 
 	// Note Optional note. Always present; null when the version has none.
 	Note *string `json:"note"`
@@ -310,6 +406,34 @@ type ErrorResponse struct {
 	Error ErrorBody `json:"error"`
 }
 
+// Finding defines model for Finding.
+type Finding struct {
+	Severity FindingSeverity `json:"severity"`
+	Text     string          `json:"text"`
+}
+
+// FindingSeverity defines model for Finding.Severity.
+type FindingSeverity string
+
+// Inspection defines model for Inspection.
+type Inspection struct {
+	At time.Time `json:"at"`
+
+	// By Display name of the inspector, or an empty string when unknown.
+	By       string            `json:"by"`
+	Findings []Finding         `json:"findings"`
+	Kind     InspectionKind    `json:"kind"`
+	Summary  *string           `json:"summary"`
+	UserId   string            `json:"userId"`
+	Verdict  InspectionVerdict `json:"verdict"`
+}
+
+// InspectionKind defines model for Inspection.Kind.
+type InspectionKind string
+
+// InspectionVerdict defines model for Inspection.Verdict.
+type InspectionVerdict string
+
 // Item defines model for Item.
 type Item struct {
 	// CreatedAt RFC3339 timestamp.
@@ -387,6 +511,21 @@ type MessageList struct {
 	Messages []Message `json:"messages"`
 }
 
+// RecordInspectionRequest defines model for RecordInspectionRequest.
+type RecordInspectionRequest struct {
+	Findings *[]Finding                     `json:"findings"`
+	Kind     RecordInspectionRequestKind    `json:"kind"`
+	Summary  *string                        `json:"summary"`
+	UserId   string                         `json:"userId"`
+	Verdict  RecordInspectionRequestVerdict `json:"verdict"`
+}
+
+// RecordInspectionRequestKind defines model for RecordInspectionRequest.Kind.
+type RecordInspectionRequestKind string
+
+// RecordInspectionRequestVerdict defines model for RecordInspectionRequest.Verdict.
+type RecordInspectionRequestVerdict string
+
 // ReviewRequest defines model for ReviewRequest.
 type ReviewRequest struct {
 	Comment  *string               `json:"comment"`
@@ -444,6 +583,9 @@ type CreateItemJSONRequestBody = CreateItemRequest
 // CreateArtifactJSONRequestBody defines body for CreateArtifact for application/json ContentType.
 type CreateArtifactJSONRequestBody = CreateArtifactRequest
 
+// RecordInspectionJSONRequestBody defines body for RecordInspection for application/json ContentType.
+type RecordInspectionJSONRequestBody = RecordInspectionRequest
+
 // CreateMessageJSONRequestBody defines body for CreateMessage for application/json ContentType.
 type CreateMessageJSONRequestBody = CreateMessageRequest
 
@@ -479,6 +621,9 @@ type ServerInterface interface {
 	// GetArtifact Read one artifact version, including its content.
 	// (GET /v1/items/{itemId}/artifacts/{version})
 	GetArtifact(w http.ResponseWriter, r *http.Request, itemId string, version int, params GetArtifactParams)
+	// RecordInspection Record an inspection of the current artifact version.
+	// (POST /v1/items/{itemId}/artifacts/{version}/inspection)
+	RecordInspection(w http.ResponseWriter, r *http.Request, itemId string, version int)
 	// ListMessages List one conversation, oldest first.
 	// (GET /v1/items/{itemId}/messages)
 	ListMessages(w http.ResponseWriter, r *http.Request, itemId string, params ListMessagesParams)
@@ -544,6 +689,12 @@ func (_ Unimplemented) CreateArtifact(w http.ResponseWriter, r *http.Request, it
 // GetArtifact Read one artifact version, including its content.
 // (GET /v1/items/{itemId}/artifacts/{version})
 func (_ Unimplemented) GetArtifact(w http.ResponseWriter, r *http.Request, itemId string, version int, params GetArtifactParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RecordInspection Record an inspection of the current artifact version.
+// (POST /v1/items/{itemId}/artifacts/{version}/inspection)
+func (_ Unimplemented) RecordInspection(w http.ResponseWriter, r *http.Request, itemId string, version int) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -837,6 +988,41 @@ func (siw *ServerInterfaceWrapper) GetArtifact(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// RecordInspection operation middleware
+func (siw *ServerInterfaceWrapper) RecordInspection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "version" -------------
+	var version int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "version", chi.URLParam(r, "version"), &version, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RecordInspection(w, r, itemId, version)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListMessages operation middleware
 func (siw *ServerInterfaceWrapper) ListMessages(w http.ResponseWriter, r *http.Request) {
 
@@ -1074,6 +1260,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/items/{itemId}/artifacts/{version}", wrapper.GetArtifact)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/items/{itemId}/artifacts/{version}/inspection", wrapper.RecordInspection)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/items/{itemId}/review", wrapper.ReviewItem)

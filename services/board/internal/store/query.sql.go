@@ -8,8 +8,28 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"time"
 )
+
+const countBlockingInspections = `-- name: CountBlockingInspections :one
+SELECT COUNT(*) FROM board_inspections
+WHERE item_id = ? AND station_id = ? AND artifact_version = ?
+    AND superseded_at IS NULL AND major_findings > 0
+`
+
+type CountBlockingInspectionsParams struct {
+	ItemID          string
+	StationID       string
+	ArtifactVersion uint32
+}
+
+func (q *Queries) CountBlockingInspections(ctx context.Context, arg CountBlockingInspectionsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countBlockingInspections, arg.ItemID, arg.StationID, arg.ArtifactVersion)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
 
 const countOpenQuestions = `-- name: CountOpenQuestions :one
 SELECT COUNT(*) FROM board_messages q
@@ -27,6 +47,45 @@ func (q *Queries) CountOpenQuestions(ctx context.Context, arg CountOpenQuestions
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const getArtifactAt = `-- name: GetArtifactAt :one
+SELECT version, station_id, type, status, note, created_by, created_at, content
+FROM board_artifacts
+WHERE item_id = ? AND station_id = ? AND version = ?
+`
+
+type GetArtifactAtParams struct {
+	ItemID    string
+	StationID string
+	Version   uint32
+}
+
+type GetArtifactAtRow struct {
+	Version   uint32
+	StationID string
+	Type      string
+	Status    string
+	Note      sql.NullString
+	CreatedBy string
+	CreatedAt time.Time
+	Content   string
+}
+
+func (q *Queries) GetArtifactAt(ctx context.Context, arg GetArtifactAtParams) (GetArtifactAtRow, error) {
+	row := q.db.QueryRowContext(ctx, getArtifactAt, arg.ItemID, arg.StationID, arg.Version)
+	var i GetArtifactAtRow
+	err := row.Scan(
+		&i.Version,
+		&i.StationID,
+		&i.Type,
+		&i.Status,
+		&i.Note,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.Content,
+	)
+	return i, err
 }
 
 const getCurrentArtifactVersion = `-- name: GetCurrentArtifactVersion :one
@@ -251,6 +310,55 @@ func (q *Queries) InsertDecision(ctx context.Context, arg InsertDecisionParams) 
 	return err
 }
 
+const insertInspection = `-- name: InsertInspection :exec
+INSERT INTO board_inspections (
+    id,
+    item_id,
+    station_id,
+    artifact_version,
+    created_by,
+    kind,
+    verdict,
+    findings,
+    major_findings,
+    summary,
+    created_at
+) VALUES (
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+)
+`
+
+type InsertInspectionParams struct {
+	ID              string
+	ItemID          string
+	StationID       string
+	ArtifactVersion uint32
+	CreatedBy       string
+	Kind            string
+	Verdict         string
+	Findings        json.RawMessage
+	MajorFindings   uint16
+	Summary         sql.NullString
+	CreatedAt       time.Time
+}
+
+func (q *Queries) InsertInspection(ctx context.Context, arg InsertInspectionParams) error {
+	_, err := q.db.ExecContext(ctx, insertInspection,
+		arg.ID,
+		arg.ItemID,
+		arg.StationID,
+		arg.ArtifactVersion,
+		arg.CreatedBy,
+		arg.Kind,
+		arg.Verdict,
+		arg.Findings,
+		arg.MajorFindings,
+		arg.Summary,
+		arg.CreatedAt,
+	)
+	return err
+}
+
 const insertItem = `-- name: InsertItem :exec
 INSERT INTO board_items (
     id,
@@ -346,6 +454,58 @@ func (q *Queries) ItemExists(ctx context.Context, id string) (string, error) {
 	var id_2 string
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const listActiveInspections = `-- name: ListActiveInspections :many
+SELECT created_by, kind, verdict, findings, summary, created_at
+FROM board_inspections
+WHERE item_id = ? AND station_id = ? AND artifact_version = ? AND superseded_at IS NULL
+ORDER BY created_at ASC, seq ASC
+`
+
+type ListActiveInspectionsParams struct {
+	ItemID          string
+	StationID       string
+	ArtifactVersion uint32
+}
+
+type ListActiveInspectionsRow struct {
+	CreatedBy string
+	Kind      string
+	Verdict   string
+	Findings  json.RawMessage
+	Summary   sql.NullString
+	CreatedAt time.Time
+}
+
+func (q *Queries) ListActiveInspections(ctx context.Context, arg ListActiveInspectionsParams) ([]ListActiveInspectionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveInspections, arg.ItemID, arg.StationID, arg.ArtifactVersion)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActiveInspectionsRow{}
+	for rows.Next() {
+		var i ListActiveInspectionsRow
+		if err := rows.Scan(
+			&i.CreatedBy,
+			&i.Kind,
+			&i.Verdict,
+			&i.Findings,
+			&i.Summary,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listDecisions = `-- name: ListDecisions :many
@@ -939,5 +1099,31 @@ type SupersedeArtifactsParams struct {
 
 func (q *Queries) SupersedeArtifacts(ctx context.Context, arg SupersedeArtifactsParams) error {
 	_, err := q.db.ExecContext(ctx, supersedeArtifacts, arg.ItemID, arg.StationID)
+	return err
+}
+
+const supersedeInspection = `-- name: SupersedeInspection :exec
+UPDATE board_inspections
+SET superseded_at = ?
+WHERE item_id = ? AND station_id = ? AND artifact_version = ?
+    AND created_by = ? AND superseded_at IS NULL
+`
+
+type SupersedeInspectionParams struct {
+	SupersededAt    sql.NullTime
+	ItemID          string
+	StationID       string
+	ArtifactVersion uint32
+	CreatedBy       string
+}
+
+func (q *Queries) SupersedeInspection(ctx context.Context, arg SupersedeInspectionParams) error {
+	_, err := q.db.ExecContext(ctx, supersedeInspection,
+		arg.SupersededAt,
+		arg.ItemID,
+		arg.StationID,
+		arg.ArtifactVersion,
+		arg.CreatedBy,
+	)
 	return err
 }
