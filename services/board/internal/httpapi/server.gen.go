@@ -691,6 +691,7 @@ type NotFound = ErrorResponse
 
 // ListChangesParams defines parameters for ListChanges.
 type ListChangesParams struct {
+	// After Exclusive seq already seen, or latest for the current end of the feed. Omit it for 0.
 	After *string `form:"after,omitempty" json:"after,omitempty"`
 	Limit *string `form:"limit,omitempty" json:"limit,omitempty"`
 }

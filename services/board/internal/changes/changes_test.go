@@ -47,6 +47,55 @@ func TestChangeQuery(t *testing.T) {
 	}
 }
 
+func TestLatest(t *testing.T) {
+	when := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	mem := &memFeed{rows: []changes.Entry{{Seq: 4}, {Seq: 9}}}
+	svc := changes.New(mem)
+	svc.SetClock(func() time.Time { return when })
+	latest, one := "latest", "1"
+	cases := []struct {
+		after, limit *string
+		end, wm      int64
+		next         int64
+		seqs         string
+		err          error
+		read, lat    bool
+	}{
+		{&latest, nil, 9, 0, 9, "", nil, false, true},
+		{&latest, &one, 9, 0, 9, "", nil, false, true},
+		{&latest, nil, 12, 12, 12, "", nil, false, true},
+		{&latest, nil, 0, 0, 0, "", nil, false, true},
+		{nil, nil, 0, 0, 9, "4,9", nil, true, false},
+		{str("4"), nil, 0, 0, 9, "9", nil, true, false},
+		{str("6"), nil, 0, 7, 0, "", changes.ErrCursorExpired, true, false},
+	}
+	for _, tc := range cases {
+		mem.called, mem.latest, mem.end, mem.wm = false, false, tc.end, tc.wm
+		page, err := svc.List(context.Background(), tc.after, tc.limit)
+		if !errors.Is(err, tc.err) || mem.called != tc.read || mem.latest != tc.lat || (tc.lat && !mem.now.Equal(when)) {
+			t.Fatalf("after %v limit %v err %v read %v latest %v", tc.after, tc.limit, err, mem.called, mem.latest)
+		}
+		if err != nil {
+			continue
+		}
+		if seqs(page) != tc.seqs || page.Next != tc.next || page.Changes == nil {
+			t.Fatalf("after %v %+v", tc.after, page)
+		}
+	}
+	for _, raw := range []string{"0", "501", "", "abc"} {
+		mem.called, mem.latest = false, false
+		if _, err := svc.List(context.Background(), &latest, &raw); !errors.Is(err, changes.ErrInvalid) || mem.called || mem.latest {
+			t.Fatal(raw, err)
+		}
+	}
+	for _, raw := range []string{"Latest", "latestx"} {
+		mem.called, mem.latest = false, false
+		if _, err := svc.List(context.Background(), &raw, nil); !errors.Is(err, changes.ErrInvalid) || mem.called || mem.latest {
+			t.Fatal(raw, err)
+		}
+	}
+}
+
 func TestChangePage(t *testing.T) {
 	mem := &memFeed{rows: []changes.Entry{{Seq: 1}, {Seq: 2}, {Seq: 3}, {Seq: 4}, {Seq: 5}}}
 	svc := changes.New(mem)
@@ -99,10 +148,12 @@ type memFeed struct {
 	wm     int64
 	rows   []changes.Entry
 	err    error
+	end    int64
 	after  int64
 	limit  int
 	now    time.Time
 	called bool
+	latest bool
 }
 
 func (m *memFeed) Read(_ context.Context, after int64, limit int, now time.Time) (int64, []changes.Entry, error) {
@@ -120,4 +171,9 @@ func (m *memFeed) Read(_ context.Context, after int64, limit int, now time.Time)
 		}
 	}
 	return m.wm, out, nil
+}
+
+func (m *memFeed) Latest(_ context.Context, now time.Time) (int64, error) {
+	m.latest, m.now = true, now
+	return m.end, nil
 }

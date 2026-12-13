@@ -1349,6 +1349,17 @@ func (q *Queries) MaxArtifactVersion(ctx context.Context, arg MaxArtifactVersion
 	return version, err
 }
 
+const maxChangeSeq = `-- name: MaxChangeSeq :one
+SELECT CAST(COALESCE(MAX(seq), 0) AS SIGNED) AS seq FROM board_changes
+`
+
+func (q *Queries) MaxChangeSeq(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, maxChangeSeq)
+	var seq int64
+	err := row.Scan(&seq)
+	return seq, err
+}
+
 const maxExpiredChangeSeq = `-- name: MaxExpiredChangeSeq :one
 SELECT CAST(COALESCE(MAX(seq), 0) AS SIGNED) AS seq
 FROM board_changes

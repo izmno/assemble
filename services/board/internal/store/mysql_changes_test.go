@@ -186,6 +186,41 @@ func TestMySQLChangeRetention(t *testing.T) {
 	}
 }
 
+func TestMySQLChangeLatest(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	db := migrated(ctx, t)
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	id := "11111111-1111-4111-8111-111111111111"
+	svc := changes.New(store.NewChangeFeed(db))
+	svc.SetClock(func() time.Time { return now })
+	page, err := svc.List(ctx, strPtr("latest"), nil)
+	if err != nil || page.Changes == nil || len(page.Changes) != 0 || page.Next != 0 {
+		t.Fatalf("empty %v %+v", err, page)
+	}
+	for _, at := range []time.Time{now.Add(-time.Hour), now} {
+		if _, err := db.ExecContext(ctx, `INSERT INTO board_changes (kind, item_id, created_at) VALUES ('item.changed', ?, ?)`, id, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, err = svc.List(ctx, strPtr("latest"), strPtr("1"))
+	if err != nil || len(page.Changes) != 0 || page.Next != 2 {
+		t.Fatalf("entries %v %+v", err, page)
+	}
+	svc.SetClock(func() time.Time { return now.Add(25 * time.Hour) })
+	page, err = svc.List(ctx, strPtr("latest"), nil)
+	if err != nil || len(page.Changes) != 0 || page.Next != 2 || schemaCount(ctx, t, db, `SELECT COUNT(*) FROM board_changes`) != 0 {
+		t.Fatalf("expired %v %+v", err, page)
+	}
+	if _, err := svc.List(ctx, strPtr("1"), nil); !errors.Is(err, changes.ErrCursorExpired) {
+		t.Fatal(err)
+	}
+	page, err = svc.List(ctx, strPtr("2"), nil)
+	if err != nil || len(page.Changes) != 0 || page.Next != 2 {
+		t.Fatalf("follow %v %+v", err, page)
+	}
+}
+
 func TestMySQLChangeOrder(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
