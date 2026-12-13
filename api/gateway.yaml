@@ -10,7 +10,8 @@ info:
     browser never sees OIDC tokens. An API key is sent as
     `Authorization: Bearer asm_...` and is accepted on `/api/*` only.
 
-    The API key routes under `/api/me/api-keys` need the browser session and
+    The API key routes under `/api/me/api-keys`, and
+    `POST /api/items/{itemId}/review`, need the browser session and
     refuse API keys with `403 session_required`.
 
     Cookie callers send `X-Requested-With: assemble` on state-changing requests
@@ -18,8 +19,9 @@ info:
     DELETE /api/me/api-keys/{keyId}, POST /api/stations,
     PATCH /api/stations/{stationId}, DELETE /api/stations/{stationId},
     PUT /api/stations/{stationId}/config, POST /api/items,
-    POST /api/items/{itemId}/artifacts, and
-    POST /api/items/{itemId}/messages).
+    POST /api/items/{itemId}/artifacts,
+    POST /api/items/{itemId}/messages, and
+    POST /api/items/{itemId}/review).
     API key callers do not.
     The session cookie is SameSite=Lax, and the gateway does not enable CORS,
     so a cross-site page cannot attach that header.
@@ -549,6 +551,47 @@ paths:
         "403":
           $ref: "#/components/responses/Error"
         "404":
+          $ref: "#/components/responses/Error"
+  /api/items/{itemId}/review:
+    post:
+      operationId: reviewItem
+      security:
+        - cookieSession: []
+      summary: Approve an item or request changes.
+      description: |
+        Needs a browser session and `X-Requested-With: assemble`. An API key
+        is refused with 403 `session_required`. approve moves the item to the
+        next station, or sets done at the last station. request_changes needs
+        a comment and keeps the station with status changes_requested. An
+        unknown item is 404. An item that is not awaiting review is 409
+        not_reviewable. approve with an unanswered question is 409
+        open_questions. approve blocked by a major inspection finding is 409
+        inspection_blocking.
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewRequest"
+      responses:
+        "200":
+          description: The item after the decision.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
           $ref: "#/components/responses/Error"
   /api/items/{itemId}/artifacts:
     parameters:
@@ -1196,6 +1239,26 @@ components:
           maxItems: 200
           items:
             $ref: "#/components/schemas/Item"
+    ReviewRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - decision
+      properties:
+        decision:
+          type: string
+          description: approve or request_changes.
+          enum:
+            - approve
+            - request_changes
+        comment:
+          type:
+            - string
+            - "null"
+          maxLength: 2000
+          description: |
+            Optional for approve. Required for request_changes. The board
+            trims it and rejects a blank comment on request_changes.
     CreateMessageRequest:
       type: object
       additionalProperties: false
@@ -1504,9 +1567,13 @@ components:
             has items"), `limit_reached` when the user already holds ten
             active API keys (409), `not_accepting_artifact` when the item is
             in the Inbox or its status is not in_progress or changes_requested
-            (409), and `internal` for an unexpected failure.
-            `session_required` is also returned by the API key routes when
-            called with an API key.
+            (409), `not_reviewable` when the item is not awaiting review or is
+            not at a station on the line (409), `open_questions` when approve
+            is blocked by an unanswered question (409), `inspection_blocking`
+            when a major inspection finding blocks approval (409), and
+            `internal` for an unexpected failure.
+            `session_required` is also returned by the API key routes and
+            POST /api/items/{itemId}/review when called with an API key.
           examples:
             - unauthenticated
         message:

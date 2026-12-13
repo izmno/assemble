@@ -322,6 +322,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/items/{itemId}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve an item or request changes.
+         * @description Needs a browser session and `X-Requested-With: assemble`. An API key
+         *     is refused with 403 `session_required`. approve moves the item to the
+         *     next station, or sets done at the last station. request_changes needs
+         *     a comment and keeps the station with status changes_requested. An
+         *     unknown item is 404. An item that is not awaiting review is 409
+         *     not_reviewable. approve with an unanswered question is 409
+         *     open_questions. approve blocked by a major inspection finding is 409
+         *     inspection_blocking.
+         */
+        post: operations["reviewItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/items/{itemId}/artifacts": {
         parameters: {
             query?: never;
@@ -643,6 +670,18 @@ export interface components {
         ItemList: {
             items: components["schemas"]["Item"][];
         };
+        ReviewRequest: {
+            /**
+             * @description approve or request_changes.
+             * @enum {string}
+             */
+            decision: "approve" | "request_changes";
+            /**
+             * @description Optional for approve. Required for request_changes. The board
+             *     trims it and rejects a blank comment on request_changes.
+             */
+            comment?: string | null;
+        };
         CreateMessageRequest: {
             /**
              * @description comment, question, or answer.
@@ -805,9 +844,13 @@ export interface components {
              *     has items"), `limit_reached` when the user already holds ten
              *     active API keys (409), `not_accepting_artifact` when the item is
              *     in the Inbox or its status is not in_progress or changes_requested
-             *     (409), and `internal` for an unexpected failure.
-             *     `session_required` is also returned by the API key routes when
-             *     called with an API key.
+             *     (409), `not_reviewable` when the item is not awaiting review or is
+             *     not at a station on the line (409), `open_questions` when approve
+             *     is blocked by an unanswered question (409), `inspection_blocking`
+             *     when a major inspection finding blocks approval (409), and
+             *     `internal` for an unexpected failure.
+             *     `session_required` is also returned by the API key routes and
+             *     POST /api/items/{itemId}/review when called with an API key.
              * @example unauthenticated
              */
             code: string;
@@ -1436,6 +1479,41 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    reviewItem: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The item after the decision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Item"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     listArtifacts: {
