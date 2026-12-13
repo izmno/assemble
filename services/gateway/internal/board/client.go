@@ -14,6 +14,13 @@ import (
 	"time"
 )
 
+// Claim is an active work lease. By is the claimer's display name, or empty when unknown.
+type Claim struct {
+	By        string    `json:"by"`
+	Role      string    `json:"role"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
 // Item is a board entry returned by the board service.
 type Item struct {
 	ID              string    `json:"id"`
@@ -25,6 +32,30 @@ type Item struct {
 	StationID       *string   `json:"stationId"`
 	Status          string    `json:"status"`
 	StatusChangedAt time.Time `json:"statusChangedAt"`
+	Claim           *Claim    `json:"claim"`
+}
+
+// WorkStation is the station shown on a work entry.
+type WorkStation struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Artifact string `json:"artifact"`
+}
+
+// WorkInstructions is the station text for the requested role.
+type WorkInstructions struct {
+	Guidelines string `json:"guidelines"`
+	Role       string `json:"role"`
+}
+
+// WorkEntry is one waiting item and the context that role needs.
+type WorkEntry struct {
+	Item            Item             `json:"item"`
+	Station         WorkStation      `json:"station"`
+	Instructions    WorkInstructions `json:"instructions"`
+	CurrentArtifact *Artifact        `json:"currentArtifact"`
+	Feedback        []Message        `json:"feedback"`
+	Claim           *Claim           `json:"claim"`
 }
 
 // NewItem is the create body. UserID is the accounts user id.
@@ -376,6 +407,73 @@ func (c *Client) ListAtStation(ctx context.Context, stationID string) ([]Item, e
 		out.Items = []Item{}
 	}
 	return out.Items, nil
+}
+
+// ListWork returns waiting items for role, oldest status change first.
+// stationID is omitted from the query when it is empty.
+func (c *Client) ListWork(ctx context.Context, role, stationID, userID string) ([]WorkEntry, error) {
+	q := url.Values{}
+	q.Set("role", role)
+	q.Set("userId", userID)
+	if stationID != "" {
+		q.Set("stationId", stationID)
+	}
+	var out struct {
+		Work []WorkEntry `json:"work"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/work?"+q.Encode(), nil, http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	return readyWork(out.Work), nil
+}
+
+// ClaimWork leases itemID to userID for role and returns the claim.
+func (c *Client) ClaimWork(ctx context.Context, itemID, role, userID string) (Claim, error) {
+	body := struct {
+		Role   string `json:"role"`
+		UserID string `json:"userId"`
+	}{Role: role, UserID: userID}
+	var out struct {
+		Claim Claim `json:"claim"`
+	}
+	path := "/v1/work/" + url.PathEscape(itemID) + "/claim"
+	if err := c.do(ctx, http.MethodPost, path, body, http.StatusOK, &out); err != nil {
+		return Claim{}, err
+	}
+	return out.Claim, nil
+}
+
+// ReleaseWork deletes userID's claim on itemID. The board answers 204 when
+// the claim was deleted or there was nothing to delete.
+func (c *Client) ReleaseWork(ctx context.Context, itemID, userID string) error {
+	q := url.Values{}
+	q.Set("userId", userID)
+	path := "/v1/work/" + url.PathEscape(itemID) + "/claim?" + q.Encode()
+	return c.do(ctx, http.MethodDelete, path, nil, http.StatusNoContent, nil)
+}
+
+func readyWork(list []WorkEntry) []WorkEntry {
+	if list == nil {
+		list = []WorkEntry{}
+	}
+	for i := range list {
+		if list[i].Feedback == nil {
+			list[i].Feedback = []Message{}
+		}
+		art := list[i].CurrentArtifact
+		if art == nil {
+			continue
+		}
+		if art.Inspections == nil {
+			art.Inspections = []Inspection{}
+		}
+		for j := range art.Inspections {
+			if art.Inspections[j].Findings == nil {
+				art.Inspections[j].Findings = []Finding{}
+			}
+		}
+	}
+	return list
 }
 
 // List returns the newest items, at most 200.

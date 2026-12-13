@@ -21,8 +21,10 @@ info:
     PUT /api/stations/{stationId}/config, POST /api/items,
     POST /api/items/{itemId}/artifacts,
     POST /api/items/{itemId}/artifacts/{version}/inspection,
-    POST /api/items/{itemId}/messages, and
-    POST /api/items/{itemId}/review).
+    POST /api/items/{itemId}/messages,
+    POST /api/items/{itemId}/review,
+    POST /api/work/{itemId}/claim, and
+    DELETE /api/work/{itemId}/claim).
     API key callers do not.
     The session cookie is SameSite=Lax, and the gateway does not enable CORS,
     so a cross-site page cannot attach that header.
@@ -454,6 +456,101 @@ paths:
         "400":
           $ref: "#/components/responses/Error"
         "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/work:
+    get:
+      operationId: listWork
+      summary: List items waiting for a builder or one inspector.
+      description: |
+        Cookie session or API key. role is builder or inspector. stationId
+        is optional. An unknown station id is an empty list. Oldest status
+        change first, at most 200. Claimed items stay listed with their claim.
+      parameters:
+        - name: role
+          in: query
+          required: false
+          description: builder or inspector.
+          schema:
+            type: string
+        - name: stationId
+          in: query
+          required: false
+          description: Station id. Omit it to list every station.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Waiting items, oldest status change first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkList"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/work/{itemId}/claim:
+    parameters:
+      - $ref: "#/components/parameters/ItemId"
+    post:
+      operationId: claimWork
+      summary: Lease an item for one role.
+      description: |
+        Cookie callers send `X-Requested-With: assemble`. role is builder or
+        inspector. The lease is 30 minutes. Claiming the same role again
+        renews it. An unknown item is 404. already_claimed and not_claimable
+        are 409.
+      parameters:
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkClaimRequest"
+      responses:
+        "200":
+          description: The active claim.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClaimResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: releaseWork
+      summary: Release a work claim.
+      description: |
+        Cookie callers send `X-Requested-With: assemble`. Releases the
+        caller's claim. An unclaimed item, an expired claim, or the caller's
+        own claim is 204. Another user's active claim is 409 already_claimed.
+        An unknown item is 404.
+      parameters:
+        - $ref: "#/components/parameters/SessionCSRF"
+      responses:
+        "204":
+          description: The claim was released, or there was nothing to release.
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
@@ -1306,6 +1403,7 @@ components:
           description: Current status of the item.
           enum:
             - in_progress
+            - inspecting
             - awaiting_review
             - changes_requested
             - done
@@ -1313,6 +1411,12 @@ components:
           type: string
           format: date-time
           description: When the status last changed. RFC3339 timestamp.
+        claim:
+          description: Active claim, or null when the item is not claimed.
+          x-omitempty: false
+          anyOf:
+            - $ref: "#/components/schemas/Claim"
+            - type: "null"
     ItemList:
       type: object
       additionalProperties: false
@@ -1324,6 +1428,115 @@ components:
           maxItems: 200
           items:
             $ref: "#/components/schemas/Item"
+    Claim:
+      type: object
+      additionalProperties: false
+      required:
+        - by
+        - role
+        - expiresAt
+      properties:
+        by:
+          type: string
+          description: Display name of the claimer, or an empty string when accounts no longer knows that user.
+        role:
+          type: string
+          enum:
+            - builder
+            - inspector
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the lease ends. RFC3339 UTC.
+    WorkClaimRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - role
+      properties:
+        role:
+          type: string
+          enum:
+            - builder
+            - inspector
+    ClaimResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - claim
+      properties:
+        claim:
+          $ref: "#/components/schemas/Claim"
+    WorkStation:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - artifact
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        artifact:
+          type: string
+    WorkInstructions:
+      type: object
+      additionalProperties: false
+      required:
+        - guidelines
+        - role
+      properties:
+        guidelines:
+          type: string
+        role:
+          type: string
+          description: Instructions for the requested role.
+    WorkEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - item
+        - station
+        - instructions
+        - currentArtifact
+        - feedback
+        - claim
+      properties:
+        item:
+          $ref: "#/components/schemas/Item"
+        station:
+          $ref: "#/components/schemas/WorkStation"
+        instructions:
+          $ref: "#/components/schemas/WorkInstructions"
+        currentArtifact:
+          description: Current version at the item's station, or null when that station holds none.
+          anyOf:
+            - $ref: "#/components/schemas/Artifact"
+            - type: "null"
+        feedback:
+          type: array
+          maxItems: 50
+          description: Open feedback, oldest first. Empty when there is none.
+          items:
+            $ref: "#/components/schemas/Message"
+        claim:
+          description: Active claim, or null when the item is not claimed.
+          anyOf:
+            - $ref: "#/components/schemas/Claim"
+            - type: "null"
+    WorkList:
+      type: object
+      additionalProperties: false
+      required:
+        - work
+      properties:
+        work:
+          type: array
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/WorkEntry"
     ReviewRequest:
       type: object
       additionalProperties: false

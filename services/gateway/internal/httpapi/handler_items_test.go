@@ -574,6 +574,22 @@ type fakeBoard struct {
 	decFail      int
 	decAt        int
 	decIn        []decisionCall
+	workN        int
+	workRole     string
+	workStation  string
+	workUser     string
+	workEntries  []board.WorkEntry
+	workErr      error
+	claimN       int
+	claimItem    string
+	claimRole    string
+	claimUser    string
+	claimReply   board.Claim
+	claimErr     error
+	releaseN     int
+	releaseItem  string
+	releaseUser  string
+	releaseErr   error
 }
 
 type decisionCall struct {
@@ -882,4 +898,39 @@ func (f *fakeBoard) ListDecisions(_ context.Context, decision string, since time
 		page.Decisions = []board.Decision{}
 	}
 	return page, nil
+}
+
+func (f *fakeBoard) ListWork(_ context.Context, role, stationID, userID string) ([]board.WorkEntry, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.workN++
+	f.workRole, f.workStation, f.workUser = role, stationID, userID
+	if f.workErr != nil {
+		return nil, f.workErr
+	}
+	if f.workEntries == nil {
+		return []board.WorkEntry{}, nil
+	}
+	out := make([]board.WorkEntry, len(f.workEntries))
+	copy(out, f.workEntries)
+	return out, nil
+}
+
+func (f *fakeBoard) ClaimWork(_ context.Context, itemID, role, userID string) (board.Claim, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.claimN++
+	f.claimItem, f.claimRole, f.claimUser = itemID, role, userID
+	if f.claimErr != nil {
+		return board.Claim{}, f.claimErr
+	}
+	return f.claimReply, nil
+}
+
+func (f *fakeBoard) ReleaseWork(_ context.Context, itemID, userID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.releaseN++
+	f.releaseItem, f.releaseUser = itemID, userID
+	return f.releaseErr
 }

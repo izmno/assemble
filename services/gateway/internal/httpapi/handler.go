@@ -97,6 +97,10 @@ func Router(h *Server) http.Handler {
 				h.GetLineSummary(w, r, GetLineSummaryParams{})
 				return
 			}
+			if workQueryRejected(r, err) {
+				h.ListWork(w, r, ListWorkParams{})
+				return
+			}
 			paramError(w, r, err)
 		},
 	})

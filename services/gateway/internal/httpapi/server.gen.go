@@ -13,6 +13,24 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for ClaimRole.
+const (
+	ClaimRoleBuilder   ClaimRole = "builder"
+	ClaimRoleInspector ClaimRole = "inspector"
+)
+
+// Valid indicates whether the value is a known member of the ClaimRole enum.
+func (e ClaimRole) Valid() bool {
+	switch e {
+	case ClaimRoleBuilder:
+		return true
+	case ClaimRoleInspector:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateMessageRequestKind.
 const (
 	CreateMessageRequestKindAnswer   CreateMessageRequestKind = "answer"
@@ -115,6 +133,7 @@ const (
 	ChangesRequested ItemStatus = "changes_requested"
 	Done             ItemStatus = "done"
 	InProgress       ItemStatus = "in_progress"
+	Inspecting       ItemStatus = "inspecting"
 )
 
 // Valid indicates whether the value is a known member of the ItemStatus enum.
@@ -127,6 +146,8 @@ func (e ItemStatus) Valid() bool {
 	case Done:
 		return true
 	case InProgress:
+		return true
+	case Inspecting:
 		return true
 	default:
 		return false
@@ -211,6 +232,24 @@ func (e SendBack) Valid() bool {
 	case None:
 		return true
 	case PreviousOnly:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkClaimRequestRole.
+const (
+	WorkClaimRequestRoleBuilder   WorkClaimRequestRole = "builder"
+	WorkClaimRequestRoleInspector WorkClaimRequestRole = "inspector"
+)
+
+// Valid indicates whether the value is a known member of the WorkClaimRequestRole enum.
+func (e WorkClaimRequestRole) Valid() bool {
+	switch e {
+	case WorkClaimRequestRoleBuilder:
+		return true
+	case WorkClaimRequestRoleInspector:
 		return true
 	default:
 		return false
@@ -427,6 +466,36 @@ func (e UpdateStationConfigParamsXRequestedWith) Valid() bool {
 	}
 }
 
+// Defines values for ReleaseWorkParamsXRequestedWith.
+const (
+	ReleaseWorkParamsXRequestedWithAssemble ReleaseWorkParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the ReleaseWorkParamsXRequestedWith enum.
+func (e ReleaseWorkParamsXRequestedWith) Valid() bool {
+	switch e {
+	case ReleaseWorkParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ClaimWorkParamsXRequestedWith.
+const (
+	ClaimWorkParamsXRequestedWithAssemble ClaimWorkParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the ClaimWorkParamsXRequestedWith enum.
+func (e ClaimWorkParamsXRequestedWith) Valid() bool {
+	switch e {
+	case ClaimWorkParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LogoutParamsXRequestedWith.
 const (
 	LogoutParamsXRequestedWithAssemble LogoutParamsXRequestedWith = "assemble"
@@ -546,6 +615,24 @@ type ArtifactSummaryList struct {
 type BuilderConfig struct {
 	// Instructions Builder instruction text. The limit counts Unicode code points.
 	Instructions string `json:"instructions"`
+}
+
+// Claim defines model for Claim.
+type Claim struct {
+	// By Display name of the claimer, or an empty string when accounts no longer knows that user.
+	By string `json:"by"`
+
+	// ExpiresAt When the lease ends. RFC3339 UTC.
+	ExpiresAt time.Time `json:"expiresAt"`
+	Role      ClaimRole `json:"role"`
+}
+
+// ClaimRole defines model for Claim.Role.
+type ClaimRole string
+
+// ClaimResponse defines model for ClaimResponse.
+type ClaimResponse struct {
+	Claim Claim `json:"claim"`
 }
 
 // ConfigRevision defines model for ConfigRevision.
@@ -737,6 +824,9 @@ type InspectorConfig struct {
 
 // Item defines model for Item.
 type Item struct {
+	// Claim Active claim, or null when the item is not claimed.
+	Claim *Claim `json:"claim"`
+
 	// CreatedAt RFC3339 timestamp.
 	CreatedAt time.Time `json:"createdAt"`
 
@@ -980,6 +1070,49 @@ type User struct {
 	Id string `json:"id"`
 }
 
+// WorkClaimRequest defines model for WorkClaimRequest.
+type WorkClaimRequest struct {
+	Role WorkClaimRequestRole `json:"role"`
+}
+
+// WorkClaimRequestRole defines model for WorkClaimRequest.Role.
+type WorkClaimRequestRole string
+
+// WorkEntry defines model for WorkEntry.
+type WorkEntry struct {
+	// Claim Active claim, or null when the item is not claimed.
+	Claim *Claim `json:"claim"`
+
+	// CurrentArtifact Current version at the item's station, or null when that station holds none.
+	CurrentArtifact *Artifact `json:"currentArtifact"`
+
+	// Feedback Open feedback, oldest first. Empty when there is none.
+	Feedback     []Message        `json:"feedback"`
+	Instructions WorkInstructions `json:"instructions"`
+	Item         Item             `json:"item"`
+	Station      WorkStation      `json:"station"`
+}
+
+// WorkInstructions defines model for WorkInstructions.
+type WorkInstructions struct {
+	Guidelines string `json:"guidelines"`
+
+	// Role Instructions for the requested role.
+	Role string `json:"role"`
+}
+
+// WorkList defines model for WorkList.
+type WorkList struct {
+	Work []WorkEntry `json:"work"`
+}
+
+// WorkStation defines model for WorkStation.
+type WorkStation struct {
+	Artifact string `json:"artifact"`
+	Id       string `json:"id"`
+	Name     string `json:"name"`
+}
+
 // CSRF defines model for CSRF.
 type CSRF string
 
@@ -1137,6 +1270,33 @@ type UpdateStationConfigParams struct {
 // UpdateStationConfigParamsXRequestedWith defines parameters for UpdateStationConfig.
 type UpdateStationConfigParamsXRequestedWith string
 
+// ListWorkParams defines parameters for ListWork.
+type ListWorkParams struct {
+	// Role builder or inspector.
+	Role *string `form:"role,omitempty" json:"role,omitempty"`
+
+	// StationId Station id. Omit it to list every station.
+	StationId *string `form:"stationId,omitempty" json:"stationId,omitempty"`
+}
+
+// ReleaseWorkParams defines parameters for ReleaseWork.
+type ReleaseWorkParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *ReleaseWorkParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// ReleaseWorkParamsXRequestedWith defines parameters for ReleaseWork.
+type ReleaseWorkParamsXRequestedWith string
+
+// ClaimWorkParams defines parameters for ClaimWork.
+type ClaimWorkParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *ClaimWorkParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// ClaimWorkParamsXRequestedWith defines parameters for ClaimWork.
+type ClaimWorkParamsXRequestedWith string
+
 // CallbackParams defines parameters for Callback.
 type CallbackParams struct {
 	Code  *string `form:"code,omitempty" json:"code,omitempty"`
@@ -1189,6 +1349,9 @@ type UpdateStationJSONRequestBody = UpdateStationRequest
 
 // UpdateStationConfigJSONRequestBody defines body for UpdateStationConfig for application/json ContentType.
 type UpdateStationConfigJSONRequestBody = StationConfigUpdate
+
+// ClaimWorkJSONRequestBody defines body for ClaimWork for application/json ContentType.
+type ClaimWorkJSONRequestBody = WorkClaimRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -1264,6 +1427,15 @@ type ServerInterface interface {
 	// GetStationConfigRevision Read one saved configuration revision.
 	// (GET /api/stations/{stationId}/config/history/{revision})
 	GetStationConfigRevision(w http.ResponseWriter, r *http.Request, stationId StationId, revision Revision)
+	// ListWork List items waiting for a builder or one inspector.
+	// (GET /api/work)
+	ListWork(w http.ResponseWriter, r *http.Request, params ListWorkParams)
+	// ReleaseWork Release a work claim.
+	// (DELETE /api/work/{itemId}/claim)
+	ReleaseWork(w http.ResponseWriter, r *http.Request, itemId ItemId, params ReleaseWorkParams)
+	// ClaimWork Lease an item for one role.
+	// (POST /api/work/{itemId}/claim)
+	ClaimWork(w http.ResponseWriter, r *http.Request, itemId ItemId, params ClaimWorkParams)
 	// Callback Finish login, set the session cookie, and redirect.
 	// (GET /auth/callback)
 	Callback(w http.ResponseWriter, r *http.Request, params CallbackParams)
@@ -1419,6 +1591,24 @@ func (_ Unimplemented) ListStationConfigRevisions(w http.ResponseWriter, r *http
 // GetStationConfigRevision Read one saved configuration revision.
 // (GET /api/stations/{stationId}/config/history/{revision})
 func (_ Unimplemented) GetStationConfigRevision(w http.ResponseWriter, r *http.Request, stationId StationId, revision Revision) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListWork List items waiting for a builder or one inspector.
+// (GET /api/work)
+func (_ Unimplemented) ListWork(w http.ResponseWriter, r *http.Request, params ListWorkParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReleaseWork Release a work claim.
+// (DELETE /api/work/{itemId}/claim)
+func (_ Unimplemented) ReleaseWork(w http.ResponseWriter, r *http.Request, itemId ItemId, params ReleaseWorkParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ClaimWork Lease an item for one role.
+// (POST /api/work/{itemId}/claim)
+func (_ Unimplemented) ClaimWork(w http.ResponseWriter, r *http.Request, itemId ItemId, params ClaimWorkParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2362,6 +2552,152 @@ func (siw *ServerInterfaceWrapper) GetStationConfigRevision(w http.ResponseWrite
 	handler.ServeHTTP(w, r)
 }
 
+// ListWork operation middleware
+func (siw *ServerInterfaceWrapper) ListWork(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkParams
+
+	// ------------- Optional query parameter "role" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "role", r.URL.Query(), &params.Role, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "role"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "role", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "stationId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "stationId", r.URL.Query(), &params.StationId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stationId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWork(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReleaseWork operation middleware
+func (siw *ServerInterfaceWrapper) ReleaseWork(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReleaseWorkParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith ReleaseWorkParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReleaseWork(w, r, itemId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClaimWork operation middleware
+func (siw *ServerInterfaceWrapper) ClaimWork(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ClaimWorkParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith ClaimWorkParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClaimWork(w, r, itemId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // Callback operation middleware
 func (siw *ServerInterfaceWrapper) Callback(w http.ResponseWriter, r *http.Request) {
 
@@ -2663,6 +2999,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/line/summary", wrapper.GetLineSummary)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/work", wrapper.ListWork)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/work/{itemId}/claim", wrapper.ReleaseWork)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/work/{itemId}/claim", wrapper.ClaimWork)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/items", wrapper.ListItems)
