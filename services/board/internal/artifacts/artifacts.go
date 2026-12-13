@@ -32,7 +32,12 @@ const (
 	MaxContent = 100000
 	// MaxNote is the most characters in a note, counted in Unicode code points.
 	MaxNote = 2000
+	// MaxList is the most versions a list returns.
+	MaxList = 500
 )
+
+// maxVersion is the largest version number the board stores.
+const maxVersion = 4294967295
 
 const (
 	statusInProgress       = "in_progress"
@@ -41,6 +46,9 @@ const (
 
 // ErrItemNotFound means the item does not exist.
 var ErrItemNotFound = errors.New("item not found")
+
+// ErrNotFound means that version does not exist on the item at that station.
+var ErrNotFound = errors.New("artifact not found")
 
 // ErrUnknownUser means accounts has no user with that id.
 var ErrUnknownUser = errors.New("unknown user")
@@ -93,15 +101,20 @@ type Record struct {
 
 // Store is the persistence used by Service.
 // ItemExists is false when the item is missing.
+// List returns every station's versions, newest first, at most MaxList,
+// without content. Rows that share CreatedAt are in reverse insertion order.
+// Get returns one version, including content. A missing version is ErrNotFound.
 // Submit runs build inside a transaction that locks the item. latest is the
 // highest version at the item's station, or 0 when it has no station or no
 // versions. An error from build is returned unchanged and nothing is stored.
 type Store interface {
 	ItemExists(ctx context.Context, id string) (bool, error)
+	List(ctx context.Context, itemID string) ([]Record, error)
+	Get(ctx context.Context, itemID, stationID string, version int) (Record, error)
 	Submit(ctx context.Context, itemID string, build func(ItemState, int) (Record, error)) (Record, error)
 }
 
-// Service submits artifact versions.
+// Service submits artifact versions and reads them back.
 type Service struct {
 	store Store
 	users items.Users
@@ -170,6 +183,116 @@ func (s *Service) Create(ctx context.Context, itemID string, in Input) (Artifact
 		return Artifact{}, err
 	}
 	return toArtifact(rec, name), nil
+}
+
+// List returns versions from every station of the item, newest first, at
+// most MaxList. Content is empty. An unknown item is ErrItemNotFound.
+// CreatedBy is the submitter's display name, or empty when accounts no
+// longer knows the user. An item with no versions does not call accounts.
+func (s *Service) List(ctx context.Context, itemID string) ([]Artifact, error) {
+	if err := s.ensureItem(ctx, itemID); err != nil {
+		return nil, err
+	}
+	recs, err := s.store.List(ctx, itemID)
+	if err != nil {
+		return nil, err
+	}
+	if len(recs) > MaxList {
+		recs = recs[:MaxList]
+	}
+	return s.withNames(ctx, recs)
+}
+
+// Get returns one version and its content. stationID must be a canonical
+// UUID, stored and compared in lowercase. version must be from 1 through
+// 4294967295. Those checks run before the item is read. An unknown item is
+// ErrItemNotFound. A missing version is ErrNotFound. Any status is returned.
+// CreatedBy is the submitter's display name, or empty when accounts no
+// longer knows the user.
+func (s *Service) Get(ctx context.Context, itemID, stationID string, version int) (Artifact, error) {
+	stationID, err := canonicalStation(stationID)
+	if err != nil {
+		return Artifact{}, err
+	}
+	if version < 1 || version > maxVersion {
+		return Artifact{}, &item.Invalid{Message: "version must be a positive integer"}
+	}
+	if err := s.ensureItem(ctx, itemID); err != nil {
+		return Artifact{}, err
+	}
+	rec, err := s.store.Get(ctx, itemID, stationID, version)
+	if err != nil {
+		return Artifact{}, err
+	}
+	named, err := s.withNames(ctx, []Record{rec})
+	if err != nil {
+		return Artifact{}, err
+	}
+	return named[0], nil
+}
+
+func (s *Service) ensureItem(ctx context.Context, itemID string) error {
+	ok, err := s.store.ItemExists(ctx, itemID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrItemNotFound
+	}
+	return nil
+}
+
+func (s *Service) withNames(ctx context.Context, recs []Record) ([]Artifact, error) {
+	out := make([]Artifact, 0, len(recs))
+	if len(recs) == 0 {
+		return out, nil
+	}
+	seen := make(map[string]struct{}, len(recs))
+	var ids []string
+	for _, rec := range recs {
+		if _, ok := seen[rec.UserID]; ok {
+			continue
+		}
+		seen[rec.UserID] = struct{}{}
+		ids = append(ids, rec.UserID)
+	}
+	names, err := s.users.DisplayNames(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, rec := range recs {
+		out = append(out, toArtifact(rec, names[rec.UserID]))
+	}
+	return out, nil
+}
+
+func canonicalStation(raw string) (string, error) {
+	if !canonicalUUID(raw) {
+		return "", &item.Invalid{Message: "stationId must be a station id"}
+	}
+	return strings.ToLower(raw), nil
+}
+
+func canonicalUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if s[i] != '-' {
+				return false
+			}
+			continue
+		}
+		if !hexDigit(s[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func hexDigit(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
 }
 
 func accepting(state ItemState) bool {

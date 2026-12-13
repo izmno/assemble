@@ -34,6 +34,7 @@ type Server struct {
 
 type itemAPI interface {
 	Create(ctx context.Context, userID string, in item.Input) (items.Item, error)
+	Get(ctx context.Context, id string) (items.Item, error)
 	List(ctx context.Context, filter items.Filter) ([]items.Item, error)
 }
 
@@ -44,6 +45,8 @@ type messageAPI interface {
 
 type artifactAPI interface {
 	Create(ctx context.Context, itemID string, in artifacts.Input) (artifacts.Artifact, error)
+	List(ctx context.Context, itemID string) ([]artifacts.Artifact, error)
+	Get(ctx context.Context, itemID, stationID string, version int) (artifacts.Artifact, error)
 }
 
 type reviewAPI interface {
@@ -170,6 +173,21 @@ func (h *Server) CreateItem(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, toItem(created))
 }
 
+// GetItem implements ServerInterface.
+func (h *Server) GetItem(w http.ResponseWriter, r *http.Request, itemID string) {
+	got, err := h.items.Get(r.Context(), itemID)
+	if err != nil {
+		if errors.Is(err, items.ErrItemNotFound) {
+			writeError(w, http.StatusNotFound, "not_found", "item not found")
+			return
+		}
+		h.log.Error("get item", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, toItem(got))
+}
+
 // ListMessages implements ServerInterface.
 func (h *Server) ListMessages(w http.ResponseWriter, r *http.Request, itemID string, params ListMessagesParams) {
 	if len(r.URL.Query()["stationId"]) > 1 {
@@ -223,6 +241,30 @@ func (h *Server) CreateArtifact(w http.ResponseWriter, r *http.Request, itemID s
 		return
 	}
 	writeJSON(w, http.StatusCreated, toArtifact(created))
+}
+
+// ListArtifacts implements ServerInterface.
+func (h *Server) ListArtifacts(w http.ResponseWriter, r *http.Request, itemID string) {
+	list, err := h.artifacts.List(r.Context(), itemID)
+	if err != nil {
+		h.writeArtifactError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ArtifactSummaryList{Artifacts: toArtifactSummaries(list)})
+}
+
+// GetArtifact implements ServerInterface.
+func (h *Server) GetArtifact(w http.ResponseWriter, r *http.Request, itemID string, version int, params GetArtifactParams) {
+	if len(r.URL.Query()["stationId"]) > 1 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	got, err := h.artifacts.Get(r.Context(), itemID, params.StationId, version)
+	if err != nil {
+		h.writeArtifactError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toArtifact(got))
 }
 
 // ReviewItem implements ServerInterface.
@@ -304,8 +346,12 @@ func (h *Server) writeArtifactError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "invalid_request", message)
 		return
 	}
-	if errors.Is(err, artifacts.ErrItemNotFound) {
+	if errors.Is(err, artifacts.ErrItemNotFound) || errors.Is(err, items.ErrItemNotFound) {
 		writeError(w, http.StatusNotFound, "not_found", "item not found")
+		return
+	}
+	if errors.Is(err, artifacts.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "artifact not found")
 		return
 	}
 	if errors.Is(err, artifacts.ErrUnknownUser) {
@@ -318,6 +364,26 @@ func (h *Server) writeArtifactError(w http.ResponseWriter, err error) {
 	}
 	h.log.Error("create artifact", "err", err)
 	writeError(w, http.StatusInternalServerError, "internal", "internal error")
+}
+
+func toArtifactSummaries(list []artifacts.Artifact) []ArtifactSummary {
+	out := make([]ArtifactSummary, 0, len(list))
+	for _, art := range list {
+		out = append(out, toArtifactSummary(art))
+	}
+	return out
+}
+
+func toArtifactSummary(art artifacts.Artifact) ArtifactSummary {
+	return ArtifactSummary{
+		Version:   art.Version,
+		StationId: art.StationID,
+		Type:      art.Type,
+		Status:    art.Status,
+		Note:      art.Note,
+		CreatedBy: art.CreatedBy,
+		CreatedAt: art.CreatedAt,
+	}
 }
 
 func toArtifact(art artifacts.Artifact) Artifact {

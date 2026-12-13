@@ -96,7 +96,7 @@ func TestCreateArtifactHTTP(t *testing.T) {
 	if status != http.StatusCreated || !strings.Contains(raw, `"note":"keep"`) || !strings.Contains(raw, `"version":2`) {
 		t.Fatalf("note %d %s", status, raw)
 	}
-	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+	for _, method := range []string{http.MethodPut, http.MethodPatch, http.MethodDelete} {
 		status, raw = callRaw(t, method, url)
 		if status != http.StatusMethodNotAllowed || !strings.Contains(raw, `"method_not_allowed"`) {
 			t.Fatalf("%s %d %s", method, status, raw)
@@ -134,10 +134,11 @@ func callRaw(t *testing.T, method, url string) (int, string) {
 }
 
 type artMem struct {
-	items   map[string]artifacts.ItemState
-	names   map[string]string
-	userErr error
-	rows    []artifacts.Record
+	items    map[string]artifacts.ItemState
+	names    map[string]string
+	userErr  error
+	storeErr error
+	rows     []artifacts.Record
 }
 
 func newArtMem() *artMem {
@@ -153,8 +154,37 @@ func (m *artMem) set(id string, stationID *string, status string) {
 }
 
 func (m *artMem) ItemExists(_ context.Context, id string) (bool, error) {
+	if m.storeErr != nil {
+		return false, m.storeErr
+	}
 	_, ok := m.items[id]
 	return ok, nil
+}
+
+func (m *artMem) List(_ context.Context, itemID string) ([]artifacts.Record, error) {
+	if m.storeErr != nil {
+		return nil, m.storeErr
+	}
+	out := make([]artifacts.Record, 0)
+	for _, row := range m.rows {
+		if row.ItemID == itemID {
+			row.Content = ""
+			out = append(out, row)
+		}
+	}
+	return out, nil
+}
+
+func (m *artMem) Get(_ context.Context, itemID, stationID string, version int) (artifacts.Record, error) {
+	if m.storeErr != nil {
+		return artifacts.Record{}, m.storeErr
+	}
+	for _, row := range m.rows {
+		if row.ItemID == itemID && row.StationID == stationID && row.Version == version {
+			return row, nil
+		}
+	}
+	return artifacts.Record{}, artifacts.ErrNotFound
 }
 
 func (m *artMem) Submit(_ context.Context, itemID string, build func(artifacts.ItemState, int) (artifacts.Record, error)) (artifacts.Record, error) {

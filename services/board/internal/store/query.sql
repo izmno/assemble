@@ -146,6 +146,18 @@ UPDATE board_artifacts
 SET status = 'superseded'
 WHERE item_id = ? AND station_id = ? AND status = 'current';
 
+-- name: ListItemArtifacts :many
+SELECT version, station_id, type, status, note, created_by, created_at
+FROM board_artifacts
+WHERE item_id = ?
+ORDER BY created_at DESC, seq DESC
+LIMIT 500;
+
+-- name: GetItemArtifact :one
+SELECT version, station_id, type, status, note, created_by, created_at, content
+FROM board_artifacts
+WHERE item_id = ? AND station_id = ? AND version = ?;
+
 -- name: InsertArtifact :exec
 INSERT INTO board_artifacts (
     id,

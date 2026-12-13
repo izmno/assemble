@@ -54,6 +54,37 @@ func TestCreateAndListReadsCurrentName(t *testing.T) {
 	}
 }
 
+func TestGet(t *testing.T) {
+	store := newMem()
+	store.setUser("user-ada", "Ada Lovelace")
+	svc := New(store, store.users)
+	now := time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC)
+	svc.now = func() time.Time { return now }
+	svc.ids = func() string { return "item-1" }
+	source := "https://example.com/board"
+	if _, err := svc.Create(context.Background(), "user-ada", item.Input{Title: "Dark mode", Source: &source}); err != nil {
+		t.Fatal(err)
+	}
+	store.setUser("user-ada", "Ada King")
+	got, err := svc.Get(context.Background(), "item-1")
+	if err != nil || got.CreatedBy != "Ada King" || got.Title != "Dark mode" || got.Source == nil || *got.Source != source || got.StationID != nil || got.Status != StatusInProgress || !got.CreatedAt.Equal(now) {
+		t.Fatalf("%v %+v", err, got)
+	}
+	store.users.remove("user-ada")
+	got, err = svc.Get(context.Background(), "item-1")
+	if err != nil || got.CreatedBy != "" || got.Title != "Dark mode" {
+		t.Fatalf("name %v %+v", err, got)
+	}
+	calls := store.users.calls
+	if _, err := svc.Get(context.Background(), "missing"); !errors.Is(err, ErrItemNotFound) || store.users.calls != calls {
+		t.Fatalf("missing %v calls %d", err, store.users.calls)
+	}
+	store.users.err = errors.New("accounts down")
+	if _, err := svc.Get(context.Background(), "item-1"); !errors.Is(err, store.users.err) {
+		t.Fatal(err)
+	}
+}
+
 func TestOptionalFieldsAreNil(t *testing.T) {
 	store := newMem()
 	store.setUser("user-a", "Ada")
@@ -407,6 +438,17 @@ func (m *memStore) Insert(_ context.Context, rec Record) error {
 	m.seq++
 	m.items = append(m.items, memItem{rec: rec, seq: m.seq})
 	return nil
+}
+
+func (m *memStore) Get(_ context.Context, id string) (Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.items {
+		if m.items[i].rec.ID == id {
+			return m.items[i].rec, nil
+		}
+	}
+	return Record{}, ErrItemNotFound
 }
 
 func (m *memStore) List(_ context.Context, f Filter) ([]Record, error) {

@@ -37,6 +37,13 @@ info:
     item accepts an artifact only while it is at a station and its status
     is in_progress or changes_requested.
 
+    GET /v1/items/{itemId} reads one item. GET /v1/items/{itemId}/artifacts
+    lists versions from every station of that item, newest first, at most
+    500, without content. GET /v1/items/{itemId}/artifacts/{version} reads
+    one version and its content, including superseded and outdated
+    versions. The version number is per item and station, so stationId is
+    required.
+
     POST /v1/items/{itemId}/review records an approve, request_changes, or
     send_back decision on the current artifact version. approve moves the item
     to the next station, or sets it done on the last station. request_changes
@@ -113,6 +120,29 @@ paths:
                 $ref: "#/components/schemas/Item"
         "400":
           $ref: "#/components/responses/Error"
+  /v1/items/{itemId}:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        description: Item id.
+        schema:
+          type: string
+    get:
+      operationId: getItem
+      summary: Read one board item.
+      description: |
+        An unknown item is 404. createdBy is the creator's display name at
+        read time, or an empty string when accounts no longer knows the user.
+      responses:
+        "200":
+          description: The item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /v1/items/{itemId}/messages:
     parameters:
       - name: itemId
@@ -180,6 +210,22 @@ paths:
         description: Item id.
         schema:
           type: string
+    get:
+      operationId: listArtifacts
+      summary: List artifact versions for an item, newest first, at most 500.
+      description: |
+        Versions from every station of the item, newest first, without
+        content. An unknown item is 404. An item with no versions returns
+        an empty list.
+      responses:
+        "200":
+          description: The versions, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactSummaryList"
+        "404":
+          $ref: "#/components/responses/NotFound"
     post:
       operationId: createArtifact
       summary: Submit the next artifact version for an item.
@@ -207,6 +253,46 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /v1/items/{itemId}/artifacts/{version}:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        description: Item id.
+        schema:
+          type: string
+      - name: version
+        in: path
+        required: true
+        description: Version number at the station, starting at 1.
+        schema:
+          type: integer
+          minimum: 1
+    get:
+      operationId: getArtifact
+      summary: Read one artifact version, including its content.
+      description: |
+        stationId is required and names the station whose version this is.
+        Any status is returned, including superseded and outdated. An unknown
+        item is 404. A missing version at that station is 404.
+      parameters:
+        - name: stationId
+          in: query
+          required: true
+          description: Station that holds this version.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The version, with its content.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Artifact"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /v1/items/{itemId}/review:
     parameters:
       - name: itemId
@@ -278,7 +364,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     NotFound:
-      description: The item does not exist.
+      description: The item or artifact does not exist.
       content:
         application/json:
           schema:
@@ -558,6 +644,59 @@ components:
           type: string
           format: date-time
           description: RFC3339 timestamp.
+    ArtifactSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - version
+        - stationId
+        - type
+        - status
+        - note
+        - createdBy
+        - createdAt
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: Version number at this station, starting at 1.
+        stationId:
+          type: string
+          description: Station that holds this version. Never null.
+        type:
+          type: string
+          description: Kind of artifact. text is the only type the board accepts.
+        status:
+          type: string
+          description: |
+            current while this is the latest version at its station, then
+            superseded or outdated. Unknown status values should be treated
+            as superseded.
+        note:
+          type:
+            - string
+            - "null"
+          description: Optional note. Always present; null when the version has none.
+        createdBy:
+          type: string
+          description: |
+            Display name of the user who submitted the version, read from
+            accounts.
+        createdAt:
+          type: string
+          format: date-time
+          description: RFC3339 timestamp.
+    ArtifactSummaryList:
+      type: object
+      additionalProperties: false
+      required:
+        - artifacts
+      properties:
+        artifacts:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/ArtifactSummary"
     ReviewRequest:
       type: object
       additionalProperties: false
