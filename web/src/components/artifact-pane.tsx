@@ -1,5 +1,9 @@
 import { useId, useState } from "react";
 import { DecisionBar } from "@/components/decision-bar";
+import {
+  InspectorPanel,
+  useInspectorReview,
+} from "@/components/inspector-panel";
 import { SubmitArtifactDialog } from "@/components/submit-artifact-dialog";
 import { Button } from "@/components/ui/button";
 import { useArtifact, useArtifacts } from "@/lib/api/artifacts";
@@ -25,6 +29,7 @@ export function ArtifactPane({ item }: { item: Item }) {
     .sort(byNewest);
   const current =
     versions.find((row) => row.status === "current") ?? versions[0] ?? null;
+  const review = useInspectorReview(item, current?.version ?? null);
   const currentVersion = current?.version ?? null;
   const [picked, setPicked] = useState<number | null>(null);
   const [tracked, setTracked] = useState<number | null>(currentVersion);
@@ -43,22 +48,30 @@ export function ArtifactPane({ item }: { item: Item }) {
     shown?.version ?? null,
   );
 
+  const panel = <InspectorPanel review={review} />;
+
   if (list.isPending) {
     return (
-      <p role="status" className="text-sm text-muted-foreground">
-        Loading artifact…
-      </p>
+      <section aria-label="Artifact" className="flex flex-col gap-4">
+        {panel}
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading artifact…
+        </p>
+      </section>
     );
   }
 
   if (list.isError || artifact.isError) {
     return (
-      <ArtifactError
-        onRetry={() => {
-          if (list.isError) void list.refetch();
-          if (artifact.isError) void artifact.refetch();
-        }}
-      />
+      <div className="flex flex-col gap-4">
+        {panel}
+        <ArtifactError
+          onRetry={() => {
+            if (list.isError) void list.refetch();
+            if (artifact.isError) void artifact.refetch();
+          }}
+        />
+      </div>
     );
   }
 
@@ -66,6 +79,7 @@ export function ArtifactPane({ item }: { item: Item }) {
     const inbox = item.stationId == null;
     return (
       <section aria-label="Artifact" className="flex flex-col gap-3">
+        {panel}
         <p className="text-sm text-muted-foreground">
           {inbox
             ? "No artifact yet. This item is in the Inbox."
@@ -81,6 +95,7 @@ export function ArtifactPane({ item }: { item: Item }) {
 
   return (
     <section aria-label="Artifact" className="flex min-w-0 flex-col gap-4">
+      {panel}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-lg font-medium tracking-tight">
@@ -141,7 +156,11 @@ export function ArtifactPane({ item }: { item: Item }) {
           )}
         </div>
       ) : null}
-      <DecisionBar item={item} />
+      <DecisionBar
+        item={item}
+        blocking={review.blocking}
+        findingsPrefill={review.prefill}
+      />
     </section>
   );
 }
