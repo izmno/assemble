@@ -187,13 +187,15 @@ A blank, oversized, or rejected key is `401` with `{"error":{"code":"unauthentic
 
 Proxies in front of the gateway must forward `Authorization`. Keys are not accepted on `/auth/login`, `/auth/callback`, or `/auth/logout`.
 
+The key-management routes under `/api/me/api-keys` need the browser session. An API key there gets `403` with `{"error":{"code":"session_required","message":"this action requires a browser session"}}`. A leaked key cannot list, create, or delete keys.
+
 ```bash
 curl -H "Authorization: Bearer asm_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" https://example.com/api/me
 ```
 
 ### CSRF
 
-Cookie callers send `X-Requested-With: assemble` on `POST /auth/logout`, `PATCH /api/me`, `POST /api/stations`, `PUT /api/stations/{stationId}/config`, and `POST /api/items`. API key callers are exempt: they may omit the header, and a wrong value is ignored. Combined with `SameSite=Lax`, a cross-site form cannot send the cookie on POST, and a cross-site `fetch` cannot set that header without a CORS preflight. The gateway does not send CORS headers. A missing or wrong header on a cookie call is `403` with `{ "error": { "code": "forbidden", "message": "..." } }`.
+Cookie callers send `X-Requested-With: assemble` on `POST /auth/logout`, `PATCH /api/me`, `POST /api/me/api-keys`, `DELETE /api/me/api-keys/{keyId}`, `POST /api/stations`, `PUT /api/stations/{stationId}/config`, and `POST /api/items`. API key callers are exempt: they may omit the header, and a wrong value is ignored. Combined with `SameSite=Lax`, a cross-site form cannot send the cookie on POST, and a cross-site `fetch` cannot set that header without a CORS preflight. The gateway does not send CORS headers. A missing or wrong header on a cookie call is `403` with `{ "error": { "code": "forbidden", "message": "..." } }`.
 
 Do not add a permissive CORS policy later without keeping this header check, and never reflect an arbitrary `Origin` with credentials.
 
@@ -339,6 +341,9 @@ The binary and the image pick services up from `cmd/assemble/registry.go`. No Do
 - `GET /api/me` → `200` user or `401`.
 - A refused API key is `401` with message `invalid API key`.
 - `PATCH /api/me` with `{ "displayName": "..." }` → `200` user. Same header.
+- `GET /api/me/api-keys` → `200` `{ "apiKeys": [...] }`, newest first, or `401`. Needs a browser session.
+- `POST /api/me/api-keys` with `{ "name": "ci-bot" }` → `201`. The secret is returned once and the response sends `Cache-Control: no-store`. Requires `X-Requested-With: assemble`. `400` `invalid_request`, `401`, `403`, `409` `limit_reached`.
+- `DELETE /api/me/api-keys/{keyId}` → `204`. Same header. `401`, `403`, `404` `not_found`. An API key on these three routes is `403` `session_required`.
 - `GET /api/stations` → `200` `{ "stations": [...] }` ordered by position, or `401`.
 - `POST /api/stations` with `{ "name", "artifact", "position"? }` → `201` station. Same CSRF header. `400` `invalid_request`, `409` `name_taken`.
 - `GET /api/stations/{stationId}/config` → `200` configuration, or the default (`revision` 0, `updatedAt` null) when that station has never been saved. `401` or `404` `not_found`.
