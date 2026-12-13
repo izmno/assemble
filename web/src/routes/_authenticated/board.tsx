@@ -3,7 +3,6 @@ import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { AddItemDialog } from "@/components/add-item-dialog";
 import { BoardColumn } from "@/components/board-column";
-import { ItemDetail } from "@/components/item-detail";
 import { Button } from "@/components/ui/button";
 import { useItems } from "@/lib/api/items";
 import { useStations } from "@/lib/api/stations";
@@ -51,7 +50,6 @@ function BoardPage() {
   const items = useItems();
   const stations = useStations();
   const [addOpen, setAddOpen] = useState(false);
-  const [selected, setSelected] = useState<Item | null>(null);
   const list = items.isSuccess ? items.data : null;
   const stationRows = stations.isSuccess ? stations.data.stations : null;
   const ready = !items.isPending && !stations.isPending;
@@ -109,7 +107,6 @@ function BoardPage() {
             title="Inbox"
             items={list}
             emptyText="No items yet. Add the first one."
-            onSelect={setSelected}
           />
         </>
       ) : null}
@@ -127,18 +124,11 @@ function BoardPage() {
               title={column.station.name}
               items={column.items}
               emptyText="No items"
-              onSelect={setSelected}
             />
           ))}
         </div>
       ) : null}
       <AddItemDialog open={addOpen} onOpenChange={setAddOpen} />
-      <ItemDetail
-        item={selected}
-        onOpenChange={(open) => {
-          if (!open) setSelected(null);
-        }}
-      />
     </div>
   );
 }

@@ -105,7 +105,7 @@ describe("board columns", () => {
     ).toBeInTheDocument();
     expect(column("Spec - 0").queryByRole("list")).not.toBeInTheDocument();
 
-    const cards = column("Input - 2").getAllByRole("button");
+    const cards = column("Input - 2").getAllByRole("link");
     expect(cards[0]).toHaveTextContent("First input");
     expect(cards[1]).toHaveTextContent("Second input");
     expect(cards[0]).toHaveClass("bg-card", "text-left");
@@ -115,10 +115,10 @@ describe("board columns", () => {
       "p-1",
       "max-h-[calc(100svh-12rem)]",
     );
-    expect(column("Proposed change - 1").getByRole("button")).toHaveTextContent(
+    expect(column("Proposed change - 1").getByRole("link")).toHaveTextContent(
       "A change",
     );
-    for (const card of screen.getAllByRole("button", {
+    for (const card of screen.getAllByRole("link", {
       name: /Ada Lovelace -/,
     })) {
       expect(card).not.toHaveAttribute("draggable");
@@ -149,13 +149,13 @@ describe("board columns", () => {
       await screen.findByRole("heading", { name: "Input - 4" }),
     ).toBeInTheDocument();
     const titles = column("Input - 4")
-      .getAllByRole("button")
+      .getAllByRole("link")
       .map((card) => card.textContent);
     expect(titles[0]).toContain("Owned item");
     expect(titles[1]).toContain("Loose item");
     expect(titles[2]).toContain("Blank station");
     expect(titles[3]).toContain("Lost item");
-    expect(column("Review - 1").getByRole("button")).toHaveTextContent(
+    expect(column("Review - 1").getByRole("link")).toHaveTextContent(
       "In review",
     );
   });
@@ -185,7 +185,7 @@ describe("board columns", () => {
     expect(
       await screen.findByRole("heading", { name: "Input - 2" }),
     ).toBeInTheDocument();
-    const cards = column("Input - 2").getAllByRole("button");
+    const cards = column("Input - 2").getAllByRole("link");
     expect(cards[0]).toHaveTextContent("Rate-limit login");
     expect(cards[0]).toHaveTextContent("In progress");
     expect(cards[1]).toHaveTextContent("Dark mode for the board");
@@ -221,7 +221,7 @@ describe("board columns", () => {
     ];
     renderApp("/board");
 
-    const moved = await screen.findByRole("button", { name: /Moved along/ });
+    const moved = await screen.findByRole("link", { name: /Moved along/ });
     expect(moved).toHaveTextContent("Ada Lovelace - 5 min ago");
     expect(moved).not.toHaveTextContent("2 days ago");
     expect(screen.getByText("Awaiting review")).toHaveClass(
@@ -241,9 +241,9 @@ describe("board columns", () => {
     for (const chip of inProgress) {
       expect(chip).toHaveClass("bg-muted", "text-muted-foreground");
     }
-    expect(
-      screen.getByRole("button", { name: /Legacy card/ }),
-    ).toHaveTextContent("Ada Lovelace - 2 min ago");
+    expect(screen.getByRole("link", { name: /Legacy card/ })).toHaveTextContent(
+      "Ada Lovelace - 2 min ago",
+    );
   });
 
   it("keeps the inbox and a hint when the line has no stations", async () => {
@@ -264,7 +264,7 @@ describe("board columns", () => {
       ) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: /Rate-limit login/ }),
+      screen.getByRole("link", { name: /Rate-limit login/ }),
     ).toHaveTextContent("Ada Lovelace - 2 min ago");
     expect(
       screen.queryByRole("region", { name: "Board columns" }),
@@ -309,26 +309,30 @@ describe("board columns", () => {
     const change = await screen.findByRole("region", {
       name: "Proposed change - 1",
     });
-    const card = within(change).getByRole("button", {
+    const card = within(change).getByRole("link", {
       name: /Rate-limit login/,
     });
+    expect(card).toHaveAttribute("href", "/items/new");
     expect(card).not.toHaveAttribute("draggable");
     card.focus();
     await user.keyboard("{Enter}");
 
-    const panel = await screen.findByRole("dialog", {
-      name: "Rate-limit login",
-    });
     expect(
-      within(panel).getByText("Too many tries on the login form."),
+      await screen.findByRole("heading", { name: "Rate-limit login" }),
     ).toBeInTheDocument();
-    const link = within(panel).getByRole("link", {
+    expect(
+      screen.getByText("Too many tries on the login form."),
+    ).toBeInTheDocument();
+    const link = screen.getByRole("link", {
       name: "https://example.com/x",
     });
     expect(link).toHaveAttribute("href", "https://example.com/x");
     expect(link).toHaveAttribute("target", "_blank");
     expect(
-      within(panel).queryByRole("button", { name: /edit|move|delete/i }),
+      screen.queryByRole("button", { name: /edit|move|delete/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("dialog", { name: "Rate-limit login" }),
     ).not.toBeInTheDocument();
   });
 
@@ -352,8 +356,8 @@ describe("board columns", () => {
     expect(
       screen.getByRole("heading", { name: "Inbox - 2" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Alpha/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Beta/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Alpha/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Beta/ })).toBeInTheDocument();
     expect(
       screen.queryByText("Add a station on the Line to start moving items."),
     ).not.toBeInTheDocument();

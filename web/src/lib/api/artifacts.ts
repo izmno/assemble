@@ -1,0 +1,130 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, csrfHeader } from "./client";
+import { ApiError, toApiError } from "./errors";
+import { itemsQueryKey } from "./items";
+import type { Artifact, ArtifactSummaryList, Item } from "./types";
+
+export function itemQueryKey(itemId: string) {
+  return ["items", itemId] as const;
+}
+
+export function artifactsQueryKey(itemId: string) {
+  return ["items", itemId, "artifacts"] as const;
+}
+
+export function artifactQueryKey(
+  itemId: string,
+  stationId: string,
+  version: number,
+) {
+  return ["items", itemId, "artifacts", stationId, version] as const;
+}
+
+export async function getItem(itemId: string): Promise<Item> {
+  const { data, error, response } = await api.GET("/api/items/{itemId}", {
+    params: { path: { itemId } },
+  });
+  if (!response.ok || !data) throw toApiError(response.status, error);
+  return data;
+}
+
+export function useItem(itemId: string) {
+  return useQuery({
+    queryKey: itemQueryKey(itemId),
+    queryFn: () => getItem(itemId),
+    retry: false,
+  });
+}
+
+export async function listArtifacts(
+  itemId: string,
+): Promise<ArtifactSummaryList> {
+  const { data, error, response } = await api.GET(
+    "/api/items/{itemId}/artifacts",
+    { params: { path: { itemId } } },
+  );
+  if (!response.ok || !data) throw toApiError(response.status, error);
+  return data;
+}
+
+export function useArtifacts(itemId: string) {
+  return useQuery({
+    queryKey: artifactsQueryKey(itemId),
+    queryFn: () => listArtifacts(itemId),
+    retry: false,
+  });
+}
+
+export async function getArtifact(
+  itemId: string,
+  stationId: string,
+  version: number,
+): Promise<Artifact> {
+  const { data, error, response } = await api.GET(
+    "/api/items/{itemId}/artifacts/{version}",
+    {
+      params: {
+        path: { itemId, version },
+        query: { stationId },
+      },
+    },
+  );
+  if (!response.ok || !data) throw toApiError(response.status, error);
+  return data;
+}
+
+export function useArtifact(
+  itemId: string,
+  stationId: string | null,
+  version: number | null,
+) {
+  return useQuery({
+    queryKey: artifactQueryKey(itemId, stationId ?? "", version ?? 0),
+    queryFn: () => getArtifact(itemId, stationId ?? "", version ?? 0),
+    retry: false,
+    enabled: Boolean(stationId) && version != null && version > 0,
+  });
+}
+
+export type SubmitArtifactInput = {
+  content: string;
+  note: string | null;
+};
+
+export async function submitArtifact(
+  itemId: string,
+  input: SubmitArtifactInput,
+): Promise<Artifact> {
+  try {
+    const { data, error, response } = await api.POST(
+      "/api/items/{itemId}/artifacts",
+      {
+        params: { path: { itemId }, header: csrfHeader },
+        body: { content: input.content, note: input.note },
+      },
+    );
+    if (!response.ok || !data) throw toApiError(response.status, error);
+    return data;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    throw new ApiError(
+      0,
+      "network",
+      "Could not submit the artifact. Check your connection and try again.",
+    );
+  }
+}
+
+export function useSubmitArtifact(itemId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: SubmitArtifactInput) => submitArtifact(itemId, input),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: itemQueryKey(itemId) }),
+        queryClient.invalidateQueries({ queryKey: artifactsQueryKey(itemId) }),
+        queryClient.invalidateQueries({ queryKey: itemsQueryKey }),
+      ]);
+    },
+  });
+}
