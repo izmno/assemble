@@ -8,11 +8,14 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/Izmno/assemble/services/mcp/internal/accounts" // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/mcp/internal/config"   // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/mcp/internal/httpapi"  // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/mcp/internal/oidctest" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/mcp/internal/accounts"                    // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/mcp/internal/config"                      // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/mcp/internal/connections"                 // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/mcp/internal/connections/connectionstest" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/mcp/internal/httpapi"                     // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/mcp/internal/oidctest"                    // pragma: allowlist secret
 )
 
 const userJSON = `{"id":"11111111-1111-4111-8111-111111111111","email":"ada@example.com","displayName":"Ada"}`
@@ -32,6 +35,10 @@ type rig struct {
 	lastVerify []byte
 	validKey   string
 	logs       bytes.Buffer
+	users      *accounts.Client
+	mem        *connectionstest.Memory
+	conns      *connections.Service
+	now        time.Time
 }
 
 func newRig(t *testing.T, accountsHandler http.Handler) *rig {
@@ -71,14 +78,31 @@ func newRig(t *testing.T, accountsHandler http.Handler) *rig {
 	cfg := config.Config{PublicURL: "https://assemble.example.com/mcp"}
 	cfg.OIDC.Issuer = idp.URL
 	rg.aud = cfg.ResourceURL()
-	rg.h = httpapi.New(cfg, accounts.New(srv.URL, nil), nil, slog.New(slog.NewTextHandler(&rg.logs, nil)))
+	rg.users = accounts.New(srv.URL, nil)
+	rg.mem = connectionstest.New()
+	rg.h = rg.handler()
 	return rg
 }
 
-func (r *rig) replaceUsers(c *accounts.Client) {
+func (r *rig) handler() http.Handler {
 	cfg := config.Config{PublicURL: "https://assemble.example.com/mcp"}
 	cfg.OIDC.Issuer = r.idp.URL
-	r.h = httpapi.New(cfg, c, nil, slog.New(slog.NewTextHandler(&r.logs, nil)))
+	var opts []httpapi.Option
+	if r.conns != nil {
+		opts = append(opts, httpapi.WithConnections(r.conns))
+	}
+	return httpapi.New(cfg, r.users, nil, slog.New(slog.NewTextHandler(&r.logs, nil)), opts...)
+}
+
+func (r *rig) useConnections(now time.Time) {
+	r.now = now
+	r.conns = connections.New(r.mem, func() time.Time { return r.now })
+	r.h = r.handler()
+}
+
+func (r *rig) replaceUsers(c *accounts.Client) {
+	r.users = c
+	r.h = r.handler()
 }
 
 func (r *rig) token(t *testing.T) string {

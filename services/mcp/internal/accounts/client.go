@@ -33,6 +33,8 @@ type User struct {
 	ID          string `json:"id"`
 	Email       string `json:"email"`
 	DisplayName string `json:"displayName"`
+	// KeyID is set by VerifyKey from apiKey.id. Lookup leaves it empty.
+	KeyID string `json:"-"`
 }
 
 // Client calls the accounts service.
@@ -88,8 +90,9 @@ func (c *Client) Lookup(ctx context.Context, issuer, subject string) (User, erro
 
 // VerifyKey checks an API key with POST /v1/api-keys/verify and returns its owner.
 // The call is canceled after 5 seconds. Network errors, timeouts, undecodable
-// bodies, an empty user id, and any status other than 200, 400, and 401 are
-// wrapped and do not include the key. 400 and 401 return ErrInvalidKey.
+// bodies, an empty user id, an empty API key id, and any status other than
+// 200, 400, and 401 are wrapped and do not include the key. 400 and 401
+// return ErrInvalidKey.
 func (c *Client) VerifyKey(ctx context.Context, key string) (User, error) {
 	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
 	defer cancel()
@@ -116,6 +119,9 @@ func (c *Client) VerifyKey(ctx context.Context, key string) (User, error) {
 	switch resp.StatusCode {
 	case http.StatusOK:
 		var out struct {
+			APIKey struct {
+				ID string `json:"id"`
+			} `json:"apiKey"`
 			User User `json:"user"`
 		}
 		if err := json.Unmarshal(body, &out); err != nil {
@@ -124,6 +130,10 @@ func (c *Client) VerifyKey(ctx context.Context, key string) (User, error) {
 		if out.User.ID == "" {
 			return User{}, errors.New("accounts verify: empty user id")
 		}
+		if out.APIKey.ID == "" {
+			return User{}, errors.New("accounts verify: empty api key id")
+		}
+		out.User.KeyID = out.APIKey.ID
 		return out.User, nil
 	case http.StatusUnauthorized, http.StatusBadRequest:
 		return User{}, ErrInvalidKey

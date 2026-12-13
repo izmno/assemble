@@ -22,6 +22,13 @@ var ErrUnavailable = errors.New("oidc provider unavailable")
 // ErrInvalidToken means the bearer token was rejected.
 var ErrInvalidToken = errors.New("invalid token")
 
+// Token is a verified bearer token.
+// ClientID is the client_id claim, or azp when client_id is empty.
+type Token struct {
+	Issuer, Subject, ClientID string
+	IssuedAt                  time.Time
+}
+
 // Verifier checks bearer JWTs against one OIDC issuer.
 type Verifier struct {
 	issuer    string
@@ -44,16 +51,27 @@ func NewVerifier(issuer string, audiences []string) *Verifier {
 // Verify checks raw. Discovery failures return ErrUnavailable.
 // Every other failure, including an empty subject or an audience that
 // matches none of the accepted audiences, returns ErrInvalidToken.
-func (v *Verifier) Verify(ctx context.Context, raw string) (issuer, subject string, err error) {
+func (v *Verifier) Verify(ctx context.Context, raw string) (Token, error) {
 	idv, err := v.cached(ctx)
 	if err != nil {
-		return "", "", err
+		return Token{}, err
 	}
 	tok, err := idv.Verify(ctx, raw)
 	if err != nil || !audienceOK(tok.Audience, v.audiences) || tok.Subject == "" {
-		return "", "", ErrInvalidToken
+		return Token{}, ErrInvalidToken
 	}
-	return tok.Issuer, tok.Subject, nil
+	var claims struct {
+		ClientID string `json:"client_id"`
+		Azp      string `json:"azp"`
+	}
+	if err := tok.Claims(&claims); err != nil {
+		return Token{}, ErrInvalidToken
+	}
+	clientID := claims.ClientID
+	if clientID == "" {
+		clientID = claims.Azp
+	}
+	return Token{Issuer: tok.Issuer, Subject: tok.Subject, ClientID: clientID, IssuedAt: tok.IssuedAt}, nil
 }
 
 func (v *Verifier) cached(ctx context.Context) (*oidc.IDTokenVerifier, error) {

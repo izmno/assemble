@@ -105,6 +105,7 @@ func TestMountRequiresAccountsURL(t *testing.T) {
 	t.Setenv("MCP_OIDC_AUDIENCES", "")
 	t.Setenv("MCP_ACCOUNTS_BASE_URL", "")
 	t.Setenv("MCP_HTTP_ADDR", "127.0.0.1:0")
+	t.Setenv("MCP_DB_DSN", "")
 	a := app.New(app.WithoutSignals(), app.WithStopTimeout(2*time.Second))
 	if _, err := mcp.Mount(context.Background(), a, runtime.Deps{}); err == nil || err.Error() != "missing MCP_ACCOUNTS_BASE_URL" {
 		t.Fatal(err)
@@ -118,10 +119,39 @@ func TestRunRequiresAccountsURL(t *testing.T) {
 	t.Setenv("MCP_OIDC_AUDIENCES", "")
 	t.Setenv("MCP_ACCOUNTS_BASE_URL", "")
 	t.Setenv("MCP_HTTP_ADDR", "127.0.0.1:0")
+	t.Setenv("MCP_DB_DSN", "")
 	err := mcp.Run()
 	if err == nil || err.Error() != "missing MCP_ACCOUNTS_BASE_URL" {
 		t.Fatal(err)
 	}
+}
+
+func TestRejectsBadDSN(t *testing.T) {
+	set := func(t *testing.T) {
+		t.Helper()
+		t.Setenv("MCP_PUBLIC_URL", "https://assemble.example.com/mcp")
+		t.Setenv("MCP_ALLOWED_ORIGINS", "")
+		t.Setenv("MCP_OIDC_ISSUER", "")
+		t.Setenv("MCP_OIDC_AUDIENCES", "")
+		t.Setenv("MCP_ACCOUNTS_BASE_URL", "")
+		t.Setenv("MCP_HTTP_ADDR", "127.0.0.1:0")
+		t.Setenv("MCP_DB_DSN", "not a dsn")
+	}
+	t.Run("mount", func(t *testing.T) {
+		set(t)
+		a := app.New(app.WithoutSignals(), app.WithStopTimeout(2*time.Second))
+		_, err := mcp.Mount(context.Background(), a, runtime.Deps{})
+		if err == nil || strings.Contains(err.Error(), "not a dsn") {
+			t.Fatal(err)
+		}
+	})
+	t.Run("run", func(t *testing.T) {
+		set(t)
+		err := mcp.Run()
+		if err == nil || strings.Contains(err.Error(), "not a dsn") {
+			t.Fatal(err)
+		}
+	})
 }
 
 func mount(t *testing.T, publicURL string, accounts http.Handler) *app.App {
@@ -130,6 +160,7 @@ func mount(t *testing.T, publicURL string, accounts http.Handler) *app.App {
 	t.Setenv("MCP_ALLOWED_ORIGINS", "")
 	t.Setenv("MCP_HTTP_ADDR", "127.0.0.1:0")
 	t.Setenv("MCP_OIDC_AUDIENCES", "")
+	t.Setenv("MCP_DB_DSN", "")
 	if publicURL == "" {
 		t.Setenv("MCP_OIDC_ISSUER", "")
 		t.Setenv("MCP_ACCOUNTS_BASE_URL", "")

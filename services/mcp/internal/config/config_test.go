@@ -14,7 +14,7 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.HTTP.Addr != ":8084" || cfg.Log.Level.String() != "INFO" || cfg.PublicURL != "" || len(cfg.AllowedOrigins) != 0 {
+	if cfg.HTTP.Addr != ":8084" || cfg.Log.Level.String() != "INFO" || cfg.PublicURL != "" || len(cfg.AllowedOrigins) != 0 || cfg.DB.DSN != "" {
 		t.Fatalf("%+v", cfg)
 	}
 	if cfg.OIDC.Issuer != "" || cfg.Accounts.BaseURL != "" || len(cfg.OIDC.Audiences) != 0 {
@@ -91,6 +91,20 @@ func TestLoadOIDCAndAccounts(t *testing.T) {
 	}
 	if cfg.OIDC.Issuer != "https://idp.example/realms/assemble" || cfg.Accounts.BaseURL != "http://accounts.example" || len(cfg.OIDC.Audiences) != 2 {
 		t.Fatalf("%+v %+v", cfg.OIDC, cfg.Accounts)
+	}
+}
+
+func TestLoadDSN(t *testing.T) {
+	if _, err := conf.Load[config.Config](conf.Prefix("MCP"), conf.Strict(), conf.FromMap(map[string]string{
+		"MCP_DB_DSN": "assemble:assemble@tcp(127.0.0.1:3306)/assemble",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	_, err := conf.Load[config.Config](conf.Prefix("MCP"), conf.Strict(), conf.FromMap(map[string]string{
+		"MCP_DB_DSN": "not a dsn",
+	}))
+	if err == nil || strings.Contains(err.Error(), "not a dsn") || !strings.Contains(err.Error(), "MCP_DB_DSN") {
+		t.Fatal(err)
 	}
 }
 
