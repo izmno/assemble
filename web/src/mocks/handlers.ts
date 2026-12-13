@@ -1,11 +1,12 @@
 import { HttpResponse, http } from "msw/http";
 import { CSRF_HEADER, CSRF_VALUE } from "@/lib/api/csrf";
 import { moveStation, removeStation } from "@/lib/api/stations";
-import type { Station, StationConfig } from "@/lib/api/types";
+import type { ApiKey, Station, StationConfig } from "@/lib/api/types";
 import { sanitizeRedirect } from "@/lib/redirect";
 import { db, type MockItem } from "./db";
 
 const maxStations = 20;
+const maxApiKeys = 10;
 
 function error(status: number, code: string, message: string) {
   return HttpResponse.json({ error: { code, message } }, { status });
@@ -13,6 +14,47 @@ function error(status: number, code: string, message: string) {
 
 function hasCsrf(request: Request): boolean {
   return request.headers.get(CSRF_HEADER) === CSRF_VALUE;
+}
+
+function session(request: Request | null) {
+  if (!db.authenticated) {
+    return error(401, "unauthenticated", "Sign in required");
+  }
+  if (request && !hasCsrf(request)) {
+    return error(403, "forbidden", "X-Requested-With: assemble is required");
+  }
+  return null;
+}
+
+function byNewest(a: ApiKey, b: ApiKey) {
+  if (a.createdAt === b.createdAt) return 0;
+  return a.createdAt < b.createdAt ? 1 : -1;
+}
+
+async function readKeyName(request: Request) {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return null;
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const name = (body as { name?: unknown }).name;
+  if (typeof name !== "string") return null;
+  const trimmed = name.trim();
+  if ([...trimmed].length < 1 || [...trimmed].length > 64) return null;
+  return trimmed;
+}
+
+function makeSecret() {
+  const alphabet =
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  let rest = "";
+  for (const byte of bytes) {
+    rest += alphabet[byte % alphabet.length] ?? "a";
+  }
+  return `asm_${rest}`;
 }
 
 function gate(request: Request) {
@@ -74,6 +116,45 @@ export const handlers = [
     }
     db.user = { ...db.user, displayName };
     return HttpResponse.json(db.user);
+  }),
+
+  http.get("/api/me/api-keys", () => {
+    const denied = session(null);
+    if (denied) return denied;
+    const apiKeys = [...db.apiKeys].sort(byNewest);
+    return HttpResponse.json({ apiKeys });
+  }),
+
+  http.post("/api/me/api-keys", async ({ request }) => {
+    const denied = session(request);
+    if (denied) return denied;
+    const name = await readKeyName(request);
+    if (!name) return error(400, "invalid_request", "invalid request");
+    if (db.apiKeys.length >= maxApiKeys) {
+      return error(409, "limit_reached", "you have 10 of 10 keys");
+    }
+    const secret = makeSecret();
+    const created: ApiKey = {
+      id: crypto.randomUUID(),
+      name,
+      prefix: secret.slice(0, 8),
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString(),
+      lastUsedAt: null,
+    };
+    db.apiKeys = [created, ...db.apiKeys];
+    return HttpResponse.json({ ...created, secret }, { status: 201 });
+  }),
+
+  http.delete("/api/me/api-keys/:keyId", ({ params, request }) => {
+    const denied = session(request);
+    if (denied) return denied;
+    const keyId = String(params.keyId);
+    if (!db.apiKeys.some((key) => key.id === keyId)) {
+      return error(404, "not_found", "API key not found");
+    }
+    db.apiKeys = db.apiKeys.filter((key) => key.id !== keyId);
+    return new HttpResponse(null, { status: 204 });
   }),
 
   http.get("/api/stations", () => {

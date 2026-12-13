@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { ApiKeysCard } from "@/components/api-keys-card";
 import { ProfileForm } from "@/components/profile-form";
 import { useMe } from "@/lib/api/me";
 
@@ -22,6 +23,7 @@ function SettingsPage() {
         </p>
       </div>
       <ProfileForm user={current} />
+      <ApiKeysCard />
     </div>
   );
 }

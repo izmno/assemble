@@ -11,3 +11,5 @@ export type ConfigRevisionList = components["schemas"]["ConfigRevisionList"];
 export type Item = components["schemas"]["Item"];
 export type ItemList = components["schemas"]["ItemList"];
 export type CreateItemRequest = components["schemas"]["CreateItemRequest"];
+export type ApiKey = components["schemas"]["ApiKey"];
+export type CreatedApiKey = components["schemas"]["CreatedApiKey"];

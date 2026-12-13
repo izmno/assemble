@@ -1,4 +1,10 @@
-import type { Item, Station, StationConfig, User } from "@/lib/api/types";
+import type {
+  ApiKey,
+  Item,
+  Station,
+  StationConfig,
+  User,
+} from "@/lib/api/types";
 
 export type MockItem = Omit<Item, "createdBy">;
 
@@ -31,6 +37,7 @@ let memoryStations: Station[] = [];
 let memoryConfigs: Record<string, StationConfig> = {};
 let memoryHistory: Record<string, MockRevision[]> = {};
 let memoryItems: MockItem[] = [];
+let memoryApiKeys: ApiKey[] = [];
 
 function storage(): Storage | undefined {
   return typeof sessionStorage === "undefined" ? undefined : sessionStorage;
@@ -111,6 +118,12 @@ export const db = {
   set items(value: MockItem[]) {
     memoryItems = value;
   },
+  get apiKeys(): ApiKey[] {
+    return memoryApiKeys.map((key) => ({ ...key }));
+  },
+  set apiKeys(value: ApiKey[]) {
+    memoryApiKeys = value.map((key) => ({ ...key }));
+  },
 };
 
 export function resetMockDb() {
@@ -120,6 +133,7 @@ export function resetMockDb() {
   memoryConfigs = {};
   memoryHistory = {};
   memoryItems = [];
+  memoryApiKeys = [];
   const store = storage();
   store?.removeItem(SESSION_KEY);
   store?.removeItem(USER_KEY);
