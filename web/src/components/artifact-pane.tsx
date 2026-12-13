@@ -7,6 +7,8 @@ import {
 import { SubmitArtifactDialog } from "@/components/submit-artifact-dialog";
 import { Button } from "@/components/ui/button";
 import { useArtifact, useArtifacts } from "@/lib/api/artifacts";
+import { outdatedSendBackLabel, useItemSendBacks } from "@/lib/api/send-backs";
+import { useStations } from "@/lib/api/stations";
 import type { ArtifactSummary, Item } from "@/lib/api/types";
 import { Markdown } from "@/lib/markdown";
 import { formatRelativeTime } from "@/lib/relative-time";
@@ -24,6 +26,11 @@ function badgeFor(status: string): "Outdated" | "Superseded" | null {
 
 export function ArtifactPane({ item }: { item: Item }) {
   const list = useArtifacts(item.id);
+  const hasOutdated = (list.data?.artifacts ?? []).some(
+    (row) => row.status === "outdated",
+  );
+  const sendBacks = useItemSendBacks(item.id, list.isSuccess && hasOutdated);
+  const stations = useStations();
   const versions = (list.data?.artifacts ?? [])
     .filter((row) => row.stationId === item.stationId)
     .sort(byNewest);
@@ -91,6 +98,14 @@ export function ArtifactPane({ item }: { item: Item }) {
   }
 
   const badge = badgeFor(shown.status);
+  const outdatedText =
+    shown.status === "outdated" && sendBacks.isSuccess && stations.isSuccess
+      ? outdatedSendBackLabel(
+          sendBacks.data.sendBacks,
+          stations.data.stations,
+          shown,
+        )
+      : null;
   const onCurrent = shown.version === current?.version;
 
   return (
@@ -106,6 +121,11 @@ export function ArtifactPane({ item }: { item: Item }) {
           {badge ? (
             <span className="inline-flex w-fit items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
               {badge}
+            </span>
+          ) : null}
+          {outdatedText ? (
+            <span className="text-sm text-muted-foreground">
+              {outdatedText}
             </span>
           ) : null}
         </div>
