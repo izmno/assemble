@@ -14,6 +14,7 @@ type itemAPI interface {
 	List(ctx context.Context) ([]board.Item, error)
 	ListAtStation(ctx context.Context, stationID string) ([]board.Item, error)
 	Ready(ctx context.Context) error
+	SubmitArtifact(ctx context.Context, itemID string, in board.NewArtifact) (board.Artifact, error)
 }
 
 // ListItems implements ServerInterface.

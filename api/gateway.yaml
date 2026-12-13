@@ -17,7 +17,8 @@ info:
     (POST /auth/logout, PATCH /api/me, POST /api/me/api-keys,
     DELETE /api/me/api-keys/{keyId}, POST /api/stations,
     PATCH /api/stations/{stationId}, DELETE /api/stations/{stationId},
-    PUT /api/stations/{stationId}/config, and POST /api/items).
+    PUT /api/stations/{stationId}/config, POST /api/items, and
+    POST /api/items/{itemId}/artifacts).
     API key callers do not.
     The session cookie is SameSite=Lax, and the gateway does not enable CORS,
     so a cross-site page cannot attach that header.
@@ -465,6 +466,42 @@ paths:
           $ref: "#/components/responses/Error"
         "403":
           $ref: "#/components/responses/Error"
+  /api/items/{itemId}/artifacts:
+    parameters:
+      - $ref: "#/components/parameters/ItemId"
+    post:
+      operationId: submitArtifact
+      summary: Submit the next artifact version for an item.
+      description: |
+        Stores the next version on the item's current station. Cookie callers
+        send `X-Requested-With: assemble`. API key callers do not. An unknown
+        item is 404. An item in the Inbox, or whose status is not in_progress
+        or changes_requested, is 409 not_accepting_artifact.
+      parameters:
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitArtifactRequest"
+      responses:
+        "201":
+          description: The stored version. inspections is [].
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Artifact"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
 components:
   securitySchemes:
     cookieSession:
@@ -500,6 +537,13 @@ components:
       in: path
       required: true
       description: Station id from the stations list.
+      schema:
+        type: string
+    ItemId:
+      name: itemId
+      in: path
+      required: true
+      description: Item id.
       schema:
         type: string
     KeyId:
@@ -1012,6 +1056,127 @@ components:
           maxItems: 200
           items:
             $ref: "#/components/schemas/Item"
+    SubmitArtifactRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - content
+      properties:
+        content:
+          type: string
+          description: Markdown text, 1 to 100000 characters.
+        type:
+          type: string
+          description: Optional. Omitted means text. Any other value is a 400.
+        note:
+          type:
+            - string
+            - "null"
+          description: Optional note, at most 2000 characters. Null and whitespace are stored as absent.
+    Artifact:
+      type: object
+      additionalProperties: false
+      required:
+        - version
+        - stationId
+        - type
+        - status
+        - content
+        - note
+        - createdBy
+        - createdAt
+        - inspections
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: Version number at this station, starting at 1.
+        stationId:
+          type: string
+          description: Station that holds this version. Never null.
+        type:
+          type: string
+          description: Kind of artifact. text is the only type the board accepts.
+        status:
+          type: string
+          description: |
+            current while this is the latest version at its station, then
+            superseded or outdated. Unknown status values should be treated
+            as superseded.
+        content:
+          type: string
+        note:
+          type:
+            - string
+            - "null"
+          description: Optional note. Always present; null when the version has none.
+          x-omitempty: false
+        createdBy:
+          type: string
+          description: |
+            Display name of the user who submitted the version, read from
+            accounts.
+        createdAt:
+          type: string
+          format: date-time
+          description: RFC3339 timestamp.
+        inspections:
+          type: array
+          description: Active inspections of this version, oldest first. Empty when there are none.
+          items:
+            $ref: "#/components/schemas/Inspection"
+    Finding:
+      type: object
+      additionalProperties: false
+      required:
+        - text
+        - severity
+      properties:
+        text:
+          type: string
+        severity:
+          type: string
+          enum:
+            - minor
+            - major
+    Inspection:
+      type: object
+      additionalProperties: false
+      required:
+        - by
+        - userId
+        - kind
+        - verdict
+        - findings
+        - summary
+        - at
+      properties:
+        by:
+          type: string
+          description: Display name of the inspector, or an empty string when unknown.
+        userId:
+          type: string
+        kind:
+          type: string
+          enum:
+            - human
+            - agent
+        verdict:
+          type: string
+          enum:
+            - pass
+            - findings
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/Finding"
+        summary:
+          type:
+            - string
+            - "null"
+        at:
+          type: string
+          format: date-time
     ErrorResponse:
       type: object
       additionalProperties: false
@@ -1034,13 +1199,15 @@ components:
             and also covers a refused API key, `forbidden` for a failed CSRF
             check, `session_required` when the action needs a browser session
             (403), `invalid_request` for a bad
-            body, stationId, or revision, `not_found` when a station or
-            configuration revision does not exist, `name_taken`
+            body, stationId, or revision, `not_found` when a station,
+            configuration revision, or item does not exist, `name_taken`
             when a station name already exists, `revision_conflict` when a
             configuration save uses a stale revision, `station_not_empty`
             when a station still has items (409, message "the station still
             has items"), `limit_reached` when the user already holds ten
-            active API keys (409), and `internal` for an unexpected failure.
+            active API keys (409), `not_accepting_artifact` when the item is
+            in the Inbox or its status is not in_progress or changes_requested
+            (409), and `internal` for an unexpected failure.
             `session_required` is also returned by the API key routes when
             called with an API key.
           examples:
