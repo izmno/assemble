@@ -18,6 +18,8 @@ type itemAPI interface {
 	GetItem(ctx context.Context, itemID string) (board.Item, error)
 	ListArtifacts(ctx context.Context, itemID string) ([]board.ArtifactSummary, error)
 	GetArtifact(ctx context.Context, itemID string, version int, stationID string) (board.Artifact, error)
+	ListMessages(ctx context.Context, itemID string, stationID *string) ([]board.Message, error)
+	CreateMessage(ctx context.Context, itemID string, in board.NewMessage) (board.Message, error)
 }
 
 // ListItems implements ServerInterface.

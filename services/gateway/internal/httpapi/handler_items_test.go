@@ -547,6 +547,16 @@ type fakeBoard struct {
 	artStation  string
 	artGetErr   error
 	artReply    *board.Artifact
+	msgLists    int
+	msgListID   string
+	msgStation  *string
+	msgListErr  error
+	msgList     []board.Message
+	msgCreates  int
+	msgItem     string
+	msgIn       board.NewMessage
+	msgErr      error
+	msgReply    *board.Message
 }
 
 func (f *fakeBoard) Create(_ context.Context, in board.NewItem) (board.Item, error) {
@@ -731,5 +741,46 @@ func (f *fakeBoard) GetArtifact(_ context.Context, itemID string, version int, s
 		Content: "body", CreatedBy: "Ada Lovelace",
 		CreatedAt:   time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC),
 		Inspections: []board.Inspection{},
+	}, nil
+}
+
+func (f *fakeBoard) ListMessages(_ context.Context, itemID string, stationID *string) ([]board.Message, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.msgLists++
+	f.msgListID = itemID
+	f.msgStation = nil
+	if stationID != nil {
+		copied := *stationID
+		f.msgStation = &copied
+	}
+	if f.msgListErr != nil {
+		return nil, f.msgListErr
+	}
+	if f.msgList == nil {
+		return []board.Message{}, nil
+	}
+	out := make([]board.Message, len(f.msgList))
+	copy(out, f.msgList)
+	return out, nil
+}
+
+func (f *fakeBoard) CreateMessage(_ context.Context, itemID string, in board.NewMessage) (board.Message, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.msgCreates++
+	f.msgItem = itemID
+	f.msgIn = in
+	if f.msgErr != nil {
+		return board.Message{}, f.msgErr
+	}
+	if f.msgReply != nil {
+		return *f.msgReply, nil
+	}
+	station := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	return board.Message{
+		ID: "44444444-4444-4444-8444-444444444444", StationID: &station,
+		Kind: in.Kind, Role: in.Role, Author: f.lookup(in.CreatedBy), Body: in.Body,
+		ReplyTo: in.ReplyTo, CreatedAt: time.Date(2026, 12, 13, 8, 0, 0, 0, time.UTC),
 	}, nil
 }

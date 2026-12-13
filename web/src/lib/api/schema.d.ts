@@ -289,6 +289,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/items/{itemId}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List one conversation of an item, oldest first.
+         * @description stationId is optional. Omit it to read the item's current station
+         *     (the Inbox when the item has none). inbox reads the Inbox
+         *     conversation. A station id reads that station. An unknown item is 404.
+         */
+        get: operations["listMessages"];
+        put?: never;
+        /**
+         * Append a message to the conversation.
+         * @description A comment or question joins the item's current station. An answer
+         *     joins the station of the question it replies to. Cookie callers send
+         *     `X-Requested-With: assemble` and always post as human. API key
+         *     callers may send role builder or inspector. The author is the
+         *     signed-in user or the key owner.
+         */
+        post: operations["createMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/items/{itemId}/artifacts": {
         parameters: {
             query?: never;
@@ -610,6 +643,66 @@ export interface components {
         ItemList: {
             items: components["schemas"]["Item"][];
         };
+        CreateMessageRequest: {
+            /**
+             * @description comment, question, or answer.
+             * @enum {string}
+             */
+            kind: "comment" | "question" | "answer";
+            /**
+             * @description human, builder, or inspector. Omitted means human. A browser
+             *     session may only send human.
+             * @enum {string}
+             */
+            role?: "human" | "builder" | "inspector";
+            body: string;
+            /**
+             * @description Required when kind is answer, and the id of a question on this
+             *     item. Omit it for a comment or a question.
+             */
+            replyTo?: string | null;
+        };
+        Message: {
+            /** @description Message id (UUID). */
+            id: string;
+            /**
+             * @description Station whose conversation holds the message. Null means the
+             *     Inbox conversation.
+             */
+            stationId: string | null;
+            /**
+             * @description comment, question, or answer.
+             * @enum {string}
+             */
+            kind: "comment" | "question" | "answer";
+            /**
+             * @description human, builder, or inspector.
+             * @enum {string}
+             */
+            role: "human" | "builder" | "inspector";
+            /**
+             * @description Display name of the author, or an empty string when accounts
+             *     no longer knows that user.
+             */
+            author: string;
+            body: string;
+            /** @description Question this answer replies to. Null otherwise. */
+            replyTo: string | null;
+            /**
+             * @description True when this message is a question with at least one answer.
+             *     False for every other message.
+             */
+            resolved: boolean;
+            /**
+             * Format: date-time
+             * @description RFC3339 timestamp.
+             */
+            createdAt: string;
+        };
+        MessageList: {
+            /** @description The conversation, oldest first. Empty when there are none. */
+            messages: components["schemas"]["Message"][];
+        };
         SubmitArtifactRequest: {
             /** @description Markdown text, 1 to 100000 characters. */
             content: string;
@@ -703,7 +796,7 @@ export interface components {
              *     and also covers a refused API key, `forbidden` for a failed CSRF
              *     check, `session_required` when the action needs a browser session
              *     (403), `invalid_request` for a bad
-             *     body, stationId, version, or revision, `not_found` when a station,
+             *     body, message, stationId, version, or revision, `not_found` when a station,
              *     configuration revision, or item does not exist, or when an
              *     artifact version is missing, `name_taken`
              *     when a station name already exists, `revision_conflict` when a
@@ -1276,6 +1369,72 @@ export interface operations {
                 };
             };
             401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    listMessages: {
+        parameters: {
+            query?: {
+                /**
+                 * @description A station id, or inbox. Omit the parameter to use the item's
+                 *     current station, which is the Inbox when the item has none.
+                 */
+                stationId?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The conversation, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createMessage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMessageRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored message. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             404: components["responses"]["Error"];
         };
     };

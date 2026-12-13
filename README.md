@@ -195,7 +195,7 @@ curl -H "Authorization: Bearer asm_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 
 
 ### CSRF
 
-Cookie callers send `X-Requested-With: assemble` on `POST /auth/logout`, `PATCH /api/me`, `POST /api/me/api-keys`, `DELETE /api/me/api-keys/{keyId}`, `POST /api/stations`, `PUT /api/stations/{stationId}/config`, `POST /api/items`, and `POST /api/items/{itemId}/artifacts`. API key callers are exempt: they may omit the header, and a wrong value is ignored. Combined with `SameSite=Lax`, a cross-site form cannot send the cookie on POST, and a cross-site `fetch` cannot set that header without a CORS preflight. The gateway does not send CORS headers. A missing or wrong header on a cookie call is `403` with `{ "error": { "code": "forbidden", "message": "..." } }`.
+Cookie callers send `X-Requested-With: assemble` on `POST /auth/logout`, `PATCH /api/me`, `POST /api/me/api-keys`, `DELETE /api/me/api-keys/{keyId}`, `POST /api/stations`, `PUT /api/stations/{stationId}/config`, `POST /api/items`, `POST /api/items/{itemId}/artifacts`, and `POST /api/items/{itemId}/messages`. API key callers are exempt: they may omit the header, and a wrong value is ignored. Combined with `SameSite=Lax`, a cross-site form cannot send the cookie on POST, and a cross-site `fetch` cannot set that header without a CORS preflight. The gateway does not send CORS headers. A missing or wrong header on a cookie call is `403` with `{ "error": { "code": "forbidden", "message": "..." } }`.
 
 Do not add a permissive CORS policy later without keeping this header check, and never reflect an arbitrary `Origin` with credentials.
 
@@ -354,6 +354,8 @@ The binary and the image pick services up from `cmd/assemble/registry.go`. No Do
 - `GET /api/items/{itemId}/artifacts` → `200` `{ "artifacts": [...] }`, newest first, at most 500, from every station, without content. `401`. An unknown item is `404` `not_found`. An item with no versions returns an empty list.
 - `GET /api/items/{itemId}/artifacts/{version}?stationId=<station id>` → `200` artifact with content and inspections. Any status is returned. `400` `invalid_request` for a bad version or stationId. `401`. `404` `not_found` with message `item not found` or `artifact not found`.
 - `POST /api/items/{itemId}/artifacts` with `{ "content", "type"?, "note"? }` → `201` artifact. `type` and `note` may be omitted. Cookie callers send `X-Requested-With: assemble`. `400` `invalid_request`, `401`, `403`, `404` `not_found`, `409` `not_accepting_artifact`.
+- `GET /api/items/{itemId}/messages` → `200` `{ "messages": [...] }`, oldest first. `stationId` is optional: omitted reads the item's current station (the Inbox when it has none), `inbox` reads the Inbox, and a station id reads that station. `400` `invalid_request`, `401`, `404` `not_found` with message `item not found`.
+- `POST /api/items/{itemId}/messages` with `{ "kind", "role"?, "body", "replyTo"? }` → `201` message. Cookie callers send `X-Requested-With: assemble` and post as human. API key callers may send role `builder` or `inspector`. `400` `invalid_request`, `401`, `403`, `404` `not_found`.
 
 ```json
 {
