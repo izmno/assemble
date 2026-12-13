@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { AddItemDialog } from "@/components/add-item-dialog";
@@ -7,15 +7,47 @@ import { ItemDetail } from "@/components/item-detail";
 import { Button } from "@/components/ui/button";
 import { useItems } from "@/lib/api/items";
 import { useStations } from "@/lib/api/stations";
-import type { Item } from "@/lib/api/types";
+import type { Item, Station } from "@/lib/api/types";
 import { buildColumns } from "@/lib/board-columns";
+
+type BoardSearch = { stationId?: string };
 
 export const Route = createFileRoute("/_authenticated/board")({
   staticData: { title: "Board" },
+  validateSearch: (search: Record<string, unknown>): BoardSearch => {
+    const stationId = search.stationId;
+    if (typeof stationId === "string" && stationId.length > 0) {
+      return { stationId };
+    }
+    return { stationId: undefined };
+  },
   component: BoardPage,
 });
 
+function columnsFor(stationRows: Station[], list: Item[], stationId?: string) {
+  if (!stationId) return buildColumns(stationRows, list);
+  const station = stationRows.find((row) => row.id === stationId);
+  if (!station) return buildColumns(stationRows, list);
+  return [
+    {
+      station,
+      items: list.filter((item) => item.stationId === stationId),
+    },
+  ];
+}
+
+function filterLabel(stationRows: Station[] | null, stationId?: string) {
+  if (!stationId || !stationRows) return null;
+  const station = stationRows.find((row) => row.id === stationId);
+  return station
+    ? `Showing ${station.name}`
+    : "That station is not on the line.";
+}
+
 function BoardPage() {
+  const searchId = Route.useSearch().stationId;
+  const stationId =
+    typeof searchId === "string" && searchId.length > 0 ? searchId : undefined;
   const items = useItems();
   const stations = useStations();
   const [addOpen, setAddOpen] = useState(false);
@@ -25,9 +57,10 @@ function BoardPage() {
   const ready = !items.isPending && !stations.isPending;
   const columns =
     list !== null && stationRows !== null
-      ? buildColumns(stationRows, list)
+      ? columnsFor(stationRows, list, stationId)
       : [];
   const showInbox = ready && list !== null && columns.length === 0;
+  const chip = filterLabel(stationRows, stationId);
 
   return (
     <div className="flex w-full flex-col gap-6">
@@ -51,6 +84,18 @@ function BoardPage() {
             ? stations.error.message
             : "Could not load the stations."}
         </p>
+      ) : null}
+      {chip ? (
+        <div className="flex w-fit flex-wrap items-center gap-3 rounded-full bg-muted px-3 py-1 text-sm">
+          <span>{chip}</span>
+          <Link
+            to="/board"
+            search={{}}
+            className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            Show all stations
+          </Link>
+        </div>
       ) : null}
       {showInbox && list ? (
         <>

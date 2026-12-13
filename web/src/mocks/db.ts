@@ -6,7 +6,9 @@ import type {
   User,
 } from "@/lib/api/types";
 
-export type MockItem = Omit<Item, "createdBy">;
+export type MockItem = Omit<Item, "createdBy" | "status"> & {
+  status?: string;
+};
 
 export type MockRevision = {
   savedBy: string | null;

@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw/http";
 import { describe, expect, it } from "vitest";
-import { db } from "@/mocks/db";
+import { db, type MockItem } from "@/mocks/db";
 import { server } from "@/mocks/node";
 import { renderApp } from "./render-app";
 
@@ -211,6 +211,154 @@ describe("board", () => {
     ).toBeInTheDocument();
     expect(
       within(panel).queryByRole("button", { name: /edit|move|delete/i }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+const created = "2026-12-01T00:00:00.000Z";
+
+function placed(
+  id: string,
+  title: string,
+  stationId: string | null,
+  status = "in_progress",
+): MockItem {
+  return {
+    id,
+    title,
+    description: null,
+    source: null,
+    createdAt: created,
+    stationId,
+    status,
+    statusChangedAt: created,
+  };
+}
+
+function boardStations() {
+  db.authenticated = true;
+  db.stations = [
+    {
+      id: "input",
+      name: "Input",
+      artifact: "Input entry",
+      position: 1,
+      createdAt: created,
+    },
+    {
+      id: "spec",
+      name: "Spec",
+      artifact: "Spec page",
+      position: 2,
+      createdAt: created,
+    },
+  ];
+  db.items = [
+    placed("spec-work", "Spec work", "spec"),
+    placed("done-work", "Done work", "spec", "done"),
+    placed("input-work", "Input work", "input"),
+    placed("inbox-work", "Inbox work", null),
+    placed("lost-work", "Lost work", "00000000-0000-4000-8000-000000000099"),
+  ];
+}
+
+describe("board station filter", () => {
+  it("shows one station and returns to every column", async () => {
+    boardStations();
+    const user = userEvent.setup();
+    renderApp("/board?stationId=spec");
+
+    expect(await screen.findByText("Showing Spec")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Spec - 2" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Spec work/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Done work/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: /Input/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Input work/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Inbox work/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Lost work/ }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: "Show all stations" }));
+    expect(
+      await screen.findByRole("heading", { name: "Input - 3" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Spec - 2" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Showing Spec")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Show all stations" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Inbox work/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Lost work/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps every column when the station is not on the line", async () => {
+    boardStations();
+    const user = userEvent.setup();
+    renderApp("/board?stationId=00000000-0000-4000-8000-000000000099");
+
+    expect(
+      await screen.findByText("That station is not on the line."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Input - 3" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Spec - 2" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Show all stations" }));
+    expect(
+      screen.queryByText("That station is not on the line."),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Input - 3" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Spec - 2" }),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    "/board",
+    "/board?stationId=",
+    "/board?stationId=1",
+    "/board?stationId=true",
+    "/board?stationId=null",
+    "/board?extra=no",
+  ])("leaves the board unchanged for %s", async (path) => {
+    boardStations();
+    renderApp(path);
+
+    expect(
+      await screen.findByRole("heading", { name: "Input - 3" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Spec - 2" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Showing /)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("That station is not on the line."),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Show all stations" }),
     ).not.toBeInTheDocument();
   });
 });

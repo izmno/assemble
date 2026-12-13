@@ -190,6 +190,60 @@ test("renames, moves, and removes stations from the card menu", async ({
   await expect(actions).toBeFocused();
 });
 
+test("opens a station's board from a line count", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Line" }).click();
+
+  await page.getByRole("button", { name: "Add your first station" }).click();
+  const add = page.getByRole("dialog", { name: "Add station" });
+  await add.getByLabel("Name").fill("Input");
+  await add.getByLabel("Artifact").fill("Input entry");
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(add).toBeHidden();
+
+  await page.getByRole("button", { name: "Add station", exact: true }).click();
+  await add.getByLabel("Name").fill("Spec");
+  await add.getByLabel("Artifact").fill("Spec page");
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(add).toBeHidden();
+
+  const spec = page.getByRole("article", { name: "Spec" });
+  await spec.getByRole("button", { name: "Configure" }).click();
+  const panel = page.getByRole("dialog", { name: "Configure: Spec" });
+  await panel.getByRole("checkbox", { name: "Inspect this artifact" }).check();
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Configuration saved")).toBeVisible();
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toBeHidden();
+
+  await expect(
+    page.getByRole("link", { name: "Building at Input: 0" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Building at Spec: 0" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Inspecting after Spec: 0" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Awaiting review after Spec: 0" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Inspecting after Input: 0" }),
+  ).toHaveCount(0);
+  await expect(page.getByText("changes req.")).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Building at Spec: 0" }).click();
+  await expect(page.getByText("Showing Spec")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Spec - 0" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Input - 0" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Show all stations" }).click();
+  await expect(page.getByText("Showing Spec")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Input - 0" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Spec - 0" })).toBeVisible();
+});
+
 test("scrolls twenty stations sideways in a narrow window", async ({
   page,
 }) => {

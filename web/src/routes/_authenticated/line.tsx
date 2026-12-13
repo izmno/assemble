@@ -8,6 +8,14 @@ import {
 } from "@/components/configure-station-panel";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
+import {
+  BuilderCounts,
+  CountsAlert,
+  GateCounts,
+  type LineCountRow,
+  useLineCounts,
+  WorkOnTheLine,
+} from "@/components/line-counts";
 import { RemoveStationDialog } from "@/components/remove-station-dialog";
 import { StationCardMenu } from "@/components/station-card-menu";
 import { Button } from "@/components/ui/button";
@@ -34,6 +42,7 @@ function LinePage() {
   const returnFocus = useRef<HTMLElement | null>(null);
   const actionsId = useRef<string | null>(null);
   const rows = stations.data?.stations ?? [];
+  const line = useLineCounts(rows);
   const configured =
     rows.find((station) => station.id === configuringId) ?? null;
 
@@ -161,43 +170,50 @@ function LinePage() {
               Add station
             </Button>
           </div>
+          {line.failed ? <CountsAlert onRetry={line.retry} /> : null}
+          {line.ready ? <WorkOnTheLine rows={line.rows} /> : null}
           <section aria-label="Assembly line" className="overflow-x-auto pb-2">
             <ol className="flex w-max min-w-full flex-nowrap items-center gap-3">
-              {rows.map((station, index) => (
-                <li key={station.id} className="flex items-center gap-3">
-                  {index > 0 ? (
-                    <>
-                      <span
-                        aria-hidden="true"
-                        className="text-muted-foreground"
-                      >
-                        →
-                      </span>
-                      <InsertButton
-                        position={station.position}
-                        onAdd={openAt}
-                      />
-                    </>
-                  ) : null}
-                  <StationCard
-                    station={station}
-                    isFirst={index === 0}
-                    isLast={index === rows.length - 1}
-                    selected={configuringId === station.id}
-                    onConfigure={(button) => openConfigure(station, button)}
-                    onEdit={() => {
-                      remember(station);
-                      setEditing(station);
-                    }}
-                    onMoveLeft={() => moveTo(station, station.position - 1)}
-                    onMoveRight={() => moveTo(station, station.position + 1)}
-                    onRemove={() => {
-                      remember(station);
-                      setRemoving(station);
-                    }}
-                  />
-                </li>
-              ))}
+              {rows.map((station, index) => {
+                const work = line.ready ? line.rows[index] : undefined;
+                return (
+                  <li key={station.id} className="flex items-center gap-3">
+                    {index > 0 ? (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="text-muted-foreground"
+                        >
+                          →
+                        </span>
+                        <InsertButton
+                          position={station.position}
+                          onAdd={openAt}
+                        />
+                      </>
+                    ) : null}
+                    <StationCard
+                      station={station}
+                      work={work}
+                      isFirst={index === 0}
+                      isLast={index === rows.length - 1}
+                      selected={configuringId === station.id}
+                      onConfigure={(button) => openConfigure(station, button)}
+                      onEdit={() => {
+                        remember(station);
+                        setEditing(station);
+                      }}
+                      onMoveLeft={() => moveTo(station, station.position - 1)}
+                      onMoveRight={() => moveTo(station, station.position + 1)}
+                      onRemove={() => {
+                        remember(station);
+                        setRemoving(station);
+                      }}
+                    />
+                    {work ? <GateCounts row={work} /> : null}
+                  </li>
+                );
+              })}
               <li>
                 <InsertButton position={count + 1} onAdd={openAt} />
               </li>
@@ -274,6 +290,7 @@ function InsertButton({
 
 function StationCard({
   station,
+  work,
   isFirst,
   isLast,
   selected,
@@ -284,6 +301,7 @@ function StationCard({
   onRemove,
 }: {
   station: Station;
+  work?: LineCountRow;
   isFirst: boolean;
   isLast: boolean;
   selected: boolean;
@@ -320,6 +338,7 @@ function StationCard({
         {station.name}
       </h2>
       <p className="text-sm text-muted-foreground">{station.artifact}</p>
+      {work ? <BuilderCounts row={work} /> : null}
       <Button
         type="button"
         variant="outline"
