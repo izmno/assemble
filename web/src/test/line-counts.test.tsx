@@ -321,7 +321,12 @@ describe("line counts", () => {
       screen.getByRole("link", { name: "Awaiting review after Beta: 0" }),
     ).toBeInTheDocument();
     const region = screen.getByRole("region", { name: "Assembly line" });
-    expect(region.textContent).not.toMatch(/\b9\b/);
+    expect(
+      screen.getByRole("article", { name: "Alpha" }).textContent,
+    ).not.toMatch(/\b9\b/);
+    expect(
+      screen.getByRole("article", { name: "Beta" }).textContent,
+    ).not.toMatch(/\b9\b/);
     expect(region.textContent).not.toMatch(/done/i);
   });
 
@@ -387,8 +392,8 @@ describe("line counts", () => {
       await screen.findByRole("link", { name: "Building at Spec: 1" }),
     ).toBeInTheDocument();
     queryClient.setQueryData(
-      lineSummaryQueryKey,
-      queryClient.getQueryData(lineSummaryQueryKey),
+      lineSummaryQueryKey(7),
+      queryClient.getQueryData(lineSummaryQueryKey(7)),
       { updatedAt: Date.now() - 31_000 },
     );
     db.items = [
