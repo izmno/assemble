@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Izmno/groundwork/conf" // pragma: allowlist secret
+	"github.com/go-sql-driver/mysql"
 )
 
 // Config is the mcp process configuration.
@@ -19,6 +20,10 @@ type Config struct {
 	Log struct {
 		Level slog.Level `env:"LEVEL" default:"info" desc:"Log level (debug, info, warn, error)"`
 	} `env:"LOG"`
+	// DB is optional. An empty DSN leaves connection records off.
+	DB struct {
+		DSN string `env:"DSN" conf:"secret" desc:"MySQL DSN for connection records. Empty turns connection records off"`
+	} `env:"DB"`
 	// PublicURL is the absolute URL clients use to reach this server.
 	// Empty disables the listener. A path is allowed; its origin is what
 	// the Origin check compares.
@@ -70,6 +75,11 @@ func (c Config) Validate() error {
 	if c.Accounts.BaseURL != "" {
 		if err := absoluteHTTPURL(c.Accounts.BaseURL); err != nil {
 			errs = append(errs, conf.FieldError("Accounts.BaseURL", err))
+		}
+	}
+	if c.DB.DSN != "" {
+		if _, err := mysql.ParseDSN(c.DB.DSN); err != nil {
+			errs = append(errs, conf.FieldError("DB.DSN", errors.New("must be a MySQL DSN")))
 		}
 	}
 	return errors.Join(errs...)

@@ -109,7 +109,7 @@ func TestVerifyKey(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if user.ID != "11111111-1111-4111-8111-111111111111" || user.Email != "ada@example.com" || user.DisplayName != "Ada" {
+		if user.ID != "11111111-1111-4111-8111-111111111111" || user.Email != "ada@example.com" || user.DisplayName != "Ada" || user.KeyID != "22222222-2222-4222-8222-222222222222" {
 			t.Fatalf("%+v", user)
 		}
 	}
@@ -133,7 +133,7 @@ func TestVerifyKeyFailures(t *testing.T) {
 		_, err := accounts.New(statusServer(t, status), nil).VerifyKey(context.Background(), key)
 		check(err)
 	}
-	for _, body := range []string{`{}`, `not-json`} {
+	for _, body := range []string{`{}`, `not-json`, `{"user":{"id":"11111111-1111-4111-8111-111111111111","email":"ada@example.com","displayName":"Ada"}}`} {
 		_, err := accounts.New(bodyServer(t, http.StatusOK, body), nil).VerifyKey(context.Background(), key)
 		check(err)
 	}

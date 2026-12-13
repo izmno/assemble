@@ -1,0 +1,50 @@
+openapi: 3.1.0
+info:
+  title: Assemble MCP internal API
+  version: 0.1.0
+  description: Internal API of the MCP service. Callers are in-process only. Errors are {"error":{"code","message"}}.
+servers: [{url: /}]
+paths:
+  /v1/users/{userId}/connections:
+    get:
+      operationId: listConnections
+      summary: List live connections, newest activity first.
+      parameters: [{$ref: "#/components/parameters/UserId"}]
+      responses:
+        "200":
+          description: Live connections. The array is empty when there are none.
+          content: {application/json: {schema: {type: object, required: [connections], properties: {connections: {type: array, items: {$ref: "#/components/schemas/Connection"}}}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "405": {description: Allow is GET., content: {application/json: {schema: {$ref: "#/components/schemas/ErrorResponse"}}}}
+        "503": {$ref: "#/components/responses/Error"}
+  /v1/users/{userId}/connections/{connectionId}:
+    delete:
+      operationId: endConnection
+      summary: End one live connection.
+      parameters: [{$ref: "#/components/parameters/UserId"}, {$ref: "#/components/parameters/ConnectionId"}]
+      responses:
+        "204": {description: The connection was ended.}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {description: No live connection has that id., content: {application/json: {schema: {$ref: "#/components/schemas/ErrorResponse"}}}}
+        "405": {description: Allow is DELETE., content: {application/json: {schema: {$ref: "#/components/schemas/ErrorResponse"}}}}
+        "503": {$ref: "#/components/responses/Error"}
+components:
+  parameters:
+    UserId: {name: userId, in: path, required: true, schema: {type: string, format: uuid}}
+    ConnectionId: {name: connectionId, in: path, required: true, schema: {type: string, format: uuid}}
+  schemas:
+    Connection:
+      type: object
+      required: [id, clientName, clientVersion, connectedAt, lastActivityAt]
+      properties:
+        id: {type: string, format: uuid}
+        clientName: {type: string}
+        clientVersion: {type: string}
+        connectedAt: {type: string, format: date-time}
+        lastActivityAt: {type: string, format: date-time}
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties: {error: {type: object, required: [code, message], properties: {code: {type: string}, message: {type: string}}}}
+  responses:
+    Error: {description: The request failed., content: {application/json: {schema: {$ref: "#/components/schemas/ErrorResponse"}}}}
