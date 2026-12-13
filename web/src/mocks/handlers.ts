@@ -19,6 +19,12 @@ import {
 const maxStations = 20;
 const maxApiKeys = 10;
 
+let reviewGate: Promise<void> | null = null;
+
+export function holdReview(gate: Promise<void> | null) {
+  reviewGate = gate;
+}
+
 function error(status: number, code: string, message: string) {
   return HttpResponse.json({ error: { code, message } }, { status });
 }
@@ -699,6 +705,85 @@ export const handlers = [
     return HttpResponse.json(stored, { status: 201 });
   }),
 
+  http.post("/api/items/:itemId/review", async ({ params, request }) => {
+    if (!hasCsrf(request)) {
+      return error(403, "forbidden", "missing X-Requested-With header");
+    }
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return error(400, "invalid_request", "invalid JSON body");
+    }
+    const parsed = parseReview(body);
+    if (!parsed.ok) return error(400, "invalid_request", parsed.message);
+    const itemId = String(params.itemId);
+    const item = db.items.find((row) => row.id === itemId);
+    if (!item) return error(404, "not_found", "item not found");
+    const stationId = item.stationId;
+    if (
+      stationId == null ||
+      (item.status ?? "in_progress") !== "awaiting_review"
+    ) {
+      return error(409, "not_reviewable", "item is not awaiting review");
+    }
+    if (
+      parsed.decision === "approve" &&
+      (db.messages[itemId] ?? []).some(
+        (message) =>
+          message.stationId === stationId &&
+          message.kind === "question" &&
+          !message.resolved,
+      )
+    ) {
+      return error(409, "open_questions", "answer the open question first");
+    }
+    if (reviewGate) await reviewGate;
+    const version = (db.artifacts[itemId] ?? [])
+      .filter((row) => row.stationId === stationId)
+      .reduce((max, row) => Math.max(max, row.version), 0);
+    const line = [...db.stations].sort((a, b) => a.position - b.position);
+    const index = line.findIndex((station) => station.id === stationId);
+    const next =
+      parsed.decision === "approve" && index >= 0 ? line[index + 1] : undefined;
+    const now = new Date().toISOString();
+    const updated: MockItem = {
+      ...item,
+      stationId: next?.id ?? stationId,
+      status:
+        parsed.decision === "request_changes"
+          ? "changes_requested"
+          : next
+            ? "in_progress"
+            : "done",
+      statusChangedAt: now,
+    };
+    db.items = db.items.map((row) => (row.id === itemId ? updated : row));
+    const lead =
+      parsed.decision === "approve"
+        ? `Approved v${version}.`
+        : `Requested changes on v${version}.`;
+    const note: MockMessage = {
+      id: crypto.randomUUID(),
+      stationId,
+      kind: "comment",
+      role: "human",
+      author: db.user.displayName,
+      body: parsed.comment ? `${lead}\n\n${parsed.comment}` : lead,
+      replyTo: null,
+      resolved: false,
+      createdAt: now,
+    };
+    db.messages = {
+      ...db.messages,
+      [itemId]: [...(db.messages[itemId] ?? []), note],
+    };
+    return HttpResponse.json({ ...updated, createdBy: db.user.displayName });
+  }),
+
   http.get("/api/line/summary", ({ request }) => {
     if (!db.authenticated) {
       return error(401, "unauthenticated", "Sign in required");
@@ -934,6 +1019,64 @@ function parseMessage(body: unknown):
     return { ok: false, message: "replyTo is only allowed for an answer" };
   }
   return { ok: true, kind: record.kind, body: record.body, replyTo: null };
+}
+
+function parseReview(body: unknown):
+  | {
+      ok: true;
+      decision: "approve" | "request_changes";
+      comment: string | null;
+    }
+  | { ok: false; message: string } {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { ok: false, message: "invalid JSON body" };
+  }
+  const record = body as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key !== "decision" && key !== "comment" && key !== "targetStationId") {
+      return { ok: false, message: "invalid request" };
+    }
+  }
+  const decision = record.decision;
+  if (
+    decision !== "approve" &&
+    decision !== "request_changes" &&
+    decision !== "send_back"
+  ) {
+    return {
+      ok: false,
+      message: "decision must be approve, request_changes or send_back",
+    };
+  }
+  if (decision === "send_back") {
+    return { ok: false, message: "send_back is not available in the mock" };
+  }
+  if ("targetStationId" in record && record.targetStationId != null) {
+    return {
+      ok: false,
+      message: "targetStationId is only allowed with send_back",
+    };
+  }
+  let comment: string | null = null;
+  if ("comment" in record && record.comment != null) {
+    if (typeof record.comment !== "string") {
+      return { ok: false, message: "invalid request" };
+    }
+    const trimmed = record.comment.trim();
+    if (trimmed !== "") {
+      if (codePoints(trimmed) > 2000) {
+        return {
+          ok: false,
+          message: "comment must be at most 2000 characters",
+        };
+      }
+      comment = trimmed;
+    }
+  }
+  if (decision === "request_changes" && comment == null) {
+    return { ok: false, message: "comment is required" };
+  }
+  return { ok: true, decision, comment };
 }
 
 function byNewestArtifact(a: MockArtifact, b: MockArtifact) {

@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { DecisionBar } from "@/components/decision-bar";
 import { SubmitArtifactDialog } from "@/components/submit-artifact-dialog";
 import { Button } from "@/components/ui/button";
 import { useArtifact, useArtifacts } from "@/lib/api/artifacts";
@@ -140,6 +141,7 @@ export function ArtifactPane({ item }: { item: Item }) {
           )}
         </div>
       ) : null}
+      <DecisionBar item={item} />
     </section>
   );
 }
