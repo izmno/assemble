@@ -747,6 +747,33 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /api/items/{itemId}/send-backs:
+    get:
+      operationId: listItemSendBacks
+      summary: List one item's send-backs, newest first.
+      description: |
+        Cookie session or API key. No CSRF header. The item's send-backs,
+        newest first. fromStationId is the station where the send-back was
+        decided. targetStationId is the station the item returned to. at is
+        the time of the send-back. [] when there are none. An unknown item
+        is 404.
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+      responses:
+        "200":
+          description: The item's send-backs, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemSendBackList"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
   /api/items/{itemId}/messages:
     parameters:
       - $ref: "#/components/parameters/ItemId"
@@ -2153,6 +2180,31 @@ components:
           type: string
         status:
           $ref: "#/components/schemas/ItemStatus"
+        at:
+          type: string
+          format: date-time
+    ItemSendBackList:
+      type: object
+      additionalProperties: false
+      required:
+        - sendBacks
+      properties:
+        sendBacks:
+          type: array
+          items:
+            $ref: "#/components/schemas/ItemSendBack"
+    ItemSendBack:
+      type: object
+      additionalProperties: false
+      required:
+        - fromStationId
+        - targetStationId
+        - at
+      properties:
+        fromStationId:
+          type: string
+        targetStationId:
+          type: string
         at:
           type: string
           format: date-time

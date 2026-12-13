@@ -487,6 +487,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/items/{itemId}/send-backs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List one item's send-backs, newest first.
+         * @description Cookie session or API key. No CSRF header. The item's send-backs,
+         *     newest first. fromStationId is the station where the send-back was
+         *     decided. targetStationId is the station the item returned to. at is
+         *     the time of the send-back. [] when there are none. An unknown item
+         *     is 404.
+         */
+        get: operations["listItemSendBacks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/items/{itemId}/messages": {
         parameters: {
             query?: never;
@@ -1186,6 +1210,15 @@ export interface components {
             itemId: string;
             title: string;
             status: components["schemas"]["ItemStatus"];
+            /** Format: date-time */
+            at: string;
+        };
+        ItemSendBackList: {
+            sendBacks: components["schemas"]["ItemSendBack"][];
+        };
+        ItemSendBack: {
+            fromStationId: string;
+            targetStationId: string;
             /** Format: date-time */
             at: string;
         };
@@ -2003,6 +2036,33 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    listItemSendBacks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The item's send-backs, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemSendBackList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
         };
     };
     listMessages: {

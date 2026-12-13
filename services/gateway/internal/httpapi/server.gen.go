@@ -889,6 +889,18 @@ type ItemList struct {
 	Items []Item `json:"items"`
 }
 
+// ItemSendBack defines model for ItemSendBack.
+type ItemSendBack struct {
+	At              time.Time `json:"at"`
+	FromStationId   string    `json:"fromStationId"`
+	TargetStationId string    `json:"targetStationId"`
+}
+
+// ItemSendBackList defines model for ItemSendBackList.
+type ItemSendBackList struct {
+	SendBacks []ItemSendBack `json:"sendBacks"`
+}
+
 // ItemStatus Current status of the item. inspecting while the station's inspector
 // has not yet recorded an inspection of the current version.
 type ItemStatus string
@@ -1503,6 +1515,9 @@ type ServerInterface interface {
 	// ReviewItem Approve an item, request changes, or send it back.
 	// (POST /api/items/{itemId}/review)
 	ReviewItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params ReviewItemParams)
+	// ListItemSendBacks List one item's send-backs, newest first.
+	// (GET /api/items/{itemId}/send-backs)
+	ListItemSendBacks(w http.ResponseWriter, r *http.Request, itemId ItemId)
 	// ListLineSendBacks List send-backs from one station to another.
 	// (GET /api/line/send-backs)
 	ListLineSendBacks(w http.ResponseWriter, r *http.Request, params ListLineSendBacksParams)
@@ -1640,6 +1655,12 @@ func (_ Unimplemented) CreateMessage(w http.ResponseWriter, r *http.Request, ite
 // ReviewItem Approve an item, request changes, or send it back.
 // (POST /api/items/{itemId}/review)
 func (_ Unimplemented) ReviewItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params ReviewItemParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListItemSendBacks List one item's send-backs, newest first.
+// (GET /api/items/{itemId}/send-backs)
+func (_ Unimplemented) ListItemSendBacks(w http.ResponseWriter, r *http.Request, itemId ItemId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2223,6 +2244,32 @@ func (siw *ServerInterfaceWrapper) ReviewItem(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReviewItem(w, r, itemId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListItemSendBacks operation middleware
+func (siw *ServerInterfaceWrapper) ListItemSendBacks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListItemSendBacks(w, r, itemId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3317,6 +3364,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/items/{itemId}", wrapper.GetItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/items/{itemId}/send-backs", wrapper.ListItemSendBacks)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/items/{itemId}/messages", wrapper.ListMessages)
