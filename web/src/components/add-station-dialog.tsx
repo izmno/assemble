@@ -14,6 +14,17 @@ import {
 } from "@/lib/api/stations";
 import type { Station } from "@/lib/api/types";
 
+const wipErrorText = "Use a whole number from 1 to 99, or leave it empty.";
+
+function readWip(value: string): number | null | undefined {
+  const trimmed = value.trim();
+  if (trimmed === "") return null;
+  if (!/^[0-9]+$/.test(trimmed)) return undefined;
+  const limit = Number(trimmed);
+  if (limit < 1 || limit > 99) return undefined;
+  return limit;
+}
+
 export function AddStationDialog({
   open,
   position,
@@ -38,7 +49,9 @@ export function AddStationDialog({
   const nameId = useId();
   const artifactId = useId();
   const positionId = useId();
+  const wipId = useId();
   const nameErrorId = useId();
+  const wipErrorId = useId();
   const formErrorId = useId();
   const queryClient = useQueryClient();
   const create = useCreateStation();
@@ -46,7 +59,9 @@ export function AddStationDialog({
   const [name, setName] = useState("");
   const [artifact, setArtifact] = useState("");
   const [selected, setSelected] = useState(position);
+  const [wip, setWip] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
+  const [wipError, setWipError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const resetKey = `${open}:${station?.id ?? ""}:${position}`;
   const [seen, setSeen] = useState(resetKey);
@@ -59,7 +74,9 @@ export function AddStationDialog({
     setName(station?.name ?? "");
     setArtifact(station?.artifact ?? "");
     setSelected(station ? station.position : position);
+    setWip(station?.wipLimit == null ? "" : String(station.wipLimit));
     setNameError(null);
+    setWipError(null);
     setFormError(null);
   }
 
@@ -86,11 +103,12 @@ export function AddStationDialog({
     setFormError(error instanceof Error ? error.message : fallback);
   }
 
-  function saveEdit(current: Station) {
+  function saveEdit(current: Station, limit: number | null) {
     const input: UpdateStationInput = {};
     if (name !== current.name) input.name = name;
     if (artifact !== current.artifact) input.artifact = artifact;
     if (selected !== current.position) input.position = selected;
+    if (limit !== (current.wipLimit ?? null)) input.wipLimit = limit;
     if (Object.keys(input).length === 0) {
       onUpdated?.(current);
       onOpenChange(false);
@@ -130,21 +148,32 @@ export function AddStationDialog({
           </Dialog.Title>
           <Dialog.Description className="sr-only">
             {editing
-              ? "Change the station name, what it produces, or where it sits on the line."
-              : "Name the station, say what it produces, and choose where it sits on the line."}
+              ? "Change the station name, what it produces, where it sits on the line, or its WIP limit."
+              : "Name the station, say what it produces, choose where it sits on the line, and set an optional WIP limit."}
           </Dialog.Description>
           <form
             className="mt-4 flex flex-col gap-3"
             onSubmit={(event) => {
               event.preventDefault();
               setNameError(null);
+              setWipError(null);
               setFormError(null);
+              const limit = readWip(wip);
+              if (limit === undefined) {
+                setWipError(wipErrorText);
+                return;
+              }
               if (station) {
-                saveEdit(station);
+                saveEdit(station, limit);
                 return;
               }
               create.mutate(
-                { name, artifact, position: selected },
+                {
+                  name,
+                  artifact,
+                  position: selected,
+                  ...(limit === null ? {} : { wipLimit: limit }),
+                },
                 {
                   onSuccess: (created) => {
                     onCreated?.(created);
@@ -202,6 +231,32 @@ export function AddStationDialog({
                   );
                 })}
               </select>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={wipId}>
+                WIP limit{" "}
+                <span className="font-normal text-muted-foreground">
+                  (optional)
+                </span>
+              </Label>
+              <Input
+                id={wipId}
+                value={wip}
+                autoComplete="off"
+                inputMode="numeric"
+                aria-invalid={wipError ? true : undefined}
+                aria-describedby={wipError ? wipErrorId : undefined}
+                onChange={(event) => setWip(event.target.value)}
+              />
+              {wipError ? (
+                <p
+                  id={wipErrorId}
+                  role="alert"
+                  className="text-sm text-destructive"
+                >
+                  {wipError}
+                </p>
+              ) : null}
             </div>
             {formError ? (
               <p

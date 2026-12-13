@@ -26,9 +26,11 @@ import {
 import { RemoveStationDialog } from "@/components/remove-station-dialog";
 import { StationCardMenu } from "@/components/station-card-menu";
 import { Button } from "@/components/ui/button";
+import { WipMarker } from "@/components/wip-marker";
 import { ApiError } from "@/lib/api/errors";
 import { useStations, useUpdateStation } from "@/lib/api/stations";
 import type { Station } from "@/lib/api/types";
+import { wipFromLineCounts, wipState } from "@/lib/wip";
 
 export const Route = createFileRoute("/_authenticated/line")({
   staticData: { title: "Line" },
@@ -215,6 +217,7 @@ function LinePage() {
                       <StationCard
                         station={station}
                         work={work}
+                        countsReady={line.ready && !line.failed}
                         isFirst={index === 0}
                         isLast={index === rows.length - 1}
                         selected={configuringId === station.id}
@@ -330,6 +333,7 @@ function InsertButton({
 function StationCard({
   station,
   work,
+  countsReady,
   isFirst,
   isLast,
   selected,
@@ -341,6 +345,7 @@ function StationCard({
 }: {
   station: Station;
   work?: LineCountRow;
+  countsReady: boolean;
   isFirst: boolean;
   isLast: boolean;
   selected: boolean;
@@ -351,6 +356,7 @@ function StationCard({
   onRemove: () => void;
 }) {
   const titleId = `station-${station.id}-name`;
+  const openWork = countsReady && work ? wipFromLineCounts(work.counts) : null;
   return (
     <article
       id={`station-${station.id}`}
@@ -373,9 +379,18 @@ function StationCard({
           onRemove={onRemove}
         />
       </div>
-      <h2 id={titleId} className="text-base font-medium">
-        {station.name}
-      </h2>
+      <div className="flex items-center gap-1.5">
+        <h2 id={titleId} className="text-base font-medium">
+          {station.name}
+        </h2>
+        {openWork === null ? null : (
+          <WipMarker
+            count={openWork}
+            limit={station.wipLimit}
+            state={wipState(openWork, station.wipLimit)}
+          />
+        )}
+      </div>
       <p className="text-sm text-muted-foreground">{station.artifact}</p>
       {work ? <BuilderCounts row={work} /> : null}
       <Button

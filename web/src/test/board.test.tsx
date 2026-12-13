@@ -269,7 +269,7 @@ describe("board station filter", () => {
 
     expect(await screen.findByText("Showing Spec")).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Spec - 2" }),
+      screen.getByRole("heading", { name: "Spec - 1" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Spec work/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Done work/ })).toBeInTheDocument();
@@ -291,7 +291,7 @@ describe("board station filter", () => {
       await screen.findByRole("heading", { name: "Input - 3" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Spec - 2" }),
+      screen.getByRole("heading", { name: "Spec - 1" }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Showing Spec")).not.toBeInTheDocument();
     expect(
@@ -315,7 +315,7 @@ describe("board station filter", () => {
       screen.getByRole("heading", { name: "Input - 3" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Spec - 2" }),
+      screen.getByRole("heading", { name: "Spec - 1" }),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("link", { name: "Show all stations" }));
     expect(
@@ -325,7 +325,7 @@ describe("board station filter", () => {
       screen.getByRole("heading", { name: "Input - 3" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Spec - 2" }),
+      screen.getByRole("heading", { name: "Spec - 1" }),
     ).toBeInTheDocument();
   });
 
@@ -344,7 +344,7 @@ describe("board station filter", () => {
       await screen.findByRole("heading", { name: "Input - 3" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Spec - 2" }),
+      screen.getByRole("heading", { name: "Spec - 1" }),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Showing /)).not.toBeInTheDocument();
     expect(

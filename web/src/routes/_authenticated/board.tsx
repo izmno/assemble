@@ -124,6 +124,7 @@ function BoardPage() {
               title={column.station.name}
               items={column.items}
               emptyText="No items"
+              wipLimit={column.station.wipLimit}
             />
           ))}
         </div>

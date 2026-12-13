@@ -38,6 +38,7 @@ export type CreateStationInput = {
   name: string;
   artifact: string;
   position: number;
+  wipLimit?: number | null;
 };
 
 export async function createStation(
@@ -168,6 +169,7 @@ export type UpdateStationInput = {
   name?: string;
   artifact?: string;
   position?: number;
+  wipLimit?: number | null;
 };
 
 export async function updateStation(
