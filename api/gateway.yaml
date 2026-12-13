@@ -16,7 +16,8 @@ info:
 
     Cookie callers send `X-Requested-With: assemble` on state-changing requests
     (POST /auth/logout, PATCH /api/me, POST /api/me/api-keys,
-    DELETE /api/me/api-keys/{keyId}, POST /api/stations,
+    DELETE /api/me/api-keys/{keyId},
+    DELETE /api/me/mcp-sessions/{sessionId}, POST /api/stations,
     PATCH /api/stations/{stationId}, DELETE /api/stations/{stationId},
     PUT /api/stations/{stationId}/config, POST /api/items,
     POST /api/items/{itemId}/artifacts,
@@ -222,6 +223,50 @@ paths:
         "403":
           $ref: "#/components/responses/Error"
         "404":
+          $ref: "#/components/responses/Error"
+  /api/me/mcp-sessions:
+    get:
+      operationId: listMcpSessions
+      summary: List AI assistants connected to this account.
+      description: |
+        Cookie session or API key. Newest activity first. `status` is `active`
+        when last activity was 5 minutes ago or less, including a later
+        timestamp, and `idle` otherwise. A zero last activity uses the
+        connected time. None is `{"sessions":[]}`.
+      responses:
+        "200":
+          description: Connected assistants, newest activity first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/McpSessionList"
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/me/mcp-sessions/{sessionId}:
+    delete:
+      operationId: endMcpSession
+      summary: End one AI assistant connected to this account.
+      description: |
+        Cookie session or API key. Cookie callers send
+        `X-Requested-With: assemble`. Ending a session makes that tool's next
+        request get 401 and it must be approved again. For a session made with
+        an API key, ending it stops that key working on `/mcp` for good (the
+        key still works on `/api`; create a new key to connect again).
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+        - $ref: "#/components/parameters/SessionCSRF"
+      responses:
+        "204":
+          description: The session was ended. The response has no body.
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
           $ref: "#/components/responses/Error"
   /api/stations:
     get:
@@ -955,6 +1000,15 @@ components:
       description: Key id from the list.
       schema:
         type: string
+    SessionId:
+      name: sessionId
+      in: path
+      required: true
+      description: Session id from the list.
+      schema:
+        type: string
+        examples:
+          - 7c1e5a52-3b0d-4c8e-9a41-0f2d6b7e8a13
     Revision:
       name: revision
       in: path
@@ -1135,6 +1189,65 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ApiKey"
+    McpSession:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - clientName
+        - clientVersion
+        - connectedAt
+        - lastActivityAt
+        - status
+      properties:
+        id:
+          type: string
+          description: Session id (UUID).
+          examples:
+            - 7c1e5a52-3b0d-4c8e-9a41-0f2d6b7e8a13
+        clientName:
+          type: string
+          description: Name reported by the assistant.
+          examples:
+            - Example Assistant
+        clientVersion:
+          description: Client version, or null when unknown.
+          type:
+            - string
+            - "null"
+          x-omitempty: false
+          examples:
+            - "1.2.3"
+            - null
+        connectedAt:
+          type: string
+          format: date-time
+          description: RFC3339 UTC timestamp.
+          examples:
+            - "2026-12-13T12:00:00Z"
+        lastActivityAt:
+          type: string
+          format: date-time
+          description: RFC3339 UTC timestamp of the latest activity.
+          examples:
+            - "2026-12-13T12:04:00Z"
+        status:
+          type: string
+          description: Active when last activity was 5 minutes ago or less, otherwise idle.
+          enum:
+            - active
+            - idle
+    McpSessionList:
+      type: object
+      additionalProperties: false
+      required:
+        - sessions
+      properties:
+        sessions:
+          type: array
+          description: Newest activity first. Empty when none.
+          items:
+            $ref: "#/components/schemas/McpSession"
     CreateApiKeyRequest:
       type: object
       additionalProperties: false
