@@ -533,6 +533,20 @@ type fakeBoard struct {
 	submitIn    board.NewArtifact
 	submitErr   error
 	submitReply *board.Artifact
+	gets        int
+	getItem     string
+	getErr      error
+	getReply    *board.Item
+	artLists    int
+	artListID   string
+	artListErr  error
+	artList     []board.ArtifactSummary
+	artGets     int
+	artGetID    string
+	artVersion  int
+	artStation  string
+	artGetErr   error
+	artReply    *board.Artifact
 }
 
 func (f *fakeBoard) Create(_ context.Context, in board.NewItem) (board.Item, error) {
@@ -664,6 +678,57 @@ func (f *fakeBoard) SubmitArtifact(_ context.Context, itemID string, in board.Ne
 		Content:     in.Content,
 		Note:        in.Note,
 		CreatedBy:   f.lookup(in.UserID),
+		CreatedAt:   time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC),
+		Inspections: []board.Inspection{},
+	}, nil
+}
+
+func (f *fakeBoard) GetItem(_ context.Context, itemID string) (board.Item, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gets++
+	f.getItem = itemID
+	if f.getErr != nil {
+		return board.Item{}, f.getErr
+	}
+	if f.getReply != nil {
+		return *f.getReply, nil
+	}
+	return board.Item{ID: itemID, Title: "Item", CreatedBy: "Ada Lovelace", Status: "in_progress"}, nil
+}
+
+func (f *fakeBoard) ListArtifacts(_ context.Context, itemID string) ([]board.ArtifactSummary, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.artLists++
+	f.artListID = itemID
+	if f.artListErr != nil {
+		return nil, f.artListErr
+	}
+	if f.artList == nil {
+		return []board.ArtifactSummary{}, nil
+	}
+	out := make([]board.ArtifactSummary, len(f.artList))
+	copy(out, f.artList)
+	return out, nil
+}
+
+func (f *fakeBoard) GetArtifact(_ context.Context, itemID string, version int, stationID string) (board.Artifact, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.artGets++
+	f.artGetID = itemID
+	f.artVersion = version
+	f.artStation = stationID
+	if f.artGetErr != nil {
+		return board.Artifact{}, f.artGetErr
+	}
+	if f.artReply != nil {
+		return *f.artReply, nil
+	}
+	return board.Artifact{
+		Version: version, StationID: stationID, Type: "text", Status: "current",
+		Content: "body", CreatedBy: "Ada Lovelace",
 		CreatedAt:   time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC),
 		Inspections: []board.Inspection{},
 	}, nil
