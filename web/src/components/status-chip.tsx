@@ -2,6 +2,7 @@ import type { Item } from "@/lib/api/types";
 
 const chips = {
   in_progress: ["In progress", "bg-muted text-muted-foreground"],
+  inspecting: ["Inspecting", "bg-muted text-muted-foreground"],
   awaiting_review: ["Awaiting review", "bg-accent text-accent-foreground"],
   changes_requested: [
     "Changes requested",

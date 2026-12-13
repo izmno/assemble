@@ -913,10 +913,11 @@ export interface components {
             source?: string | null;
         };
         /**
-         * @description Current status of the item.
+         * @description Current status of the item. inspecting while the station's inspector
+         *     has not yet recorded an inspection of the current version.
          * @enum {string}
          */
-        ItemStatus: "in_progress" | "awaiting_review" | "changes_requested" | "done";
+        ItemStatus: "in_progress" | "inspecting" | "awaiting_review" | "changes_requested" | "done";
         Item: {
             /** @description Item id (UUID). */
             id: string;
