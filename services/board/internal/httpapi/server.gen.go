@@ -192,6 +192,38 @@ type Artifact struct {
 	Version int `json:"version"`
 }
 
+// ArtifactSummary defines model for ArtifactSummary.
+type ArtifactSummary struct {
+	// CreatedAt RFC3339 timestamp.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// CreatedBy Display name of the user who submitted the version, read from
+	// accounts.
+	CreatedBy string `json:"createdBy"`
+
+	// Note Optional note. Always present; null when the version has none.
+	Note *string `json:"note"`
+
+	// StationId Station that holds this version. Never null.
+	StationId string `json:"stationId"`
+
+	// Status current while this is the latest version at its station, then
+	// superseded or outdated. Unknown status values should be treated
+	// as superseded.
+	Status string `json:"status"`
+
+	// Type Kind of artifact. text is the only type the board accepts.
+	Type string `json:"type"`
+
+	// Version Version number at this station, starting at 1.
+	Version int `json:"version"`
+}
+
+// ArtifactSummaryList defines model for ArtifactSummaryList.
+type ArtifactSummaryList struct {
+	Artifacts []ArtifactSummary `json:"artifacts"`
+}
+
 // CreateArtifactRequest defines model for CreateArtifactRequest.
 type CreateArtifactRequest struct {
 	Content string `json:"content"`
@@ -393,6 +425,12 @@ type ListItemsParams struct {
 	StationId *string `form:"stationId,omitempty" json:"stationId,omitempty"`
 }
 
+// GetArtifactParams defines parameters for GetArtifact.
+type GetArtifactParams struct {
+	// StationId Station that holds this version.
+	StationId string `form:"stationId" json:"stationId"`
+}
+
 // ListMessagesParams defines parameters for ListMessages.
 type ListMessagesParams struct {
 	// StationId A station id, or inbox. Omit the parameter to use the item's
@@ -429,9 +467,18 @@ type ServerInterface interface {
 	// CreateItem Store a board item for a user.
 	// (POST /v1/items)
 	CreateItem(w http.ResponseWriter, r *http.Request)
+	// GetItem Read one board item.
+	// (GET /v1/items/{itemId})
+	GetItem(w http.ResponseWriter, r *http.Request, itemId string)
+	// ListArtifacts List artifact versions for an item, newest first, at most 500.
+	// (GET /v1/items/{itemId}/artifacts)
+	ListArtifacts(w http.ResponseWriter, r *http.Request, itemId string)
 	// CreateArtifact Submit the next artifact version for an item.
 	// (POST /v1/items/{itemId}/artifacts)
 	CreateArtifact(w http.ResponseWriter, r *http.Request, itemId string)
+	// GetArtifact Read one artifact version, including its content.
+	// (GET /v1/items/{itemId}/artifacts/{version})
+	GetArtifact(w http.ResponseWriter, r *http.Request, itemId string, version int, params GetArtifactParams)
 	// ListMessages List one conversation, oldest first.
 	// (GET /v1/items/{itemId}/messages)
 	ListMessages(w http.ResponseWriter, r *http.Request, itemId string, params ListMessagesParams)
@@ -476,9 +523,27 @@ func (_ Unimplemented) CreateItem(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetItem Read one board item.
+// (GET /v1/items/{itemId})
+func (_ Unimplemented) GetItem(w http.ResponseWriter, r *http.Request, itemId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListArtifacts List artifact versions for an item, newest first, at most 500.
+// (GET /v1/items/{itemId}/artifacts)
+func (_ Unimplemented) ListArtifacts(w http.ResponseWriter, r *http.Request, itemId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // CreateArtifact Submit the next artifact version for an item.
 // (POST /v1/items/{itemId}/artifacts)
 func (_ Unimplemented) CreateArtifact(w http.ResponseWriter, r *http.Request, itemId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetArtifact Read one artifact version, including its content.
+// (GET /v1/items/{itemId}/artifacts/{version})
+func (_ Unimplemented) GetArtifact(w http.ResponseWriter, r *http.Request, itemId string, version int, params GetArtifactParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -643,6 +708,58 @@ func (siw *ServerInterfaceWrapper) CreateItem(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// GetItem operation middleware
+func (siw *ServerInterfaceWrapper) GetItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetItem(w, r, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListArtifacts operation middleware
+func (siw *ServerInterfaceWrapper) ListArtifacts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListArtifacts(w, r, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreateArtifact operation middleware
 func (siw *ServerInterfaceWrapper) CreateArtifact(w http.ResponseWriter, r *http.Request) {
 
@@ -660,6 +777,57 @@ func (siw *ServerInterfaceWrapper) CreateArtifact(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateArtifact(w, r, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetArtifact operation middleware
+func (siw *ServerInterfaceWrapper) GetArtifact(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "version" -------------
+	var version int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "version", chi.URLParam(r, "version"), &version, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetArtifactParams
+
+	// ------------- Required query parameter "stationId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "stationId", r.URL.Query(), &params.StationId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stationId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetArtifact(w, r, itemId, version, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -890,13 +1058,22 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/v1/items", wrapper.CreateItem)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/items/{itemId}", wrapper.GetItem)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/items/{itemId}/messages", wrapper.ListMessages)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/items/{itemId}/messages", wrapper.CreateMessage)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/items/{itemId}/artifacts", wrapper.ListArtifacts)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/items/{itemId}/artifacts", wrapper.CreateArtifact)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/items/{itemId}/artifacts/{version}", wrapper.GetArtifact)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/items/{itemId}/review", wrapper.ReviewItem)

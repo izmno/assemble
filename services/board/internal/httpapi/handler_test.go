@@ -157,9 +157,11 @@ func TestEmptyListAndMethodNotAllowed(t *testing.T) {
 
 // apiStore is both the item store and the accounts directory.
 type apiStore struct {
-	mu    sync.Mutex
-	users map[string]string
-	rows  []items.Record
+	mu      sync.Mutex
+	users   map[string]string
+	rows    []items.Record
+	userErr error
+	getErr  error
 }
 
 func newAPIStore() *apiStore {
@@ -171,6 +173,20 @@ func (s *apiStore) Insert(_ context.Context, rec items.Record) error {
 	defer s.mu.Unlock()
 	s.rows = append(s.rows, rec)
 	return nil
+}
+
+func (s *apiStore) Get(_ context.Context, id string) (items.Record, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.getErr != nil {
+		return items.Record{}, s.getErr
+	}
+	for i := len(s.rows) - 1; i >= 0; i-- {
+		if s.rows[i].ID == id {
+			return s.rows[i], nil
+		}
+	}
+	return items.Record{}, items.ErrItemNotFound
 }
 
 func (s *apiStore) List(_ context.Context, f items.Filter) ([]items.Record, error) {
@@ -198,6 +214,9 @@ func matchAPI(rec items.Record, f items.Filter) bool {
 func (s *apiStore) DisplayNames(_ context.Context, ids []string) (map[string]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.userErr != nil {
+		return nil, s.userErr
+	}
 	out := map[string]string{}
 	for _, id := range ids {
 		if name, ok := s.users[id]; ok {

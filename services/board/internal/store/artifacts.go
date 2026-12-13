@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"github.com/Izmno/assemble/services/board/internal/artifacts" // pragma: allowlist secret
 )
@@ -29,6 +30,48 @@ func (a *Artifacts) ItemExists(ctx context.Context, id string) (bool, error) {
 		return false, err
 	}
 	return true, nil
+}
+
+// List implements artifacts.Store. Rows are newest first. Content is empty.
+func (a *Artifacts) List(ctx context.Context, itemID string) ([]artifacts.Record, error) {
+	rows, err := a.q.ListItemArtifacts(ctx, itemID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]artifacts.Record, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, artifactRecord(row.Version, row.StationID, row.Type, row.Status, row.Note, row.CreatedBy, row.CreatedAt, ""))
+	}
+	return out, nil
+}
+
+// Get implements artifacts.Store. A missing version is artifacts.ErrNotFound.
+func (a *Artifacts) Get(ctx context.Context, itemID, stationID string, version int) (artifacts.Record, error) {
+	row, err := a.q.GetItemArtifact(ctx, GetItemArtifactParams{
+		ItemID:    itemID,
+		StationID: stationID,
+		Version:   uint32(version),
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return artifacts.Record{}, artifacts.ErrNotFound
+	}
+	if err != nil {
+		return artifacts.Record{}, err
+	}
+	return artifactRecord(row.Version, row.StationID, row.Type, row.Status, row.Note, row.CreatedBy, row.CreatedAt, row.Content), nil
+}
+
+func artifactRecord(version uint32, stationID, typ, status string, note sql.NullString, createdBy string, createdAt time.Time, content string) artifacts.Record {
+	return artifacts.Record{
+		Version:   int(version),
+		StationID: stationID,
+		Type:      typ,
+		Status:    status,
+		Content:   content,
+		Note:      stringPtr(note),
+		UserID:    createdBy,
+		CreatedAt: createdAt.UTC(),
+	}
 }
 
 // Submit implements artifacts.Store. It locks the item, passes that row and

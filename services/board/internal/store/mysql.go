@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -78,6 +79,19 @@ func (m *MySQL) Insert(ctx context.Context, rec items.Record) error {
 		Status:          rec.Status,
 		StatusChangedAt: rec.StatusChangedAt,
 	})
+}
+
+// Get implements items.Store. A missing id is items.ErrItemNotFound.
+func (m *MySQL) Get(ctx context.Context, id string) (items.Record, error) {
+	row, err := m.q.GetItem(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return items.Record{}, items.ErrItemNotFound
+	}
+	if err != nil {
+		return items.Record{}, err
+	}
+	return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
+		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt), nil
 }
 
 // List implements items.Store. Inbox wins when both Inbox and StationID are

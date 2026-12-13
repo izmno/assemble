@@ -68,6 +68,45 @@ func (q *Queries) GetItem(ctx context.Context, id string) (Item, error) {
 	return i, err
 }
 
+const getItemArtifact = `-- name: GetItemArtifact :one
+SELECT version, station_id, type, status, note, created_by, created_at, content
+FROM board_artifacts
+WHERE item_id = ? AND station_id = ? AND version = ?
+`
+
+type GetItemArtifactParams struct {
+	ItemID    string
+	StationID string
+	Version   uint32
+}
+
+type GetItemArtifactRow struct {
+	Version   uint32
+	StationID string
+	Type      string
+	Status    string
+	Note      sql.NullString
+	CreatedBy string
+	CreatedAt time.Time
+	Content   string
+}
+
+func (q *Queries) GetItemArtifact(ctx context.Context, arg GetItemArtifactParams) (GetItemArtifactRow, error) {
+	row := q.db.QueryRowContext(ctx, getItemArtifact, arg.ItemID, arg.StationID, arg.Version)
+	var i GetItemArtifactRow
+	err := row.Scan(
+		&i.Version,
+		&i.StationID,
+		&i.Type,
+		&i.Status,
+		&i.Note,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.Content,
+	)
+	return i, err
+}
+
 const getItemPlacement = `-- name: GetItemPlacement :one
 SELECT id, station_id
 FROM board_items
@@ -542,6 +581,55 @@ func (q *Queries) ListInboxMessages(ctx context.Context, itemID string) ([]ListI
 			&i.ReplyTo,
 			&i.CreatedAt,
 			&i.Resolved,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listItemArtifacts = `-- name: ListItemArtifacts :many
+SELECT version, station_id, type, status, note, created_by, created_at
+FROM board_artifacts
+WHERE item_id = ?
+ORDER BY created_at DESC, seq DESC
+LIMIT 500
+`
+
+type ListItemArtifactsRow struct {
+	Version   uint32
+	StationID string
+	Type      string
+	Status    string
+	Note      sql.NullString
+	CreatedBy string
+	CreatedAt time.Time
+}
+
+func (q *Queries) ListItemArtifacts(ctx context.Context, itemID string) ([]ListItemArtifactsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listItemArtifacts, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListItemArtifactsRow{}
+	for rows.Next() {
+		var i ListItemArtifactsRow
+		if err := rows.Scan(
+			&i.Version,
+			&i.StationID,
+			&i.Type,
+			&i.Status,
+			&i.Note,
+			&i.CreatedBy,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
