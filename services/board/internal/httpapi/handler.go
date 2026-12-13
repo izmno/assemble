@@ -14,6 +14,7 @@ import (
 
 	"github.com/Izmno/assemble/pkg/item"                          // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/artifacts" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/changes"   // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/claims"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/decisions" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/items"     // pragma: allowlist secret
@@ -31,6 +32,7 @@ type Server struct {
 	decisions decisionAPI
 	work      workAPI
 	claims    claimAPI
+	changes   changeAPI
 	db        *sql.DB
 	ready     func() bool
 	log       *slog.Logger
@@ -72,6 +74,10 @@ type claimAPI interface {
 	Active(ctx context.Context, states []claims.State) (map[string]claims.Claim, error)
 }
 
+type changeAPI interface {
+	List(ctx context.Context, after, limit *string) (changes.Page, error)
+}
+
 // New builds the handler. ready reports whether the process should take
 // traffic; a nil ready func is treated as ready. db is pinged by /readyz.
 func New(items itemAPI, msgs messageAPI, artifacts artifactAPI, reviews reviewAPI, db *sql.DB, ready func() bool, log *slog.Logger) *Server {
@@ -98,6 +104,12 @@ func (h *Server) WithWork(api workAPI) *Server {
 // Item and work reads then report claim null.
 func (h *Server) WithClaims(api claimAPI) *Server {
 	h.claims = api
+	return h
+}
+
+// WithChanges sets the change feed. ListChanges answers 500 when it was never called.
+func (h *Server) WithChanges(api changeAPI) *Server {
+	h.changes = api
 	return h
 }
 
@@ -186,6 +198,43 @@ func (h *Server) ListDecisions(w http.ResponseWriter, r *http.Request, params Li
 		Decisions:  toDecisionRecords(page.Decisions),
 		NextCursor: page.Next,
 	})
+}
+
+// ListChanges implements ServerInterface.
+func (h *Server) ListChanges(w http.ResponseWriter, r *http.Request, params ListChangesParams) {
+	if len(r.URL.Query()["after"]) > 1 || len(r.URL.Query()["limit"]) > 1 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	if h.changes == nil {
+		h.log.Error("list changes", "err", "change feed is not configured")
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	page, err := h.changes.List(r.Context(), params.After, params.Limit)
+	if err != nil {
+		switch {
+		case errors.Is(err, changes.ErrInvalid):
+			writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		case errors.Is(err, changes.ErrCursorExpired):
+			writeError(w, http.StatusGone, "cursor_expired", "cursor expired")
+		default:
+			h.log.Error("list changes", "err", err)
+			writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, ChangeList{Changes: toChanges(page.Changes), Next: page.Next})
+}
+
+func toChanges(in []changes.Entry) []Change {
+	out := make([]Change, 0, len(in))
+	for _, e := range in {
+		out = append(out, Change{
+			Seq: e.Seq, Kind: ChangeKind(e.Kind), ItemId: e.ItemID, StationId: e.StationID, At: e.At.UTC(),
+		})
+	}
+	return out
 }
 
 // ListWork implements ServerInterface.

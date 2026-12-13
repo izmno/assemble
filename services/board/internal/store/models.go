@@ -24,6 +24,19 @@ type Artifact struct {
 	Seq       uint64
 }
 
+type BoardChange struct {
+	Seq       uint64
+	Kind      string
+	ItemID    string
+	StationID sql.NullString
+	CreatedAt time.Time
+}
+
+type BoardChangeLog struct {
+	ID         int8
+	ExpiredSeq uint64
+}
+
 type BoardClaim struct {
 	ItemID    string
 	StationID string

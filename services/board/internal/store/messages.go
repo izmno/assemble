@@ -39,7 +39,12 @@ func (m *Messages) Get(ctx context.Context, id string) (messages.Record, error) 
 
 // Insert implements messages.Store.
 func (m *Messages) Insert(ctx context.Context, rec messages.Record) error {
-	return m.q.InsertMessage(ctx, InsertMessageParams{
+	tx, q, err := beginTx(ctx, m.q)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := q.InsertMessage(ctx, InsertMessageParams{
 		ID:        rec.ID,
 		ItemID:    rec.ItemID,
 		StationID: nullString(rec.StationID),
@@ -49,7 +54,13 @@ func (m *Messages) Insert(ctx context.Context, rec messages.Record) error {
 		Body:      rec.Body,
 		ReplyTo:   nullString(rec.ReplyTo),
 		CreatedAt: rec.CreatedAt,
-	})
+	}); err != nil {
+		return err
+	}
+	if err := recordChanges(ctx, q, messageCreated(rec.ItemID, rec.StationID, rec.CreatedAt)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ListInbox implements messages.Store.

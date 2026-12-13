@@ -68,7 +68,12 @@ func Wait(ctx context.Context, db *sql.DB, timeout time.Duration) error {
 
 // Insert implements items.Store.
 func (m *MySQL) Insert(ctx context.Context, rec items.Record) error {
-	return m.q.InsertItem(ctx, InsertItemParams{
+	tx, q, err := beginTx(ctx, m.q)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := q.InsertItem(ctx, InsertItemParams{
 		ID:              rec.ID,
 		Title:           rec.Title,
 		Description:     nullString(rec.Description),
@@ -78,7 +83,13 @@ func (m *MySQL) Insert(ctx context.Context, rec items.Record) error {
 		StationID:       nullString(rec.StationID),
 		Status:          rec.Status,
 		StatusChangedAt: rec.StatusChangedAt,
-	})
+	}); err != nil {
+		return err
+	}
+	if err := recordChanges(ctx, q, itemChanged(rec.ID, nil, rec.CreatedAt)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // Get implements items.Store. A missing id is items.ErrItemNotFound.

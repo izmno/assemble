@@ -302,3 +302,31 @@ ON DUPLICATE KEY UPDATE
 
 -- name: DeleteClaim :exec
 DELETE FROM board_claims WHERE item_id = ?;
+
+-- name: LockChangeLog :one
+SELECT CAST(expired_seq AS SIGNED) AS expired_seq
+FROM board_change_log
+WHERE id = 1
+FOR UPDATE;
+
+-- name: InsertChange :exec
+INSERT INTO board_changes (kind, item_id, station_id, created_at)
+VALUES (?, ?, ?, ?);
+
+-- name: MaxExpiredChangeSeq :one
+SELECT CAST(COALESCE(MAX(seq), 0) AS SIGNED) AS seq
+FROM board_changes
+WHERE created_at < ?;
+
+-- name: DeleteExpiredChanges :exec
+DELETE FROM board_changes WHERE created_at < ?;
+
+-- name: SetChangeWatermark :exec
+UPDATE board_change_log SET expired_seq = ? WHERE id = 1;
+
+-- name: ListChangesAfter :many
+SELECT CAST(seq AS SIGNED) AS seq, kind, item_id, station_id, created_at
+FROM board_changes
+WHERE seq > ?
+ORDER BY seq ASC
+LIMIT ?;

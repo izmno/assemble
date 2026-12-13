@@ -84,6 +84,12 @@ func (r *Reviews) Decide(ctx context.Context, itemID string, build func(review.S
 	if err != nil {
 		return review.ItemRecord{}, err
 	}
+	if err := recordChanges(ctx, q,
+		itemChanged(row.ID, stringPtr(row.StationID), plan.At),
+		messageCreated(plan.ItemID, stationPtr(plan.MessageStationID), plan.At),
+	); err != nil {
+		return review.ItemRecord{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return review.ItemRecord{}, err
 	}
