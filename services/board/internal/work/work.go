@@ -4,6 +4,7 @@ package work
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 
 	"github.com/Izmno/assemble/services/board/internal/artifacts" // pragma: allowlist secret
@@ -24,12 +25,7 @@ const (
 // Invalid is a parameter check the handler returns as 400.
 type Invalid struct{ Message string }
 
-func (e *Invalid) Error() string {
-	if e == nil || e.Message == "" {
-		return "invalid request"
-	}
-	return e.Message
-}
+func (e *Invalid) Error() string { return e.Message }
 
 // Station is the station shown on a work entry.
 type Station struct{ ID, Name, Artifact string }
@@ -84,6 +80,7 @@ type candidate struct {
 	cfg     stations.Config
 	art     *artifacts.Record
 	insps   []artifacts.InspectionRecord
+	fb      []messages.Record
 }
 
 // List returns waiting items. An empty stationID means every station. Parameter errors are *Invalid.
@@ -139,63 +136,48 @@ func (s *Service) pick(ctx context.Context, role, stationID, userID string) ([]c
 		if len(out) == maxWork {
 			break
 		}
-		got, ok, err := s.consider(ctx, role, userID, row, known, cfgs)
+		if row.StationID == nil {
+			continue
+		}
+		st, ok := known[*row.StationID]
+		if !ok {
+			continue
+		}
+		cfg, ok := cfgs[*row.StationID]
+		if !ok {
+			cfg, err = s.line.Config(ctx, *row.StationID)
+			if err != nil {
+				return nil, err
+			}
+			cfgs[*row.StationID] = cfg
+		}
+		if role == RoleInspector && !cfg.InspectorEnabled {
+			continue
+		}
+		art, found, err := s.store.Current(ctx, row.ID, *row.StationID)
 		if err != nil {
 			return nil, err
 		}
-		if ok {
-			out = append(out, got)
+		var insps []artifacts.InspectionRecord
+		if found {
+			insps, err = s.store.Inspections(ctx, row.ID, *row.StationID, art.Version)
+			if err != nil {
+				return nil, err
+			}
 		}
+		if role == RoleInspector && (!found || inspected(insps, userID)) {
+			continue
+		}
+		got := candidate{row: row, station: st, cfg: cfg, insps: insps}
+		if found {
+			got.art = &art
+		}
+		out = append(out, got)
 	}
 	return out, nil
 }
 
-func (s *Service) consider(ctx context.Context, role, userID string, row items.Record, known map[string]stations.Station, cfgs map[string]stations.Config) (candidate, bool, error) {
-	if row.StationID == nil {
-		return candidate{}, false, nil
-	}
-	id := *row.StationID
-	st, ok := known[id]
-	if !ok {
-		return candidate{}, false, nil
-	}
-	cfg, err := s.config(ctx, cfgs, id)
-	if err != nil || (role == RoleInspector && !cfg.InspectorEnabled) {
-		return candidate{}, false, err
-	}
-	art, found, err := s.store.Current(ctx, row.ID, id)
-	if err != nil {
-		return candidate{}, false, err
-	}
-	var insps []artifacts.InspectionRecord
-	if found {
-		if insps, err = s.store.Inspections(ctx, row.ID, id, art.Version); err != nil {
-			return candidate{}, false, err
-		}
-	}
-	if role == RoleInspector && (!found || seen(insps, userID)) {
-		return candidate{}, false, nil
-	}
-	got := candidate{row: row, station: st, cfg: cfg, insps: insps}
-	if found {
-		got.art = &art
-	}
-	return got, true, nil
-}
-
-func (s *Service) config(ctx context.Context, cache map[string]stations.Config, id string) (stations.Config, error) {
-	if cfg, ok := cache[id]; ok {
-		return cfg, nil
-	}
-	cfg, err := s.line.Config(ctx, id)
-	if err != nil {
-		return stations.Config{}, err
-	}
-	cache[id] = cfg
-	return cfg, nil
-}
-
-func seen(rows []artifacts.InspectionRecord, userID string) bool {
+func inspected(rows []artifacts.InspectionRecord, userID string) bool {
 	for _, row := range rows {
 		if row.UserID == userID {
 			return true
@@ -205,140 +187,84 @@ func seen(rows []artifacts.InspectionRecord, userID string) bool {
 }
 
 func (s *Service) assemble(ctx context.Context, role string, picked []candidate) ([]Entry, error) {
-	type held struct {
-		c  candidate
-		fb []messages.Record
-	}
-	helds := make([]held, len(picked))
-	seenIDs := map[string]struct{}{}
 	var ids []string
-	add := func(id string) {
-		if id == "" {
-			return
-		}
-		if _, ok := seenIDs[id]; ok {
-			return
-		}
-		seenIDs[id] = struct{}{}
-		ids = append(ids, id)
-	}
 	for i, c := range picked {
-		add(c.row.UserID)
+		ids = append(ids, c.row.UserID)
 		if c.art != nil {
-			add(c.art.UserID)
+			ids = append(ids, c.art.UserID)
 		}
 		for _, ins := range c.insps {
-			add(ins.UserID)
+			ids = append(ids, ins.UserID)
 		}
 		msgs, err := s.store.Messages(ctx, c.row.ID, *c.row.StationID)
 		if err != nil {
 			return nil, err
 		}
-		fb := feedback(msgs, c.art)
-		for _, msg := range fb {
-			add(msg.CreatedBy)
+		picked[i].fb = openFeedback(msgs, c.art)
+		for _, msg := range picked[i].fb {
+			ids = append(ids, msg.CreatedBy)
 		}
-		helds[i] = held{c, fb}
 	}
 	names, err := s.users.DisplayNames(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Entry, 0, len(helds))
-	for _, h := range helds {
-		out = append(out, entry(role, h.c, h.fb, names))
+	out := make([]Entry, 0, len(picked))
+	for _, c := range picked {
+		out = append(out, build(role, c, names))
 	}
 	return out, nil
 }
 
-func entry(role string, c candidate, fb []messages.Record, names map[string]string) Entry {
+func build(role string, c candidate, names map[string]string) Entry {
 	text := c.cfg.BuilderInstructions
 	if role == RoleInspector {
 		text = c.cfg.InspectorInstructions
 	}
 	return Entry{
-		Item:         itemOf(c.row, names[c.row.UserID]),
-		Station:      Station{ID: c.station.ID, Name: c.station.Name, Artifact: c.station.Artifact},
-		Instructions: Instructions{Guidelines: c.cfg.Guidelines, Role: text},
-		Current:      artifactOf(c.art, c.insps, names), Feedback: messagesOf(fb, names),
+		Item:    items.Item{ID: c.row.ID, Title: c.row.Title, Description: c.row.Description, Source: c.row.Source, CreatedBy: names[c.row.UserID], CreatedAt: c.row.CreatedAt, StationID: c.row.StationID, Status: c.row.Status, StatusChangedAt: c.row.StatusChangedAt},
+		Station: Station{ID: c.station.ID, Name: c.station.Name, Artifact: c.station.Artifact}, Instructions: Instructions{Guidelines: c.cfg.Guidelines, Role: text},
+		Current: currentOf(c.art, c.insps, names), Feedback: messagesOf(c.fb, names),
 	}
 }
 
-func itemOf(rec items.Record, name string) items.Item {
-	return items.Item{
-		ID: rec.ID, Title: rec.Title, Description: rec.Description, Source: rec.Source, CreatedBy: name,
-		CreatedAt: rec.CreatedAt, StationID: rec.StationID, Status: rec.Status, StatusChangedAt: rec.StatusChangedAt,
-	}
-}
-
-func artifactOf(rec *artifacts.Record, insps []artifacts.InspectionRecord, names map[string]string) *artifacts.Artifact {
+func currentOf(rec *artifacts.Record, insps []artifacts.InspectionRecord, names map[string]string) *artifacts.Artifact {
 	if rec == nil {
 		return nil
 	}
 	rows := make([]artifacts.Inspection, 0, len(insps))
 	for _, ins := range insps {
-		findings := ins.Findings
-		if findings == nil {
-			findings = []artifacts.Finding{}
+		if ins.Findings == nil {
+			ins.Findings = []artifacts.Finding{}
 		}
-		rows = append(rows, artifacts.Inspection{
-			By: names[ins.UserID], UserID: ins.UserID, Kind: ins.Kind, Verdict: ins.Verdict,
-			Findings: findings, Summary: ins.Summary, At: ins.At,
-		})
+		rows = append(rows, artifacts.Inspection{By: names[ins.UserID], UserID: ins.UserID, Kind: ins.Kind, Verdict: ins.Verdict, Findings: ins.Findings, Summary: ins.Summary, At: ins.At})
 	}
-	return &artifacts.Artifact{
-		Version: rec.Version, StationID: rec.StationID, Type: rec.Type, Status: rec.Status, Content: rec.Content,
-		Note: rec.Note, CreatedBy: names[rec.UserID], CreatedAt: rec.CreatedAt, Inspections: rows,
-	}
+	return &artifacts.Artifact{Version: rec.Version, StationID: rec.StationID, Type: rec.Type, Status: rec.Status, Content: rec.Content, Note: rec.Note, CreatedBy: names[rec.UserID], CreatedAt: rec.CreatedAt, Inspections: rows}
 }
 
 func messagesOf(recs []messages.Record, names map[string]string) []messages.Message {
 	out := make([]messages.Message, 0, len(recs))
 	for _, rec := range recs {
-		out = append(out, messages.Message{
-			ID: rec.ID, ItemID: rec.ItemID, StationID: rec.StationID, Kind: rec.Kind, Role: rec.Role,
-			CreatedBy: rec.CreatedBy, Author: names[rec.CreatedBy], Body: rec.Body, ReplyTo: rec.ReplyTo,
-			Resolved: rec.HasReply, CreatedAt: rec.CreatedAt,
-		})
+		out = append(out, messages.Message{ID: rec.ID, ItemID: rec.ItemID, StationID: rec.StationID, Kind: rec.Kind, Role: rec.Role, CreatedBy: rec.CreatedBy, Author: names[rec.CreatedBy], Body: rec.Body, ReplyTo: rec.ReplyTo, Resolved: rec.HasReply, CreatedAt: rec.CreatedAt})
 	}
 	return out
 }
 
-func feedback(msgs []messages.Record, art *artifacts.Record) []messages.Record {
+func openFeedback(msgs []messages.Record, art *artifacts.Record) []messages.Record {
 	out := make([]messages.Record, 0)
 	for _, msg := range msgs {
-		switch msg.Kind {
-		case messages.KindQuestion:
-			if msg.HasReply {
-				continue
-			}
-		case messages.KindComment:
-			if art != nil && msg.CreatedAt.Before(art.CreatedAt) {
-				continue
-			}
-		default:
-			continue
+		question := msg.Kind == messages.KindQuestion && !msg.HasReply
+		comment := msg.Kind == messages.KindComment && (art == nil || !msg.CreatedAt.Before(art.CreatedAt))
+		if question || comment {
+			out = append(out, msg)
 		}
-		out = append(out, msg)
 	}
 	if len(out) > maxFeedback {
-		out = out[len(out)-maxFeedback:]
+		return out[len(out)-maxFeedback:]
 	}
 	return out
 }
 
-func canonicalUUID(s string) bool {
-	if len(s) != 36 || s[8] != '-' || s[13] != '-' || s[18] != '-' || s[23] != '-' {
-		return false
-	}
-	for i := 0; i < 36; i++ {
-		if i == 8 || i == 13 || i == 18 || i == 23 {
-			continue
-		}
-		c := s[i]
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
-			return false
-		}
-	}
-	return true
-}
+var uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+func canonicalUUID(s string) bool { return uuidPattern.MatchString(s) }

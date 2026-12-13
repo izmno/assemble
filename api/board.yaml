@@ -58,16 +58,11 @@ info:
     per page. It is read-only and returns ids only. decision, since, and
     cursor are optional filters; cursor continues the previous page.
 
-    GET /v1/work lists items waiting for a builder or for one inspector.
-    role=builder returns items at a station with status in_progress or
-    changes_requested. role=inspector returns items at a station whose
-    inspector is enabled, with status inspecting or awaiting_review, that
-    have a current artifact this user has not inspected; a newer version
-    puts the item back. Each entry includes the station, that role's
-    instructions, the current artifact, and open feedback: unresolved
-    questions of any age, and comments since the current version, or every
-    comment when that station has no current version. Oldest status change
-    first, at most 200 entries, and feedback keeps the newest 50.
+    GET /v1/work lists items waiting for a builder (in_progress or
+    changes_requested) or one inspector (inspecting or awaiting_review,
+    inspector enabled, current artifact not yet inspected by that user; a
+    new version lists it again). Entries include the station, role
+    instructions, current artifact, and open feedback. Oldest first, at most 200; feedback keeps the newest 50.
 
     Errors use `{ "error": { "code": string, "message": string } }`.
     invalid_request is 400. not_found is 404. not_accepting_artifact,

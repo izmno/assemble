@@ -1,14 +1,19 @@
 package work_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Izmno/assemble/services/board/internal/artifacts" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/httpapi"   // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/items"     // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/messages"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/stations"  // pragma: allowlist secret
@@ -31,14 +36,8 @@ func TestWorkList(t *testing.T) {
 	note := "keep"
 	b := &box{
 		names: map[string]string{ada: "Ada", uma: "Uma", vera: "Vera"},
-		line: []stations.Station{
-			{ID: s1, Name: "Spec", Artifact: "Spec page"},
-			{ID: s2, Name: "Build", Artifact: "Code"},
-		},
-		cfg: map[string]stations.Config{
-			s1: {Guidelines: "Be clear", BuilderInstructions: "Write the spec", InspectorInstructions: "Check the spec", InspectorEnabled: true},
-			s2: {Guidelines: "Build it", BuilderInstructions: "Implement", InspectorInstructions: "Skip", InspectorEnabled: false},
-		},
+		line:  []stations.Station{{ID: s1, Name: "Spec", Artifact: "Spec page"}, {ID: s2, Name: "Build", Artifact: "Code"}},
+		cfg:   map[string]stations.Config{s1: {Guidelines: "Be clear", BuilderInstructions: "Write the spec", InspectorInstructions: "Check the spec", InspectorEnabled: true}, s2: {Guidelines: "Build it", BuilderInstructions: "Implement", InspectorInstructions: "Skip", InspectorEnabled: false}},
 	}
 	b.add(items.Record{ID: "inbox", Title: "inbox", UserID: ada, CreatedAt: at(0), Status: "in_progress", StatusChangedAt: at(0)})
 	b.add(items.Record{ID: "b-none", Title: "Dark mode", Description: &desc, Source: &source, UserID: ada, CreatedAt: at(1), StationID: p(s1), Status: "in_progress", StatusChangedAt: at(1)})
@@ -85,11 +84,11 @@ func TestWorkList(t *testing.T) {
 		t.Fatalf("builder %v %s users %d cfg %v", err, join(builders), b.users, b.configs)
 	}
 	none := find(builders, "b-none")
-	if none.Current != nil || none.Item.CreatedBy != "Ada" || none.Item.Description == nil || *none.Item.Description != desc || none.Item.Source == nil || *none.Item.Source != source || none.Station.Name != "Spec" || none.Station.Artifact != "Spec page" || none.Instructions.Guidelines != "Be clear" || none.Instructions.Role != "Write the spec" || bodies(none.Feedback) != "note,why" || none.Feedback[1].Author != "" || none.Feedback[1].Resolved || none.Feedback == nil {
+	if none.Current != nil || none.Item.CreatedBy != "Ada" || none.Item.Description == nil || *none.Item.Description != desc || none.Item.Source == nil || *none.Item.Source != source || none.Station.Name != "Spec" || none.Station.Artifact != "Spec page" || none.Instructions.Guidelines != "Be clear" || none.Instructions.Role != "Write the spec" || len(none.Feedback) != 2 || none.Feedback[0].Body != "note" || none.Feedback[1].Body != "why" || none.Feedback[1].Author != "" || none.Feedback[1].Resolved {
 		t.Fatalf("none %+v", none)
 	}
 	feed := find(builders, "b-feed")
-	if feed.Current == nil || feed.Current.Content != "prev" || feed.Current.Note == nil || *feed.Current.Note != note || len(feed.Current.Inspections) != 0 || bodies(feed.Feedback) != "still?,after" || feed.Feedback[0].CreatedBy != vera || feed.Feedback[1].Author != "Vera" {
+	if feed.Current == nil || feed.Current.Content != "prev" || feed.Current.Note == nil || *feed.Current.Note != note || len(feed.Current.Inspections) != 0 || len(feed.Feedback) != 2 || feed.Feedback[0].Body != "still?" || feed.Feedback[1].Body != "after" || feed.Feedback[0].CreatedBy != vera || feed.Feedback[1].Author != "Vera" {
 		t.Fatalf("feed %+v", feed)
 	}
 	if find(builders, "b-s2").Instructions.Role != "Implement" || find(builders, "b-s2").Feedback == nil {
@@ -116,6 +115,10 @@ func TestWorkList(t *testing.T) {
 	unknown, err := svc.List(ctx, work.RoleBuilder, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "")
 	if err != nil || len(unknown) != 0 || unknown == nil {
 		t.Fatalf("unknown %v %d", err, len(unknown))
+	}
+	status, raw := workGET(t, httpapi.Router(httpapi.New(nil, nil, nil, nil, nil, nil, slog.Default()).WithWork(svc)), "/v1/work?role=builder")
+	if status != http.StatusOK || !strings.Contains(raw, `"title":"Dark mode"`) || !strings.Contains(raw, `"currentArtifact":null`) || !strings.Contains(raw, `"name":"Spec"`) || !strings.Contains(raw, `"guidelines":"Be clear"`) || !strings.Contains(raw, `"feedback":[`) {
+		t.Fatalf("json %d %s", status, raw)
 	}
 }
 
@@ -149,36 +152,65 @@ func TestWorkFeedbackCapAndLimit(t *testing.T) {
 	}
 }
 
+func TestWorkHTTP(t *testing.T) {
+	logs := &bytes.Buffer{}
+	log := slog.New(slog.NewTextHandler(logs, nil))
+	h := httpapi.Router(httpapi.New(nil, nil, nil, nil, nil, nil, log).WithWork(work.New(&box{}, &box{}, &box{})))
+	for _, tc := range []struct{ query, want string }{
+		{"", "role must be builder or inspector"},
+		{"role=reviewer", "role must be builder or inspector"},
+		{"role=Builder", "role must be builder or inspector"},
+		{"role=builder&stationId=inbox", "stationId must be a station id"},
+		{"role=builder&stationId=abc", "stationId must be a station id"},
+		{"role=inspector", "userId is required for inspector"},
+		{"role=inspector&userId=", "userId is required for inspector"},
+		{"role=builder&role=inspector", "invalid request"},
+		{"role=builder&stationId=a&stationId=b", "invalid request"},
+		{"role=inspector&userId=u&userId=v", "invalid request"},
+	} {
+		status, raw := workGET(t, h, "/v1/work?"+tc.query)
+		if status != http.StatusBadRequest || !strings.Contains(raw, `"invalid_request"`) || !strings.Contains(raw, tc.want) {
+			t.Fatalf("%s -> %d %s", tc.query, status, raw)
+		}
+	}
+	status, raw := workGET(t, h, "/v1/work?role=builder&userId=user-ada&stationId=")
+	if status != http.StatusOK || !strings.Contains(raw, `"work":[]`) {
+		t.Fatalf("empty %d %s", status, raw)
+	}
+	rec := httptest.NewRecorder()
+	httpapi.New(nil, nil, nil, nil, nil, nil, log).WithWork(work.New(&box{}, &box{}, &box{})).ListWork(rec, httptest.NewRequest(http.MethodGet, "/v1/work?role=builder&role=builder", nil), httpapi.ListWorkParams{})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("repeat %d %s", rec.Code, rec.Body.String())
+	}
+	logs.Reset()
+	status, raw = workGET(t, httpapi.Router(httpapi.New(nil, nil, nil, nil, nil, nil, log)), "/v1/work?role=builder")
+	if status != http.StatusInternalServerError || strings.Contains(raw, "configured") || !strings.Contains(logs.String(), "not configured") {
+		t.Fatalf("bare %d %s", status, raw)
+	}
+	down := &box{lineErr: errors.New("stations down")}
+	logs.Reset()
+	status, raw = workGET(t, httpapi.Router(httpapi.New(nil, nil, nil, nil, nil, nil, log).WithWork(work.New(down, down, down))), "/v1/work?role=builder")
+	if status != http.StatusInternalServerError || strings.Contains(raw, "stations down") || !strings.Contains(logs.String(), "stations down") {
+		t.Fatalf("stations %d %s", status, raw)
+	}
+}
+
+func workGET(t *testing.T, h http.Handler, url string) (int, string) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
+	return rec.Code, rec.Body.String()
+}
+
 func TestWorkParametersAndFailures(t *testing.T) {
 	b := &box{line: []stations.Station{{ID: s1, Name: "Spec", Artifact: "Page"}}, cfg: map[string]stations.Config{s1: {InspectorEnabled: true}}}
 	b.add(items.Record{ID: "x", Title: "x", UserID: ada, StationID: p(s1), Status: "in_progress", StatusChangedAt: time.Unix(0, 0).UTC(), CreatedAt: time.Unix(0, 0).UTC()})
 	svc := work.New(b, b, b)
 	ctx := context.Background()
-	for _, tc := range []struct{ role, station, user, want string }{
-		{"", "", "", "role must be builder or inspector"},
-		{"reviewer", "", "", "role must be builder or inspector"},
-		{"Builder", "", "", "role must be builder or inspector"},
-		{"builder", "inbox", "", "stationId must be a station id"},
-		{"builder", "abc", "", "stationId must be a station id"},
-		{"inspector", "", "", "userId is required for inspector"},
-		{"inspector", "", "", "userId is required for inspector"},
-	} {
-		if _, err := svc.List(ctx, tc.role, tc.station, tc.user); !invalid(err, tc.want) || b.store != 0 || b.stations != 0 {
-			t.Fatalf("%+v %v calls %d", tc, err, b.store)
-		}
-	}
-	if _, err := svc.List(ctx, "inspector", s1, ""); !invalid(err, "userId is required for inspector") {
-		t.Fatal(err)
-	}
 	bare := work.New(b, nil, b)
 	if _, err := bare.List(ctx, "builder", "", ""); err == nil || invalid(err, "") || b.store != 0 {
 		t.Fatal(err)
 	}
-	b.lineErr = errors.New("stations down")
-	if _, err := svc.List(ctx, "builder", "", ""); err == nil || invalid(err, "") || !strings.Contains(err.Error(), "stations down") {
-		t.Fatal(err)
-	}
-	b.lineErr = nil
 	b.cfgErr = map[string]error{s1: stations.ErrNotFound}
 	if _, err := svc.List(ctx, "builder", "", ""); !errors.Is(err, stations.ErrNotFound) {
 		t.Fatal(err)
@@ -217,14 +249,6 @@ func find(list []work.Entry, id string) work.Entry {
 	return work.Entry{}
 }
 
-func bodies(list []messages.Message) string {
-	out := make([]string, len(list))
-	for i, m := range list {
-		out[i] = m.Body
-	}
-	return strings.Join(out, ",")
-}
-
 func p(s string) *string { return &s }
 
 type box struct {
@@ -243,10 +267,7 @@ type box struct {
 
 func (b *box) add(it items.Record) {
 	if b.art == nil {
-		b.art = map[string]artifacts.Record{}
-		b.insp = map[string][]artifacts.InspectionRecord{}
-		b.msg = map[string][]messages.Record{}
-		b.configs = map[string]int{}
+		b.art, b.insp, b.msg, b.configs = map[string]artifacts.Record{}, map[string][]artifacts.InspectionRecord{}, map[string][]messages.Record{}, map[string]int{}
 	}
 	b.items = append(b.items, it)
 }
@@ -297,9 +318,6 @@ func (b *box) Stations(context.Context) ([]stations.Station, error) {
 }
 
 func (b *box) Config(_ context.Context, id string) (stations.Config, error) {
-	if b.configs == nil {
-		b.configs = map[string]int{}
-	}
 	b.configs[id]++
 	if err := b.cfgErr[id]; err != nil {
 		return stations.Config{}, err

@@ -182,12 +182,8 @@ func (h *Server) ListWork(w http.ResponseWriter, r *http.Request, params ListWor
 	list, err := h.work.List(r.Context(), queryString(params.Role), queryString(params.StationId), queryString(params.UserId))
 	if err != nil {
 		var invalid *work.Invalid
-		if errors.As(err, &invalid) {
-			message := "invalid request"
-			if invalid != nil && invalid.Message != "" {
-				message = invalid.Message
-			}
-			writeError(w, http.StatusBadRequest, "invalid_request", message)
+		if errors.As(err, &invalid) && invalid != nil && invalid.Message != "" {
+			writeError(w, http.StatusBadRequest, "invalid_request", invalid.Message)
 			return
 		}
 		h.log.Error("list work", "err", err)
@@ -213,11 +209,8 @@ func toWorkList(list []work.Entry) WorkList {
 			current = &art
 		}
 		out = append(out, WorkEntry{
-			Item:            toItem(entry.Item),
-			Station:         WorkStation{Id: entry.Station.ID, Name: entry.Station.Name, Artifact: entry.Station.Artifact},
-			Instructions:    WorkInstructions{Guidelines: entry.Instructions.Guidelines, Role: entry.Instructions.Role},
-			CurrentArtifact: current,
-			Feedback:        toMessages(entry.Feedback),
+			Item: toItem(entry.Item), Station: WorkStation{Id: entry.Station.ID, Name: entry.Station.Name, Artifact: entry.Station.Artifact},
+			Instructions: WorkInstructions{Guidelines: entry.Instructions.Guidelines, Role: entry.Instructions.Role}, CurrentArtifact: current, Feedback: toMessages(entry.Feedback),
 		})
 	}
 	return WorkList{Work: out}
