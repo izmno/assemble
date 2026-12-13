@@ -1,4 +1,5 @@
 import { loginHref, sanitizeRedirect } from "@/lib/redirect";
+import { db, demoMcpSessions } from "./db";
 
 export async function enableMocking(): Promise<void> {
   if (import.meta.env.VITE_MOCK_API !== "true") return;
@@ -9,6 +10,7 @@ export async function enableMocking(): Promise<void> {
     quiet: true,
     serviceWorker: { url: "/mockServiceWorker.js" },
   });
+  db.mcpSessions = demoMcpSessions();
 
   if (window.location.pathname !== "/auth/login") return;
 

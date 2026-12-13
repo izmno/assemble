@@ -189,7 +189,10 @@ describe("API keys card", () => {
       }),
     );
     await renderSettings();
-    expect(screen.getByRole("status")).toHaveTextContent("Loading API keys…");
+    expect(screen.getByText("Loading API keys…")).toHaveAttribute(
+      "role",
+      "status",
+    );
     release();
     expect(await screen.findByText("You have no API keys yet.")).toBeVisible();
   });

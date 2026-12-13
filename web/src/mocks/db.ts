@@ -43,6 +43,14 @@ export type MockMessage = {
   createdAt: string;
 };
 
+export type MockMcpSession = {
+  id: string;
+  clientName: string;
+  clientVersion: string | null;
+  connectedAt: string;
+  lastActivityAt: string;
+};
+
 export type MockSendBack = {
   itemId: string;
   title: string;
@@ -77,6 +85,7 @@ let memoryItems: MockItem[] = [];
 let memoryArtifacts: Record<string, MockArtifact[]> = {};
 let memoryMessages: Record<string, MockMessage[]> = {};
 let memoryApiKeys: ApiKey[] = [];
+let memoryMcpSessions: MockMcpSession[] = [];
 let memorySendBacks: MockSendBack[] = [];
 
 function storage(): Storage | undefined {
@@ -176,6 +185,12 @@ export const db = {
   set apiKeys(value: ApiKey[]) {
     memoryApiKeys = value.map((key) => ({ ...key }));
   },
+  get mcpSessions(): MockMcpSession[] {
+    return memoryMcpSessions.map((row) => ({ ...row }));
+  },
+  set mcpSessions(value: MockMcpSession[]) {
+    memoryMcpSessions = value.map((row) => ({ ...row }));
+  },
   get sendBacks(): MockSendBack[] {
     return memorySendBacks.map((row) => ({ ...row }));
   },
@@ -194,6 +209,7 @@ export function resetMockDb() {
   memoryArtifacts = {};
   memoryMessages = {};
   memoryApiKeys = [];
+  memoryMcpSessions = [];
   memorySendBacks = [];
   const store = storage();
   store?.removeItem(SESSION_KEY);
@@ -201,4 +217,34 @@ export function resetMockDb() {
   store?.removeItem(STATIONS_KEY);
   store?.removeItem(CONFIGS_KEY);
   store?.removeItem(HISTORY_KEY);
+}
+
+export function demoMcpSessions(now = new Date()): MockMcpSession[] {
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  const ago = (ms: number) => new Date(now.getTime() - ms).toISOString();
+  return [
+    {
+      id: "a1111111-1111-4111-8111-111111111111",
+      clientName: "Example Assistant",
+      clientVersion: "1.2.3",
+      connectedAt: ago(hour),
+      lastActivityAt: ago(2 * minute),
+    },
+    {
+      id: "b2222222-2222-4222-8222-222222222222",
+      clientName: "Sample Editor",
+      clientVersion: "0.9.0",
+      connectedAt: ago(4 * day),
+      lastActivityAt: ago(3 * day),
+    },
+    {
+      id: "c3333333-3333-4333-8333-333333333333",
+      clientName: "",
+      clientVersion: null,
+      connectedAt: ago(6 * hour),
+      lastActivityAt: ago(5 * hour),
+    },
+  ];
 }

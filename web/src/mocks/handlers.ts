@@ -8,7 +8,13 @@ import type {
   StationConfig,
 } from "@/lib/api/types";
 import { sanitizeRedirect } from "@/lib/redirect";
-import { db, type MockArtifact, type MockItem, type MockMessage } from "./db";
+import {
+  db,
+  type MockArtifact,
+  type MockItem,
+  type MockMcpSession,
+  type MockMessage,
+} from "./db";
 
 const maxStations = 20;
 const maxApiKeys = 10;
@@ -34,6 +40,18 @@ function session(request: Request | null) {
 function byNewest(a: ApiKey, b: ApiKey) {
   if (a.createdAt === b.createdAt) return 0;
   return a.createdAt < b.createdAt ? 1 : -1;
+}
+
+const activeWindowMs = 5 * 60 * 1000;
+
+function byLatestActivity(a: MockMcpSession, b: MockMcpSession) {
+  if (a.lastActivityAt === b.lastActivityAt) return 0;
+  return a.lastActivityAt < b.lastActivityAt ? 1 : -1;
+}
+
+function mcpSessionStatus(lastActivityAt: string, now = Date.now()) {
+  const elapsed = now - new Date(lastActivityAt).getTime();
+  return elapsed <= activeWindowMs ? "active" : "idle";
 }
 
 async function readKeyName(request: Request) {
@@ -159,6 +177,26 @@ export const handlers = [
       return error(404, "not_found", "API key not found");
     }
     db.apiKeys = db.apiKeys.filter((key) => key.id !== keyId);
+    return new HttpResponse(null, { status: 204 });
+  }),
+
+  http.get("/api/me/mcp-sessions", () => {
+    const denied = session(null);
+    if (denied) return denied;
+    const sessions = [...db.mcpSessions]
+      .sort(byLatestActivity)
+      .map((row) => ({ ...row, status: mcpSessionStatus(row.lastActivityAt) }));
+    return HttpResponse.json({ sessions });
+  }),
+
+  http.delete("/api/me/mcp-sessions/:sessionId", ({ params, request }) => {
+    const denied = session(request);
+    if (denied) return denied;
+    const sessionId = String(params.sessionId);
+    if (!db.mcpSessions.some((row) => row.id === sessionId)) {
+      return error(404, "not_found", "session not found");
+    }
+    db.mcpSessions = db.mcpSessions.filter((row) => row.id !== sessionId);
     return new HttpResponse(null, { status: 204 });
   }),
 
