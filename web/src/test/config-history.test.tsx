@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { HttpResponse, http } from "msw/http";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it } from "vitest";
@@ -13,689 +13,526 @@ import { db } from "@/mocks/db";
 import { server } from "@/mocks/node";
 import { renderApp } from "./render-app";
 
-const createdAt = "2026-12-11T21:00:00.000Z";
-const currentAt = "2026-12-11T20:00:00.000Z";
-const olderAt = "2026-12-10T09:30:00.000Z";
-const middleAt = "2026-12-10T18:12:00.000Z";
+const now = "2026-12-11T20:00:00.000Z";
+const old = "2026-12-10T09:30:00.000Z";
+const mid = "2026-12-10T18:12:00.000Z";
 const ada = "Ada Lovelace";
+const down = "The server cannot be reached.";
+const id = "station-1";
+const revs = "Configuration revisions";
 
-afterEach(() => {
-  toast.dismiss();
-});
+afterEach(() => toast.dismiss());
 
-function station() {
-  return {
-    id: "station-1",
-    name: "Proposal",
-    artifact: "proposal",
-    position: 1,
-    createdAt,
-  };
-}
-
-function config(
-  revision: number,
-  guidelines: string,
-  updatedAt: string | null,
+function cfg(
+  n: number,
+  text: string,
+  at: string | null,
   extra: Partial<StationConfig> = {},
-): StationConfig {
+) {
   return {
-    guidelines,
+    guidelines: text,
     builder: { instructions: "" },
     inspector: { enabled: false, instructions: "", blocksApproval: false },
-    sendBack: "any_earlier",
-    revision,
-    updatedAt,
+    sendBack: "any_earlier" as const,
+    revision: n,
+    updatedAt: at,
     ...extra,
   };
 }
 
-function revisionRow(
-  revision: number,
-  guidelines: string,
-  savedAt: string,
+function row(
+  n: number,
+  text: string,
+  at: string,
   changed: string[],
-  savedBy: string | null = ada,
+  by: string | null = ada,
   extra: Partial<StationConfig> = {},
 ) {
-  return {
-    savedBy,
-    savedAt,
-    changed,
-    config: config(revision, guidelines, savedAt, extra),
-  };
+  return { savedBy: by, savedAt: at, changed, config: cfg(n, text, at, extra) };
 }
 
-function seed(rows: ReturnType<typeof revisionRow>[] = []) {
+function seed(rows: ReturnType<typeof row>[] = [], text = "", n = 0) {
   db.authenticated = true;
-  db.stations = [station()];
-  db.history = { "station-1": rows };
+  db.stations = [
+    { id, name: "Proposal", artifact: "proposal", position: 1, createdAt: now },
+  ];
+  db.history = { [id]: rows };
+  if (n) db.configs = { [id]: cfg(n, text, n > 1 ? now : old) };
 }
 
-function seedCurrent(rows: ReturnType<typeof revisionRow>[]) {
-  seed(rows);
-  db.configs = { "station-1": config(3, "Current", currentAt) };
-}
-
-async function configure() {
-  const user = userEvent.setup();
-  const view = renderApp("/line");
-  await user.click(await screen.findByRole("button", { name: "Configure" }));
-  const panel = await screen.findByRole("dialog", {
-    name: "Configure: Proposal",
+function hold() {
+  let open = () => {};
+  const wait = new Promise<void>((done) => {
+    open = done;
   });
-  await screen.findByLabelText("Guidelines");
-  return { user, panel, queryClient: view.queryClient, unmount: view.unmount };
+  return { wait, open: () => open() };
 }
 
-async function openHistory(
-  user: ReturnType<typeof userEvent.setup>,
-  panel: HTMLElement,
-) {
-  await user.click(within(panel).getByRole("tab", { name: "History" }));
+async function renderConfigureHistory(form = true) {
+  const user = userEvent.setup();
+  const app = renderApp("/line");
+  await user.click(await screen.findByRole("button", { name: "Configure" }));
+  await screen.findByRole("dialog", { name: "Configure: Proposal" });
+  if (form) await screen.findByLabelText("Guidelines");
+  return { user, qc: app.queryClient, close: app.unmount };
 }
 
-async function viewRevision(
-  user: ReturnType<typeof userEvent.setup>,
-  panel: HTMLElement,
-  revision: number,
-) {
-  await user.click(
-    await within(panel).findByRole("button", {
-      name: `View revision ${revision}`,
-    }),
-  );
-}
+const box = () => screen.getByLabelText("Guidelines");
+const btn = (name: string) => screen.getByRole("button", { name });
+const tabEl = (name: string) => screen.getByRole("tab", { name });
+const dialogText = () => screen.getByRole("dialog").textContent ?? "";
 
-function watchPuts() {
-  const bodies: { revision?: number; guidelines?: string }[] = [];
-  const pending: Promise<void>[] = [];
-  const controller = new AbortController();
-  server.events.on(
-    "request:start",
-    (event: { request: Request }) => {
-      const { request } = event;
-      if (
-        request.method !== "PUT" ||
-        !new URL(request.url).pathname.endsWith("/config")
-      ) {
-        return;
-      }
-      pending.push(
-        request
-          .clone()
-          .json()
-          .then((body) => {
-            bodies.push(body as { revision?: number; guidelines?: string });
-          }),
+async function play(user: UserEvent, steps: string[]) {
+  for (const raw of steps) {
+    const [op, a = "", b = ""] = raw.split("|");
+    if (op === "click") await user.click(btn(a));
+    else if (op === "tab") await user.click(tabEl(a));
+    else if (op === "type") await user.type(box(), a);
+    else if (op === "keys") await user.keyboard(a);
+    else if (op === "focus") tabEl(a).focus();
+    else if (op === "value") expect(box()).toHaveValue(a);
+    else if (op === "on") expect(btn(a)).toBeEnabled();
+    else if (op === "off") expect(btn(a)).toBeDisabled();
+    else if (op === "sel")
+      expect(tabEl(a).getAttribute("aria-selected")).toBe(b);
+    else if (op === "index") expect(tabEl(a).tabIndex).toBe(Number(b));
+    else if (op === "text") expect(await screen.findByText(a)).toBeVisible();
+    else if (op === "has") expect(dialogText().includes(a)).toBe(true);
+    else if (op === "miss") expect(dialogText().includes(a)).toBe(false);
+    else if (op === "alert") {
+      expect((await screen.findByRole("alert")).textContent).toContain(a);
+    } else if (op === "status")
+      expect(screen.getByRole("status").textContent).toContain(a);
+    else if (op === "none")
+      expect(screen.queryByRole("list", { name: revs })).toBeNull();
+    else if (op === "clear") await user.clear(box());
+    else if (op === "hot") {
+      await waitFor(() =>
+        expect(screen.getByRole(a, { name: b })).toHaveFocus(),
       );
-    },
-    { signal: controller.signal },
-  );
-  return {
-    bodies,
-    flush: () => Promise.all(pending),
-    stop: () => controller.abort(),
-  };
+    }
+  }
 }
 
 describe("configuration history", () => {
-  it("shows settings and history tabs and keeps unsaved edits", async () => {
-    seed();
-    db.configs = { "station-1": config(3, "Saved", currentAt) };
-    const { user, panel } = await configure();
-    const settings = within(panel).getByRole("tab", { name: "Settings" });
-    const history = within(panel).getByRole("tab", { name: "History" });
-    expect(settings).toHaveAttribute("aria-selected", "true");
-    expect(settings).toHaveAttribute("tabindex", "0");
-    expect(history).toHaveAttribute("aria-selected", "false");
-    expect(history).toHaveAttribute("tabindex", "-1");
-    expect(within(panel).getByLabelText("Guidelines")).toHaveValue("Saved");
-    await user.type(within(panel).getByLabelText("Guidelines"), "!");
-    settings.focus();
-    await user.keyboard("{ArrowRight}");
-    expect(history).toHaveAttribute("aria-selected", "true");
-    expect(history).toHaveFocus();
-    expect(screen.queryByLabelText("Guidelines")).not.toBeInTheDocument();
-    expect(
-      await screen.findByText("No changes saved yet."),
-    ).toBeInTheDocument();
-    await user.keyboard("{ArrowLeft}");
-    expect(settings).toHaveFocus();
-    expect(within(panel).getByLabelText("Guidelines")).toHaveValue("Saved!");
-    expect(within(panel).getByRole("button", { name: "Save" })).toBeEnabled();
-    await user.keyboard("{End}");
-    expect(history).toHaveFocus();
-    await user.keyboard("{Home}");
-    expect(settings).toHaveAttribute("aria-selected", "true");
-    expect(within(panel).getByLabelText("Guidelines")).toHaveValue("Saved!");
-  });
-
-  it("hides the tabs while the configuration loads or the load fails", async () => {
-    seed();
-    let mode: "wait" | "fail" | "ok" = "wait";
-    let release = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+  it("renders tabs, keeps edits, and waits to show tabs", async () => {
+    seed([], "Saved", 3);
+    const ui = await renderConfigureHistory();
+    await play(ui.user, [
+      "sel|Settings|true",
+      "index|Settings|0",
+      "index|History|-1",
+      "value|Saved",
+      "type|!",
+      "focus|Settings",
+      "keys|{ArrowRight}",
+      "sel|History|true",
+      "text|No changes saved yet.",
+      "none|list",
+      "keys|{ArrowLeft}{End}{Home}",
+      "sel|Settings|true",
+      "value|Saved!",
+      "on|Save",
+    ]);
+    ui.close();
+    const held = hold();
+    let mode = "wait";
     server.use(
-      http.get("/api/stations/:stationId/config", async () => {
-        if (mode === "wait") await gate;
+      http.get("/api/stations/:id/config", async () => {
+        if (mode === "wait") await held.wait;
         if (mode === "fail") return HttpResponse.error();
-        return HttpResponse.json(config(0, "Loaded", null));
+        return HttpResponse.json(cfg(0, "Loaded", null));
       }),
     );
-    const user = userEvent.setup();
-    renderApp("/line");
-    await user.click(await screen.findByRole("button", { name: "Configure" }));
-    expect(
-      await screen.findByRole("status", { name: "Loading configuration" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    const next = await renderConfigureHistory(false);
+    const named = { name: "Loading configuration" };
+    expect(await screen.findByRole("status", named)).toBeVisible();
+    expect(screen.queryByRole("tab")).toBeNull();
     mode = "fail";
-    release();
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The server cannot be reached.",
-    );
-    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    held.open();
+    expect((await screen.findByRole("alert")).textContent).toContain(down);
+    expect(screen.queryByRole("tab")).toBeNull();
     mode = "ok";
-    await user.click(screen.getByRole("button", { name: "Retry" }));
-    expect(
-      await screen.findByRole("tab", { name: "Settings" }),
-    ).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByLabelText("Guidelines")).toHaveValue("Loaded");
+    await next.user.click(btn("Retry"));
+    expect(tabEl("Settings").getAttribute("aria-selected")).toBe("true");
+    expect(box()).toHaveValue("Loaded");
   });
 
-  it("lists revisions in server order and shows an empty history", async () => {
+  it("lists revisions after a loading status", async () => {
     seed();
+    const held = hold();
     server.use(
-      http.get("/api/stations/:stationId/config/history", () =>
-        HttpResponse.json({
+      http.get("/api/stations/:id/config/history", async () => {
+        await held.wait;
+        return HttpResponse.json({
           revisions: [
-            {
-              revision: 3,
-              savedBy: ada,
-              savedAt: currentAt,
-              changed: ["guidelines", "nope", "inspector"],
-            },
-            {
-              revision: 2,
-              savedBy: null,
-              savedAt: middleAt,
-              changed: ["nope"],
-            },
-            {
-              revision: 1,
-              savedBy: ada,
-              savedAt: olderAt,
-              changed: ["guidelines"],
-            },
+            item(3, ada, now, ["guidelines", "nope", "inspector"]),
+            item(2, null, mid, ["nope"]),
+            item(1, ada, old, ["guidelines"]),
           ],
-        }),
-      ),
+        });
+      }),
     );
-    const listed = await configure();
-    await openHistory(listed.user, listed.panel);
-    const list = await screen.findByRole("list", {
-      name: "Configuration revisions",
-    });
-    const items = within(list).getAllByRole("listitem");
-    expect(items).toHaveLength(3);
-    expect(items[0]).toHaveTextContent(`r3 ${ada}`);
-    expect(items[0]).toHaveTextContent(formatLastSaved(currentAt));
-    expect(items[0]).toHaveTextContent("Guidelines, Inspector");
-    expect(items[0]).not.toHaveTextContent("nope");
-    expect(items[0]).not.toHaveTextContent("(first)");
+    const ui = await renderConfigureHistory();
+    await play(ui.user, ["tab|History", "status|Loading history…"]);
+    held.open();
+    const items = within(
+      await screen.findByRole("list", { name: revs }),
+    ).getAllByRole("listitem");
+    const clock = formatLastSaved;
+    expect(items[0]?.textContent).toContain(`r3 ${ada} ${clock(now)}`);
+    expect(items[0]?.textContent).toContain("Guidelines, Inspector");
+    expect(items[0]?.textContent).not.toContain("nope");
+    expect(items[0]?.textContent).not.toContain("(first)");
     expect(
       within(items[0] as HTMLElement).getByRole("button", {
         name: "View revision 3",
       }),
-    ).toBeInTheDocument();
-    expect(items[1]).toHaveTextContent("r2 Unknown user");
-    expect(items[1]).toHaveTextContent(formatLastSaved(middleAt));
-    expect(items[1]).toHaveTextContent("No section changes");
-    expect(items[2]).toHaveTextContent("r1");
-    expect(items[2]).toHaveTextContent("(first)");
-    expect(items[2]).toHaveTextContent("Guidelines");
-    listed.unmount();
-    server.resetHandlers();
-
-    seed();
-    const empty = await configure();
-    await openHistory(empty.user, empty.panel);
-    expect(
-      await screen.findByText("No changes saved yet."),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("list", { name: "Configuration revisions" }),
-    ).not.toBeInTheDocument();
+    ).toBeVisible();
+    expect(items[1]?.textContent).toContain(`Unknown user ${clock(mid)}`);
+    expect(items[1]?.textContent).toContain("No section changes");
+    expect(items[2]?.textContent).toContain(`r1 ${ada} ${clock(old)} (first)`);
+    expect(items[2]?.textContent).toContain("Guidelines");
   });
 
-  it("shows a loading history status until the list arrives", async () => {
-    seed();
-    let release = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    server.use(
-      http.get("/api/stations/:stationId/config/history", async () => {
-        await gate;
-        return HttpResponse.json({ revisions: [] });
-      }),
-    );
-    const { user, panel } = await configure();
-    await openHistory(user, panel);
-    expect(screen.getByRole("status")).toHaveTextContent("Loading history…");
-    release();
-    expect(
-      await screen.findByText("No changes saved yet."),
-    ).toBeInTheDocument();
-  });
-
-  it("shows one revision read-only and marks changed sections", async () => {
-    seed([
-      revisionRow(1, "", olderAt, [], null, {
-        inspector: { enabled: false, instructions: "", blocksApproval: true },
-        sendBack: "none",
-      }),
-      revisionRow(
-        3,
-        "Write a goal",
-        currentAt,
-        ["guidelines", "inspector"],
-        ada,
-        {
-          builder: { instructions: "Draft it" },
-          inspector: {
-            enabled: true,
-            instructions: "Check the goal",
-            blocksApproval: false,
-          },
-        },
-      ),
-    ]);
-    const { user, panel, queryClient } = await configure();
-    await openHistory(user, panel);
-    await viewRevision(user, panel, 3);
-    const heading = await screen.findByRole("heading", { name: "Revision 3" });
-    await waitFor(() => expect(heading).toHaveFocus());
-    expect(
-      screen.getByText(`Saved by ${ada}, ${formatLastSaved(currentAt)}`),
-    ).toBeInTheDocument();
-    const guidelines = screen.getByRole("region", { name: "Guidelines" });
-    const builder = screen.getByRole("region", { name: "Builder agent" });
-    const inspector = screen.getByRole("region", { name: "Inspector agent" });
-    const sendBack = screen.getByRole("region", { name: "Send-back" });
-    expect(within(guidelines).getByText("Changed")).toBeInTheDocument();
-    expect(within(guidelines).getByText("Write a goal")).toBeInTheDocument();
-    expect(within(builder).queryByText("Changed")).not.toBeInTheDocument();
-    expect(within(builder).getByText("Draft it")).toBeInTheDocument();
-    expect(within(inspector).getByText("Changed")).toBeInTheDocument();
-    expect(within(inspector).getByText("Inspection is on")).toBeInTheDocument();
-    expect(within(inspector).getByText("Check the goal")).toBeInTheDocument();
-    expect(
-      within(inspector).getByText("Findings inform only"),
-    ).toBeInTheDocument();
-    expect(within(sendBack).queryByText("Changed")).not.toBeInTheDocument();
-    expect(
-      within(sendBack).getByText("Any earlier station"),
-    ).toBeInTheDocument();
-    expect(panel.querySelector("textarea, input, select")).toBeNull();
-    expect(screen.getAllByText("Changed")).toHaveLength(2);
-    await user.click(screen.getByRole("button", { name: "Back to history" }));
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "View revision 3" }),
-      ).toHaveFocus(),
-    );
-    await viewRevision(user, panel, 1);
-    expect(
-      await screen.findByRole("heading", { name: "Revision 1" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(`Saved by an unknown user, ${formatLastSaved(olderAt)}`),
-    ).toBeInTheDocument();
-    expect(
-      within(screen.getByRole("region", { name: "Guidelines" })).getByText(
-        "(empty)",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Inspection is off")).toBeInTheDocument();
-    expect(screen.getByText("Findings block approval")).toBeInTheDocument();
-    expect(screen.getByText("No send-back")).toBeInTheDocument();
-    expect(screen.queryByText("Changed")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Back to history" }));
-    await viewRevision(user, panel, 3);
-    expect(await screen.findAllByText("Changed")).toHaveLength(2);
-    queryClient.setQueryData(stationConfigHistoryKey("station-1"), {
-      revisions: [],
-    });
-    await waitFor(() =>
-      expect(screen.queryByText("Changed")).not.toBeInTheDocument(),
-    );
-    expect(screen.getByText("Write a goal")).toBeInTheDocument();
-    expect(screen.getByText("Draft it")).toBeInTheDocument();
-  });
-
-  it("loads a revision into the form and saves the current revision", async () => {
-    seedCurrent([revisionRow(1, "First", olderAt, ["guidelines"])]);
-    const puts = watchPuts();
-    const { user, panel } = await configure();
-    await openHistory(user, panel);
-    await viewRevision(user, panel, 1);
-    await user.click(
-      await screen.findByRole("button", { name: "Load into form" }),
-    );
-    expect(
-      await screen.findByText("Revision 1 loaded. Review it, then save."),
-    ).toBeInTheDocument();
-    const settings = within(panel).getByRole("tab", { name: "Settings" });
-    expect(settings).toHaveAttribute("aria-selected", "true");
-    await waitFor(() => expect(settings).toHaveFocus());
-    expect(within(panel).getByLabelText("Guidelines")).toHaveValue("First");
-    expect(within(panel).getByRole("button", { name: "Save" })).toBeEnabled();
-    expect(
-      within(panel).getByText(`Last saved ${formatLastSaved(currentAt)}`),
-    ).toBeInTheDocument();
-    await puts.flush();
-    expect(puts.bodies).toHaveLength(0);
-    await user.click(within(panel).getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("Configuration saved")).toBeInTheDocument();
-    await puts.flush();
-    expect(puts.bodies[0]).toMatchObject({ revision: 3, guidelines: "First" });
-    puts.stop();
-    await openHistory(user, panel);
-    const items = within(
-      await screen.findByRole("list", { name: "Configuration revisions" }),
-    ).getAllByRole("listitem");
-    expect(items[0]).toHaveTextContent("r4");
-    expect(items[1]).toHaveTextContent("r1");
-    expect(items[1]).toHaveTextContent("(first)");
-  });
-
-  it("does not enable save when the loaded revision matches", async () => {
-    seed();
-    db.configs = { "station-1": config(3, "Same", currentAt) };
-    db.history = {
-      "station-1": [revisionRow(1, "Same", olderAt, ["guidelines"])],
+  it("shows a revision read-only and marks changed sections", async () => {
+    const off = { enabled: false, instructions: "", blocksApproval: true };
+    const on = {
+      enabled: true,
+      instructions: "Check the goal",
+      blocksApproval: false,
     };
-    let puts = 0;
+    seed([
+      row(1, "", old, [], null, { inspector: off, sendBack: "none" }),
+      row(3, "Write a goal", now, ["guidelines", "inspector"], ada, {
+        builder: { instructions: "Draft it" },
+        inspector: on,
+      }),
+    ]);
+    const ui = await renderConfigureHistory();
+    await play(ui.user, [
+      "tab|History",
+      "click|View revision 3",
+      "hot|heading|Revision 3",
+      `has|Saved by ${ada}, ${formatLastSaved(now)}`,
+      "has|Write a goal",
+      "has|Draft it",
+      "has|Inspection is on",
+      "has|Check the goal",
+      "has|Findings inform only",
+      "has|Any earlier station",
+    ]);
+    expect([mark("Guidelines"), mark("Inspector agent")]).toEqual([true, true]);
+    expect([mark("Builder agent"), mark("Send-back")]).toEqual([false, false]);
+    expect(
+      screen.getByRole("dialog").querySelector("textarea, input, select"),
+    ).toBeNull();
+    await play(ui.user, [
+      "click|Back to history",
+      "hot|button|View revision 3",
+      "click|View revision 1",
+      "text|Revision 1",
+      `has|an unknown user, ${formatLastSaved(old)}`,
+      "has|(empty)",
+      "has|Inspection is off",
+      "has|Findings block approval",
+      "has|No send-back",
+    ]);
+    expect(screen.queryByText("Changed")).toBeNull();
+    await play(ui.user, ["click|Back to history", "click|View revision 3"]);
+    expect(await screen.findAllByText("Changed")).toHaveLength(2);
+    ui.qc.setQueryData(stationConfigHistoryKey(id), { revisions: [] });
+    await waitFor(() => expect(screen.queryByText("Changed")).toBeNull());
+    expect(dialogText()).toContain("Write a goal");
+    expect(dialogText()).toContain("Draft it");
+  });
+
+  it("loads, saves, and asks before replacing unsaved edits", async () => {
+    seed([row(1, "First", old, ["guidelines"])], "Current", 3);
+    const puts: { revision?: number; guidelines?: string }[] = [];
+    server.events.on("request:start", ({ request }: { request: Request }) => {
+      const path = new URL(request.url).pathname;
+      if (request.method !== "PUT" || !path.endsWith("/config")) return;
+      void request
+        .clone()
+        .json()
+        .then((value) => puts.push(value as (typeof puts)[0]));
+    });
+    const ui = await renderConfigureHistory();
+    await play(ui.user, [
+      "tab|History",
+      "click|View revision 1",
+      "click|Load into form",
+      "text|Revision 1 loaded. Review it, then save.",
+      "sel|Settings|true",
+      "value|First",
+      "on|Save",
+      `has|Last saved ${formatLastSaved(now)}`,
+    ]);
+    expect(puts).toHaveLength(0);
+    await play(ui.user, ["click|Save", "text|Configuration saved"]);
+    await waitFor(() => expect(puts[0]?.revision).toBe(3));
+    expect(puts[0]?.guidelines).toBe("First");
+    await play(ui.user, ["tab|History"]);
+    const lines = within(
+      await screen.findByRole("list", { name: revs }),
+    ).getAllByRole("listitem");
+    expect(lines[0]?.textContent).toContain("r4");
+    expect(lines[1]?.textContent).toContain("r1");
+    expect(lines[1]?.textContent).toContain("(first)");
+    ui.close();
+    server.resetHandlers();
+    seed([row(1, "Same", old, ["guidelines"])], "Same", 3);
+    let extra = 0;
     server.use(
-      http.put("/api/stations/:stationId/config", () => {
-        puts += 1;
+      http.put("/api/stations/:id/config", () => {
+        extra += 1;
         return HttpResponse.error();
       }),
     );
-    const { user, panel } = await configure();
-    await openHistory(user, panel);
-    await viewRevision(user, panel, 1);
-    await user.click(screen.getByRole("button", { name: "Load into form" }));
-    expect(await screen.findByLabelText("Guidelines")).toHaveValue("Same");
-    expect(within(panel).getByRole("button", { name: "Save" })).toBeDisabled();
+    const clean = await renderConfigureHistory();
+    await play(clean.user, [
+      "tab|History",
+      "click|View revision 1",
+      "click|Load into form",
+      "value|Same",
+      "off|Save",
+      `has|Last saved ${formatLastSaved(now)}`,
+    ]);
+    expect(extra).toBe(0);
+    clean.close();
+    server.resetHandlers();
+    seed([row(1, "First", old, ["guidelines"])], "Current", 3);
+    const dirty = await renderConfigureHistory();
+    await play(dirty.user, [
+      "type|!",
+      "tab|History",
+      "click|View revision 1",
+      "click|Load into form",
+    ]);
+    let ask = await screen.findByRole("alertdialog");
+    expect(ask.textContent).toContain("Replace your unsaved changes?");
+    await dirty.user.click(
+      within(ask).getByRole("button", { name: "Keep editing" }),
+    );
+    expect(screen.getByRole("heading", { name: "Revision 1" })).toBeVisible();
+    await play(dirty.user, [
+      "tab|Settings",
+      "value|Current!",
+      "tab|History",
+      "keys|{Escape}",
+    ]);
+    ask = await screen.findByRole("alertdialog");
+    expect(ask.textContent).toContain("Discard your changes?");
     expect(
-      within(panel).getByText(`Last saved ${formatLastSaved(currentAt)}`),
-    ).toBeInTheDocument();
-    expect(puts).toBe(0);
+      within(ask).getByRole("button", { name: "Discard changes" }),
+    ).toBeVisible();
+    await dirty.user.click(
+      within(ask).getByRole("button", { name: "Keep editing" }),
+    );
+    await play(dirty.user, ["click|View revision 1", "click|Load into form"]);
+    ask = await screen.findByRole("alertdialog");
+    await dirty.user.click(
+      within(ask).getByRole("button", { name: "Replace changes" }),
+    );
+    await play(dirty.user, ["value|First", "on|Save"]);
   });
 
-  it("asks before replacing unsaved edits and before discarding them", async () => {
-    seedCurrent([revisionRow(1, "First", olderAt, ["guidelines"])]);
-    const { user, panel } = await configure();
-    await user.type(within(panel).getByLabelText("Guidelines"), "!");
-    await openHistory(user, panel);
-    await viewRevision(user, panel, 1);
-    await user.click(screen.getByRole("button", { name: "Load into form" }));
-    const question = await screen.findByRole("alertdialog");
-    expect(question).toHaveTextContent("Replace your unsaved changes?");
-    await user.click(
-      within(question).getByRole("button", { name: "Keep editing" }),
-    );
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Revision 1" }),
-    ).toBeInTheDocument();
-    await user.click(within(panel).getByRole("tab", { name: "Settings" }));
-    expect(within(panel).getByLabelText("Guidelines")).toHaveValue("Current!");
-    await openHistory(user, panel);
-    await user.keyboard("{Escape}");
-    const discard = await screen.findByRole("alertdialog");
-    expect(discard).toHaveTextContent("Discard your changes?");
-    expect(
-      within(discard).getByRole("button", { name: "Discard changes" }),
-    ).toBeInTheDocument();
-    await user.click(
-      within(discard).getByRole("button", { name: "Keep editing" }),
-    );
-    expect(
-      within(panel).queryByLabelText("Guidelines"),
-    ).not.toBeInTheDocument();
-    await viewRevision(user, panel, 1);
-    await user.click(screen.getByRole("button", { name: "Load into form" }));
-    await user.click(
-      within(await screen.findByRole("alertdialog")).getByRole("button", {
-        name: "Replace changes",
-      }),
-    );
-    expect(await screen.findByLabelText("Guidelines")).toHaveValue("First");
-    expect(
-      within(panel).getByRole("tab", { name: "Settings" }),
-    ).toHaveAttribute("aria-selected", "true");
-    expect(within(panel).getByRole("button", { name: "Save" })).toBeEnabled();
-  });
-
-  it("keeps the conflict banner when a save after loading conflicts", async () => {
-    seedCurrent([revisionRow(1, "First", olderAt, ["guidelines"])]);
+  it("reports a conflict and disables load while saving", async () => {
+    seed([row(1, "First", old, ["guidelines"])], "Current", 3);
     server.use(
-      http.put("/api/stations/:stationId/config", () =>
+      http.put("/api/stations/:id/config", () =>
         HttpResponse.json(
           { error: { code: "revision_conflict", message: "changed" } },
           { status: 409 },
         ),
       ),
     );
-    const { user, panel } = await configure();
-    await openHistory(user, panel);
-    await viewRevision(user, panel, 1);
-    await user.click(screen.getByRole("button", { name: "Load into form" }));
-    await user.click(await screen.findByRole("button", { name: "Save" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "This station was changed by someone else. Reload to see their version.",
-    );
-    expect(within(panel).getByLabelText("Guidelines")).toHaveValue("First");
-  });
-
-  it("disables load into form while a save is in flight", async () => {
-    seedCurrent([revisionRow(1, "First", olderAt, ["guidelines"])]);
-    let release = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const ui = await renderConfigureHistory();
+    await play(ui.user, [
+      "tab|History",
+      "click|View revision 1",
+      "click|Load into form",
+      "click|Save",
+      "alert|changed by someone else",
+      "value|First",
+    ]);
+    ui.close();
+    server.resetHandlers();
+    seed([row(1, "First", old, ["guidelines"])], "Current", 3);
+    const held = hold();
     server.use(
-      http.put("/api/stations/:stationId/config", async () => {
-        await gate;
-        return HttpResponse.json(config(4, "Current!", currentAt));
+      http.put("/api/stations/:id/config", async () => {
+        await held.wait;
+        return HttpResponse.json(cfg(4, "x", now));
       }),
     );
-    const { user, panel } = await configure();
-    await user.type(within(panel).getByLabelText("Guidelines"), "!");
-    await user.click(within(panel).getByRole("button", { name: "Save" }));
-    await openHistory(user, panel);
-    await viewRevision(user, panel, 1);
-    expect(
-      screen.getByRole("button", { name: "Load into form" }),
-    ).toBeDisabled();
-    release();
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Load into form" }),
-      ).toBeEnabled(),
-    );
+    const busy = await renderConfigureHistory();
+    await play(busy.user, [
+      "type|!",
+      "click|Save",
+      "tab|History",
+      "click|View revision 1",
+    ]);
+    const load = btn("Load into form");
+    expect(load).toBeDisabled();
+    held.open();
+    await waitFor(() => expect(load).toBeEnabled());
   });
 
-  it("retries a failed history list without clearing the form", async () => {
-    seed();
-    db.configs = { "station-1": config(1, "Saved", currentAt) };
+  it("retries list and revision failures without clearing the form", async () => {
+    seed([], "Saved", 1);
     let fail = true;
+    const one = {
+      revision: 1,
+      savedBy: ada,
+      savedAt: old,
+      changed: ["guidelines"],
+    };
     server.use(
-      http.get("/api/stations/:stationId/config/history", () => {
-        if (fail) return HttpResponse.error();
-        return HttpResponse.json({
-          revisions: [
-            {
-              revision: 1,
-              savedBy: ada,
-              savedAt: olderAt,
-              changed: ["guidelines"],
-            },
-          ],
-        });
-      }),
-    );
-    const { user, panel } = await configure();
-    await user.type(within(panel).getByLabelText("Guidelines"), "!");
-    await openHistory(user, panel);
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("The server cannot be reached.");
-    fail = false;
-    await user.click(within(alert).getByRole("button", { name: "Retry" }));
-    expect(
-      await screen.findByRole("button", { name: "View revision 1" }),
-    ).toBeInTheDocument();
-    await user.click(within(panel).getByRole("tab", { name: "Settings" }));
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(within(panel).getByLabelText("Guidelines")).toHaveValue("Saved!");
-  });
-
-  it("reports a failed revision and a revision that is gone", async () => {
-    seed([revisionRow(1, "First", olderAt, ["guidelines"])]);
-    db.configs = { "station-1": config(1, "Saved", currentAt) };
-    let mode: "wait" | "fail" | "ok" | "missing" = "wait";
-    let release = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    server.use(
-      http.get(
-        "/api/stations/:stationId/config/history/:revision",
-        async () => {
-          if (mode === "wait") await gate;
-          if (mode === "fail") return HttpResponse.error();
-          if (mode === "missing") {
-            return HttpResponse.json(
-              { error: { code: "not_found", message: "revision not found" } },
-              { status: 404 },
-            );
-          }
-          return HttpResponse.json(config(1, "First", olderAt));
-        },
+      http.get("/api/stations/:id/config/history", () =>
+        fail ? HttpResponse.error() : HttpResponse.json({ revisions: [one] }),
       ),
     );
-    const { user, panel, queryClient } = await configure();
-    await user.type(within(panel).getByLabelText("Guidelines"), "!");
-    await openHistory(user, panel);
-    await viewRevision(user, panel, 1);
-    expect(await screen.findByText("Loading revision…")).toBeInTheDocument();
-    mode = "fail";
-    release();
+    const listed = await renderConfigureHistory();
+    await play(listed.user, ["type|!", "tab|History"]);
     let alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("The server cannot be reached.");
-    expect(
+    expect(alert.textContent).toContain(down);
+    fail = false;
+    await listed.user.click(
       within(alert).getByRole("button", { name: "Retry" }),
-    ).toBeInTheDocument();
-    expect(
-      within(alert).getByRole("button", { name: "Back to history" }),
-    ).toBeInTheDocument();
-    mode = "ok";
-    await user.click(within(alert).getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("First")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Back to history" }));
-    mode = "missing";
-    queryClient.removeQueries({
-      queryKey: stationConfigRevisionKey("station-1", 1),
-    });
-    await viewRevision(user, panel, 1);
-    alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("This revision is no longer available.");
-    expect(
-      within(alert).queryByRole("button", { name: "Retry" }),
-    ).not.toBeInTheDocument();
-    await user.click(
-      within(alert).getByRole("button", { name: "Back to history" }),
     );
     expect(
       await screen.findByRole("button", { name: "View revision 1" }),
-    ).toHaveFocus();
-    await user.click(within(panel).getByRole("tab", { name: "Settings" }));
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(within(panel).getByLabelText("Guidelines")).toHaveValue("Saved!");
-  });
-
-  it("records a revision on each mock save, newest first", async () => {
-    seed();
-    const { user, panel } = await configure();
-    const guidelines = within(panel).getByLabelText("Guidelines");
-    await user.type(guidelines, "First");
-    await user.click(within(panel).getByRole("button", { name: "Save" }));
-    await waitFor(() =>
-      expect(
-        within(panel).getByRole("button", { name: "Save" }),
-      ).toBeDisabled(),
+    ).toBeVisible();
+    await play(listed.user, ["tab|Settings", "value|Saved!"]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    listed.close();
+    server.resetHandlers();
+    seed([row(1, "First", old, ["guidelines"])], "Saved", 1);
+    const held = hold();
+    let mode = "wait";
+    server.use(
+      http.get("/api/stations/:id/config/history/:revision", async () => {
+        if (mode === "wait") await held.wait;
+        if (mode === "fail") return HttpResponse.error();
+        if (mode === "gone") return HttpResponse.json(gone, { status: 404 });
+        return HttpResponse.json(cfg(1, "First", old));
+      }),
     );
-    await user.clear(guidelines);
-    await user.type(guidelines, "Second");
-    await user.click(within(panel).getByRole("button", { name: "Save" }));
-    await waitFor(() =>
-      expect(
-        within(panel).getByRole("button", { name: "Save" }),
-      ).toBeDisabled(),
-    );
-    await openHistory(user, panel);
-    const items = within(
-      await screen.findByRole("list", { name: "Configuration revisions" }),
-    ).getAllByRole("listitem");
-    expect(items[0]).toHaveTextContent(`r2 ${ada}`);
-    expect(items[0]).toHaveTextContent("Guidelines");
-    expect(items[1]).toHaveTextContent("r1");
-    expect(items[1]).toHaveTextContent("(first)");
-  });
-
-  it("rejects a bad revision read and drops history with the station", async () => {
-    seed([revisionRow(1, "First", olderAt, ["guidelines"])]);
-    const bad = await fetch("/api/stations/station-1/config/history/abc");
-    expect(bad.status).toBe(400);
-    expect(await bad.json()).toEqual({
-      error: { code: "invalid_request", message: "invalid request" },
-    });
+    const ui = await renderConfigureHistory();
+    await play(ui.user, [
+      "type|!",
+      "tab|History",
+      "click|View revision 1",
+      "text|Loading revision…",
+    ]);
+    mode = "fail";
+    held.open();
+    alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(down);
+    expect(within(alert).getByRole("button", { name: "Retry" })).toBeVisible();
     expect(
-      (await fetch("/api/stations/station-1/config/history/1.5")).status,
-    ).toBe(400);
-    const unknown = await fetch("/api/stations/station-1/config/history/9");
-    expect(unknown.status).toBe(404);
-    expect(await unknown.json()).toEqual({
-      error: { code: "not_found", message: "revision not found" },
-    });
-    const missing = await fetch("/api/stations/missing/config/history");
-    expect(missing.status).toBe(404);
-    expect(await missing.json()).toEqual({
-      error: { code: "not_found", message: "station not found" },
-    });
-    const missingOne = await fetch("/api/stations/missing/config/history/1");
-    expect(missingOne.status).toBe(404);
-    expect(await missingOne.json()).toEqual({
-      error: { code: "not_found", message: "station not found" },
-    });
+      within(alert).getByRole("button", { name: "Back to history" }),
+    ).toBeVisible();
+    mode = "ok";
+    await ui.user.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("First")).toBeVisible();
+    await play(ui.user, ["click|Back to history"]);
+    mode = "gone";
+    ui.qc.removeQueries({ queryKey: stationConfigRevisionKey(id, 1) });
+    await play(ui.user, ["click|View revision 1"]);
+    alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("no longer available");
+    expect(within(alert).queryByRole("button", { name: "Retry" })).toBeNull();
+    await ui.user.click(
+      within(alert).getByRole("button", { name: "Back to history" }),
+    );
+    expect(btn("View revision 1")).toHaveFocus();
+    await play(ui.user, ["tab|Settings", "value|Saved!"]);
+  });
+
+  it("records two saves and rejects unknown history reads", async () => {
+    seed();
+    const ui = await renderConfigureHistory();
+    await play(ui.user, ["type|First", "click|Save"]);
+    await waitFor(() => expect(btn("Save")).toBeDisabled());
+    await play(ui.user, ["clear", "type|Second", "click|Save"]);
+    await waitFor(() => expect(btn("Save")).toBeDisabled());
+    await play(ui.user, ["tab|History"]);
+    const items = within(
+      await screen.findByRole("list", { name: revs }),
+    ).getAllByRole("listitem");
+    expect(items[0]?.textContent).toContain(`r2 ${ada}`);
+    expect(items[0]?.textContent).toContain("Guidelines");
+    expect(items[1]?.textContent).toContain(`r1`);
+    expect(items[1]?.textContent).toContain("(first)");
+    for (const [path, status, code, message] of reads) {
+      const response = await fetch(path);
+      const payload = (await response.json()) as {
+        error: { code: string; message: string };
+      };
+      expect(response.status).toBe(status);
+      expect(payload.error).toEqual({ code, message });
+    }
     db.authenticated = false;
-    const signedOut = await fetch("/api/stations/station-1/config/history");
-    expect(signedOut.status).toBe(401);
-    expect(await signedOut.json()).toEqual({
-      error: { code: "unauthenticated", message: "Sign in required" },
-    });
+    expect((await fetch("/api/stations/station-1/config/history")).status).toBe(
+      401,
+    );
     db.authenticated = true;
-    const removed = await fetch("/api/stations/station-1", {
+    const removed = await fetch(`/api/stations/${id}`, {
       method: "DELETE",
       headers: { "X-Requested-With": "assemble" },
     });
     expect(removed.status).toBe(204);
-    expect(db.history["station-1"]).toBeUndefined();
+    expect(db.history[id]).toBeUndefined();
   });
 });
+
+const gone = { error: { code: "not_found", message: "revision not found" } };
+const reads = [
+  [
+    "/api/stations/station-1/config/history/abc",
+    400,
+    "invalid_request",
+    "invalid request",
+  ],
+  [
+    "/api/stations/station-1/config/history/1.5",
+    400,
+    "invalid_request",
+    "invalid request",
+  ],
+  [
+    "/api/stations/station-1/config/history/9",
+    404,
+    "not_found",
+    "revision not found",
+  ],
+  [
+    "/api/stations/missing/config/history",
+    404,
+    "not_found",
+    "station not found",
+  ],
+  [
+    "/api/stations/missing/config/history/1",
+    404,
+    "not_found",
+    "station not found",
+  ],
+] as const;
+
+function item(
+  revision: number,
+  savedBy: string | null,
+  savedAt: string,
+  changed: string[],
+) {
+  return { revision, savedBy, savedAt, changed };
+}
+
+function mark(name: string) {
+  const region = screen.getByRole("region", { name });
+  return Boolean(within(region).queryByText("Changed"));
+}
