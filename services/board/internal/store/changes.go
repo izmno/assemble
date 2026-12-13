@@ -81,23 +81,9 @@ func (f *ChangeFeed) Read(ctx context.Context, after int64, limit int, now time.
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := f.q.WithTx(tx)
-	wm, err := q.LockChangeLog(ctx)
+	wm, err := retainChanges(ctx, q, now)
 	if err != nil {
 		return 0, nil, err
-	}
-	cutoff := now.UTC().Truncate(time.Microsecond).Add(-changeRetain)
-	maxSeq, err := q.MaxExpiredChangeSeq(ctx, cutoff)
-	if err != nil {
-		return 0, nil, err
-	}
-	if maxSeq > wm {
-		if err := q.DeleteExpiredChanges(ctx, cutoff); err != nil {
-			return 0, nil, err
-		}
-		if err := q.SetChangeWatermark(ctx, uint64(maxSeq)); err != nil {
-			return 0, nil, err
-		}
-		wm = maxSeq
 	}
 	if after < wm {
 		if err := tx.Commit(); err != nil {
@@ -120,6 +106,54 @@ func (f *ChangeFeed) Read(ctx context.Context, after int64, limit int, now time.
 		})
 	}
 	return wm, out, nil
+}
+
+// Latest runs retention, then returns the highest remaining seq, or the watermark when none remain.
+func (f *ChangeFeed) Latest(ctx context.Context, now time.Time) (int64, error) {
+	tx, err := f.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := f.q.WithTx(tx)
+	wm, err := retainChanges(ctx, q, now)
+	if err != nil {
+		return 0, err
+	}
+	seq, err := q.MaxChangeSeq(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	if seq < wm {
+		return wm, nil
+	}
+	return seq, nil
+}
+
+// retainChanges locks the log, deletes entries older than 24 hours, and returns the watermark.
+func retainChanges(ctx context.Context, q *Queries, now time.Time) (int64, error) {
+	wm, err := q.LockChangeLog(ctx)
+	if err != nil {
+		return 0, err
+	}
+	cutoff := now.UTC().Truncate(time.Microsecond).Add(-changeRetain)
+	maxSeq, err := q.MaxExpiredChangeSeq(ctx, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	if maxSeq > wm {
+		if err := q.DeleteExpiredChanges(ctx, cutoff); err != nil {
+			return 0, err
+		}
+		if err := q.SetChangeWatermark(ctx, uint64(maxSeq)); err != nil {
+			return 0, err
+		}
+		wm = maxSeq
+	}
+	return wm, nil
 }
 
 var _ changes.Store = (*ChangeFeed)(nil)

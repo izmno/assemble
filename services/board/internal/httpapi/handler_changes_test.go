@@ -34,6 +34,16 @@ func TestListChangesHTTP(t *testing.T) {
 		t.Fatalf("empty %d %s", status, raw)
 	}
 	checked := httpapi.Router(httpapi.New(nil, nil, nil, nil, nil, nil, log).WithChanges(changes.New(okFeed{})))
+	status, raw = getChanges(t, checked, "/v1/changes?after=latest&limit=10")
+	if status != http.StatusOK || !strings.Contains(raw, `"changes":[]`) || !strings.Contains(raw, `"next":7`) {
+		t.Fatalf("latest %d %s", status, raw)
+	}
+	for _, query := range []string{"after=latest&after=latest", "after=latest&limit=1&limit=2"} {
+		status, raw = getChanges(t, checked, "/v1/changes?"+query)
+		if status != http.StatusBadRequest || !strings.Contains(raw, `"invalid_request"`) {
+			t.Fatalf("%s -> %d %s", query, status, raw)
+		}
+	}
 	for _, query := range []string{
 		"after=-1", "after=abc", "after=", "after=+1", "after=1&after=2",
 		"limit=0", "limit=501", "limit=", "limit=abc", "limit=1&limit=2",
@@ -91,4 +101,8 @@ type okFeed struct{}
 
 func (okFeed) Read(context.Context, int64, int, time.Time) (int64, []changes.Entry, error) {
 	return 0, nil, nil
+}
+
+func (okFeed) Latest(context.Context, time.Time) (int64, error) {
+	return 7, nil
 }

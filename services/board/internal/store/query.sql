@@ -318,6 +318,9 @@ SELECT CAST(COALESCE(MAX(seq), 0) AS SIGNED) AS seq
 FROM board_changes
 WHERE created_at < ?;
 
+-- name: MaxChangeSeq :one
+SELECT CAST(COALESCE(MAX(seq), 0) AS SIGNED) AS seq FROM board_changes;
+
 -- name: DeleteExpiredChanges :exec
 DELETE FROM board_changes WHERE created_at < ?;
 

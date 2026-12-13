@@ -66,7 +66,7 @@ info:
 
     POST /v1/work/{itemId}/claim leases an item to one accounts user as a builder or an inspector for 30 minutes. The claimer renews it by claiming the same role again. DELETE releases it. While the lease is active, only the claimer may submit an artifact or record an inspection. Item and work responses include that claim, or null.
 
-    GET /v1/changes lists ids of item and message writes after a cursor, in commit order. Entries are kept for 24 hours. A cursor that points into a deleted entry is 410.
+    GET /v1/changes lists ids of item and message writes after a cursor, in commit order. Entries are kept for 24 hours. A cursor that points into a deleted entry is 410. after=latest returns an empty page whose next is the current end of the feed.
 
     Errors use `{ "error": { "code": string, "message": string } }`.
     invalid_request is 400. cursor_expired is 410. not_found is 404. not_accepting_artifact,
@@ -413,11 +413,12 @@ paths:
     get:
       operationId: listChanges
       summary: List board changes after a cursor.
-      description: after is the last seq already seen and is exclusive. Omit it for 0. limit defaults to 200 and must be from 1 to 500. Entries older than 24 hours are removed on read.
+      description: after is the last seq already seen and is exclusive. Omit it for 0. after=latest returns an empty page whose next is the current end of the feed. limit defaults to 200 and must be from 1 to 500. Entries older than 24 hours are removed on read.
       parameters:
         - name: after
           in: query
           required: false
+          description: Exclusive seq already seen, or latest for the current end of the feed. Omit it for 0.
           schema: {type: string}
         - name: limit
           in: query

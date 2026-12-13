@@ -20,7 +20,7 @@ const (
 )
 
 var (
-	// ErrInvalid means after or limit is not a permitted integer.
+	// ErrInvalid means after or limit is not permitted.
 	ErrInvalid = errors.New("invalid request")
 	// ErrCursorExpired means after is below the retention watermark.
 	ErrCursorExpired = errors.New("cursor expired")
@@ -42,8 +42,10 @@ type Page struct {
 }
 
 // Store lists entries after retention has run.
+// Latest is the highest remaining seq, or the retention watermark when none remain.
 type Store interface {
 	Read(ctx context.Context, after int64, limit int, now time.Time) (watermark int64, entries []Entry, err error)
+	Latest(ctx context.Context, now time.Time) (int64, error)
 }
 
 // Service reads the change feed.
@@ -65,7 +67,18 @@ func (s *Service) SetClock(now func() time.Time) {
 }
 
 // List returns entries with seq greater than after. A nil after means 0 and a nil limit means 200.
+// after=latest returns an empty page whose next is the current end of the feed.
 func (s *Service) List(ctx context.Context, after, limit *string) (Page, error) {
+	if after != nil && *after == "latest" {
+		if _, err := parseBound(limit, 1, maxLimit, defaultLimit); err != nil {
+			return Page{}, err
+		}
+		end, err := s.store.Latest(ctx, s.now().UTC())
+		if err != nil {
+			return Page{}, err
+		}
+		return Page{Changes: []Entry{}, Next: end}, nil
+	}
 	a, n, err := parseQuery(after, limit)
 	if err != nil {
 		return Page{}, err
