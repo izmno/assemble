@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -102,6 +103,31 @@ type Inspection struct {
 type Finding struct {
 	Text     string `json:"text" jsonschema:"What the inspection found."`
 	Severity string `json:"severity" jsonschema:"minor or major."`
+}
+
+// NewArtifact is an artifact submitted for an item.
+// UserID is the signed-in user. Nil Type and Note are omitted from the board body.
+type NewArtifact struct {
+	UserID  string
+	Content string
+	Type    *string
+	Note    *string
+}
+
+// FindingInput is one finding sent with an inspection.
+type FindingInput struct {
+	Text     string `json:"text"`
+	Severity string `json:"severity"`
+}
+
+// NewInspection is an inspection recorded on an artifact version.
+// UserID is the signed-in user. Nil Findings and Summary are omitted from the board body.
+type NewInspection struct {
+	UserID   string
+	Kind     string
+	Verdict  string
+	Findings *[]FindingInput
+	Summary  *string
 }
 
 // Message is one conversation entry. The board's item id and author id are not decoded.
@@ -241,6 +267,42 @@ func (c *Client) ReleaseWork(ctx context.Context, itemID, userID string) error {
 	q.Set("userId", userID)
 	path := "/v1/work/" + url.PathEscape(itemID) + "/claim?" + q.Encode()
 	return c.do(ctx, http.MethodDelete, path, nil, http.StatusNoContent, nil)
+}
+
+// SubmitArtifact stores the next version of itemID and returns it.
+func (c *Client) SubmitArtifact(ctx context.Context, itemID string, in NewArtifact) (Artifact, error) {
+	body := struct {
+		UserID  string  `json:"userId"`
+		Content string  `json:"content"`
+		Type    *string `json:"type,omitempty"`
+		Note    *string `json:"note,omitempty"`
+	}{UserID: in.UserID, Content: in.Content, Type: in.Type, Note: in.Note}
+	var out Artifact
+	path := "/v1/items/" + url.PathEscape(itemID) + "/artifacts"
+	if err := c.do(ctx, http.MethodPost, path, body, http.StatusCreated, &out); err != nil {
+		return Artifact{}, err
+	}
+	normalizeArtifact(&out)
+	return out, nil
+}
+
+// RecordInspection stores an inspection of one version and returns that version
+// with its active inspections, oldest first.
+func (c *Client) RecordInspection(ctx context.Context, itemID string, version int, in NewInspection) (Artifact, error) {
+	body := struct {
+		UserID   string          `json:"userId"`
+		Kind     string          `json:"kind"`
+		Verdict  string          `json:"verdict"`
+		Findings *[]FindingInput `json:"findings,omitempty"`
+		Summary  *string         `json:"summary,omitempty"`
+	}{UserID: in.UserID, Kind: in.Kind, Verdict: in.Verdict, Findings: in.Findings, Summary: in.Summary}
+	var out Artifact
+	path := "/v1/items/" + url.PathEscape(itemID) + "/artifacts/" + strconv.Itoa(version) + "/inspection"
+	if err := c.do(ctx, http.MethodPost, path, body, http.StatusOK, &out); err != nil {
+		return Artifact{}, err
+	}
+	normalizeArtifact(&out)
+	return out, nil
 }
 
 func readyWork(list []WorkEntry) []WorkEntry {

@@ -262,6 +262,123 @@ func TestClientClaimAndRelease(t *testing.T) {
 	}
 }
 
+func TestClientSubmitAndInspect(t *testing.T) {
+	var method, path, raw, contentType string
+	var status int
+	var reply string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, path, contentType = r.Method, r.URL.EscapedPath(), r.Header.Get("Content-Type")
+		raw = ""
+		if r.Body != nil {
+			buf, _ := io.ReadAll(r.Body)
+			raw = string(buf)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, reply)
+	}))
+	defer srv.Close()
+	c := New(srv.URL)
+
+	status = http.StatusCreated
+	reply = `{"version":1,"stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","type":"text","status":"current","content":"hello","note":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00.123456Z","inspections":null}`
+	got, err := c.SubmitArtifact(context.Background(), "a/b", NewArtifact{UserID: "user/ada", Content: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodPost || path != "/v1/items/a%2Fb/artifacts" || contentType != "application/json" || raw != `{"userId":"user/ada","content":"hello"}` {
+		t.Fatalf("%s %s type %q body %s", method, path, contentType, raw)
+	}
+	if got.Version != 1 || got.Content != "hello" || got.CreatedAt != "2026-12-13T12:00:00.123456Z" || got.Inspections == nil || len(got.Inspections) != 0 {
+		t.Fatalf("%+v", got)
+	}
+
+	typ := "text"
+	note := "Second draft."
+	reply = `{"version":2,"stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","type":"text","status":"current","content":"hello","note":"Second draft.","createdBy":"Ada","createdAt":"2026-12-13T12:00:00.123456Z","inspections":[{"by":"Ada","userId":"user/ada","kind":"human","verdict":"pass","findings":null,"summary":null,"at":"2026-12-13T12:00:00.123456Z"}]}`
+	got, err = c.SubmitArtifact(context.Background(), "a/b", NewArtifact{UserID: "user/ada", Content: "hello", Type: &typ, Note: &note})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw != `{"userId":"user/ada","content":"hello","type":"text","note":"Second draft."}` {
+		t.Fatal(raw)
+	}
+	if got.Note == nil || *got.Note != note || len(got.Inspections) != 1 || got.Inspections[0].Findings == nil || len(got.Inspections[0].Findings) != 0 {
+		t.Fatalf("%+v", got)
+	}
+
+	status = http.StatusOK
+	reply = `{"version":2,"stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","type":"text","status":"current","content":"hello","note":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00.123456Z","inspections":[{"by":"Ada","userId":"user/ada","kind":"human","verdict":"pass","findings":null,"summary":null,"at":"2026-12-13T12:00:00.123456Z"}]}`
+	got, err = c.RecordInspection(context.Background(), "a/b", 2, NewInspection{UserID: "user/ada", Kind: "human", Verdict: "pass"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodPost || path != "/v1/items/a%2Fb/artifacts/2/inspection" || contentType != "application/json" || raw != `{"userId":"user/ada","kind":"human","verdict":"pass"}` {
+		t.Fatalf("%s %s type %q body %s", method, path, contentType, raw)
+	}
+	if got.Version != 2 || len(got.Inspections) != 1 || got.Inspections[0].Findings == nil {
+		t.Fatalf("%+v", got)
+	}
+
+	findings := []FindingInput{{Text: "The limit is not stated.", Severity: "major"}}
+	summary := "The draft leaves the limit out."
+	empty := []FindingInput{}
+	reply = `{"version":3,"stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","type":"text","status":"current","content":"hello","note":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00.123456Z","inspections":[]}`
+	got, err = c.RecordInspection(context.Background(), "a/b", 3, NewInspection{
+		UserID: "user/ada", Kind: "agent", Verdict: "findings", Findings: &findings, Summary: &summary,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantBody := `{"userId":"user/ada","kind":"agent","verdict":"findings","findings":[{"text":"The limit is not stated.","severity":"major"}],"summary":"The draft leaves the limit out."}`
+	if path != "/v1/items/a%2Fb/artifacts/3/inspection" || raw != wantBody || got.Inspections == nil {
+		t.Fatalf("%s body %s art %+v", path, raw, got)
+	}
+	got, err = c.RecordInspection(context.Background(), "item-1", 1, NewInspection{
+		UserID: "11111111-1111-4111-8111-111111111111", Kind: "agent", Verdict: "findings", Findings: &empty,
+	})
+	if err != nil || path != "/v1/items/item-1/artifacts/1/inspection" || !strings.Contains(raw, `"findings":[]`) || strings.Contains(raw, `"summary"`) || got.Inspections == nil {
+		t.Fatalf("%v %s %s %+v", err, path, raw, got)
+	}
+
+	cases := []struct {
+		status int
+		body   string
+		code   string
+		msg    string
+	}{
+		{http.StatusBadRequest, `{"error":{"code":"invalid_request","message":"content is required"}}`, "invalid_request", "content is required"},
+		{http.StatusNotFound, `{"error":{"code":"not_found","message":"item not found"}}`, "not_found", "item not found"},
+		{http.StatusNotFound, `{"error":{"code":"not_found","message":"artifact not found"}}`, "not_found", "artifact not found"},
+		{http.StatusConflict, `{"error":{"code":"not_accepting_artifact","message":"item is not accepting an artifact"}}`, "not_accepting_artifact", "item is not accepting an artifact"},
+		{http.StatusConflict, `{"error":{"code":"already_claimed","message":"item is claimed by someone else"}}`, "already_claimed", "item is claimed by someone else"},
+		{http.StatusConflict, `{"error":{"code":"not_inspectable","message":"item is not open for inspection"}}`, "not_inspectable", "item is not open for inspection"},
+		{http.StatusInternalServerError, `{"error":{"code":"internal","message":"board request failed"}}`, "internal", "board request failed"},
+	}
+	for _, tc := range cases {
+		status, reply = tc.status, tc.body
+		_, err = c.SubmitArtifact(context.Background(), "item-1", NewArtifact{UserID: "user-ada", Content: "hello"})
+		var api *APIError
+		if !errors.As(err, &api) || api.Status != tc.status || api.Code != tc.code || api.Message != tc.msg {
+			t.Fatalf("submit %d %v", tc.status, err)
+		}
+		_, err = c.RecordInspection(context.Background(), "item-1", 1, NewInspection{UserID: "user-ada", Kind: "human", Verdict: "pass"})
+		if !errors.As(err, &api) || api.Status != tc.status || api.Code != tc.code || api.Message != tc.msg {
+			t.Fatalf("inspect %d %v", tc.status, err)
+		}
+	}
+
+	down := NewWithClient(srv.URL, &http.Client{Transport: errTrip{errors.New("connection refused")}})
+	_, err = down.SubmitArtifact(context.Background(), "item-1", NewArtifact{UserID: "user-ada", Content: "hello"})
+	if err == nil || !strings.Contains(err.Error(), "connection refused") || strings.Contains(err.Error(), srv.URL) {
+		t.Fatal(err)
+	}
+	_, err = down.RecordInspection(context.Background(), "item-1", 1, NewInspection{UserID: "user-ada", Kind: "agent", Verdict: "pass"})
+	if err == nil || !strings.Contains(err.Error(), "connection refused") || strings.Contains(err.Error(), srv.URL) {
+		t.Fatal(err)
+	}
+}
+
 func TestClientBodyLimit(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
