@@ -1,0 +1,15 @@
+[
+  {
+    "title": "Post a comment",
+    "input": {"itemId": "33333333-3333-4333-8333-333333333333", "kind": "comment", "body": "The limit applies per account."}
+  },
+  {
+    "title": "Ask a question",
+    "input": {"itemId": "33333333-3333-4333-8333-333333333333", "kind": "question", "body": "Per IP or per account?"}
+  },
+  {
+    "title": "Answer a question",
+    "input": {"itemId": "33333333-3333-4333-8333-333333333333", "kind": "answer", "body": "Per account.", "replyTo": "66666666-6666-4666-8666-666666666666"},
+    "note": "replyTo is the id of a question. Omit it for a comment or a question."
+  }
+]

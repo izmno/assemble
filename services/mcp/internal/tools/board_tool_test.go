@@ -35,6 +35,7 @@ func TestToolOrder(t *testing.T) {
 		"release_work":      {readOnly: false, destructive: true, idempotent: true},
 		"submit_artifact":   {readOnly: false, destructive: false, idempotent: false},
 		"submit_inspection": {readOnly: false, destructive: false, idempotent: false},
+		"post_message":      {readOnly: false, destructive: false, idempotent: false},
 	}
 	var names []string
 	for _, tool := range res.Tools {
@@ -52,7 +53,7 @@ func TestToolOrder(t *testing.T) {
 		}
 	}
 	// The SDK lists tools by name. whoami is registered after all.
-	if strings.Join(names, ",") != "claim_work,get_item,list_work,release_work,submit_artifact,submit_inspection,whoami" {
+	if strings.Join(names, ",") != "claim_work,get_item,list_work,post_message,release_work,submit_artifact,submit_inspection,whoami" {
 		t.Fatal(names)
 	}
 }
@@ -694,6 +695,142 @@ func TestSubmitInspectionErrors(t *testing.T) {
 	}
 }
 
+func TestPostMessage(t *testing.T) {
+	fake := &fakeBoard{items: map[string]board.Item{
+		itemAtStation: {ID: itemAtStation, Title: "Rate limit", CreatedBy: "Ada", CreatedAt: when, Status: "in_progress", StatusChangedAt: when},
+	}}
+	cs := connectBoard(t, fake, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"})
+	questionID := "66666666-6666-4666-8666-666666666666"
+	bodies := map[string]string{
+		"comment":  "The limit applies per account.",
+		"question": "Per IP or per account?",
+		"answer":   "Per account.",
+	}
+	for _, args := range []map[string]any{
+		{"itemId": itemAtStation, "kind": "comment", "body": bodies["comment"]},
+		{"itemId": itemAtStation, "kind": "question", "body": bodies["question"]},
+		{"itemId": itemAtStation, "kind": "answer", "body": bodies["answer"], "replyTo": questionID},
+	} {
+		raw := mustJSON(structured(t, callTool(t, cs, "post_message", args)))
+		kind := args["kind"].(string)
+		for _, want := range []string{`"id":"88888888-8888-4888-8888-888888888888"`, `"role":"builder"`, `"kind":"` + kind + `"`, `"author":"Ada"`, `"resolved":false`} {
+			if !strings.Contains(raw, want) {
+				t.Fatalf("missing %s in %s", want, raw)
+			}
+		}
+	}
+	if len(fake.posts) != 3 {
+		t.Fatalf("%d", len(fake.posts))
+	}
+	for i, kind := range []string{"comment", "question", "answer"} {
+		got := fake.posts[i]
+		if got.itemID != itemAtStation || got.in.UserID != userID || got.in.Kind != kind || got.in.Body != bodies[kind] || got.in.Role != "builder" {
+			t.Fatalf("%d %+v", i, got.in)
+		}
+		if kind == "answer" {
+			if got.in.ReplyTo == nil || *got.in.ReplyTo != questionID {
+				t.Fatalf("replyTo %+v", got.in.ReplyTo)
+			}
+			continue
+		}
+		if got.in.ReplyTo != nil {
+			t.Fatalf("%s replyTo set", kind)
+		}
+	}
+}
+
+func TestPostMessageRole(t *testing.T) {
+	user := User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"}
+	item := board.Item{ID: itemAtStation, Title: "Rate limit", CreatedBy: "Ada", CreatedAt: when, Status: "in_progress", StatusChangedAt: when}
+	fake := &fakeBoard{items: map[string]board.Item{itemAtStation: item}}
+	cs := connectBoard(t, fake, user)
+	args := map[string]any{"itemId": itemAtStation, "kind": "comment", "body": "Noted."}
+	for _, tc := range []struct {
+		claim *board.Claim
+		want  string
+	}{
+		{&board.Claim{By: "  Ada  ", Role: "inspector"}, "inspector"},
+		{&board.Claim{By: "Ada", Role: "builder"}, "builder"},
+		{&board.Claim{By: "Grace", Role: "inspector"}, "builder"},
+		{&board.Claim{By: "", Role: "inspector"}, "builder"},
+		{&board.Claim{By: "Ada", Role: "human"}, "builder"},
+		{nil, "builder"},
+	} {
+		item.Claim = tc.claim
+		fake.items[itemAtStation] = item
+		callTool(t, cs, "post_message", args)
+		if got := fake.posts[len(fake.posts)-1].in.Role; got != tc.want {
+			t.Fatalf("%+v role %s", tc.claim, got)
+		}
+	}
+	before := len(fake.posts)
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "post_message",
+		Arguments: map[string]any{"itemId": itemAtStation, "kind": "comment", "body": "Noted.", "role": "inspector"},
+	})
+	if err != nil || res == nil || !res.IsError || len(fake.posts) != before {
+		t.Fatalf("err %v text %q posts %d", err, toolText(res), len(fake.posts))
+	}
+}
+
+func TestPostMessageValidation(t *testing.T) {
+	user := User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"}
+	fake := &fakeBoard{}
+	reply := "66666666-6666-4666-8666-666666666666"
+	blank := " "
+	ctx := WithUser(context.Background(), user)
+	for _, tc := range []struct {
+		ctx   context.Context
+		board Board
+		in    postMessageInput
+		want  string
+	}{
+		{ctx, fake, postMessageInput{ItemID: " ", Kind: "comment", Body: "Hi"}, "invalid_request: itemId is required"},
+		{ctx, fake, postMessageInput{ItemID: itemAtStation, Kind: "human", Body: "Hi"}, "invalid_request: kind must be comment, question, or answer"},
+		{ctx, fake, postMessageInput{ItemID: itemAtStation, Kind: "comment", Body: "  "}, "invalid_request: body is required"},
+		{ctx, fake, postMessageInput{ItemID: itemAtStation, Kind: "answer", Body: "Hi"}, "invalid_request: replyTo is required for an answer"},
+		{ctx, fake, postMessageInput{ItemID: itemAtStation, Kind: "answer", Body: "Hi", ReplyTo: &blank}, "invalid_request: replyTo is required for an answer"},
+		{ctx, fake, postMessageInput{ItemID: itemAtStation, Kind: "comment", Body: "Hi", ReplyTo: &reply}, "invalid_request: replyTo is only allowed on an answer"},
+		{ctx, fake, postMessageInput{ItemID: itemAtStation, Kind: "question", Body: "Hi", ReplyTo: &reply}, "invalid_request: replyTo is only allowed on an answer"},
+		{context.Background(), fake, postMessageInput{ItemID: itemAtStation, Kind: "comment", Body: "Hi"}, "unavailable: no signed-in user"},
+		{ctx, nil, postMessageInput{ItemID: itemAtStation, Kind: "comment", Body: "Hi"}, "unavailable: board is not configured"},
+	} {
+		_, _, err := postMessageHandler(Deps{Board: tc.board})(tc.ctx, nil, tc.in)
+		if err == nil || err.Error() != tc.want {
+			t.Fatalf("%+v %v", tc.in, err)
+		}
+	}
+	if len(fake.posts) != 0 || len(fake.order) != 0 {
+		t.Fatalf("posts %d order %v", len(fake.posts), fake.order)
+	}
+}
+
+func TestPostMessageErrors(t *testing.T) {
+	user := User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"}
+	fake := &fakeBoard{items: map[string]board.Item{
+		itemAtStation: {ID: itemAtStation, Title: "Rate limit"},
+	}}
+	cs := connectBoard(t, fake, user)
+	for _, tc := range []struct {
+		item string
+		err  error
+		want string
+		call bool
+	}{
+		{itemInbox, nil, "not_found: item not found", false},
+		{itemAtStation, &board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "body is too long"}, "invalid_request: body is too long", true},
+		{itemAtStation, &board.APIError{Status: http.StatusInternalServerError, Code: "internal", Message: "board request failed"}, "unavailable: board request failed", true},
+		{itemAtStation, context.DeadlineExceeded, "unavailable: board request timed out", true},
+	} {
+		fake.err = tc.err
+		before := len(fake.posts)
+		assertToolText(t, callToolOK(t, cs, "post_message", map[string]any{"itemId": tc.item, "kind": "comment", "body": "Hi"}), tc.want)
+		if got := len(fake.posts) - before; (got == 1) != tc.call {
+			t.Fatalf("%s calls %d", tc.want, got)
+		}
+	}
+}
+
 func builderEntry() board.WorkEntry {
 	station := stationID
 	desc := "Limit requests."
@@ -755,6 +892,11 @@ type inspectCall struct {
 	in      board.NewInspection
 }
 
+type messageCall struct {
+	itemID string
+	in     board.NewMessage
+}
+
 type fakeBoard struct {
 	entries     map[string][]board.WorkEntry
 	items       map[string]board.Item
@@ -768,6 +910,7 @@ type fakeBoard struct {
 	releases    []releaseCall
 	submits     []submitCall
 	inspections []inspectCall
+	posts       []messageCall
 	reply       board.Artifact
 }
 
@@ -841,6 +984,17 @@ func (f *fakeBoard) SubmitArtifact(_ context.Context, itemID string, in board.Ne
 	return board.Artifact{
 		Version: 1, StationID: stationID, Type: typ, Status: "current",
 		Content: in.Content, Note: in.Note, CreatedBy: "Ada", CreatedAt: when,
+	}, nil
+}
+
+func (f *fakeBoard) CreateMessage(_ context.Context, itemID string, in board.NewMessage) (board.Message, error) {
+	f.posts = append(f.posts, messageCall{itemID: itemID, in: in})
+	if f.err != nil && (f.errOn == "" || f.errOn == "message") {
+		return board.Message{}, f.err
+	}
+	return board.Message{
+		ID: "88888888-8888-4888-8888-888888888888", Kind: in.Kind, Role: in.Role,
+		Author: "Ada", Body: in.Body, ReplyTo: in.ReplyTo, CreatedAt: when,
 	}, nil
 }
 

@@ -746,6 +746,139 @@
     },
     {
       "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Post a comment, a question, or an answer to the item's conversation at its current station.\n\nA question waits for a human to answer. An answer needs replyTo, the id of a question, and joins that question's station.\n\nThe message is from the signed-in user in the role of the caller's active claim on the item, else builder. To post as inspector, claim the item as inspector first with claim_work. The role does not depend on how the user signed in.\n\nThe result is the stored message. Errors are invalid_request and not_found, and unavailable when the board is down.\n\n## Examples\n\nPost a comment:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"kind\":\"comment\",\"body\":\"The limit applies per account.\"}\n```\n\nAsk a question:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"kind\":\"question\",\"body\":\"Per IP or per account?\"}\n```\n\nAnswer a question:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"kind\":\"answer\",\"body\":\"Per account.\",\"replyTo\":\"66666666-6666-4666-8666-666666666666\"}\n```\n\nreplyTo is the id of a question. Omit it for a comment or a question.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "body": "The limit applies per account.",
+            "itemId": "33333333-3333-4333-8333-333333333333",
+            "kind": "comment"
+          },
+          {
+            "body": "Per IP or per account?",
+            "itemId": "33333333-3333-4333-8333-333333333333",
+            "kind": "question"
+          },
+          {
+            "body": "Per account.",
+            "itemId": "33333333-3333-4333-8333-333333333333",
+            "kind": "answer",
+            "replyTo": "66666666-6666-4666-8666-666666666666"
+          }
+        ],
+        "properties": {
+          "body": {
+            "description": "Message text, Markdown allowed. At most 10000 characters.",
+            "type": "string"
+          },
+          "itemId": {
+            "description": "Item whose conversation gets the message.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "description": "comment, question, or answer.",
+            "enum": [
+              "comment",
+              "question",
+              "answer"
+            ],
+            "type": "string"
+          },
+          "replyTo": {
+            "description": "For an answer: id of the question it answers. Omit it for a comment or question.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "itemId",
+          "kind",
+          "body"
+        ],
+        "type": "object"
+      },
+      "name": "post_message",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "additionalProperties": false,
+            "description": "The stored message, including who it is from, its role, and the station conversation it joined.",
+            "properties": {
+              "author": {
+                "description": "Display name of the author, or an empty string when that account is gone.",
+                "type": "string"
+              },
+              "body": {
+                "description": "Message text.",
+                "type": "string"
+              },
+              "createdAt": {
+                "description": "When the message was added, as an RFC3339 timestamp.",
+                "type": "string"
+              },
+              "id": {
+                "description": "Message id.",
+                "type": "string"
+              },
+              "kind": {
+                "description": "comment, question, or answer.",
+                "type": "string"
+              },
+              "replyTo": {
+                "description": "Question this answer replies to. Null otherwise.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "resolved": {
+                "description": "True when this message is a question that has an answer.",
+                "type": "boolean"
+              },
+              "role": {
+                "description": "human, builder, or inspector.",
+                "type": "string"
+              },
+              "stationId": {
+                "description": "Station whose conversation holds the message. Null means the Inbox.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "stationId",
+              "kind",
+              "role",
+              "author",
+              "body",
+              "replyTo",
+              "resolved",
+              "createdAt"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
         "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false,

@@ -130,6 +130,16 @@ type NewInspection struct {
 	Summary  *string
 }
 
+// NewMessage is a message posted to an item's conversation.
+// UserID is the signed-in user. A nil ReplyTo is omitted from the board body.
+type NewMessage struct {
+	UserID  string
+	Role    string
+	Kind    string
+	Body    string
+	ReplyTo *string
+}
+
 // Message is one conversation entry. The board's item id and author id are not decoded.
 type Message struct {
 	ID        string  `json:"id" jsonschema:"Message id."`
@@ -302,6 +312,23 @@ func (c *Client) RecordInspection(ctx context.Context, itemID string, version in
 		return Artifact{}, err
 	}
 	normalizeArtifact(&out)
+	return out, nil
+}
+
+// CreateMessage posts a message on itemID and returns the stored message.
+func (c *Client) CreateMessage(ctx context.Context, itemID string, in NewMessage) (Message, error) {
+	body := struct {
+		Kind      string  `json:"kind"`
+		Role      string  `json:"role"`
+		CreatedBy string  `json:"createdBy"`
+		Body      string  `json:"body"`
+		ReplyTo   *string `json:"replyTo,omitempty"`
+	}{Kind: in.Kind, Role: in.Role, CreatedBy: in.UserID, Body: in.Body, ReplyTo: in.ReplyTo}
+	var out Message
+	path := "/v1/items/" + url.PathEscape(itemID) + "/messages"
+	if err := c.do(ctx, http.MethodPost, path, body, http.StatusCreated, &out); err != nil {
+		return Message{}, err
+	}
 	return out, nil
 }
 

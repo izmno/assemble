@@ -189,6 +189,69 @@ func TestSubmitInspectionSameForTokenAndKey(t *testing.T) {
 	}
 }
 
+func TestPostMessageSameForTokenAndKey(t *testing.T) {
+	const itemID = "33333333-3333-4333-8333-333333333333"
+	const userID = "11111111-1111-4111-8111-111111111111"
+	var mu sync.Mutex
+	var gets int
+	var posts []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		buf, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/items/"+itemID:
+			mu.Lock()
+			gets++
+			mu.Unlock()
+			_, _ = io.WriteString(w, `{"id":"`+itemID+`","title":"Rate limit","createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","stationId":null,"status":"in_progress","statusChangedAt":"2026-12-13T12:00:00Z","claim":null}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/items/"+itemID+"/messages" && r.Header.Get("Content-Type") == "application/json":
+			mu.Lock()
+			posts = append(posts, string(buf))
+			mu.Unlock()
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"id":"88888888-8888-4888-8888-888888888888","stationId":null,"kind":"comment","role":"builder","author":"Ada","body":"Per IP or per account?","replyTo":null,"resolved":false,"createdAt":"2026-12-13T12:00:00Z"}`)
+		default:
+			http.Error(w, "bad message request", http.StatusBadRequest)
+		}
+	}))
+	defer srv.Close()
+
+	rg := newRig(t, nil)
+	cfg := config.Config{PublicURL: "https://assemble.example.com/mcp"}
+	cfg.OIDC.Issuer = rg.idp.URL
+	h, err := httpapi.New(cfg, rg.users, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), httpapi.WithBoard(board.New(srv.URL)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := rpcBody("tools/call", 1, map[string]any{
+		"name": "post_message",
+		"arguments": map[string]any{
+			"itemId": itemID,
+			"kind":   "comment",
+			"body":   "Per IP or per account?",
+		},
+		"_meta": protocolMeta("", ""),
+	})
+	tokenHdr := authHdr(rg.token(t))
+	tokenHdr["Mcp-Method"] = "tools/call"
+	tokenHdr["Mcp-Name"] = "post_message"
+	keyHdr := authHdr(fakeAPIKey)
+	keyHdr["Mcp-Method"] = "tools/call"
+	keyHdr["Mcp-Name"] = "post_message"
+	token := call(h, http.MethodPost, "/mcp", tokenHdr, body)
+	key := call(h, http.MethodPost, "/mcp", keyHdr, body)
+	if token.Code != http.StatusOK || key.Code != http.StatusOK || token.Body.String() != key.Body.String() {
+		t.Fatalf("token %d %s\nkey %d %s", token.Code, token.Body.String(), key.Code, key.Body.String())
+	}
+	if strings.Contains(token.Body.String(), `"isError":true`) || !strings.Contains(token.Body.String(), `"role":"builder"`) {
+		t.Fatal(token.Body.String())
+	}
+	want := `{"kind":"comment","role":"builder","createdBy":"` + userID + `","body":"Per IP or per account?"}`
+	if gets != 2 || len(posts) != 2 || posts[0] != want || posts[1] != want {
+		t.Fatalf("gets %d posts %v", gets, posts)
+	}
+}
+
 func TestNilBoardIsUnavailable(t *testing.T) {
 	rg := newRig(t, nil)
 	hdr := authHdr(rg.token(t))
