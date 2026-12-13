@@ -104,6 +104,44 @@ func (q *Queries) GetCurrentArtifactVersion(ctx context.Context, arg GetCurrentA
 	return version, err
 }
 
+const getCurrentStationArtifact = `-- name: GetCurrentStationArtifact :one
+SELECT version, station_id, type, status, note, created_by, created_at, content
+FROM board_artifacts
+WHERE item_id = ? AND station_id = ? AND status = 'current'
+`
+
+type GetCurrentStationArtifactParams struct {
+	ItemID    string
+	StationID string
+}
+
+type GetCurrentStationArtifactRow struct {
+	Version   uint32
+	StationID string
+	Type      string
+	Status    string
+	Note      sql.NullString
+	CreatedBy string
+	CreatedAt time.Time
+	Content   string
+}
+
+func (q *Queries) GetCurrentStationArtifact(ctx context.Context, arg GetCurrentStationArtifactParams) (GetCurrentStationArtifactRow, error) {
+	row := q.db.QueryRowContext(ctx, getCurrentStationArtifact, arg.ItemID, arg.StationID)
+	var i GetCurrentStationArtifactRow
+	err := row.Scan(
+		&i.Version,
+		&i.StationID,
+		&i.Type,
+		&i.Status,
+		&i.Note,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.Content,
+	)
+	return i, err
+}
+
 const getItem = `-- name: GetItem :one
 SELECT id, title, description, source, created_by, created_at, seq, station_id, status, status_changed_at
 FROM board_items WHERE id = ?
@@ -508,6 +546,59 @@ func (q *Queries) ListActiveInspections(ctx context.Context, arg ListActiveInspe
 	return items, nil
 }
 
+const listBuilderWork = `-- name: ListBuilderWork :many
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at
+FROM board_items
+WHERE station_id IS NOT NULL
+    AND status IN ('in_progress', 'changes_requested')
+ORDER BY status_changed_at ASC, seq ASC
+`
+
+type ListBuilderWorkRow struct {
+	ID              string
+	Title           string
+	Description     sql.NullString
+	Source          sql.NullString
+	CreatedBy       string
+	CreatedAt       time.Time
+	StationID       sql.NullString
+	Status          string
+	StatusChangedAt time.Time
+}
+
+func (q *Queries) ListBuilderWork(ctx context.Context) ([]ListBuilderWorkRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBuilderWork)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBuilderWorkRow{}
+	for rows.Next() {
+		var i ListBuilderWorkRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Description,
+			&i.Source,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.StationID,
+			&i.Status,
+			&i.StatusChangedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDecisions = `-- name: ListDecisions :many
 SELECT item_id, station_id, decision, target_station_id, created_at, seq
 FROM board_decisions
@@ -741,6 +832,59 @@ func (q *Queries) ListInboxMessages(ctx context.Context, itemID string) ([]ListI
 			&i.ReplyTo,
 			&i.CreatedAt,
 			&i.Resolved,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInspectorWork = `-- name: ListInspectorWork :many
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at
+FROM board_items
+WHERE station_id IS NOT NULL
+    AND status IN ('inspecting', 'awaiting_review')
+ORDER BY status_changed_at ASC, seq ASC
+`
+
+type ListInspectorWorkRow struct {
+	ID              string
+	Title           string
+	Description     sql.NullString
+	Source          sql.NullString
+	CreatedBy       string
+	CreatedAt       time.Time
+	StationID       sql.NullString
+	Status          string
+	StatusChangedAt time.Time
+}
+
+func (q *Queries) ListInspectorWork(ctx context.Context) ([]ListInspectorWorkRow, error) {
+	rows, err := q.db.QueryContext(ctx, listInspectorWork)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListInspectorWorkRow{}
+	for rows.Next() {
+		var i ListInspectorWorkRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Description,
+			&i.Source,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.StationID,
+			&i.Status,
+			&i.StatusChangedAt,
 		); err != nil {
 			return nil, err
 		}

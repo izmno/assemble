@@ -541,6 +541,38 @@ type ReviewRequest struct {
 // ReviewRequestDecision defines model for ReviewRequest.Decision.
 type ReviewRequestDecision string
 
+// WorkEntry defines model for WorkEntry.
+type WorkEntry struct {
+	// CurrentArtifact Current version at the item's station, or null when that station holds none.
+	CurrentArtifact *Artifact `json:"currentArtifact"`
+
+	// Feedback Open feedback, oldest first. Empty when there is none.
+	Feedback     []Message        `json:"feedback"`
+	Instructions WorkInstructions `json:"instructions"`
+	Item         Item             `json:"item"`
+	Station      WorkStation      `json:"station"`
+}
+
+// WorkInstructions defines model for WorkInstructions.
+type WorkInstructions struct {
+	Guidelines string `json:"guidelines"`
+
+	// Role Instructions for the requested role.
+	Role string `json:"role"`
+}
+
+// WorkList defines model for WorkList.
+type WorkList struct {
+	Work []WorkEntry `json:"work"`
+}
+
+// WorkStation defines model for WorkStation.
+type WorkStation struct {
+	Artifact string `json:"artifact"`
+	Id       string `json:"id"`
+	Name     string `json:"name"`
+}
+
 // Conflict defines model for Conflict.
 type Conflict = ErrorResponse
 
@@ -575,6 +607,18 @@ type ListMessagesParams struct {
 	// StationId A station id, or inbox. Omit the parameter to use the item's
 	// current station, which is the Inbox when the item has none.
 	StationId *string `form:"stationId,omitempty" json:"stationId,omitempty"`
+}
+
+// ListWorkParams defines parameters for ListWork.
+type ListWorkParams struct {
+	// Role Required. builder or inspector.
+	Role *string `form:"role,omitempty" json:"role,omitempty"`
+
+	// StationId Station id. Omit it to list every station.
+	StationId *string `form:"stationId,omitempty" json:"stationId,omitempty"`
+
+	// UserId Inspector's accounts user id. Required when role is inspector.
+	UserId *string `form:"userId,omitempty" json:"userId,omitempty"`
 }
 
 // CreateItemJSONRequestBody defines body for CreateItem for application/json ContentType.
@@ -633,6 +677,9 @@ type ServerInterface interface {
 	// ReviewItem Approve an item, request changes, or send it back.
 	// (POST /v1/items/{itemId}/review)
 	ReviewItem(w http.ResponseWriter, r *http.Request, itemId string)
+	// ListWork List items waiting for a builder or one inspector.
+	// (GET /v1/work)
+	ListWork(w http.ResponseWriter, r *http.Request, params ListWorkParams)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -713,6 +760,12 @@ func (_ Unimplemented) CreateMessage(w http.ResponseWriter, r *http.Request, ite
 // ReviewItem Approve an item, request changes, or send it back.
 // (POST /v1/items/{itemId}/review)
 func (_ Unimplemented) ReviewItem(w http.ResponseWriter, r *http.Request, itemId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListWork List items waiting for a builder or one inspector.
+// (GET /v1/work)
+func (_ Unimplemented) ListWork(w http.ResponseWriter, r *http.Request, params ListWorkParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1117,6 +1170,65 @@ func (siw *ServerInterfaceWrapper) ReviewItem(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// ListWork operation middleware
+func (siw *ServerInterfaceWrapper) ListWork(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkParams
+
+	// ------------- Optional query parameter "role" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "role", r.URL.Query(), &params.Role, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "role"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "role", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "stationId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "stationId", r.URL.Query(), &params.StationId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stationId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "userId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "userId", r.URL.Query(), &params.UserId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "userId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWork(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -1269,6 +1381,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/decisions", wrapper.ListDecisions)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/work", wrapper.ListWork)
 	})
 
 	return r
