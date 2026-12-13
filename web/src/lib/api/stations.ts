@@ -7,6 +7,7 @@ import {
 import { api, csrfHeader } from "./client";
 import { toApiError } from "./errors";
 import type {
+  ConfigRevisionList,
   Station,
   StationConfig,
   StationConfigUpdate,
@@ -84,6 +85,55 @@ export function useStationConfig(id: string) {
     queryKey: stationConfigKey(id),
     queryFn: () => getStationConfig(id),
     retry: false,
+  });
+}
+
+export function stationConfigHistoryKey(id: string) {
+  return ["stations", id, "config", "history"] as const;
+}
+
+export function stationConfigRevisionKey(id: string, revision: number) {
+  return ["stations", id, "config", "revision", revision] as const;
+}
+
+export async function listConfigRevisions(
+  id: string,
+): Promise<ConfigRevisionList> {
+  const { data, error, response } = await api.GET(
+    "/api/stations/{stationId}/config/history",
+    { params: { path: { stationId: id } } },
+  );
+  if (!response.ok || !data) throw toApiError(response.status, error);
+  return data;
+}
+
+export function useConfigHistory(id: string) {
+  return useQuery({
+    queryKey: stationConfigHistoryKey(id),
+    queryFn: () => listConfigRevisions(id),
+    retry: false,
+    staleTime: 0,
+  });
+}
+
+export async function getConfigRevision(
+  id: string,
+  revision: number,
+): Promise<StationConfig> {
+  const { data, error, response } = await api.GET(
+    "/api/stations/{stationId}/config/history/{revision}",
+    { params: { path: { stationId: id, revision } } },
+  );
+  if (!response.ok || !data) throw toApiError(response.status, error);
+  return data;
+}
+
+export function useConfigRevision(id: string, revision: number) {
+  return useQuery({
+    queryKey: stationConfigRevisionKey(id, revision),
+    queryFn: () => getConfigRevision(id, revision),
+    retry: false,
+    staleTime: Infinity,
   });
 }
 

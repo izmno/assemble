@@ -55,6 +55,48 @@ test("configures a station from its card", async ({ page }) => {
   await expect(panel).toBeHidden();
 });
 
+test("loads an earlier revision from history", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Line" }).click();
+  await page.getByRole("button", { name: "Add your first station" }).click();
+  const add = page.getByRole("dialog", { name: "Add station" });
+  await add.getByLabel("Name").fill("Proposal");
+  await add.getByLabel("Artifact").fill("proposal");
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(add).toBeHidden();
+
+  await page.getByRole("button", { name: "Configure" }).click();
+  const panel = page.getByRole("dialog", { name: "Configure: Proposal" });
+  const guidelines = panel.getByLabel("Guidelines");
+  await guidelines.fill("First");
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(panel.getByRole("button", { name: "Save" })).toBeDisabled();
+  await page.mouse.move(0, 0);
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
+  await guidelines.fill("Second");
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(panel.getByRole("button", { name: "Save" })).toBeDisabled();
+  await page.mouse.move(0, 0);
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
+
+  await panel.getByRole("tab", { name: "History" }).click();
+  const list = panel.getByRole("list", { name: "Configuration revisions" });
+  const rows = list.getByRole("listitem");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("r2");
+  await expect(rows.nth(1)).toContainText("r1");
+  await expect(rows.nth(1)).toContainText("(first)");
+  await panel.getByRole("button", { name: "View revision 1" }).click();
+  await panel.getByRole("button", { name: "Load into form" }).click();
+  await expect(panel.getByRole("tab", { name: "Settings" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(panel.getByLabel("Guidelines")).toHaveValue("First");
+  await expect(panel.getByRole("button", { name: "Save" })).toBeEnabled();
+});
+
 test("configure panel covers a narrow screen", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await page.goto("/");
@@ -75,7 +117,11 @@ test("configure panel covers a narrow screen", async ({ page }) => {
   expect(box?.height).toBe(800);
   await panel.getByRole("button", { name: "Close" }).focus();
   await page.keyboard.press("Tab");
+  await expect(panel.getByRole("tab", { name: "Settings" })).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(panel.getByLabel("Guidelines")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(panel.getByRole("tab", { name: "Settings" })).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await expect(panel.getByRole("button", { name: "Close" })).toBeFocused();
 });

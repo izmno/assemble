@@ -2,10 +2,18 @@ import type { Item, Station, StationConfig, User } from "@/lib/api/types";
 
 export type MockItem = Omit<Item, "createdBy">;
 
+export type MockRevision = {
+  savedBy: string | null;
+  savedAt: string;
+  changed: string[];
+  config: StationConfig;
+};
+
 const SESSION_KEY = "assemble.mock.authenticated";
 const USER_KEY = "assemble.mock.user";
 const STATIONS_KEY = "assemble.mock.stations";
 const CONFIGS_KEY = "assemble.mock.configs";
+const HISTORY_KEY = "assemble.mock.history";
 
 function createMockUser(): User {
   return {
@@ -21,6 +29,7 @@ let memoryAuthenticated = false;
 let memoryUser = createMockUser();
 let memoryStations: Station[] = [];
 let memoryConfigs: Record<string, StationConfig> = {};
+let memoryHistory: Record<string, MockRevision[]> = {};
 let memoryItems: MockItem[] = [];
 
 function storage(): Storage | undefined {
@@ -83,6 +92,19 @@ export const db = {
     memoryConfigs = { ...value };
     storage()?.setItem(CONFIGS_KEY, JSON.stringify(memoryConfigs));
   },
+  get history(): Record<string, MockRevision[]> {
+    const raw = storage()?.getItem(HISTORY_KEY);
+    if (!raw) return { ...memoryHistory };
+    try {
+      return JSON.parse(raw) as Record<string, MockRevision[]>;
+    } catch {
+      return { ...memoryHistory };
+    }
+  },
+  set history(value: Record<string, MockRevision[]>) {
+    memoryHistory = { ...value };
+    storage()?.setItem(HISTORY_KEY, JSON.stringify(memoryHistory));
+  },
   get items() {
     return memoryItems;
   },
@@ -96,10 +118,12 @@ export function resetMockDb() {
   memoryUser = createMockUser();
   memoryStations = [];
   memoryConfigs = {};
+  memoryHistory = {};
   memoryItems = [];
   const store = storage();
   store?.removeItem(SESSION_KEY);
   store?.removeItem(USER_KEY);
   store?.removeItem(STATIONS_KEY);
   store?.removeItem(CONFIGS_KEY);
+  store?.removeItem(HISTORY_KEY);
 }
