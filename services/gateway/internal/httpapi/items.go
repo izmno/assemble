@@ -24,6 +24,9 @@ type itemAPI interface {
 	ListMessages(ctx context.Context, itemID string, stationID *string) ([]board.Message, error)
 	CreateMessage(ctx context.Context, itemID string, in board.NewMessage) (board.Message, error)
 	ReviewItem(ctx context.Context, itemID string, in board.ReviewDecision) (board.Item, error)
+	ListWork(ctx context.Context, role, stationID, userID string) ([]board.WorkEntry, error)
+	ClaimWork(ctx context.Context, itemID, role, userID string) (board.Claim, error)
+	ReleaseWork(ctx context.Context, itemID, userID string) error
 }
 
 // ListItems implements ServerInterface.
@@ -128,5 +131,6 @@ func toItem(it board.Item) Item {
 		StationId:       it.StationID,
 		Status:          &status,
 		StatusChangedAt: &changed,
+		Claim:           toClaimPtr(it.Claim),
 	}
 }

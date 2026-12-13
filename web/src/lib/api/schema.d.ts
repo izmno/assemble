@@ -277,6 +277,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List items waiting for a builder or one inspector.
+         * @description Cookie session or API key. role is builder or inspector. stationId
+         *     is optional. An unknown station id is an empty list. Oldest status
+         *     change first, at most 200. Claimed items stay listed with their claim.
+         */
+        get: operations["listWork"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/work/{itemId}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lease an item for one role.
+         * @description Cookie callers send `X-Requested-With: assemble`. role is builder or
+         *     inspector. The lease is 30 minutes. Claiming the same role again
+         *     renews it. An unknown item is 404. already_claimed and not_claimable
+         *     are 409.
+         */
+        post: operations["claimWork"];
+        /**
+         * Release a work claim.
+         * @description Cookie callers send `X-Requested-With: assemble`. Releases the
+         *     caller's claim. An unclaimed item, an expired claim, or the caller's
+         *     own claim is 204. Another user's active claim is 409 already_claimed.
+         *     An unknown item is 404.
+         */
+        delete: operations["releaseWork"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/items": {
         parameters: {
             query?: never;
@@ -733,9 +788,53 @@ export interface components {
              * @description When the status last changed. RFC3339 timestamp.
              */
             statusChangedAt?: string;
+            /** @description Active claim, or null when the item is not claimed. */
+            claim?: components["schemas"]["Claim"] | null;
         };
         ItemList: {
             items: components["schemas"]["Item"][];
+        };
+        Claim: {
+            /** @description Display name of the claimer, or an empty string when accounts no longer knows that user. */
+            by: string;
+            /** @enum {string} */
+            role: "builder" | "inspector";
+            /**
+             * Format: date-time
+             * @description When the lease ends. RFC3339 UTC.
+             */
+            expiresAt: string;
+        };
+        WorkClaimRequest: {
+            /** @enum {string} */
+            role: "builder" | "inspector";
+        };
+        ClaimResponse: {
+            claim: components["schemas"]["Claim"];
+        };
+        WorkStation: {
+            id: string;
+            name: string;
+            artifact: string;
+        };
+        WorkInstructions: {
+            guidelines: string;
+            /** @description Instructions for the requested role. */
+            role: string;
+        };
+        WorkEntry: {
+            item: components["schemas"]["Item"];
+            station: components["schemas"]["WorkStation"];
+            instructions: components["schemas"]["WorkInstructions"];
+            /** @description Current version at the item's station, or null when that station holds none. */
+            currentArtifact: components["schemas"]["Artifact"] | null;
+            /** @description Open feedback, oldest first. Empty when there is none. */
+            feedback: components["schemas"]["Message"][];
+            /** @description Active claim, or null when the item is not claimed. */
+            claim: components["schemas"]["Claim"] | null;
+        };
+        WorkList: {
+            work: components["schemas"]["WorkEntry"][];
         };
         ReviewRequest: {
             /**
@@ -1462,6 +1561,99 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    listWork: {
+        parameters: {
+            query?: {
+                /** @description builder or inspector. */
+                role?: string;
+                /** @description Station id. Omit it to list every station. */
+                stationId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Waiting items, oldest status change first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    claimWork: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkClaimRequest"];
+            };
+        };
+        responses: {
+            /** @description The active claim. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    releaseWork: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The claim was released, or there was nothing to release. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };

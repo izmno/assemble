@@ -650,6 +650,16 @@ func (b *lineBoard) GetArtifact(context.Context, string, int, string) (board.Art
 	return board.Artifact{}, nil
 }
 
+func (*lineBoard) ListWork(context.Context, string, string, string) ([]board.WorkEntry, error) {
+	return []board.WorkEntry{}, nil
+}
+
+func (*lineBoard) ClaimWork(context.Context, string, string, string) (board.Claim, error) {
+	return board.Claim{}, nil
+}
+
+func (*lineBoard) ReleaseWork(context.Context, string, string) error { return nil }
+
 type stationTap struct {
 	next   http.Handler
 	mu     sync.Mutex
