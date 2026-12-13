@@ -30,6 +30,11 @@ type Board interface {
 	// ReleaseWork deletes userID's claim on itemID.
 	// The board answers success when the claim was deleted or there was nothing to delete.
 	ReleaseWork(ctx context.Context, itemID, userID string) error
+	// SubmitArtifact stores the next artifact version of itemID for in.UserID.
+	SubmitArtifact(ctx context.Context, itemID string, in board.NewArtifact) (board.Artifact, error)
+	// RecordInspection stores an inspection of one artifact version for in.UserID.
+	// The board returns that version and its active inspections.
+	RecordInspection(ctx context.Context, itemID string, version int, in board.NewInspection) (board.Artifact, error)
 }
 
 var errBoardUnconfigured = errors.New("unavailable: board is not configured")
@@ -67,6 +72,24 @@ func claimFailure(err error) error {
 	}
 	if errors.As(err, &api) && api.Status == http.StatusNotFound {
 		return fmt.Errorf("not_found: %s", textOr(api.Message, "item not found"))
+	}
+	return boardFailure(err)
+}
+
+// submitFailure maps submit_artifact and submit_inspection errors. A 409
+// uses the board's code. Every other failure uses the same mapping as
+// list_work and get_item.
+func submitFailure(err error) error {
+	var api *board.APIError
+	if errors.As(err, &api) && api.Status == http.StatusConflict {
+		switch api.Code {
+		case "not_accepting_artifact":
+			return fmt.Errorf("not_accepting_artifact: %s", textOr(api.Message, "item is not accepting an artifact"))
+		case "already_claimed":
+			return fmt.Errorf("already_claimed: %s", textOr(api.Message, "item is claimed by someone else"))
+		case "not_inspectable":
+			return fmt.Errorf("not_inspectable: %s", textOr(api.Message, "item is not open for inspection"))
+		}
 	}
 	return boardFailure(err)
 }

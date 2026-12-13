@@ -124,6 +124,71 @@ func TestClaimWorkSameForTokenAndKey(t *testing.T) {
 	}
 }
 
+func TestSubmitInspectionSameForTokenAndKey(t *testing.T) {
+	const itemID = "33333333-3333-4333-8333-333333333333"
+	const userID = "11111111-1111-4111-8111-111111111111"
+	var mu sync.Mutex
+	var hits []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		buf, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		hits = append(hits, r.Method+" "+r.URL.EscapedPath()+" "+r.Header.Get("Content-Type")+" "+string(buf))
+		mu.Unlock()
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/items/"+itemID+"/artifacts/1/inspection" || r.Header.Get("Content-Type") != "application/json" {
+			http.Error(w, "bad inspection request", http.StatusBadRequest)
+			return
+		}
+		var body struct {
+			UserID  string `json:"userId"`
+			Kind    string `json:"kind"`
+			Verdict string `json:"verdict"`
+		}
+		if json.Unmarshal(buf, &body) != nil || body.UserID != userID || body.Kind != "agent" || body.Verdict != "pass" {
+			http.Error(w, "bad inspection body", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"version":1,"stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","type":"text","status":"current","content":"The rate limit is 100 requests a minute.","note":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","inspections":[{"by":"Ada","userId":"`+userID+`","kind":"agent","verdict":"pass","findings":[],"summary":null,"at":"2026-12-13T12:00:00Z"}]}`)
+	}))
+	defer srv.Close()
+
+	rg := newRig(t, nil)
+	cfg := config.Config{PublicURL: "https://assemble.example.com/mcp"}
+	cfg.OIDC.Issuer = rg.idp.URL
+	h, err := httpapi.New(cfg, rg.users, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), httpapi.WithBoard(board.New(srv.URL)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := rpcBody("tools/call", 1, map[string]any{
+		"name": "submit_inspection",
+		"arguments": map[string]any{
+			"itemId":  itemID,
+			"version": 1,
+			"kind":    "agent",
+			"verdict": "pass",
+		},
+		"_meta": protocolMeta("", ""),
+	})
+	tokenHdr := authHdr(rg.token(t))
+	tokenHdr["Mcp-Method"] = "tools/call"
+	tokenHdr["Mcp-Name"] = "submit_inspection"
+	keyHdr := authHdr(fakeAPIKey)
+	keyHdr["Mcp-Method"] = "tools/call"
+	keyHdr["Mcp-Name"] = "submit_inspection"
+	token := call(h, http.MethodPost, "/mcp", tokenHdr, body)
+	key := call(h, http.MethodPost, "/mcp", keyHdr, body)
+	if token.Code != http.StatusOK || key.Code != http.StatusOK || token.Body.String() != key.Body.String() {
+		t.Fatalf("token %d %s\nkey %d %s", token.Code, token.Body.String(), key.Code, key.Body.String())
+	}
+	if !strings.Contains(token.Body.String(), `"kind":"agent"`) || strings.Contains(token.Body.String(), `"isError":true`) {
+		t.Fatal(token.Body.String())
+	}
+	want := "POST /v1/items/" + itemID + "/artifacts/1/inspection application/json {\"userId\":\"" + userID + "\",\"kind\":\"agent\",\"verdict\":\"pass\"}"
+	if len(hits) != 2 || hits[0] != hits[1] || hits[0] != want {
+		t.Fatalf("%v\nwant %s", hits, want)
+	}
+}
+
 func TestNilBoardIsUnavailable(t *testing.T) {
 	rg := newRig(t, nil)
 	hdr := authHdr(rg.token(t))

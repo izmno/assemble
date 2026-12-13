@@ -787,6 +787,426 @@
       }
     },
     {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Submit the next version of the result for an item at its current station.\n\nThe item then goes to inspection or review. Only type text exists. Omit type, or set it to text.\n\nAn item in the Inbox, or whose status is not in progress or changes requested, is not_accepting_artifact. Another user's active builder claim is already_claimed.\n\n## Examples\n\nSubmit the next text version:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"content\":\"The rate limit is 100 requests a minute.\"}\n```\n\nSubmit a text version with a note:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"content\":\"The rate limit is 100 requests a minute.\",\"type\":\"text\",\"note\":\"Second draft.\"}\n```\n\nOmit type, or set it to text. No other type exists.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "content": "The rate limit is 100 requests a minute.",
+            "itemId": "33333333-3333-4333-8333-333333333333"
+          },
+          {
+            "content": "The rate limit is 100 requests a minute.",
+            "itemId": "33333333-3333-4333-8333-333333333333",
+            "note": "Second draft.",
+            "type": "text"
+          }
+        ],
+        "properties": {
+          "content": {
+            "description": "Text of this version.",
+            "type": "string"
+          },
+          "itemId": {
+            "description": "Item to hand the artifact in for.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "note": {
+            "description": "Optional note stored with this version.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "type": {
+            "description": "Artifact type. Omit it, or send text. No other type exists.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "itemId",
+          "content"
+        ],
+        "type": "object"
+      },
+      "name": "submit_artifact",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact": {
+            "additionalProperties": false,
+            "description": "The stored version, including its content. Inspections is empty until someone inspects it.",
+            "properties": {
+              "content": {
+                "description": "Artifact content.",
+                "type": "string"
+              },
+              "createdAt": {
+                "description": "When the version was submitted, as an RFC3339 timestamp.",
+                "type": "string"
+              },
+              "createdBy": {
+                "description": "Display name of the person who submitted the version.",
+                "type": "string"
+              },
+              "inspections": {
+                "description": "Inspections of this version, oldest first. Empty when there are none.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "at": {
+                      "description": "When the inspection was recorded, as an RFC3339 timestamp.",
+                      "type": "string"
+                    },
+                    "by": {
+                      "description": "Display name of the inspector, or an empty string when unknown.",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Findings recorded by this inspection. Empty when there are none.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "severity": {
+                            "description": "minor or major.",
+                            "type": "string"
+                          },
+                          "text": {
+                            "description": "What the inspection found.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "severity"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "kind": {
+                      "description": "human or agent.",
+                      "type": "string"
+                    },
+                    "summary": {
+                      "description": "Inspection summary. Null when there is none.",
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "userId": {
+                      "description": "Accounts user id of the inspector.",
+                      "type": "string"
+                    },
+                    "verdict": {
+                      "description": "pass or findings.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "by",
+                    "userId",
+                    "kind",
+                    "verdict",
+                    "findings",
+                    "summary",
+                    "at"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "note": {
+                "description": "Optional note. Null when the version has none.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "stationId": {
+                "description": "Station that holds this version.",
+                "type": "string"
+              },
+              "status": {
+                "description": "current while this is the latest version at its station, then superseded or outdated.",
+                "type": "string"
+              },
+              "type": {
+                "description": "Kind of artifact. text is the type the board accepts.",
+                "type": "string"
+              },
+              "version": {
+                "description": "Version number at this station, starting at 1.",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "version",
+              "stationId",
+              "type",
+              "status",
+              "content",
+              "note",
+              "createdBy",
+              "createdAt",
+              "inspections"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "artifact"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Record your inspection of one artifact version.\n\nThis does not approve or reject the item. Other inspectors record theirs separately. The result lists every active inspection of that version, oldest first, one per inspector. Recording again replaces your earlier inspection.\n\nChoose kind yourself. Use human when you act in the user's name, and agent when you act in your own right. Pass that kind through unchanged. How the user signed in, with OAuth or an API key, does not choose kind or anything else.\n\nA findings verdict needs at least one finding. A pass cannot include a major finding. An item that is not open for inspection is not_inspectable. Another user's active inspector claim is already_claimed.\n\n## Examples\n\nRecord a passing inspection in the user's name:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"version\":1,\"kind\":\"human\",\"verdict\":\"pass\"}\n```\n\nRecord findings while acting on your own:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"version\":2,\"kind\":\"agent\",\"verdict\":\"findings\",\"findings\":[{\"text\":\"The limit is not stated.\",\"severity\":\"major\"}],\"summary\":\"The draft leaves the limit out.\"}\n```\n\nkind is human when you act in the user's name and agent when you act in your own right. How the user signed in does not choose it.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "itemId": "33333333-3333-4333-8333-333333333333",
+            "kind": "human",
+            "verdict": "pass",
+            "version": 1
+          },
+          {
+            "findings": [
+              {
+                "severity": "major",
+                "text": "The limit is not stated."
+              }
+            ],
+            "itemId": "33333333-3333-4333-8333-333333333333",
+            "kind": "agent",
+            "summary": "The draft leaves the limit out.",
+            "verdict": "findings",
+            "version": 2
+          }
+        ],
+        "properties": {
+          "findings": {
+            "description": "Findings for a findings verdict. Each one is minor or major. Omit this on a pass that has none.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "severity": {
+                  "description": "minor or major.",
+                  "enum": [
+                    "minor",
+                    "major"
+                  ],
+                  "type": "string"
+                },
+                "text": {
+                  "description": "What the inspection found.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "severity"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "itemId": {
+            "description": "Item whose artifact is being inspected.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "description": "human when you act in the user's name, agent when you act in your own right. How the user signed in does not choose this.",
+            "enum": [
+              "human",
+              "agent"
+            ],
+            "type": "string"
+          },
+          "summary": {
+            "description": "Optional summary of the inspection.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "verdict": {
+            "description": "pass, or findings when the inspection records problems.",
+            "enum": [
+              "pass",
+              "findings"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "description": "Artifact version at the item's current station, starting at 1.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "itemId",
+          "version",
+          "kind",
+          "verdict"
+        ],
+        "type": "object"
+      },
+      "name": "submit_inspection",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact": {
+            "additionalProperties": false,
+            "description": "The version and every active inspection of it, oldest first, one per inspector.",
+            "properties": {
+              "content": {
+                "description": "Artifact content.",
+                "type": "string"
+              },
+              "createdAt": {
+                "description": "When the version was submitted, as an RFC3339 timestamp.",
+                "type": "string"
+              },
+              "createdBy": {
+                "description": "Display name of the person who submitted the version.",
+                "type": "string"
+              },
+              "inspections": {
+                "description": "Inspections of this version, oldest first. Empty when there are none.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "at": {
+                      "description": "When the inspection was recorded, as an RFC3339 timestamp.",
+                      "type": "string"
+                    },
+                    "by": {
+                      "description": "Display name of the inspector, or an empty string when unknown.",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Findings recorded by this inspection. Empty when there are none.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "severity": {
+                            "description": "minor or major.",
+                            "type": "string"
+                          },
+                          "text": {
+                            "description": "What the inspection found.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "severity"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "kind": {
+                      "description": "human or agent.",
+                      "type": "string"
+                    },
+                    "summary": {
+                      "description": "Inspection summary. Null when there is none.",
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "userId": {
+                      "description": "Accounts user id of the inspector.",
+                      "type": "string"
+                    },
+                    "verdict": {
+                      "description": "pass or findings.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "by",
+                    "userId",
+                    "kind",
+                    "verdict",
+                    "findings",
+                    "summary",
+                    "at"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "note": {
+                "description": "Optional note. Null when the version has none.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "stationId": {
+                "description": "Station that holds this version.",
+                "type": "string"
+              },
+              "status": {
+                "description": "current while this is the latest version at its station, then superseded or outdated.",
+                "type": "string"
+              },
+              "type": {
+                "description": "Kind of artifact. text is the type the board accepts.",
+                "type": "string"
+              },
+              "version": {
+                "description": "Version number at this station, starting at 1.",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "version",
+              "stationId",
+              "type",
+              "status",
+              "content",
+              "note",
+              "createdBy",
+              "createdAt",
+              "inspections"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "artifact"
+        ],
+        "type": "object"
+      }
+    },
+    {
       "description": "Show the signed-in Assemble user.",
       "inputSchema": {
         "additionalProperties": false,

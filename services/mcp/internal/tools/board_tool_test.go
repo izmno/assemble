@@ -29,10 +29,12 @@ func TestToolOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]struct{ readOnly, destructive, idempotent bool }{
-		"get_item":     {readOnly: true, destructive: false, idempotent: true},
-		"list_work":    {readOnly: true, destructive: false, idempotent: true},
-		"claim_work":   {readOnly: false, destructive: false, idempotent: false},
-		"release_work": {readOnly: false, destructive: true, idempotent: true},
+		"get_item":          {readOnly: true, destructive: false, idempotent: true},
+		"list_work":         {readOnly: true, destructive: false, idempotent: true},
+		"claim_work":        {readOnly: false, destructive: false, idempotent: false},
+		"release_work":      {readOnly: false, destructive: true, idempotent: true},
+		"submit_artifact":   {readOnly: false, destructive: false, idempotent: false},
+		"submit_inspection": {readOnly: false, destructive: false, idempotent: false},
 	}
 	var names []string
 	for _, tool := range res.Tools {
@@ -50,7 +52,7 @@ func TestToolOrder(t *testing.T) {
 		}
 	}
 	// The SDK lists tools by name. whoami is registered after all.
-	if strings.Join(names, ",") != "claim_work,get_item,list_work,release_work,whoami" {
+	if strings.Join(names, ",") != "claim_work,get_item,list_work,release_work,submit_artifact,submit_inspection,whoami" {
 		t.Fatal(names)
 	}
 }
@@ -441,6 +443,257 @@ func TestReleaseWorkErrors(t *testing.T) {
 	}
 }
 
+func TestSubmitArtifact(t *testing.T) {
+	fake := &fakeBoard{}
+	cs := connectBoard(t, fake, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"})
+	content := "The rate limit is 100 requests a minute."
+	note := "Second draft."
+	for _, args := range []map[string]any{
+		{"itemId": itemAtStation, "content": content},
+		{"itemId": itemAtStation, "content": content, "type": "text"},
+		{"itemId": itemAtStation, "content": content, "note": note},
+	} {
+		raw := mustJSON(structured(t, callTool(t, cs, "submit_artifact", args)))
+		if !strings.Contains(raw, `"content":"`+content+`"`) || !strings.Contains(raw, `"inspections":[]`) || strings.Contains(raw, `"inspections":null`) || strings.Contains(raw, `"findings":null`) {
+			t.Fatalf("%s", raw)
+		}
+	}
+	if len(fake.submits) != 3 {
+		t.Fatalf("%+v", fake.submits)
+	}
+	if fake.submits[0].itemID != itemAtStation || fake.submits[0].in.UserID != userID || fake.submits[0].in.Content != content || fake.submits[0].in.Type != nil || fake.submits[0].in.Note != nil {
+		t.Fatalf("%+v", fake.submits[0])
+	}
+	if fake.submits[1].in.UserID != userID || fake.submits[1].in.Type == nil || *fake.submits[1].in.Type != "text" || fake.submits[1].in.Note != nil {
+		t.Fatalf("%+v", fake.submits[1].in)
+	}
+	if fake.submits[2].in.UserID != userID || fake.submits[2].in.Type != nil || fake.submits[2].in.Note == nil || *fake.submits[2].in.Note != note {
+		t.Fatalf("%+v", fake.submits[2].in)
+	}
+}
+
+func TestSubmitArtifactValidation(t *testing.T) {
+	user := User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"}
+	fake := &fakeBoard{}
+	cs := connectBoard(t, fake, user)
+	for _, args := range []any{
+		map[string]any{},
+		map[string]any{"content": "hello"},
+		map[string]any{"itemId": ""},
+		map[string]any{"itemId": "", "content": "hello"},
+		map[string]any{"itemId": itemAtStation},
+	} {
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "submit_artifact", Arguments: args})
+		if err != nil || res == nil || !res.IsError || len(res.Content) != 1 {
+			t.Fatalf("%#v protocol %v text %q", args, err, toolText(res))
+		}
+	}
+	assertToolText(t, callToolOK(t, cs, "submit_artifact", map[string]any{"itemId": " ", "content": "hello"}), "invalid_request: itemId is required")
+	assertToolText(t, callToolOK(t, cs, "submit_artifact", map[string]any{"itemId": itemAtStation, "content": "hello", "type": "link"}), "invalid_request: type must be text")
+	assertToolText(t, callToolOK(t, cs, "submit_artifact", map[string]any{"itemId": itemAtStation, "content": "hello", "type": ""}), "invalid_request: type must be text")
+	if len(fake.submits) != 0 {
+		t.Fatalf("board calls %+v", fake.submits)
+	}
+
+	h := submitArtifactHandler(Deps{Board: fake})
+	ctx := WithUser(context.Background(), user)
+	link := "link"
+	blank := ""
+	for _, typ := range []*string{&link, &blank} {
+		_, _, err := h(ctx, nil, submitArtifactInput{ItemID: itemAtStation, Content: "hello", Type: typ})
+		if err == nil || err.Error() != "invalid_request: type must be text" {
+			t.Fatalf("%q %v", *typ, err)
+		}
+	}
+	if len(fake.submits) != 0 {
+		t.Fatalf("board calls %+v", fake.submits)
+	}
+}
+
+func TestSubmitArtifactErrors(t *testing.T) {
+	user := User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"}
+	fake := &fakeBoard{}
+	cs := connectBoard(t, fake, user)
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{&board.APIError{Status: http.StatusConflict, Code: "not_accepting_artifact", Message: "item is in the Inbox"}, "not_accepting_artifact: item is in the Inbox"},
+		{&board.APIError{Status: http.StatusConflict, Code: "not_accepting_artifact"}, "not_accepting_artifact: item is not accepting an artifact"},
+		{&board.APIError{Status: http.StatusConflict, Code: "already_claimed", Message: "held by Grace"}, "already_claimed: held by Grace"},
+		{&board.APIError{Status: http.StatusConflict, Code: "already_claimed"}, "already_claimed: item is claimed by someone else"},
+		{&board.APIError{Status: http.StatusConflict, Code: "not_inspectable", Message: "item is not open for inspection"}, "not_inspectable: item is not open for inspection"},
+		{&board.APIError{Status: http.StatusConflict, Code: "conflict", Message: "nope"}, "unavailable: nope"},
+		{&board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "item not found"}, "not_found: item not found"},
+		{&board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "content is required"}, "invalid_request: content is required"},
+		{&board.APIError{Status: http.StatusInternalServerError, Code: "internal", Message: "board request failed"}, "unavailable: board request failed"},
+		{errors.New("connection refused"), "unavailable: connection refused"},
+		{context.DeadlineExceeded, "unavailable: board request timed out"},
+		{fmtDecode(), "unavailable: decode board response: bad json"},
+	} {
+		fake.err = tc.err
+		res := callToolOK(t, cs, "submit_artifact", map[string]any{"itemId": itemAtStation, "content": "hello"})
+		assertToolText(t, res, tc.want)
+		if len(res.Content) != 1 {
+			t.Fatalf("content %d", len(res.Content))
+		}
+	}
+	if len(fake.submits) != 12 {
+		t.Fatalf("calls %d", len(fake.submits))
+	}
+
+	cs = connectBoard(t, nil, user)
+	assertToolText(t, callToolOK(t, cs, "submit_artifact", map[string]any{"itemId": itemAtStation, "content": "hello"}), "unavailable: board is not configured")
+
+	before := len(fake.submits)
+	cs = connectBoard(t, fake, User{})
+	assertToolText(t, callToolOK(t, cs, "submit_artifact", map[string]any{"itemId": itemAtStation, "content": "hello"}), "unavailable: no signed-in user")
+	if len(fake.submits) != before {
+		t.Fatalf("board calls %+v", fake.submits)
+	}
+}
+
+func TestSubmitInspection(t *testing.T) {
+	summary := "The draft leaves the limit out."
+	fake := &fakeBoard{}
+	cs := connectBoard(t, fake, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"})
+
+	raw := mustJSON(structured(t, callTool(t, cs, "submit_inspection", map[string]any{
+		"itemId": itemAtStation, "version": 1, "kind": "human", "verdict": "pass",
+	})))
+	if !strings.Contains(raw, `"kind":"human"`) || !strings.Contains(raw, `"verdict":"pass"`) || !strings.Contains(raw, `"findings":[]`) || strings.Contains(raw, `"findings":null`) || strings.Contains(raw, `"inspections":null`) {
+		t.Fatal(raw)
+	}
+
+	raw = mustJSON(structured(t, callTool(t, cs, "submit_inspection", map[string]any{
+		"itemId": itemAtStation, "version": 2, "kind": "agent", "verdict": "findings",
+		"findings": []any{map[string]any{"text": "The limit is not stated.", "severity": "major"}},
+		"summary":  summary,
+	})))
+	for _, want := range []string{`"kind":"agent"`, `"verdict":"findings"`, `"text":"The limit is not stated."`, `"severity":"major"`, `"summary":"` + summary + `"`, `"findings":[`} {
+		if !strings.Contains(raw, want) || strings.Contains(raw, `"findings":null`) {
+			t.Fatalf("missing %s in %s", want, raw)
+		}
+	}
+
+	fake.reply = board.Artifact{
+		Version: 2, StationID: stationID, Type: "text", Status: "current",
+		Content: "The rate limit is 100 requests a minute.", CreatedBy: "Ada", CreatedAt: when,
+		Inspections: []board.Inspection{
+			{By: "Ada", UserID: userID, Kind: "human", Verdict: "pass", At: when},
+			{By: "Grace", UserID: "22222222-2222-4222-8222-222222222222", Kind: "agent", Verdict: "findings", Findings: []board.Finding{{Text: "The limit is not stated.", Severity: "minor"}}, At: when},
+		},
+	}
+	raw = mustJSON(structured(t, callTool(t, cs, "submit_inspection", map[string]any{
+		"itemId": itemAtStation, "version": 2, "kind": "agent", "verdict": "pass",
+	})))
+	if !strings.Contains(raw, `"by":"Ada"`) || !strings.Contains(raw, `"by":"Grace"`) || !strings.Contains(raw, `"findings":[]`) || strings.Contains(raw, `"findings":null`) {
+		t.Fatal(raw)
+	}
+
+	if len(fake.inspections) != 3 {
+		t.Fatalf("%d", len(fake.inspections))
+	}
+	if fake.inspections[0].itemID != itemAtStation || fake.inspections[0].version != 1 || fake.inspections[0].in.UserID != userID || fake.inspections[0].in.Kind != "human" || fake.inspections[0].in.Verdict != "pass" || fake.inspections[0].in.Findings != nil || fake.inspections[0].in.Summary != nil {
+		t.Fatalf("%+v", fake.inspections[0])
+	}
+	second := fake.inspections[1]
+	if second.version != 2 || second.in.UserID != userID || second.in.Kind != "agent" || second.in.Verdict != "findings" || second.in.Findings == nil || len(*second.in.Findings) != 1 || (*second.in.Findings)[0].Text != "The limit is not stated." || (*second.in.Findings)[0].Severity != "major" || second.in.Summary == nil || *second.in.Summary != summary {
+		t.Fatalf("%+v", second.in)
+	}
+	if fake.inspections[2].in.Kind != "agent" || fake.inspections[2].in.UserID != userID {
+		t.Fatalf("%+v", fake.inspections[2].in)
+	}
+}
+
+func TestSubmitInspectionValidation(t *testing.T) {
+	user := User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"}
+	fake := &fakeBoard{}
+	cs := connectBoard(t, fake, user)
+	for _, args := range []any{
+		map[string]any{},
+		map[string]any{"version": 1, "kind": "human", "verdict": "pass"},
+		map[string]any{"itemId": "", "version": 1, "kind": "human", "verdict": "pass"},
+		map[string]any{"itemId": itemAtStation, "kind": "human", "verdict": "pass"},
+		map[string]any{"itemId": itemAtStation, "version": 0, "kind": "human", "verdict": "pass"},
+		map[string]any{"itemId": itemAtStation, "version": 1, "verdict": "pass"},
+		map[string]any{"itemId": itemAtStation, "version": 1, "kind": "robot", "verdict": "pass"},
+		map[string]any{"itemId": itemAtStation, "version": 1, "kind": "human"},
+		map[string]any{"itemId": itemAtStation, "version": 1, "kind": "human", "verdict": "maybe"},
+	} {
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "submit_inspection", Arguments: args})
+		if err != nil || res == nil || !res.IsError || len(res.Content) != 1 {
+			t.Fatalf("%#v protocol %v text %q", args, err, toolText(res))
+		}
+	}
+	assertToolText(t, callToolOK(t, cs, "submit_inspection", map[string]any{"itemId": " ", "version": 1, "kind": "agent", "verdict": "pass"}), "invalid_request: itemId is required")
+	if len(fake.inspections) != 0 {
+		t.Fatalf("board calls %+v", fake.inspections)
+	}
+
+	h := submitInspectionHandler(Deps{Board: fake})
+	ctx := WithUser(context.Background(), user)
+	for _, tc := range []struct {
+		in   submitInspectionInput
+		want string
+	}{
+		{submitInspectionInput{ItemID: " ", Version: 1, Kind: "human", Verdict: "pass"}, "invalid_request: itemId is required"},
+		{submitInspectionInput{ItemID: itemAtStation, Version: 0, Kind: "human", Verdict: "pass"}, "invalid_request: version must be at least 1"},
+		{submitInspectionInput{ItemID: itemAtStation, Version: 1, Kind: "", Verdict: "pass"}, "invalid_request: kind must be human or agent"},
+		{submitInspectionInput{ItemID: itemAtStation, Version: 1, Kind: "robot", Verdict: "pass"}, "invalid_request: kind must be human or agent"},
+		{submitInspectionInput{ItemID: itemAtStation, Version: 1, Kind: "human", Verdict: ""}, "invalid_request: verdict must be pass or findings"},
+		{submitInspectionInput{ItemID: itemAtStation, Version: 1, Kind: "agent", Verdict: "maybe"}, "invalid_request: verdict must be pass or findings"},
+	} {
+		_, _, err := h(ctx, nil, tc.in)
+		if err == nil || err.Error() != tc.want {
+			t.Fatalf("%+v %v", tc.in, err)
+		}
+	}
+	if len(fake.inspections) != 0 {
+		t.Fatalf("board calls %+v", fake.inspections)
+	}
+}
+
+func TestSubmitInspectionErrors(t *testing.T) {
+	user := User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"}
+	fake := &fakeBoard{}
+	cs := connectBoard(t, fake, user)
+	args := map[string]any{"itemId": itemAtStation, "version": 1, "kind": "agent", "verdict": "pass"}
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{&board.APIError{Status: http.StatusConflict, Code: "not_inspectable", Message: "item is not open for inspection"}, "not_inspectable: item is not open for inspection"},
+		{&board.APIError{Status: http.StatusConflict, Code: "not_inspectable"}, "not_inspectable: item is not open for inspection"},
+		{&board.APIError{Status: http.StatusConflict, Code: "already_claimed", Message: "held by Grace"}, "already_claimed: held by Grace"},
+		{&board.APIError{Status: http.StatusConflict, Code: "already_claimed"}, "already_claimed: item is claimed by someone else"},
+		{&board.APIError{Status: http.StatusConflict, Code: "not_accepting_artifact", Message: "item is not accepting an artifact"}, "not_accepting_artifact: item is not accepting an artifact"},
+		{&board.APIError{Status: http.StatusConflict, Code: "conflict", Message: "nope"}, "unavailable: nope"},
+		{&board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "item not found"}, "not_found: item not found"},
+		{&board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "artifact not found"}, "not_found: artifact not found"},
+		{&board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "findings are required"}, "invalid_request: findings are required"},
+		{&board.APIError{Status: http.StatusInternalServerError, Code: "internal", Message: "board request failed"}, "unavailable: board request failed"},
+		{errors.New("connection refused"), "unavailable: connection refused"},
+		{context.DeadlineExceeded, "unavailable: board request timed out"},
+	} {
+		fake.err = tc.err
+		assertToolText(t, callToolOK(t, cs, "submit_inspection", args), tc.want)
+	}
+	if len(fake.inspections) != 12 {
+		t.Fatalf("calls %d", len(fake.inspections))
+	}
+
+	cs = connectBoard(t, nil, user)
+	assertToolText(t, callToolOK(t, cs, "submit_inspection", args), "unavailable: board is not configured")
+
+	before := len(fake.inspections)
+	cs = connectBoard(t, fake, User{})
+	assertToolText(t, callToolOK(t, cs, "submit_inspection", args), "unavailable: no signed-in user")
+	if len(fake.inspections) != before {
+		t.Fatalf("board calls %+v", fake.inspections)
+	}
+}
+
 func builderEntry() board.WorkEntry {
 	station := stationID
 	desc := "Limit requests."
@@ -491,17 +744,31 @@ type releaseCall struct {
 	itemID, userID string
 }
 
+type submitCall struct {
+	itemID string
+	in     board.NewArtifact
+}
+
+type inspectCall struct {
+	itemID  string
+	version int
+	in      board.NewInspection
+}
+
 type fakeBoard struct {
-	entries   map[string][]board.WorkEntry
-	items     map[string]board.Item
-	artifacts map[string][]board.ArtifactSummary
-	messages  map[string][]board.Message
-	err       error
-	errOn     string
-	work      []workCall
-	order     []string
-	claims    []claimCall
-	releases  []releaseCall
+	entries     map[string][]board.WorkEntry
+	items       map[string]board.Item
+	artifacts   map[string][]board.ArtifactSummary
+	messages    map[string][]board.Message
+	err         error
+	errOn       string
+	work        []workCall
+	order       []string
+	claims      []claimCall
+	releases    []releaseCall
+	submits     []submitCall
+	inspections []inspectCall
+	reply       board.Artifact
 }
 
 func (f *fakeBoard) ListWork(_ context.Context, role, stationID, userID string) ([]board.WorkEntry, error) {
@@ -557,6 +824,48 @@ func (f *fakeBoard) ReleaseWork(_ context.Context, itemID, userID string) error 
 		return f.err
 	}
 	return nil
+}
+
+func (f *fakeBoard) SubmitArtifact(_ context.Context, itemID string, in board.NewArtifact) (board.Artifact, error) {
+	f.submits = append(f.submits, submitCall{itemID: itemID, in: in})
+	if f.err != nil && (f.errOn == "" || f.errOn == "submit") {
+		return board.Artifact{}, f.err
+	}
+	if f.reply.Version != 0 {
+		return f.reply, nil
+	}
+	typ := "text"
+	if in.Type != nil {
+		typ = *in.Type
+	}
+	return board.Artifact{
+		Version: 1, StationID: stationID, Type: typ, Status: "current",
+		Content: in.Content, Note: in.Note, CreatedBy: "Ada", CreatedAt: when,
+	}, nil
+}
+
+func (f *fakeBoard) RecordInspection(_ context.Context, itemID string, version int, in board.NewInspection) (board.Artifact, error) {
+	f.inspections = append(f.inspections, inspectCall{itemID: itemID, version: version, in: in})
+	if f.err != nil && (f.errOn == "" || f.errOn == "inspect") {
+		return board.Artifact{}, f.err
+	}
+	if f.reply.Version != 0 {
+		return f.reply, nil
+	}
+	var findings []board.Finding
+	if in.Findings != nil {
+		for _, finding := range *in.Findings {
+			findings = append(findings, board.Finding(finding))
+		}
+	}
+	return board.Artifact{
+		Version: version, StationID: stationID, Type: "text", Status: "current",
+		Content: "The rate limit is 100 requests a minute.", Note: nil, CreatedBy: "Ada", CreatedAt: when,
+		Inspections: []board.Inspection{{
+			By: "Ada", UserID: in.UserID, Kind: in.Kind, Verdict: in.Verdict,
+			Findings: findings, Summary: in.Summary, At: when,
+		}},
+	}, nil
 }
 
 func connectBoard(t *testing.T, b Board, user User) *mcp.ClientSession {

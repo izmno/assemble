@@ -1,0 +1,11 @@
+[
+  {
+    "title": "Record a passing inspection in the user's name",
+    "input": {"itemId": "33333333-3333-4333-8333-333333333333", "version": 1, "kind": "human", "verdict": "pass"}
+  },
+  {
+    "title": "Record findings while acting on your own",
+    "input": {"itemId": "33333333-3333-4333-8333-333333333333", "version": 2, "kind": "agent", "verdict": "findings", "findings": [{"text": "The limit is not stated.", "severity": "major"}], "summary": "The draft leaves the limit out."},
+    "note": "kind is human when you act in the user's name and agent when you act in your own right. How the user signed in does not choose it."
+  }
+]
