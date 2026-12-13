@@ -13,6 +13,48 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for CreateMessageRequestKind.
+const (
+	CreateMessageRequestKindAnswer   CreateMessageRequestKind = "answer"
+	CreateMessageRequestKindComment  CreateMessageRequestKind = "comment"
+	CreateMessageRequestKindQuestion CreateMessageRequestKind = "question"
+)
+
+// Valid indicates whether the value is a known member of the CreateMessageRequestKind enum.
+func (e CreateMessageRequestKind) Valid() bool {
+	switch e {
+	case CreateMessageRequestKindAnswer:
+		return true
+	case CreateMessageRequestKindComment:
+		return true
+	case CreateMessageRequestKindQuestion:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateMessageRequestRole.
+const (
+	CreateMessageRequestRoleBuilder   CreateMessageRequestRole = "builder"
+	CreateMessageRequestRoleHuman     CreateMessageRequestRole = "human"
+	CreateMessageRequestRoleInspector CreateMessageRequestRole = "inspector"
+)
+
+// Valid indicates whether the value is a known member of the CreateMessageRequestRole enum.
+func (e CreateMessageRequestRole) Valid() bool {
+	switch e {
+	case CreateMessageRequestRoleBuilder:
+		return true
+	case CreateMessageRequestRoleHuman:
+		return true
+	case CreateMessageRequestRoleInspector:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FindingSeverity.
 const (
 	Major FindingSeverity = "major"
@@ -33,16 +75,16 @@ func (e FindingSeverity) Valid() bool {
 
 // Defines values for InspectionKind.
 const (
-	Agent InspectionKind = "agent"
-	Human InspectionKind = "human"
+	InspectionKindAgent InspectionKind = "agent"
+	InspectionKindHuman InspectionKind = "human"
 )
 
 // Valid indicates whether the value is a known member of the InspectionKind enum.
 func (e InspectionKind) Valid() bool {
 	switch e {
-	case Agent:
+	case InspectionKindAgent:
 		return true
-	case Human:
+	case InspectionKindHuman:
 		return true
 	default:
 		return false
@@ -85,6 +127,48 @@ func (e ItemStatus) Valid() bool {
 	case Done:
 		return true
 	case InProgress:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MessageKind.
+const (
+	MessageKindAnswer   MessageKind = "answer"
+	MessageKindComment  MessageKind = "comment"
+	MessageKindQuestion MessageKind = "question"
+)
+
+// Valid indicates whether the value is a known member of the MessageKind enum.
+func (e MessageKind) Valid() bool {
+	switch e {
+	case MessageKindAnswer:
+		return true
+	case MessageKindComment:
+		return true
+	case MessageKindQuestion:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MessageRole.
+const (
+	MessageRoleBuilder   MessageRole = "builder"
+	MessageRoleHuman     MessageRole = "human"
+	MessageRoleInspector MessageRole = "inspector"
+)
+
+// Valid indicates whether the value is a known member of the MessageRole enum.
+func (e MessageRole) Valid() bool {
+	switch e {
+	case MessageRoleBuilder:
+		return true
+	case MessageRoleHuman:
+		return true
+	case MessageRoleInspector:
 		return true
 	default:
 		return false
@@ -166,6 +250,21 @@ const (
 func (e SubmitArtifactParamsXRequestedWith) Valid() bool {
 	switch e {
 	case SubmitArtifactParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateMessageParamsXRequestedWith.
+const (
+	CreateMessageParamsXRequestedWithAssemble CreateMessageParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the CreateMessageParamsXRequestedWith enum.
+func (e CreateMessageParamsXRequestedWith) Valid() bool {
+	switch e {
+	case CreateMessageParamsXRequestedWithAssemble:
 		return true
 	default:
 		return false
@@ -434,6 +533,29 @@ type CreateItemRequest struct {
 	Title       string  `json:"title"`
 }
 
+// CreateMessageRequest defines model for CreateMessageRequest.
+type CreateMessageRequest struct {
+	Body string `json:"body"`
+
+	// Kind comment, question, or answer.
+	Kind CreateMessageRequestKind `json:"kind"`
+
+	// ReplyTo Required when kind is answer, and the id of a question on this
+	// item. Omit it for a comment or a question.
+	ReplyTo *string `json:"replyTo"`
+
+	// Role human, builder, or inspector. Omitted means human. A browser
+	// session may only send human.
+	Role *CreateMessageRequestRole `json:"role,omitempty"`
+}
+
+// CreateMessageRequestKind comment, question, or answer.
+type CreateMessageRequestKind string
+
+// CreateMessageRequestRole human, builder, or inspector. Omitted means human. A browser
+// session may only send human.
+type CreateMessageRequestRole string
+
 // CreateStationRequest defines model for CreateStationRequest.
 type CreateStationRequest struct {
 	Artifact string `json:"artifact"`
@@ -488,7 +610,7 @@ type ErrorBody struct {
 	// and also covers a refused API key, `forbidden` for a failed CSRF
 	// check, `session_required` when the action needs a browser session
 	// (403), `invalid_request` for a bad
-	// body, stationId, version, or revision, `not_found` when a station,
+	// body, message, stationId, version, or revision, `not_found` when a station,
 	// configuration revision, or item does not exist, or when an
 	// artifact version is missing, `name_taken`
 	// when a station name already exists, `revision_conflict` when a
@@ -585,6 +707,49 @@ type ItemStatus string
 // ItemList defines model for ItemList.
 type ItemList struct {
 	Items []Item `json:"items"`
+}
+
+// Message defines model for Message.
+type Message struct {
+	// Author Display name of the author, or an empty string when accounts
+	// no longer knows that user.
+	Author string `json:"author"`
+	Body   string `json:"body"`
+
+	// CreatedAt RFC3339 timestamp.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id Message id (UUID).
+	Id string `json:"id"`
+
+	// Kind comment, question, or answer.
+	Kind MessageKind `json:"kind"`
+
+	// ReplyTo Question this answer replies to. Null otherwise.
+	ReplyTo *string `json:"replyTo"`
+
+	// Resolved True when this message is a question with at least one answer.
+	// False for every other message.
+	Resolved bool `json:"resolved"`
+
+	// Role human, builder, or inspector.
+	Role MessageRole `json:"role"`
+
+	// StationId Station whose conversation holds the message. Null means the
+	// Inbox conversation.
+	StationId *string `json:"stationId"`
+}
+
+// MessageKind comment, question, or answer.
+type MessageKind string
+
+// MessageRole human, builder, or inspector.
+type MessageRole string
+
+// MessageList defines model for MessageList.
+type MessageList struct {
+	// Messages The conversation, oldest first. Empty when there are none.
+	Messages []Message `json:"messages"`
 }
 
 // SendBack Where a human may send work back from this station.
@@ -755,6 +920,22 @@ type GetArtifactParams struct {
 	StationId string `form:"stationId" json:"stationId"`
 }
 
+// ListMessagesParams defines parameters for ListMessages.
+type ListMessagesParams struct {
+	// StationId A station id, or inbox. Omit the parameter to use the item's
+	// current station, which is the Inbox when the item has none.
+	StationId *string `form:"stationId,omitempty" json:"stationId,omitempty"`
+}
+
+// CreateMessageParams defines parameters for CreateMessage.
+type CreateMessageParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *CreateMessageParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// CreateMessageParamsXRequestedWith defines parameters for CreateMessage.
+type CreateMessageParamsXRequestedWith string
+
 // UpdateMeParams defines parameters for UpdateMe.
 type UpdateMeParams struct {
 	// XRequestedWith Required for cookie callers. Ignored for API key callers.
@@ -847,6 +1028,9 @@ type CreateItemJSONRequestBody = CreateItemRequest
 // SubmitArtifactJSONRequestBody defines body for SubmitArtifact for application/json ContentType.
 type SubmitArtifactJSONRequestBody = SubmitArtifactRequest
 
+// CreateMessageJSONRequestBody defines body for CreateMessage for application/json ContentType.
+type CreateMessageJSONRequestBody = CreateMessageRequest
+
 // UpdateMeJSONRequestBody defines body for UpdateMe for application/json ContentType.
 type UpdateMeJSONRequestBody = UpdateMeRequest
 
@@ -882,6 +1066,12 @@ type ServerInterface interface {
 	// GetArtifact Read one artifact version, including its content.
 	// (GET /api/items/{itemId}/artifacts/{version})
 	GetArtifact(w http.ResponseWriter, r *http.Request, itemId ItemId, version Version, params GetArtifactParams)
+	// ListMessages List one conversation of an item, oldest first.
+	// (GET /api/items/{itemId}/messages)
+	ListMessages(w http.ResponseWriter, r *http.Request, itemId ItemId, params ListMessagesParams)
+	// CreateMessage Append a message to the conversation.
+	// (POST /api/items/{itemId}/messages)
+	CreateMessage(w http.ResponseWriter, r *http.Request, itemId ItemId, params CreateMessageParams)
 	// GetMe Return the signed-in user.
 	// (GET /api/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
@@ -968,6 +1158,18 @@ func (_ Unimplemented) SubmitArtifact(w http.ResponseWriter, r *http.Request, it
 // GetArtifact Read one artifact version, including its content.
 // (GET /api/items/{itemId}/artifacts/{version})
 func (_ Unimplemented) GetArtifact(w http.ResponseWriter, r *http.Request, itemId ItemId, version Version, params GetArtifactParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListMessages List one conversation of an item, oldest first.
+// (GET /api/items/{itemId}/messages)
+func (_ Unimplemented) ListMessages(w http.ResponseWriter, r *http.Request, itemId ItemId, params ListMessagesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateMessage Append a message to the conversation.
+// (POST /api/items/{itemId}/messages)
+func (_ Unimplemented) CreateMessage(w http.ResponseWriter, r *http.Request, itemId ItemId, params CreateMessageParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1294,6 +1496,98 @@ func (siw *ServerInterfaceWrapper) GetArtifact(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetArtifact(w, r, itemId, version, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMessages operation middleware
+func (siw *ServerInterfaceWrapper) ListMessages(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMessagesParams
+
+	// ------------- Optional query parameter "stationId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "stationId", r.URL.Query(), &params.StationId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stationId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMessages(w, r, itemId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateMessage operation middleware
+func (siw *ServerInterfaceWrapper) CreateMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateMessageParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith CreateMessageParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateMessage(w, r, itemId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2062,6 +2356,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/items/{itemId}", wrapper.GetItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/items/{itemId}/messages", wrapper.ListMessages)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/items/{itemId}/messages", wrapper.CreateMessage)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/items/{itemId}/artifacts", wrapper.ListArtifacts)

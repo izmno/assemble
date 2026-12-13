@@ -17,8 +17,9 @@ info:
     (POST /auth/logout, PATCH /api/me, POST /api/me/api-keys,
     DELETE /api/me/api-keys/{keyId}, POST /api/stations,
     PATCH /api/stations/{stationId}, DELETE /api/stations/{stationId},
-    PUT /api/stations/{stationId}/config, POST /api/items, and
-    POST /api/items/{itemId}/artifacts).
+    PUT /api/stations/{stationId}/config, POST /api/items,
+    POST /api/items/{itemId}/artifacts, and
+    POST /api/items/{itemId}/messages).
     API key callers do not.
     The session cookie is SameSite=Lax, and the gateway does not enable CORS,
     so a cross-site page cannot attach that header.
@@ -482,6 +483,70 @@ paths:
               schema:
                 $ref: "#/components/schemas/Item"
         "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/items/{itemId}/messages:
+    parameters:
+      - $ref: "#/components/parameters/ItemId"
+    get:
+      operationId: listMessages
+      summary: List one conversation of an item, oldest first.
+      description: |
+        stationId is optional. Omit it to read the item's current station
+        (the Inbox when the item has none). inbox reads the Inbox
+        conversation. A station id reads that station. An unknown item is 404.
+      parameters:
+        - name: stationId
+          in: query
+          required: false
+          description: |
+            A station id, or inbox. Omit the parameter to use the item's
+            current station, which is the Inbox when the item has none.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The conversation, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageList"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createMessage
+      summary: Append a message to the conversation.
+      description: |
+        A comment or question joins the item's current station. An answer
+        joins the station of the question it replies to. Cookie callers send
+        `X-Requested-With: assemble` and always post as human. API key
+        callers may send role builder or inspector. The author is the
+        signed-in user or the key owner.
+      parameters:
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMessageRequest"
+      responses:
+        "201":
+          description: The stored message.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
@@ -1131,6 +1196,108 @@ components:
           maxItems: 200
           items:
             $ref: "#/components/schemas/Item"
+    CreateMessageRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+        - body
+      properties:
+        kind:
+          type: string
+          description: comment, question, or answer.
+          enum:
+            - comment
+            - question
+            - answer
+        role:
+          type: string
+          description: |
+            human, builder, or inspector. Omitted means human. A browser
+            session may only send human.
+          enum:
+            - human
+            - builder
+            - inspector
+        body:
+          type: string
+        replyTo:
+          type:
+            - string
+            - "null"
+          description: |
+            Required when kind is answer, and the id of a question on this
+            item. Omit it for a comment or a question.
+    Message:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - stationId
+        - kind
+        - role
+        - author
+        - body
+        - replyTo
+        - resolved
+        - createdAt
+      properties:
+        id:
+          type: string
+          description: Message id (UUID).
+        stationId:
+          type:
+            - string
+            - "null"
+          description: |
+            Station whose conversation holds the message. Null means the
+            Inbox conversation.
+        kind:
+          type: string
+          description: comment, question, or answer.
+          enum:
+            - comment
+            - question
+            - answer
+        role:
+          type: string
+          description: human, builder, or inspector.
+          enum:
+            - human
+            - builder
+            - inspector
+        author:
+          type: string
+          description: |
+            Display name of the author, or an empty string when accounts
+            no longer knows that user.
+        body:
+          type: string
+        replyTo:
+          type:
+            - string
+            - "null"
+          description: Question this answer replies to. Null otherwise.
+        resolved:
+          type: boolean
+          description: |
+            True when this message is a question with at least one answer.
+            False for every other message.
+        createdAt:
+          type: string
+          format: date-time
+          description: RFC3339 timestamp.
+    MessageList:
+      type: object
+      additionalProperties: false
+      required:
+        - messages
+      properties:
+        messages:
+          type: array
+          description: The conversation, oldest first. Empty when there are none.
+          items:
+            $ref: "#/components/schemas/Message"
     SubmitArtifactRequest:
       type: object
       additionalProperties: false
@@ -1328,7 +1495,7 @@ components:
             and also covers a refused API key, `forbidden` for a failed CSRF
             check, `session_required` when the action needs a browser session
             (403), `invalid_request` for a bad
-            body, stationId, version, or revision, `not_found` when a station,
+            body, message, stationId, version, or revision, `not_found` when a station,
             configuration revision, or item does not exist, or when an
             artifact version is missing, `name_taken`
             when a station name already exists, `revision_conflict` when a

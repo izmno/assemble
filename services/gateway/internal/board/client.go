@@ -86,6 +86,30 @@ type Finding struct {
 	Severity string `json:"severity"`
 }
 
+// Message is one conversation entry. The board's item id and author id are
+// not decoded.
+type Message struct {
+	ID        string    `json:"id"`
+	StationID *string   `json:"stationId"`
+	Kind      string    `json:"kind"`
+	Role      string    `json:"role"`
+	Author    string    `json:"author"`
+	Body      string    `json:"body"`
+	ReplyTo   *string   `json:"replyTo"`
+	Resolved  bool      `json:"resolved"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// NewMessage is the append body. CreatedBy is the authenticated caller.
+// A nil ReplyTo is left out of the board body.
+type NewMessage struct {
+	Kind      string
+	Role      string
+	CreatedBy string
+	Body      string
+	ReplyTo   *string
+}
+
 // APIError is an error response from the board service.
 type APIError struct {
 	Status  int
@@ -202,6 +226,46 @@ func (c *Client) GetArtifact(ctx context.Context, itemID string, version int, st
 		if out.Inspections[i].Findings == nil {
 			out.Inspections[i].Findings = []Finding{}
 		}
+	}
+	return out, nil
+}
+
+// ListMessages returns one conversation, oldest first.
+// A nil stationID omits the query so the board uses the item's current station.
+func (c *Client) ListMessages(ctx context.Context, itemID string, stationID *string) ([]Message, error) {
+	path := "/v1/items/" + url.PathEscape(itemID) + "/messages"
+	if stationID != nil {
+		q := url.Values{}
+		q.Set("stationId", *stationID)
+		path += "?" + q.Encode()
+	}
+	var out struct {
+		Messages []Message `json:"messages"`
+	}
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	if out.Messages == nil {
+		out.Messages = []Message{}
+	}
+	return out.Messages, nil
+}
+
+// CreateMessage appends a message and returns the stored entry.
+func (c *Client) CreateMessage(ctx context.Context, itemID string, in NewMessage) (Message, error) {
+	body := map[string]any{
+		"kind":      in.Kind,
+		"role":      in.Role,
+		"createdBy": in.CreatedBy,
+		"body":      in.Body,
+	}
+	if in.ReplyTo != nil {
+		body["replyTo"] = *in.ReplyTo
+	}
+	var out Message
+	path := "/v1/items/" + url.PathEscape(itemID) + "/messages"
+	if err := c.do(ctx, http.MethodPost, path, body, http.StatusCreated, &out); err != nil {
+		return Message{}, err
 	}
 	return out, nil
 }
