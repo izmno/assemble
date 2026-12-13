@@ -1,0 +1,11 @@
+[
+  {
+    "title": "List builder work at one station",
+    "input": {"role": "builder", "stationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"},
+    "note": "Omit stationId to list every station."
+  },
+  {
+    "title": "List inspector work across the line",
+    "input": {"role": "inspector"}
+  }
+]

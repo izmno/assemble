@@ -1,0 +1,91 @@
+package httpapi_test
+
+import (
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Izmno/assemble/services/mcp/internal/board"   // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/mcp/internal/config"  // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/mcp/internal/httpapi" // pragma: allowlist secret
+)
+
+func TestListWorkSameForTokenAndKey(t *testing.T) {
+	const station = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	const userID = "11111111-1111-4111-8111-111111111111"
+	var mu sync.Mutex
+	var hits []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		mu.Lock()
+		hits = append(hits, r.URL.EscapedPath()+"?"+q.Encode())
+		mu.Unlock()
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/work" || q.Get("role") != "builder" || q.Get("stationId") != station || q.Get("userId") != userID {
+			http.Error(w, "bad work request", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"work":[{"item":{"id":"33333333-3333-4333-8333-333333333333","title":"Rate limit","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","stationId":"`+station+`","status":"in_progress","statusChangedAt":"2026-12-13T12:00:00Z","claim":null},"station":{"id":"`+station+`","name":"Spec","artifact":"Spec page"},"instructions":{"guidelines":"Write it.","role":"builder"},"currentArtifact":null,"feedback":[],"claim":null}]}`)
+	}))
+	defer srv.Close()
+
+	rg := newRig(t, nil)
+	cfg := config.Config{PublicURL: "https://assemble.example.com/mcp"}
+	cfg.OIDC.Issuer = rg.idp.URL
+	h, err := httpapi.New(cfg, rg.users, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), httpapi.WithBoard(board.New(srv.URL)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := rpcBody("tools/call", 1, map[string]any{
+		"name":      "list_work",
+		"arguments": map[string]any{"role": "builder", "stationId": station},
+		"_meta":     protocolMeta("", ""),
+	})
+	tokenHdr := authHdr(rg.token(t))
+	tokenHdr["Mcp-Method"] = "tools/call"
+	tokenHdr["Mcp-Name"] = "list_work"
+	keyHdr := authHdr(fakeAPIKey)
+	keyHdr["Mcp-Method"] = "tools/call"
+	keyHdr["Mcp-Name"] = "list_work"
+	token := call(h, http.MethodPost, "/mcp", tokenHdr, body)
+	key := call(h, http.MethodPost, "/mcp", keyHdr, body)
+	if token.Code != http.StatusOK || key.Code != http.StatusOK || token.Body.String() != key.Body.String() {
+		t.Fatalf("token %d %s\nkey %d %s", token.Code, token.Body.String(), key.Code, key.Body.String())
+	}
+	if !strings.Contains(token.Body.String(), `"title":"Rate limit"`) || strings.Contains(token.Body.String(), `"isError":true`) {
+		t.Fatal(token.Body.String())
+	}
+	if len(hits) != 2 || hits[0] != hits[1] || !strings.Contains(hits[0], "role=builder") || !strings.Contains(hits[0], "userId="+userID) {
+		t.Fatal(hits)
+	}
+}
+
+func TestNilBoardIsUnavailable(t *testing.T) {
+	rg := newRig(t, nil)
+	hdr := authHdr(rg.token(t))
+	hdr["Mcp-Method"] = "tools/call"
+	hdr["Mcp-Name"] = "list_work"
+	body := rpcBody("tools/call", 1, map[string]any{
+		"name":      "list_work",
+		"arguments": map[string]any{"role": "inspector"},
+		"_meta":     protocolMeta("", ""),
+	})
+	rec := call(rg.h, http.MethodPost, "/mcp", hdr, body)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"isError":true`) || !strings.Contains(rec.Body.String(), "unavailable: board is not configured") || strings.Contains(rec.Body.String(), `"code":-32603`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	hdr["Mcp-Name"] = "get_item"
+	body = rpcBody("tools/call", 1, map[string]any{
+		"name":      "get_item",
+		"arguments": map[string]any{"itemId": "33333333-3333-4333-8333-333333333333"},
+		"_meta":     protocolMeta("", ""),
+	})
+	rec = call(rg.h, http.MethodPost, "/mcp", hdr, body)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "unavailable: board is not configured") || strings.Contains(rec.Body.String(), `"code":-32603`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/Izmno/assemble/services/mcp/internal/accounts"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/mcp/internal/auth"        // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/mcp/internal/board"       // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/mcp/internal/config"      // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/mcp/internal/connections" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/mcp/internal/tools"       // pragma: allowlist secret
@@ -34,6 +35,16 @@ type Option func(*handler)
 // WithConnections records one connection per authenticated request.
 func WithConnections(svc *connections.Service) Option {
 	return func(h *handler) { h.conns = svc }
+}
+
+// WithBoard supplies the board client for list_work and get_item.
+// A nil client leaves those tools unavailable.
+func WithBoard(c *board.Client) Option {
+	return func(h *handler) {
+		if c != nil {
+			h.board = c
+		}
+	}
 }
 
 // New builds the MCP HTTP handler.
@@ -67,7 +78,7 @@ func New(cfg config.Config, users *accounts.Client, ready func() bool, log *slog
 	for _, opt := range opts {
 		opt(h)
 	}
-	srv, err := tools.NewServer(tools.Deps{}, log)
+	srv, err := tools.NewServer(tools.Deps{Board: h.board}, log)
 	if err != nil {
 		return nil, err
 	}
@@ -95,6 +106,7 @@ type handler struct {
 	verifier *auth.Verifier
 	users    *accounts.Client
 	conns    *connections.Service
+	board    tools.Board
 	sdk      http.Handler
 }
 

@@ -233,6 +233,7 @@ Do not add a permissive CORS policy later without keeping this header check, and
 | `MCP_LOG_LEVEL` | | `info` |
 | `MCP_PUBLIC_URL` | | Empty disables the listener |
 | `MCP_ALLOWED_ORIGINS` | | Comma-separated `http` or `https` origins. The public URL's origin is always allowed |
+| `MCP_BOARD_BASE_URL` | | Board base URL. Required for `assemble mcp` when sign-in is configured; `assemble all` calls the board in-process and ignores it |
 
 `parseTime=true` is forced on the application pool. The DSN should name the database, for example `user:pass@tcp(mysql:3306)/assemble`.
 
@@ -240,7 +241,7 @@ In `assemble all`, each service still reads its own prefix. Log levels stay inde
 
 The gateway does not serve `/mcp`. The operator's reverse proxy routes `/mcp` to the mcp listener. Helm `mode: all` does not expose it: `MCP_PUBLIC_URL` stays unset, so `assemble all` adds no mcp server. Set `MCP_PUBLIC_URL` to turn the listener on. `assemble all` then also binds `MCP_HTTP_ADDR`.
 
-The mcp service runs on the official [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk), statelessly. It accepts protocol `2026-07-28` and the older versions the SDK supports. It issues no session id and answers `GET` and `DELETE` on `/mcp` with 405, so any replica serves any request. OAuth bearer checks and Assemble API keys run before the SDK handler. Tools, including `whoami`, are defined in `services/mcp/internal/tools`. `testdata/tools_list.golden.json` there is exactly what a client sees; regenerate it with `go test ./services/mcp/... -update`.
+The mcp service runs on the official [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk), statelessly. It accepts protocol `2026-07-28` and the older versions the SDK supports. It issues no session id and answers `GET` and `DELETE` on `/mcp` with 405, so any replica serves any request. OAuth bearer checks and Assemble API keys run before the SDK handler. Tools `whoami`, `list_work`, and `get_item` are defined in `services/mcp/internal/tools`. `testdata/tools_list.golden.json` there is exactly what a client sees; regenerate it with `go test ./services/mcp/... -update`. `list_work` and `get_item` read the board. `assemble all` uses the in-process board handler. `assemble mcp` uses `MCP_BOARD_BASE_URL` when sign-in is configured. Without a board, those two tools report that the board is unavailable and the process still starts when sign-in is off.
 
 The SDK rejects a request with 403 when it reaches the listener on a loopback address with a Host header that is not localhost, to prevent DNS rebinding. A reverse proxy on the same host that forwards to `127.0.0.1` must send the upstream address as Host, not the public name.
 

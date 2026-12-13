@@ -1,0 +1,229 @@
+package board
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestNew(t *testing.T) {
+	c := New("http://board.example/board/")
+	if c.base != "http://board.example/board" || c.http == nil || c.http.Timeout != requestTimeout {
+		t.Fatalf("base %s timeout %s", c.base, c.http.Timeout)
+	}
+	custom := &http.Client{Timeout: time.Second}
+	c = NewWithClient("http://board.example", custom)
+	if c.http != custom {
+		t.Fatal("custom client was replaced")
+	}
+	c = NewWithClient("http://board.example", nil)
+	if c.http.Timeout != requestTimeout {
+		t.Fatal(c.http.Timeout)
+	}
+}
+
+func TestClientReads(t *testing.T) {
+	var method, path, rawQuery string
+	var status int
+	var reply string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, path, rawQuery = r.Method, r.URL.EscapedPath(), r.URL.RawQuery
+		if r.Body != nil {
+			buf, _ := io.ReadAll(r.Body)
+			if len(buf) != 0 {
+				t.Errorf("body %q", buf)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, reply)
+	}))
+	defer srv.Close()
+
+	status = http.StatusOK
+	reply = `{
+		"work":[{
+			"item":{"id":"33333333-3333-4333-8333-333333333333","title":"Rate limit","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00.123456Z","stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","status":"in_progress","statusChangedAt":"2026-12-13T12:05:00Z","claim":{"by":"Ada","role":"builder","expiresAt":"2026-12-13T14:30:00Z"}},
+			"station":{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Spec","artifact":"Spec page"},
+			"instructions":{"guidelines":"Write it.","role":"builder"},
+			"currentArtifact":{"version":1,"stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","type":"text","status":"current","content":"# spec","note":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00.123456Z","inspections":[{"by":"Ada","userId":"11111111-1111-4111-8111-111111111111","kind":"human","verdict":"pass","findings":null,"summary":null,"at":"2026-12-13T12:00:00.123456Z"}]},
+			"feedback":[{"id":"66666666-6666-4666-8666-666666666666","itemId":"33333333-3333-4333-8333-333333333333","stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","kind":"comment","role":"inspector","createdBy":"22222222-2222-4222-8222-222222222222","author":"Grace","body":"Tighten it.","replyTo":null,"resolved":false,"createdAt":"2026-12-13T12:04:00Z"}],
+			"claim":{"by":"Ada","role":"builder","expiresAt":"2026-12-13T14:30:00Z"}
+		}]
+	}`
+	c := New(srv.URL + "/")
+	got, err := c.ListWork(context.Background(), "builder", "s 1", "user/ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodGet || path != "/v1/work" || rawQuery != "role=builder&stationId=s+1&userId=user%2Fada" {
+		t.Fatalf("%s %s %s", method, path, rawQuery)
+	}
+	if len(got) != 1 || got[0].Item.CreatedAt != "2026-12-13T12:00:00.123456Z" || got[0].Item.Claim == nil || got[0].Item.Claim.ExpiresAt != "2026-12-13T14:30:00Z" {
+		t.Fatalf("item %+v", got)
+	}
+	if got[0].Station.Name != "Spec" || got[0].Instructions.Role != "builder" || got[0].CurrentArtifact == nil || got[0].CurrentArtifact.Content != "# spec" || got[0].CurrentArtifact.CreatedAt != "2026-12-13T12:00:00.123456Z" {
+		t.Fatalf("shape %+v", got[0])
+	}
+	if got[0].CurrentArtifact.Inspections == nil || len(got[0].CurrentArtifact.Inspections) != 1 || got[0].CurrentArtifact.Inspections[0].Findings == nil || len(got[0].CurrentArtifact.Inspections[0].Findings) != 0 {
+		t.Fatalf("inspections %+v", got[0].CurrentArtifact.Inspections)
+	}
+	if got[0].Feedback == nil || len(got[0].Feedback) != 1 || got[0].Feedback[0].Author != "Grace" || got[0].Feedback[0].CreatedAt != "2026-12-13T12:04:00Z" {
+		t.Fatalf("feedback %+v", got[0].Feedback)
+	}
+	raw, err := json.Marshal(got[0].Feedback[0])
+	if err != nil || strings.Contains(string(raw), `"itemId"`) || strings.Contains(string(raw), `"createdBy"`) {
+		t.Fatalf("message %s %v", raw, err)
+	}
+
+	reply = `{"work":[{"item":{"id":"44444444-4444-4444-8444-444444444444","title":"Check","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","status":"inspecting","statusChangedAt":"2026-12-13T12:00:00Z","claim":null},"station":{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Spec","artifact":"Spec page"},"instructions":{"guidelines":"Check it.","role":"inspector"},"currentArtifact":null,"feedback":[],"claim":null}]}`
+	got, err = c.ListWork(context.Background(), "inspector", "", "11111111-1111-4111-8111-111111111111")
+	if err != nil || rawQuery != "role=inspector&userId=11111111-1111-4111-8111-111111111111" || len(got) != 1 || got[0].CurrentArtifact != nil || got[0].Claim != nil || got[0].Feedback == nil {
+		t.Fatalf("%v %s %+v", err, rawQuery, got)
+	}
+	for _, body := range []string{`{"work":null}`, `{}`, ``} {
+		reply = body
+		got, err = c.ListWork(context.Background(), "builder", "", "11111111-1111-4111-8111-111111111111")
+		if err != nil || got == nil || len(got) != 0 {
+			t.Fatalf("%q %#v %v", body, got, err)
+		}
+	}
+
+	reply = `{"id":"33333333-3333-4333-8333-333333333333","title":"Rate limit","description":"Limit requests.","source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00.123456Z","stationId":null,"status":"in_progress","statusChangedAt":"2026-12-13T12:00:00Z","claim":null}`
+	item, err := c.GetItem(context.Background(), "a/b")
+	if err != nil || method != http.MethodGet || path != "/v1/items/a%2Fb" || rawQuery != "" || item.StationID != nil || item.CreatedAt != "2026-12-13T12:00:00.123456Z" || item.Description == nil || *item.Description != "Limit requests." {
+		t.Fatalf("%s %s %q %+v %v", method, path, rawQuery, item, err)
+	}
+
+	note := "keep"
+	reply = `{"artifacts":[
+		{"version":2,"stationId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","type":"text","status":"current","note":null,"createdBy":"Ada","createdAt":"2026-12-13T12:02:00Z"},
+		{"version":1,"stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","type":"text","status":"superseded","note":"keep","createdBy":"Grace","createdAt":"2026-12-13T12:00:00.123456Z"}
+	]}`
+	arts, err := c.ListArtifacts(context.Background(), "a/b")
+	if err != nil || path != "/v1/items/a%2Fb/artifacts" || len(arts) != 2 || arts[0].Version != 2 || arts[0].Note != nil || arts[1].Note == nil || *arts[1].Note != note || arts[1].CreatedAt != "2026-12-13T12:00:00.123456Z" {
+		t.Fatalf("%s %+v %v", path, arts, err)
+	}
+	for _, body := range []string{`{"artifacts":null}`, `{}`} {
+		reply = body
+		arts, err = c.ListArtifacts(context.Background(), "item")
+		if err != nil || arts == nil || len(arts) != 0 {
+			t.Fatalf("%q %#v %v", body, arts, err)
+		}
+	}
+
+	reply = `{"messages":[
+		{"id":"66666666-6666-4666-8666-666666666666","itemId":"33333333-3333-4333-8333-333333333333","stationId":null,"kind":"comment","role":"human","createdBy":"11111111-1111-4111-8111-111111111111","author":"Ada","body":"first","replyTo":null,"resolved":false,"createdAt":"2026-12-13T12:00:00.123456Z"},
+		{"id":"77777777-7777-4777-8777-777777777777","itemId":"33333333-3333-4333-8333-333333333333","stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","kind":"answer","role":"inspector","createdBy":"22222222-2222-4222-8222-222222222222","author":"Grace","body":"second","replyTo":"66666666-6666-4666-8666-666666666666","resolved":false,"createdAt":"2026-12-13T12:01:00Z"}
+	]}`
+	msgs, err := c.ListMessages(context.Background(), "a/b")
+	if err != nil || method != http.MethodGet || path != "/v1/items/a%2Fb/messages" || rawQuery != "" || len(msgs) != 2 || msgs[0].StationID != nil || msgs[0].CreatedAt != "2026-12-13T12:00:00.123456Z" || msgs[1].StationID == nil || msgs[1].ReplyTo == nil {
+		t.Fatalf("%s %q %+v %v", path, rawQuery, msgs, err)
+	}
+	raw, err = json.Marshal(msgs[0])
+	if err != nil || strings.Contains(string(raw), `"itemId"`) || strings.Contains(string(raw), `"createdBy"`) {
+		t.Fatalf("message %s %v", raw, err)
+	}
+	for _, body := range []string{`{"messages":null}`, `{}`} {
+		reply = body
+		msgs, err = c.ListMessages(context.Background(), "item")
+		if err != nil || msgs == nil || len(msgs) != 0 || rawQuery != "" {
+			t.Fatalf("%q %#v %v %q", body, msgs, err, rawQuery)
+		}
+	}
+}
+
+func TestClientErrors(t *testing.T) {
+	var status int
+	var reply string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, reply)
+	}))
+	defer srv.Close()
+	c := New(srv.URL)
+	cases := []struct {
+		status int
+		body   string
+		code   string
+		msg    string
+	}{
+		{http.StatusBadRequest, `{"error":{"code":"invalid_request","message":"role must be builder or inspector"}}`, "invalid_request", "role must be builder or inspector"},
+		{http.StatusNotFound, `{"error":{"code":"not_found","message":"item not found"}}`, "not_found", "item not found"},
+		{http.StatusInternalServerError, `{"error":{"code":"internal","message":"board request failed"}}`, "internal", "board request failed"},
+		{http.StatusBadGateway, `nope`, "internal", "board request failed"},
+	}
+	for _, tc := range cases {
+		status, reply = tc.status, tc.body
+		for _, err := range []error{work(c), item(c), arts(c), msgs(c)} {
+			var api *APIError
+			if !errors.As(err, &api) || !IsStatus(err, tc.status) || api.Code != tc.code || !strings.Contains(err.Error(), tc.msg) {
+				t.Fatalf("status %d err %v", tc.status, err)
+			}
+		}
+	}
+	status, reply = http.StatusOK, `not-json`
+	for _, err := range []error{work(c), item(c), arts(c), msgs(c)} {
+		if err == nil || IsStatus(err, http.StatusOK) || !strings.Contains(err.Error(), "decode") {
+			t.Fatal(err)
+		}
+	}
+
+	down := NewWithClient(srv.URL, &http.Client{Transport: errTrip{errors.New("connection refused")}})
+	for _, err := range []error{work(down), item(down), arts(down), msgs(down)} {
+		if err == nil || !strings.Contains(err.Error(), "connection refused") || strings.Contains(err.Error(), srv.URL) {
+			t.Fatal(err)
+		}
+	}
+	slow := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		time.Sleep(200 * time.Millisecond)
+	}))
+	defer slow.Close()
+	timed := NewWithClient(slow.URL, &http.Client{Timeout: 20 * time.Millisecond})
+	if err := item(timed); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+}
+
+func TestClientBodyLimit(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"`+strings.Repeat("x", maxBody)+`"}`)
+	}))
+	defer srv.Close()
+	_, err := New(srv.URL).GetItem(context.Background(), "item")
+	if err == nil || !strings.Contains(err.Error(), "decode") {
+		t.Fatal(err)
+	}
+}
+
+func work(c *Client) error {
+	_, err := c.ListWork(context.Background(), "builder", "", "11111111-1111-4111-8111-111111111111")
+	return err
+}
+
+func item(c *Client) error {
+	_, err := c.GetItem(context.Background(), "item")
+	return err
+}
+
+func arts(c *Client) error {
+	_, err := c.ListArtifacts(context.Background(), "item")
+	return err
+}
+
+func msgs(c *Client) error {
+	_, err := c.ListMessages(context.Background(), "item")
+	return err
+}
+
+type errTrip struct{ err error }
+
+func (e errTrip) RoundTrip(*http.Request) (*http.Response, error) { return nil, e.err }
