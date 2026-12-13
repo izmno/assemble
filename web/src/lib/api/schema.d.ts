@@ -73,6 +73,57 @@ export interface paths {
         patch: operations["updateMe"];
         trace?: never;
     };
+    "/api/me/api-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the signed-in user's API keys.
+         * @description Needs a browser session. An API key is refused with 403
+         *     `session_required`. Newest first. Expired keys stay listed until
+         *     they are deleted. None is `{"apiKeys":[]}`.
+         */
+        get: operations["listApiKeys"];
+        put?: never;
+        /**
+         * Create an API key for the signed-in user.
+         * @description Needs a browser session and `X-Requested-With: assemble`. An API key
+         *     is refused with 403 `session_required`. A cookie caller without that
+         *     header is 403 `forbidden`. The secret is returned only in this response.
+         */
+        post: operations["createApiKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/api-keys/{keyId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete one of the signed-in user's API keys.
+         * @description Needs a browser session and `X-Requested-With: assemble`. An API key
+         *     is refused with 403 `session_required`. A cookie caller without that
+         *     header is 403 `forbidden`. The user is always the session user. An
+         *     unknown key, or a key that belongs to someone else, is 404.
+         */
+        delete: operations["deleteApiKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stations": {
         parameters: {
             query?: never;
@@ -248,6 +299,86 @@ export interface components {
         UpdateMeRequest: {
             displayName: string;
         };
+        ApiKey: {
+            /**
+             * @description Key id (UUID).
+             * @example 6b1e2a44-1c0a-4e3b-9f77-0c1d2e3f4a5b
+             */
+            id: string;
+            /** @example ci-bot */
+            name: string;
+            /**
+             * @description The first eight characters of the secret.
+             * @example asm_aaaa
+             */
+            prefix: string;
+            /**
+             * Format: date-time
+             * @description RFC3339 timestamp.
+             * @example 2026-12-08T12:00:00Z
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the key expires. Expired keys stay listed until deleted.
+             * @example 2027-03-08T12:00:00Z
+             */
+            expiresAt: string;
+            /**
+             * Format: date-time
+             * @description Updated at most once a minute and null until first use.
+             * @example 2026-12-09T15:04:00Z
+             * @example null
+             */
+            lastUsedAt: string | null;
+        };
+        CreatedApiKey: {
+            /**
+             * @description Key id (UUID).
+             * @example 6b1e2a44-1c0a-4e3b-9f77-0c1d2e3f4a5b
+             */
+            id: string;
+            /** @example ci-bot */
+            name: string;
+            /**
+             * @description The first eight characters of the secret.
+             * @example asm_aaaa
+             */
+            prefix: string;
+            /**
+             * Format: date-time
+             * @description RFC3339 timestamp.
+             * @example 2026-12-08T12:00:00Z
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the key expires. Expired keys stay listed until deleted.
+             * @example 2027-03-08T12:00:00Z
+             */
+            expiresAt: string;
+            /**
+             * Format: date-time
+             * @description Updated at most once a minute and null until first use.
+             * @example null
+             */
+            lastUsedAt: string | null;
+            /**
+             * @description Returned only when the key is created.
+             * @example asm_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+             */
+            secret: string;
+        };
+        ApiKeyList: {
+            apiKeys: components["schemas"]["ApiKey"][];
+        };
+        CreateApiKeyRequest: {
+            /**
+             * @description Trimmed. 1 to 64 characters.
+             * @example ci-bot
+             */
+            name: string;
+        };
         Station: {
             /** @description Station id (UUID), stable for the life of the station. */
             id: string;
@@ -415,7 +546,10 @@ export interface components {
              *     when a station name already exists, `revision_conflict` when a
              *     configuration save uses a stale revision, `station_not_empty`
              *     when a station still has items (409, message "the station still
-             *     has items"), and `internal` for an unexpected failure.
+             *     has items"), `limit_reached` when the user already holds ten
+             *     active API keys (409), and `internal` for an unexpected failure.
+             *     `session_required` is also returned by the API key routes when
+             *     called with an API key.
              * @example unauthenticated
              */
             code: string;
@@ -441,6 +575,8 @@ export interface components {
         SessionCSRF: "assemble";
         /** @description Station id from the stations list. */
         StationId: string;
+        /** @description Key id from the list. */
+        KeyId: string;
         /** @description Saved configuration revision. The first save is revision 1. */
         Revision: number;
     };
@@ -574,6 +710,88 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+        };
+    };
+    listApiKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The signed-in user's API keys, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiKeyList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    createApiKey: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateApiKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description The created key. The secret is only in this response. */
+            201: {
+                headers: {
+                    /** @description no-store */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedApiKey"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    deleteApiKey: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Key id from the list. */
+                keyId: components["parameters"]["KeyId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The key was deleted. The response has no body. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     listStations: {

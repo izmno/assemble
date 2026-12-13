@@ -297,21 +297,31 @@ func (f *fakeOIDC) Complete(_ context.Context, code string, txn auth.Txn) (auth.
 }
 
 type fakeAccounts struct {
-	user      accounts.User
-	session   accounts.Session
-	created   accounts.Identity
-	deleted   string
-	renamed   string
-	bySession map[string]accounts.User
-	byID      map[string]accounts.User
-	lookups   [][]string
-	usersErr  error
-	sessions  int
-	keys      map[string]accounts.User
-	keyID     string
-	keyErr    error
-	keyHits   int
-	lastKey   string
+	user         accounts.User
+	session      accounts.Session
+	created      accounts.Identity
+	deleted      string
+	renamed      string
+	bySession    map[string]accounts.User
+	byID         map[string]accounts.User
+	lookups      [][]string
+	usersErr     error
+	sessions     int
+	keys         map[string]accounts.User
+	keyID        string
+	keyErr       error
+	keyHits      int
+	lastKey      string
+	ownedKeys    map[string][]accounts.CreatedAPIKey
+	keyListErr   error
+	keyCreateErr error
+	keyDeleteErr error
+	keyLists     int
+	keyCreates   int
+	keyDeletes   int
+	keyUserID    string
+	keyName      string
+	keyTarget    string
 }
 
 func (f *fakeAccounts) CreateSession(_ context.Context, in accounts.Identity) (accounts.User, accounts.Session, error) {
@@ -370,6 +380,66 @@ func (f *fakeAccounts) VerifyAPIKey(_ context.Context, key string) (accounts.Ver
 		return accounts.VerifiedKey{}, &accounts.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated", Message: "authentication required"}
 	}
 	return accounts.VerifiedKey{KeyID: f.keyID, User: user}, nil
+}
+
+func (f *fakeAccounts) ListAPIKeys(_ context.Context, userID string) ([]accounts.APIKey, error) {
+	f.keyLists++
+	f.keyUserID = userID
+	if f.keyListErr != nil {
+		return nil, f.keyListErr
+	}
+	rows := f.ownedKeys[userID]
+	out := make([]accounts.APIKey, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.APIKey)
+	}
+	return out, nil
+}
+
+func (f *fakeAccounts) CreateAPIKey(_ context.Context, userID, name string) (accounts.CreatedAPIKey, error) {
+	f.keyCreates++
+	f.keyUserID = userID
+	f.keyName = name
+	if f.keyCreateErr != nil {
+		return accounts.CreatedAPIKey{}, f.keyCreateErr
+	}
+	secret := "asm_" + strings.Repeat("z", 43)
+	id := "6b1e2a44-1c0a-4e3b-9f77-0c1d2e3f4a5b"
+	if f.keyCreates > 1 {
+		id = "7c2f3b55-2d1b-4f4c-8a88-1d2e3f4a5b6c"
+	}
+	created := accounts.CreatedAPIKey{
+		APIKey: accounts.APIKey{
+			ID:        id,
+			Name:      name,
+			Prefix:    secret[:8],
+			CreatedAt: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC).Add(time.Duration(f.keyCreates) * time.Minute),
+			ExpiresAt: time.Date(2027, 3, 8, 12, 0, 0, 0, time.UTC),
+		},
+		Secret: secret,
+	}
+	if f.ownedKeys == nil {
+		f.ownedKeys = map[string][]accounts.CreatedAPIKey{}
+	}
+	f.ownedKeys[userID] = append([]accounts.CreatedAPIKey{created}, f.ownedKeys[userID]...)
+	return created, nil
+}
+
+func (f *fakeAccounts) DeleteAPIKey(_ context.Context, userID, keyID string) error {
+	f.keyDeletes++
+	f.keyUserID = userID
+	f.keyTarget = keyID
+	if f.keyDeleteErr != nil {
+		return f.keyDeleteErr
+	}
+	rows := f.ownedKeys[userID]
+	for i, row := range rows {
+		if row.ID == keyID {
+			f.ownedKeys[userID] = append(rows[:i], rows[i+1:]...)
+			return nil
+		}
+	}
+	return &accounts.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "not found"}
 }
 
 func (f *fakeAccounts) Ready(context.Context) error { return nil }

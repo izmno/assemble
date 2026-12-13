@@ -10,8 +10,12 @@ info:
     browser never sees OIDC tokens. An API key is sent as
     `Authorization: Bearer asm_...` and is accepted on `/api/*` only.
 
+    The API key routes under `/api/me/api-keys` need the browser session and
+    refuse API keys with `403 session_required`.
+
     Cookie callers send `X-Requested-With: assemble` on state-changing requests
-    (POST /auth/logout, PATCH /api/me, POST /api/stations,
+    (POST /auth/logout, PATCH /api/me, POST /api/me/api-keys,
+    DELETE /api/me/api-keys/{keyId}, POST /api/stations,
     PATCH /api/stations/{stationId}, DELETE /api/stations/{stationId},
     PUT /api/stations/{stationId}/config, and POST /api/items).
     API key callers do not.
@@ -130,6 +134,87 @@ paths:
         "401":
           $ref: "#/components/responses/Error"
         "403":
+          $ref: "#/components/responses/Error"
+  /api/me/api-keys:
+    get:
+      operationId: listApiKeys
+      security:
+        - cookieSession: []
+      summary: List the signed-in user's API keys.
+      description: |
+        Needs a browser session. An API key is refused with 403
+        `session_required`. Newest first. Expired keys stay listed until
+        they are deleted. None is `{"apiKeys":[]}`.
+      responses:
+        "200":
+          description: The signed-in user's API keys, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiKeyList"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createApiKey
+      security:
+        - cookieSession: []
+      summary: Create an API key for the signed-in user.
+      description: |
+        Needs a browser session and `X-Requested-With: assemble`. An API key
+        is refused with 403 `session_required`. A cookie caller without that
+        header is 403 `forbidden`. The secret is returned only in this response.
+      parameters:
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateApiKeyRequest"
+      responses:
+        "201":
+          description: The created key. The secret is only in this response.
+          headers:
+            Cache-Control:
+              description: no-store
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedApiKey"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/me/api-keys/{keyId}:
+    delete:
+      operationId: deleteApiKey
+      security:
+        - cookieSession: []
+      summary: Delete one of the signed-in user's API keys.
+      description: |
+        Needs a browser session and `X-Requested-With: assemble`. An API key
+        is refused with 403 `session_required`. A cookie caller without that
+        header is 403 `forbidden`. The user is always the session user. An
+        unknown key, or a key that belongs to someone else, is 404.
+      parameters:
+        - $ref: "#/components/parameters/KeyId"
+        - $ref: "#/components/parameters/SessionCSRF"
+      responses:
+        "204":
+          description: The key was deleted. The response has no body.
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
           $ref: "#/components/responses/Error"
   /api/stations:
     get:
@@ -417,6 +502,13 @@ components:
       description: Station id from the stations list.
       schema:
         type: string
+    KeyId:
+      name: keyId
+      in: path
+      required: true
+      description: Key id from the list.
+      schema:
+        type: string
     Revision:
       name: revision
       in: path
@@ -480,6 +572,128 @@ components:
           type: string
           minLength: 1
           maxLength: 255
+    ApiKey:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - prefix
+        - createdAt
+        - expiresAt
+        - lastUsedAt
+      properties:
+        id:
+          type: string
+          description: Key id (UUID).
+          examples:
+            - 6b1e2a44-1c0a-4e3b-9f77-0c1d2e3f4a5b
+        name:
+          type: string
+          examples:
+            - ci-bot
+        prefix:
+          type: string
+          description: The first eight characters of the secret.
+          examples:
+            - asm_aaaa
+        createdAt:
+          type: string
+          format: date-time
+          description: RFC3339 timestamp.
+          examples:
+            - "2026-12-08T12:00:00Z"
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the key expires. Expired keys stay listed until deleted.
+          examples:
+            - "2027-03-08T12:00:00Z"
+        lastUsedAt:
+          description: Updated at most once a minute and null until first use.
+          type:
+            - string
+            - "null"
+          format: date-time
+          x-omitempty: false
+          examples:
+            - "2026-12-09T15:04:00Z"
+            - null
+    CreatedApiKey:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - prefix
+        - createdAt
+        - expiresAt
+        - lastUsedAt
+        - secret
+      properties:
+        id:
+          type: string
+          description: Key id (UUID).
+          examples:
+            - 6b1e2a44-1c0a-4e3b-9f77-0c1d2e3f4a5b
+        name:
+          type: string
+          examples:
+            - ci-bot
+        prefix:
+          type: string
+          description: The first eight characters of the secret.
+          examples:
+            - asm_aaaa
+        createdAt:
+          type: string
+          format: date-time
+          description: RFC3339 timestamp.
+          examples:
+            - "2026-12-08T12:00:00Z"
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the key expires. Expired keys stay listed until deleted.
+          examples:
+            - "2027-03-08T12:00:00Z"
+        lastUsedAt:
+          description: Updated at most once a minute and null until first use.
+          type:
+            - string
+            - "null"
+          format: date-time
+          x-omitempty: false
+          examples:
+            - null
+        secret:
+          type: string
+          description: Returned only when the key is created.
+          examples:
+            - asm_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    ApiKeyList:
+      type: object
+      additionalProperties: false
+      required:
+        - apiKeys
+      properties:
+        apiKeys:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApiKey"
+    CreateApiKeyRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Trimmed. 1 to 64 characters.
+          examples:
+            - ci-bot
     Station:
       type: object
       additionalProperties: false
@@ -825,7 +1039,10 @@ components:
             when a station name already exists, `revision_conflict` when a
             configuration save uses a stale revision, `station_not_empty`
             when a station still has items (409, message "the station still
-            has items"), and `internal` for an unexpected failure.
+            has items"), `limit_reached` when the user already holds ten
+            active API keys (409), and `internal` for an unexpected failure.
+            `session_required` is also returned by the API key routes when
+            called with an API key.
           examples:
             - unauthenticated
         message:

@@ -43,6 +43,9 @@ type accountAPI interface {
 	UpdateDisplayName(ctx context.Context, userID, name string) (accounts.User, error)
 	Users(ctx context.Context, ids []string) ([]accounts.User, error)
 	VerifyAPIKey(ctx context.Context, key string) (accounts.VerifiedKey, error)
+	ListAPIKeys(ctx context.Context, userID string) ([]accounts.APIKey, error)
+	CreateAPIKey(ctx context.Context, userID, name string) (accounts.CreatedAPIKey, error)
+	DeleteAPIKey(ctx context.Context, userID, keyID string) error
 	Ready(ctx context.Context) error
 }
 
@@ -400,6 +403,15 @@ func (h *Server) writeAccountError(w http.ResponseWriter, err error) {
 		case http.StatusUnauthorized:
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "authentication required")
 			return
+		case http.StatusConflict:
+			if api.Code == "limit_reached" {
+				msg := api.Message
+				if msg == "" {
+					msg = "active API key limit reached"
+				}
+				writeError(w, http.StatusConflict, "limit_reached", msg)
+				return
+			}
 		}
 	}
 	h.log.Error("accounts", "err", err)

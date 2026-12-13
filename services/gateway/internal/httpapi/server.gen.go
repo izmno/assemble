@@ -118,6 +118,36 @@ func (e UpdateMeParamsXRequestedWith) Valid() bool {
 	}
 }
 
+// Defines values for CreateApiKeyParamsXRequestedWith.
+const (
+	CreateApiKeyParamsXRequestedWithAssemble CreateApiKeyParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the CreateApiKeyParamsXRequestedWith enum.
+func (e CreateApiKeyParamsXRequestedWith) Valid() bool {
+	switch e {
+	case CreateApiKeyParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DeleteApiKeyParamsXRequestedWith.
+const (
+	DeleteApiKeyParamsXRequestedWithAssemble DeleteApiKeyParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the DeleteApiKeyParamsXRequestedWith enum.
+func (e DeleteApiKeyParamsXRequestedWith) Valid() bool {
+	switch e {
+	case DeleteApiKeyParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateStationParamsXRequestedWith.
 const (
 	CreateStationParamsXRequestedWithAssemble CreateStationParamsXRequestedWith = "assemble"
@@ -193,6 +223,42 @@ func (e LogoutParamsXRequestedWith) Valid() bool {
 	}
 }
 
+// ApiKey defines model for ApiKey.
+type ApiKey struct {
+	// CreatedAt RFC3339 timestamp.
+	//
+	// Examples: 2026-12-08T12:00:00Z
+	CreatedAt time.Time `json:"createdAt"`
+
+	// ExpiresAt When the key expires. Expired keys stay listed until deleted.
+	//
+	// Examples: 2027-03-08T12:00:00Z
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// Id Key id (UUID).
+	//
+	// Examples: 6b1e2a44-1c0a-4e3b-9f77-0c1d2e3f4a5b
+	Id string `json:"id"`
+
+	// LastUsedAt Updated at most once a minute and null until first use.
+	//
+	// Examples: 2026-12-09T15:04:00Z, null
+	LastUsedAt *time.Time `json:"lastUsedAt"`
+
+	// Name Examples: ci-bot
+	Name string `json:"name"`
+
+	// Prefix The first eight characters of the secret.
+	//
+	// Examples: asm_aaaa
+	Prefix string `json:"prefix"`
+}
+
+// ApiKeyList defines model for ApiKeyList.
+type ApiKeyList struct {
+	ApiKeys []ApiKey `json:"apiKeys"`
+}
+
 // BuilderConfig defines model for BuilderConfig.
 type BuilderConfig struct {
 	// Instructions Builder instruction text. The limit counts Unicode code points.
@@ -220,6 +286,14 @@ type ConfigRevisionList struct {
 	Revisions []ConfigRevision `json:"revisions"`
 }
 
+// CreateApiKeyRequest defines model for CreateApiKeyRequest.
+type CreateApiKeyRequest struct {
+	// Name Trimmed. 1 to 64 characters.
+	//
+	// Examples: ci-bot
+	Name string `json:"name"`
+}
+
 // CreateItemRequest defines model for CreateItemRequest.
 type CreateItemRequest struct {
 	Description *string `json:"description"`
@@ -239,6 +313,42 @@ type CreateStationRequest struct {
 	WipLimit *int `json:"wipLimit"`
 }
 
+// CreatedApiKey defines model for CreatedApiKey.
+type CreatedApiKey struct {
+	// CreatedAt RFC3339 timestamp.
+	//
+	// Examples: 2026-12-08T12:00:00Z
+	CreatedAt time.Time `json:"createdAt"`
+
+	// ExpiresAt When the key expires. Expired keys stay listed until deleted.
+	//
+	// Examples: 2027-03-08T12:00:00Z
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// Id Key id (UUID).
+	//
+	// Examples: 6b1e2a44-1c0a-4e3b-9f77-0c1d2e3f4a5b
+	Id string `json:"id"`
+
+	// LastUsedAt Updated at most once a minute and null until first use.
+	//
+	// Examples: null
+	LastUsedAt *time.Time `json:"lastUsedAt"`
+
+	// Name Examples: ci-bot
+	Name string `json:"name"`
+
+	// Prefix The first eight characters of the secret.
+	//
+	// Examples: asm_aaaa
+	Prefix string `json:"prefix"`
+
+	// Secret Returned only when the key is created.
+	//
+	// Examples: asm_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+	Secret string `json:"secret"`
+}
+
 // ErrorBody defines model for ErrorBody.
 type ErrorBody struct {
 	// Code Stable machine-readable code. `unauthenticated` is used for 401
@@ -250,7 +360,10 @@ type ErrorBody struct {
 	// when a station name already exists, `revision_conflict` when a
 	// configuration save uses a stale revision, `station_not_empty`
 	// when a station still has items (409, message "the station still
-	// has items"), and `internal` for an unexpected failure.
+	// has items"), `limit_reached` when the user already holds ten
+	// active API keys (409), and `internal` for an unexpected failure.
+	// `session_required` is also returned by the API key routes when
+	// called with an API key.
 	//
 	//
 	// Examples: unauthenticated
@@ -415,6 +528,9 @@ type User struct {
 // CSRF defines model for CSRF.
 type CSRF string
 
+// KeyId defines model for KeyId.
+type KeyId = string
+
 // Revision defines model for Revision.
 type Revision = int
 
@@ -450,6 +566,24 @@ type UpdateMeParams struct {
 
 // UpdateMeParamsXRequestedWith defines parameters for UpdateMe.
 type UpdateMeParamsXRequestedWith string
+
+// CreateApiKeyParams defines parameters for CreateApiKey.
+type CreateApiKeyParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *CreateApiKeyParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// CreateApiKeyParamsXRequestedWith defines parameters for CreateApiKey.
+type CreateApiKeyParamsXRequestedWith string
+
+// DeleteApiKeyParams defines parameters for DeleteApiKey.
+type DeleteApiKeyParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *DeleteApiKeyParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// DeleteApiKeyParamsXRequestedWith defines parameters for DeleteApiKey.
+type DeleteApiKeyParamsXRequestedWith string
 
 // CreateStationParams defines parameters for CreateStation.
 type CreateStationParams struct {
@@ -516,6 +650,9 @@ type CreateItemJSONRequestBody = CreateItemRequest
 // UpdateMeJSONRequestBody defines body for UpdateMe for application/json ContentType.
 type UpdateMeJSONRequestBody = UpdateMeRequest
 
+// CreateApiKeyJSONRequestBody defines body for CreateApiKey for application/json ContentType.
+type CreateApiKeyJSONRequestBody = CreateApiKeyRequest
+
 // CreateStationJSONRequestBody defines body for CreateStation for application/json ContentType.
 type CreateStationJSONRequestBody = CreateStationRequest
 
@@ -539,6 +676,15 @@ type ServerInterface interface {
 	// UpdateMe Update the signed-in user's display name.
 	// (PATCH /api/me)
 	UpdateMe(w http.ResponseWriter, r *http.Request, params UpdateMeParams)
+	// ListApiKeys List the signed-in user's API keys.
+	// (GET /api/me/api-keys)
+	ListApiKeys(w http.ResponseWriter, r *http.Request)
+	// CreateApiKey Create an API key for the signed-in user.
+	// (POST /api/me/api-keys)
+	CreateApiKey(w http.ResponseWriter, r *http.Request, params CreateApiKeyParams)
+	// DeleteApiKey Delete one of the signed-in user's API keys.
+	// (DELETE /api/me/api-keys/{keyId})
+	DeleteApiKey(w http.ResponseWriter, r *http.Request, keyId KeyId, params DeleteApiKeyParams)
 	// ListStations List the stations of the line, ordered by position.
 	// (GET /api/stations)
 	ListStations(w http.ResponseWriter, r *http.Request)
@@ -598,6 +744,24 @@ func (_ Unimplemented) GetMe(w http.ResponseWriter, r *http.Request) {
 // UpdateMe Update the signed-in user's display name.
 // (PATCH /api/me)
 func (_ Unimplemented) UpdateMe(w http.ResponseWriter, r *http.Request, params UpdateMeParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListApiKeys List the signed-in user's API keys.
+// (GET /api/me/api-keys)
+func (_ Unimplemented) ListApiKeys(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateApiKey Create an API key for the signed-in user.
+// (POST /api/me/api-keys)
+func (_ Unimplemented) CreateApiKey(w http.ResponseWriter, r *http.Request, params CreateApiKeyParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteApiKey Delete one of the signed-in user's API keys.
+// (DELETE /api/me/api-keys/{keyId})
+func (_ Unimplemented) DeleteApiKey(w http.ResponseWriter, r *http.Request, keyId KeyId, params DeleteApiKeyParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -796,6 +960,111 @@ func (siw *ServerInterfaceWrapper) UpdateMe(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateMe(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListApiKeys operation middleware
+func (siw *ServerInterfaceWrapper) ListApiKeys(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListApiKeys(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateApiKey operation middleware
+func (siw *ServerInterfaceWrapper) CreateApiKey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateApiKeyParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith CreateApiKeyParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateApiKey(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteApiKey operation middleware
+func (siw *ServerInterfaceWrapper) DeleteApiKey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "keyId" -------------
+	var keyId KeyId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "keyId", chi.URLParam(r, "keyId"), &keyId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "keyId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteApiKeyParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith DeleteApiKeyParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteApiKey(w, r, keyId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1362,6 +1631,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/api/me", wrapper.UpdateMe)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/me/api-keys", wrapper.ListApiKeys)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/me/api-keys", wrapper.CreateApiKey)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/me/api-keys/{keyId}", wrapper.DeleteApiKey)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/stations", wrapper.ListStations)
