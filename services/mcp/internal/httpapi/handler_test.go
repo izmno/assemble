@@ -1,7 +1,6 @@
 package httpapi_test
 
 import (
-	"bytes"
 	"io"
 	"log/slog"
 	"net/http"
@@ -67,15 +66,23 @@ func TestMethodAndOrigin(t *testing.T) {
 func TestProtocolVersion(t *testing.T) {
 	rg := newRig(t, nil)
 	tok := rg.token(t)
-	body := `{"jsonrpc":"2.0","method":"tools/list","id":1}`
+	bad := authHdr(tok)
+	bad["MCP-Protocol-Version"] = "1999-01-01"
+	rec := call(rg.h, http.MethodPost, "/mcp", bad, toolsList())
+	if rec.Code != http.StatusBadRequest || strings.Contains(rec.Body.String(), `"name":"whoami"`) {
+		t.Fatalf("unsupported %d %s", rec.Code, rec.Body.String())
+	}
 	for _, version := range []string{"", "2025-03-26"} {
-		hdr := map[string]string{"Authorization": "Bearer " + tok}
+		hdr := map[string]string{
+			"Authorization": "Bearer " + tok,
+			"Content-Type":  "application/json",
+			"Accept":        "application/json, text/event-stream",
+		}
 		if version != "" {
 			hdr["MCP-Protocol-Version"] = version
 		}
-		rec := call(rg.h, http.MethodPost, "/mcp", hdr, body)
-		assertCode(t, rec, "unsupported_protocol_version")
-		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "supported protocol version: 2026-07-28") {
+		rec := call(rg.h, http.MethodPost, "/mcp", hdr, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"whoami"`) || rec.Header().Get("Mcp-Session-Id") != "" {
 			t.Fatalf("%q %d %s", version, rec.Code, rec.Body.String())
 		}
 	}
@@ -83,7 +90,7 @@ func TestProtocolVersion(t *testing.T) {
 
 func TestInvalidBody(t *testing.T) {
 	rg := newRig(t, nil)
-	hdr := map[string]string{"MCP-Protocol-Version": "2026-07-28", "Authorization": "Bearer " + rg.token(t)}
+	hdr := authHdr(rg.token(t))
 	for _, body := range []string{
 		`[]`,
 		`{"jsonrpc":"2.0","method":"tools/list"}`,
@@ -95,38 +102,41 @@ func TestInvalidBody(t *testing.T) {
 		`{"jsonrpc":"2.0","method":"","id":1}`,
 	} {
 		rec := call(rg.h, http.MethodPost, "/mcp", hdr, body)
-		if rec.Code != http.StatusBadRequest {
+		if rec.Code < 400 || rec.Code >= 500 {
 			t.Fatalf("%s -> %d %s", body, rec.Code, rec.Body.String())
 		}
-		assertCode(t, rec, "invalid_request")
 	}
-	exact := sizedBody(1 << 20)
-	if rec := call(rg.h, http.MethodPost, "/mcp", hdr, string(exact)); rec.Code != http.StatusOK {
-		t.Fatalf("exact %d %s", rec.Code, rec.Body.String())
+	over := strings.Repeat("x", 1<<20+1)
+	rec := call(rg.h, http.MethodPost, "/mcp", hdr, over)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("over %d %s", rec.Code, rec.Body.String())
 	}
-	over := append(append([]byte{}, exact...), 'x')
-	rec := call(rg.h, http.MethodPost, "/mcp", hdr, string(over))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("over %d", rec.Code)
-	}
-	assertCode(t, rec, "invalid_request")
 }
 
 func TestDispatch(t *testing.T) {
 	rg := newRig(t, nil)
-	hdr := map[string]string{"MCP-Protocol-Version": "2026-07-28", "Authorization": "Bearer " + rg.token(t)}
-	for _, id := range []string{`"call-1"`, `42`} {
-		rec := call(rg.h, http.MethodPost, "/mcp", hdr, `{"jsonrpc":"2.0","method":"server/discover","id":`+id+`}`)
+	for _, tc := range []struct {
+		id   any
+		want string
+	}{
+		{id: "call-1", want: `"id":"call-1"`},
+		{id: 42, want: `"id":42`},
+	} {
+		hdr := authHdr(rg.token(t))
+		hdr["Mcp-Method"] = "server/discover"
+		rec := call(rg.h, http.MethodPost, "/mcp", hdr, rpcBody("server/discover", tc.id, map[string]any{"_meta": protocolMeta("", "")}))
 		body := rec.Body.String()
-		for _, want := range []string{`"jsonrpc":"2.0"`, `"id":` + id, `"name":"assemble"`, `"version":"0.2.0"`, `"protocolVersion":"2026-07-28"`, `"tools":{}`} {
-			if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json" || !strings.Contains(body, want) {
-				t.Fatalf("discover %s missing %s in %d %s", id, want, rec.Code, body)
+		for _, want := range []string{`"jsonrpc":"2.0"`, tc.want, `"name":"assemble"`, `"supportedVersions"`, `"2026-07-28"`} {
+			if rec.Code != http.StatusOK || rec.Header().Get("Mcp-Session-Id") != "" || !strings.Contains(body, want) {
+				t.Fatalf("discover %v missing %s in %d %s", tc.id, want, rec.Code, body)
 			}
 		}
 	}
-	rec := call(rg.h, http.MethodPost, "/mcp", hdr, `{"jsonrpc":"2.0","method":"tools/nope","id":7}`)
+	hdr := authHdr(rg.token(t))
+	hdr["Mcp-Method"] = "tools/nope"
+	rec := call(rg.h, http.MethodPost, "/mcp", hdr, rpcBody("tools/nope", 7, map[string]any{"_meta": protocolMeta("", "")}))
 	body := rec.Body.String()
-	if rec.Code != http.StatusOK || !strings.Contains(body, `"id":7`) || !strings.Contains(body, `"code":-32601`) || !strings.Contains(body, `"message":"method not found"`) {
+	if !strings.Contains(body, `"id":7`) || !strings.Contains(body, `"code":-32601`) {
 		t.Fatalf("unknown %d %s", rec.Code, body)
 	}
 }
@@ -144,7 +154,11 @@ func TestUnknownPath(t *testing.T) {
 
 func handler(public string, allowed []string, ready func() bool) http.Handler {
 	cfg := config.Config{PublicURL: public, AllowedOrigins: allowed}
-	return httpapi.New(cfg, nil, ready, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h, err := httpapi.New(cfg, nil, ready, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		panic(err)
+	}
+	return h
 }
 
 func call(h http.Handler, method, target string, hdr map[string]string, body string) *httptest.ResponseRecorder {
@@ -162,13 +176,4 @@ func assertCode(t *testing.T, rec *httptest.ResponseRecorder, code string) {
 	if rec.Header().Get("Content-Type") != "application/json" || !strings.Contains(rec.Body.String(), `"code":"`+code+`"`) {
 		t.Fatalf("content-type %q body %s", rec.Header().Get("Content-Type"), rec.Body.String())
 	}
-}
-
-func sizedBody(n int) []byte {
-	prefix := `{"jsonrpc":"2.0","method":"tools/list","id":"`
-	suffix := `"}`
-	pad := n - len(prefix) - len(suffix)
-	b := append([]byte{}, prefix...)
-	b = append(b, bytes.Repeat([]byte("a"), pad)...)
-	return append(b, suffix...)
 }

@@ -96,7 +96,9 @@ func TestBearerHeader(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized || rec.Header().Get("WWW-Authenticate") != missing {
 		t.Fatalf("multi %d %q", rec.Code, rec.Header().Get("WWW-Authenticate"))
 	}
-	if lower := call(rg.h, http.MethodPost, "/mcp", map[string]string{"Authorization": "bearer " + tok, "MCP-Protocol-Version": "2026-07-28"}, body); lower.Code != http.StatusOK {
+	hdr := authHdr(tok)
+	hdr["Authorization"] = "bearer " + tok
+	if lower := call(rg.h, http.MethodPost, "/mcp", hdr, toolsList()); lower.Code != http.StatusOK {
 		t.Fatalf("lowercase %d %s", lower.Code, lower.Body.String())
 	}
 }
@@ -105,7 +107,7 @@ func TestRejectedTokens(t *testing.T) {
 	rg := newRig(t, nil)
 	invalid := `Bearer error="invalid_token", resource_metadata="` + config.Config{PublicURL: "https://assemble.example.com/mcp"}.MetadataURL() + `"`
 	base := map[string]any{"iss": rg.idp.URL, "sub": "user-1", "aud": rg.aud, "exp": int64(4_102_444_800)}
-	body := `{"jsonrpc":"2.0","method":"tools/list","id":1}`
+	body := toolsList()
 	cases := []struct {
 		name  string
 		token string
@@ -165,7 +167,7 @@ func TestAccountsMapping(t *testing.T) {
 func TestDiscoveryRetry(t *testing.T) {
 	rg := newRig(t, nil)
 	rg.idp.FailDiscovery(true)
-	hdr, body := authHdr(rg.token(t)), `{"jsonrpc":"2.0","method":"tools/list","id":1}`
+	hdr, body := authHdr(rg.token(t)), toolsList()
 	rec := call(rg.h, http.MethodPost, "/mcp", hdr, body)
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "temporarily unavailable") || rg.idp.Discoveries() != 1 {
 		t.Fatalf("fail %d discoveries %d %s", rec.Code, rg.idp.Discoveries(), rec.Body.String())
@@ -183,34 +185,64 @@ func TestDiscoveryRetry(t *testing.T) {
 func TestWhoami(t *testing.T) {
 	rg := newRig(t, nil)
 	hdr := authHdr(rg.token(t))
-	list := call(rg.h, http.MethodPost, "/mcp", hdr, `{"jsonrpc":"2.0","method":"tools/list","id":"t"}`).Body.String()
+	list := call(rg.h, http.MethodPost, "/mcp", hdr, toolsListBody("t", "", "")).Body.String()
 	for _, want := range []string{`"name":"whoami"`, `"description":"Show the signed-in Assemble user."`, `"type":"object"`, `"properties":{}`, `"additionalProperties":false`, `"required":["id","email","displayName"]`} {
 		if !strings.Contains(list, want) {
 			t.Fatalf("list missing %s in %s", want, list)
 		}
 	}
+	callHdr := authHdr(rg.token(t))
+	callHdr["Mcp-Method"] = "tools/call"
+	callHdr["Mcp-Name"] = "whoami"
 	for _, body := range []string{
-		`{"jsonrpc":"2.0","method":"tools/call","id":1,"params":{"name":"whoami"}}`,
-		`{"jsonrpc":"2.0","method":"tools/call","id":1,"params":{"name":"whoami","arguments":{}}}`,
+		whoamiCall(1, false, nil),
+		whoamiCall(1, true, map[string]any{}),
 	} {
-		raw := call(rg.h, http.MethodPost, "/mcp", hdr, body).Body.String()
+		raw := call(rg.h, http.MethodPost, "/mcp", callHdr, body).Body.String()
 		for _, want := range []string{`"type":"text"`, `"id":"11111111-1111-4111-8111-111111111111"`, `"email":"ada@example.com"`, `"displayName":"Ada"`, `"structuredContent"`} {
 			if !strings.Contains(raw, want) {
 				t.Fatalf("%s missing %s in %s", body, want, raw)
 			}
 		}
 	}
-	for _, body := range []string{
-		`{"jsonrpc":"2.0","method":"tools/call","id":3}`,
-		`{"jsonrpc":"2.0","method":"tools/call","id":3,"params":{}}`,
-		`{"jsonrpc":"2.0","method":"tools/call","id":3,"params":{"name":"other"}}`,
-		`{"jsonrpc":"2.0","method":"tools/call","id":3,"params":{"name":"whoami","arguments":[]}}`,
-		`{"jsonrpc":"2.0","method":"tools/call","id":3,"params":{"name":"whoami","arguments":{"x":1}}}`,
-		`{"jsonrpc":"2.0","method":"tools/call","id":3,"params":{"name":"whoami","arguments":null}}`,
+	for _, tc := range []struct {
+		name, tool string
+		args       any
+		include    bool
+		raw        string
+	}{
+		{name: "no params", raw: `{"jsonrpc":"2.0","id":3,"method":"tools/call"}`},
+		{name: "empty params", tool: "whoami", include: false, raw: rpcBody("tools/call", 3, map[string]any{"_meta": protocolMeta("", "")})},
+		{name: "other", tool: "other"},
+		{name: "array", tool: "whoami", include: true, args: []any{}},
+		{name: "field", tool: "whoami", include: true, args: map[string]any{"x": 1}},
+		{name: "null", tool: "whoami", include: true, args: nil},
 	} {
-		raw := call(rg.h, http.MethodPost, "/mcp", hdr, body).Body.String()
-		if !strings.Contains(raw, `"code":-32602`) || !strings.Contains(raw, `"message":"invalid params"`) {
-			t.Fatalf("%s -> %s", body, raw)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			hdr := authHdr(rg.token(t))
+			hdr["Mcp-Method"] = "tools/call"
+			body := tc.raw
+			if body == "" {
+				hdr["Mcp-Name"] = tc.tool
+				params := map[string]any{"name": tc.tool, "_meta": protocolMeta("", "")}
+				if tc.include {
+					params["arguments"] = tc.args
+				}
+				body = rpcBody("tools/call", 3, params)
+			}
+			rec := call(rg.h, http.MethodPost, "/mcp", hdr, body)
+			raw := rec.Body.String()
+			if rec.Code < 400 && rec.Code != http.StatusOK {
+				t.Fatalf("status %d %s", rec.Code, raw)
+			}
+			if strings.Contains(raw, `"email":"ada@example.com"`) || strings.Contains(raw, `"structuredContent"`) {
+				t.Fatalf("returned the user: %s", raw)
+			}
+			if tc.name == "array" || tc.name == "field" || tc.name == "null" {
+				if !strings.Contains(raw, `"code":-32602`) || !strings.Contains(raw, `"message":"invalid params"`) {
+					t.Fatalf("%s", raw)
+				}
+			}
+		})
 	}
 }

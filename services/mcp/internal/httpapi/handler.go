@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,16 +11,19 @@ import (
 	"strings"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/Izmno/assemble/services/mcp/internal/accounts"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/mcp/internal/auth"        // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/mcp/internal/config"      // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/mcp/internal/connections" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/mcp/internal/tools"       // pragma: allowlist secret
 )
 
 const (
-	protocolVersion = "2026-07-28"
-	maxBody         = 1 << 20 // 1 MiB
-	metadataRoot    = "/.well-known/oauth-protected-resource"
+	// maxBody limits a request body. The SDK answers 413 above it.
+	maxBody      = 1 << 20 // 1 MiB
+	metadataRoot = "/.well-known/oauth-protected-resource"
 	// apiKeyPrefix is the case-sensitive start of an Assemble API key.
 	apiKeyPrefix = "asm_"
 )
@@ -41,7 +43,9 @@ func WithConnections(svc *connections.Service) Option {
 // Comparison uses the lowercased scheme://host[:port], so a public URL with
 // a path still matches its origin. A nil ready func is treated as ready.
 // A nil log uses slog.Default. opts configure optional behavior.
-func New(cfg config.Config, users *accounts.Client, ready func() bool, log *slog.Logger, opts ...Option) http.Handler {
+// The MCP protocol is the official Go SDK, one stateless handler per
+// process, so any replica serves any request.
+func New(cfg config.Config, users *accounts.Client, ready func() bool, log *slog.Logger, opts ...Option) (http.Handler, error) {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -63,9 +67,21 @@ func New(cfg config.Config, users *accounts.Client, ready func() bool, log *slog
 	for _, opt := range opts {
 		opt(h)
 	}
+	srv, err := tools.NewServer(tools.Deps{}, log)
+	if err != nil {
+		return nil, err
+	}
+	if h.conns != nil {
+		srv.AddReceivingMiddleware(h.record)
+	}
+	h.sdk = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{
+		Stateless:           true,
+		Logger:              log,
+		MaxRequestBodyBytes: maxBody,
+	})
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", h.serve)
-	return wrap(log, mux)
+	return wrap(log, mux), nil
 }
 
 type handler struct {
@@ -79,6 +95,22 @@ type handler struct {
 	verifier *auth.Verifier
 	users    *accounts.Client
 	conns    *connections.Service
+	sdk      http.Handler
+}
+
+type principal struct {
+	user   accounts.User
+	client connections.Client
+}
+
+type principalKey struct{}
+type observeKey struct{}
+
+// observeSlot carries a connection-record failure out of SDK middleware
+// so the HTTP handler can answer with the same status it used before the
+// protocol moved to the SDK.
+type observeSlot struct {
+	err error
 }
 
 func origins(cfg config.Config) []string {
@@ -166,7 +198,7 @@ func (h *handler) metadata(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// mcp checks origin, method, sign-in, then one JSON-RPC object.
+// mcp checks origin, method, and sign-in, then the SDK serves the protocol.
 func (h *handler) mcp(w http.ResponseWriter, r *http.Request) {
 	if !originAllowed(r.Header.Get("Origin"), h.allowed) {
 		writeError(w, http.StatusForbidden, "forbidden", "origin is not allowed")
@@ -181,12 +213,15 @@ func (h *handler) mcp(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.rpc(w, r, p)
-}
-
-type principal struct {
-	user   accounts.User
-	client connections.Client
+	ctx := context.WithValue(r.Context(), principalKey{}, p)
+	ctx = tools.WithUser(ctx, tools.User{ID: p.user.ID, Email: p.user.Email, DisplayName: p.user.DisplayName})
+	var slot *observeSlot
+	if h.conns != nil {
+		slot = &observeSlot{}
+		ctx = context.WithValue(ctx, observeKey{}, slot)
+	}
+	h.sdk.ServeHTTP(&gateWriter{ResponseWriter: w, slot: slot}, r.WithContext(ctx))
+	h.replaceRecordError(w, slot)
 }
 
 func (h *handler) authenticate(w http.ResponseWriter, r *http.Request) (principal, bool) {
@@ -260,136 +295,103 @@ func (h *handler) unauthorized(w http.ResponseWriter, invalid bool) {
 	writeError(w, http.StatusUnauthorized, "unauthorized", "unauthorized")
 }
 
-func (h *handler) rpc(w http.ResponseWriter, r *http.Request, p principal) {
-	if r.Header.Get("MCP-Protocol-Version") != protocolVersion {
-		writeError(w, http.StatusBadRequest, "unsupported_protocol_version", "supported protocol version: "+protocolVersion)
-		return
+// record runs inside the SDK, before the method handler. A failure is
+// stashed so mcp can replace the SDK response with the HTTP status the
+// connection store used to return.
+func (h *handler) record(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		p, ok := ctx.Value(principalKey{}).(principal)
+		if !ok || h.conns == nil {
+			return next(ctx, method, req)
+		}
+		name, version := clientIdentity(req)
+		p.client.Name = name
+		p.client.Version = version
+		err := h.conns.Observe(ctx, p.user.ID, p.client)
+		if err != nil {
+			if slot, ok := ctx.Value(observeKey{}).(*observeSlot); ok {
+				slot.err = err
+			}
+			return nil, err
+		}
+		return next(ctx, method, req)
 	}
-	req, ok := readRPC(w, r)
-	if !ok {
-		return
+}
+
+// clientIdentity reads the name and version the client reported.
+// A 2026-07-28 request carries them in _meta. An older initialize request
+// carries them on params.clientInfo. Stateless mode builds a fresh session
+// for every request and, for older versions, that session does not keep
+// the name from a previous initialize, so a later request may return empty
+// strings. Observe keeps the name already stored for that client.
+func clientIdentity(req mcp.Request) (string, string) {
+	if !mcp.HasParams(req) {
+		return sessionIdentity(req)
 	}
-	if !h.record(w, r, p, req.Params) {
-		return
+	params := req.GetParams()
+	if p, ok := params.(*mcp.InitializeParams); ok && p != nil && p.ClientInfo != nil {
+		return p.ClientInfo.Name, p.ClientInfo.Version
 	}
-	switch req.Method {
-	case "server/discover":
-		writeResult(w, req.ID, map[string]any{"name": "assemble", "version": "0.2.0", "protocolVersion": protocolVersion, "capabilities": map[string]any{"tools": map[string]any{}}})
-	case "tools/list":
-		writeResult(w, req.ID, map[string]any{"tools": []any{whoamiTool}})
-	case "tools/call":
-		h.callTool(w, req.ID, req.Params, p.user)
+	if name, version, ok := identityFromMeta(params.GetMeta()); ok {
+		return name, version
+	}
+	return sessionIdentity(req)
+}
+
+func sessionIdentity(req mcp.Request) (string, string) {
+	ss, ok := req.GetSession().(*mcp.ServerSession)
+	if !ok || ss == nil {
+		return "", ""
+	}
+	p := ss.InitializeParams()
+	if p == nil || p.ClientInfo == nil {
+		return "", ""
+	}
+	return p.ClientInfo.Name, p.ClientInfo.Version
+}
+
+func identityFromMeta(meta mcp.Meta) (string, string, bool) {
+	if meta == nil {
+		return "", "", false
+	}
+	raw, ok := meta[mcp.MetaKeyClientInfo]
+	if !ok || raw == nil {
+		return "", "", false
+	}
+	switch info := raw.(type) {
+	case map[string]any:
+		name, _ := info["name"].(string)
+		version, _ := info["version"].(string)
+		if name == "" && version == "" {
+			return "", "", false
+		}
+		return name, version, true
+	case *mcp.Implementation:
+		if info.Name == "" && info.Version == "" {
+			return "", "", false
+		}
+		return info.Name, info.Version, true
 	default:
-		writeRPCError(w, req.ID, -32601, "method not found")
+		return "", "", false
 	}
 }
 
-func (h *handler) record(w http.ResponseWriter, r *http.Request, p principal, params json.RawMessage) bool {
-	if h.conns == nil {
-		return true
+// replaceRecordError writes the connection-store failure when the SDK
+// would otherwise have answered the call. Headers the SDK set are dropped
+// because WriteHeader has not been sent yet.
+func (h *handler) replaceRecordError(w http.ResponseWriter, slot *observeSlot) {
+	if slot == nil || slot.err == nil {
+		return
 	}
-	p.client.Name, p.client.Version = clientInfo(params)
-	err := h.conns.Observe(r.Context(), p.user.ID, p.client)
-	if err == nil {
-		return true
+	for k := range w.Header() {
+		w.Header().Del(k)
 	}
-	if errors.Is(err, connections.ErrEnded) {
+	if errors.Is(slot.err, connections.ErrEnded) {
 		h.unauthorized(w, true)
-		return false
+		return
 	}
-	h.log.Error("connection record", "err", err)
+	h.log.Error("connection record", "err", slot.err)
 	writeError(w, http.StatusServiceUnavailable, "unavailable", "temporarily unavailable")
-	return false
-}
-
-func clientInfo(params json.RawMessage) (name, version string) {
-	var envelope struct {
-		Meta map[string]json.RawMessage `json:"_meta"`
-	}
-	if json.Unmarshal(params, &envelope) != nil {
-		return "", ""
-	}
-	raw := envelope.Meta["io.modelcontextprotocol/clientInfo"]
-	if len(bytes.TrimSpace(raw)) == 0 || raw[0] != '{' {
-		return "", ""
-	}
-	var obj map[string]json.RawMessage
-	if json.Unmarshal(raw, &obj) != nil {
-		return "", ""
-	}
-	return jsonString(obj["name"]), jsonString(obj["version"])
-}
-
-func jsonString(raw json.RawMessage) string {
-	raw = bytes.TrimSpace(raw)
-	if len(raw) == 0 || raw[0] != '"' {
-		return ""
-	}
-	var s string
-	if json.Unmarshal(raw, &s) != nil {
-		return ""
-	}
-	return s
-}
-
-var whoamiTool = map[string]any{
-	"name":        "whoami",
-	"description": "Show the signed-in Assemble user.",
-	"inputSchema": map[string]any{
-		"type":                 "object",
-		"properties":           map[string]any{},
-		"additionalProperties": false,
-	},
-	"outputSchema": map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"id":          map[string]any{"type": "string"},
-			"email":       map[string]any{"type": "string"},
-			"displayName": map[string]any{"type": "string"},
-		},
-		"required":             []string{"id", "email", "displayName"},
-		"additionalProperties": false,
-	},
-}
-
-func (h *handler) callTool(w http.ResponseWriter, id, params json.RawMessage, user accounts.User) {
-	params = bytes.TrimSpace(params)
-	var p struct {
-		Name      string          `json:"name"`
-		Arguments json.RawMessage `json:"arguments"`
-	}
-	if len(params) == 0 || params[0] != '{' || json.Unmarshal(params, &p) != nil || p.Name != "whoami" || !emptyArguments(p.Arguments) {
-		writeRPCError(w, id, -32602, "invalid params")
-		return
-	}
-	body := whoamiBody{ID: user.ID, Email: user.Email, DisplayName: user.DisplayName}
-	text, err := json.Marshal(body)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal", "internal error")
-		return
-	}
-	writeResult(w, id, map[string]any{
-		"content":           []any{map[string]any{"type": "text", "text": string(text)}},
-		"structuredContent": body,
-	})
-}
-
-type whoamiBody struct {
-	ID          string `json:"id"`
-	Email       string `json:"email"`
-	DisplayName string `json:"displayName"`
-}
-
-func emptyArguments(raw json.RawMessage) bool {
-	raw = bytes.TrimSpace(raw)
-	if len(raw) == 0 {
-		return true
-	}
-	if raw[0] != '{' {
-		return false
-	}
-	var m map[string]json.RawMessage
-	return json.Unmarshal(raw, &m) == nil && len(m) == 0
 }
 
 func originAllowed(raw string, allowed []string) bool {
@@ -418,75 +420,6 @@ func normalizeOrigin(raw string) (string, bool) {
 		return "", false
 	}
 	return scheme + "://" + strings.ToLower(u.Host), true
-}
-
-type rpcRequest struct {
-	JSONRPC string          `json:"jsonrpc"`
-	Method  string          `json:"method"`
-	ID      json.RawMessage `json:"id"`
-	Params  json.RawMessage `json:"params"`
-}
-
-func readRPC(w http.ResponseWriter, r *http.Request) (rpcRequest, bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-	body, err := io.ReadAll(r.Body)
-	if err != nil || !oneObject(body) {
-		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
-		return rpcRequest{}, false
-	}
-	var req rpcRequest
-	if err := json.Unmarshal(body, &req); err != nil || req.JSONRPC != "2.0" || req.Method == "" || !validID(req.ID) {
-		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
-		return rpcRequest{}, false
-	}
-	return req, true
-}
-
-// oneObject reports whether body is a single JSON value. Trailing data is rejected.
-func oneObject(body []byte) bool {
-	dec := json.NewDecoder(bytes.NewReader(body))
-	var first json.RawMessage
-	if err := dec.Decode(&first); err != nil || len(first) == 0 || first[0] != '{' {
-		return false
-	}
-	var extra json.RawMessage
-	return errors.Is(dec.Decode(&extra), io.EOF)
-}
-
-func validID(raw json.RawMessage) bool {
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return false
-	}
-	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return false
-	}
-	switch v.(type) {
-	case string, float64:
-		return true
-	default:
-		return false
-	}
-}
-
-type rpcResponse struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id"`
-	Result  any             `json:"result,omitempty"`
-	Error   *rpcError       `json:"error,omitempty"`
-}
-
-type rpcError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
-
-func writeResult(w http.ResponseWriter, id json.RawMessage, result any) {
-	writeJSON(w, http.StatusOK, rpcResponse{JSONRPC: "2.0", ID: id, Result: result})
-}
-
-func writeRPCError(w http.ResponseWriter, id json.RawMessage, code int, message string) {
-	writeJSON(w, http.StatusOK, rpcResponse{JSONRPC: "2.0", ID: id, Error: &rpcError{Code: code, Message: message}})
 }
 
 type errorBody struct {
@@ -533,4 +466,42 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 		w.wrote = true
 	}
 	return w.ResponseWriter.Write(b)
+}
+
+// Unwrap lets http.ResponseController reach the underlying writer, so the
+// SDK can flush event streams through this wrapper.
+func (w *statusWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+// gateWriter drops the SDK's response when a connection record failed.
+// On success it passes writes through, including flushes.
+type gateWriter struct {
+	http.ResponseWriter
+	slot *observeSlot
+}
+
+func (g *gateWriter) blocked() bool {
+	return g.slot != nil && g.slot.err != nil
+}
+
+func (g *gateWriter) WriteHeader(code int) {
+	if g.blocked() {
+		return
+	}
+	g.ResponseWriter.WriteHeader(code)
+}
+
+func (g *gateWriter) Write(b []byte) (int, error) {
+	if g.blocked() {
+		return len(b), nil
+	}
+	return g.ResponseWriter.Write(b)
+}
+
+func (g *gateWriter) Flush() {
+	if g.blocked() {
+		return
+	}
+	_ = http.NewResponseController(g.ResponseWriter).Flush()
 }

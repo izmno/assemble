@@ -1,5 +1,8 @@
 // Package mcp runs the MCP endpoint for AI assistants.
 //
+// The MCP protocol is the official Go SDK, served statelessly, so any
+// replica can answer a request. Tools are defined in internal/tools.
+//
 // The listener is off unless MCP_PUBLIC_URL is set. Run and Healthcheck
 // fail closed when it is unset. Mount adds no server in that case, so
 // assemble all keeps running with only the gateway port. When the URL is
@@ -50,8 +53,9 @@ const name = "mcp"
 // Run serves the MCP endpoint until the process is signaled.
 // It returns an error when MCP_PUBLIC_URL is unset, when the issuer is
 // set without MCP_ACCOUNTS_BASE_URL, when MCP_DB_DSN is set and the
-// database cannot be opened, or when the configuration does not load,
-// so the process can exit 1 without opening a port.
+// database cannot be opened, when the MCP server cannot be built, or
+// when the configuration does not load, so the process can exit 1
+// without opening a port.
 func Run() error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -71,7 +75,11 @@ func Run() error {
 		if err != nil {
 			return err
 		}
-		a.Add(httpsvc.New("http", cfg.HTTP.Addr, handler(a, cfg, users, conns)))
+		h, err := handler(a, cfg, users, conns)
+		if err != nil {
+			return err
+		}
+		a.Add(httpsvc.New("http", cfg.HTTP.Addr, h))
 		return a.Run(ctx)
 	}, app.WithLogger(logger), app.WithDrainDelay(runtime.DrainDelay))
 	return nil
@@ -100,7 +108,11 @@ func Mount(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, er
 	if err != nil {
 		return nil, err
 	}
-	a.Add(httpsvc.New(name, cfg.HTTP.Addr, handler(a, cfg, users, conns)))
+	h, err := handler(a, cfg, users, conns)
+	if err != nil {
+		return nil, err
+	}
+	a.Add(httpsvc.New(name, cfg.HTTP.Addr, h))
 	if conns == nil {
 		return nil, nil
 	}
@@ -162,7 +174,7 @@ func openStore(ctx context.Context, a *app.App, cfg config.Config, log *slog.Log
 	return connections.New(store.NewMySQL(db), nil), nil
 }
 
-func handler(a *app.App, cfg config.Config, users *accounts.Client, conns *connections.Service) http.Handler {
+func handler(a *app.App, cfg config.Config, users *accounts.Client, conns *connections.Service) (http.Handler, error) {
 	var opts []httpapi.Option
 	if conns != nil {
 		opts = append(opts, httpapi.WithConnections(conns))

@@ -17,7 +17,7 @@ const userID = "11111111-1111-4111-8111-111111111111"
 
 func TestRecordsConnection(t *testing.T) {
 	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
-	body := `{"jsonrpc":"2.0","method":"tools/list","id":1,"params":{"_meta":{"io.modelcontextprotocol/clientInfo":{"name":"Codex","version":"0.9"}}}}`
+	body := toolsListBody(1, "Codex", "0.9")
 	for _, tc := range []struct {
 		name, key string
 		extra     map[string]any
@@ -43,13 +43,13 @@ func TestAPIKeyAndRejectedRequests(t *testing.T) {
 	rg := newRig(t, nil)
 	rg.useConnections(now)
 	tok := rg.claims(t, map[string]any{"client_id": "app", "iat": now.Unix()})
-	if rec := call(rg.h, http.MethodPost, "/mcp", map[string]string{"Authorization": "Bearer " + tok}, `{"jsonrpc":"2.0","method":"tools/list","id":1}`); rec.Code != http.StatusBadRequest {
+	if rec := call(rg.h, http.MethodPost, "/mcp", map[string]string{"Authorization": "Bearer " + tok}, `{"jsonrpc":"2.0","method":"tools/list","id":1}`); rec.Code != http.StatusUnsupportedMediaType {
 		t.Fatal(rec.Body.String())
 	}
 	if rec := call(rg.h, http.MethodPost, "/mcp", authHdr(tok), `{`); rec.Code != http.StatusBadRequest || len(mustList(t, rg, userID)) != 0 {
 		t.Fatalf("recorded %d %s", rec.Code, rec.Body.String())
 	}
-	body := `{"jsonrpc":"2.0","method":"tools/list","id":1,"params":{"_meta":{"io.modelcontextprotocol/clientInfo":{"name":"KeyClient","version":"2"}}}}`
+	body := toolsListBody(1, "KeyClient", "2")
 	if rec := call(rg.h, http.MethodPost, "/mcp", authHdr(fakeAPIKey), body); rec.Code != http.StatusOK {
 		t.Fatal(rec.Body.String())
 	}
@@ -63,7 +63,7 @@ func TestEndedTokenMatchesRejectedJWT(t *testing.T) {
 	now := time.Date(2026, 6, 4, 12, 0, 0, 0, time.UTC)
 	rg := newRig(t, nil)
 	rg.useConnections(now)
-	body := `{"jsonrpc":"2.0","method":"tools/list","id":1}`
+	body := toolsList()
 	old := rg.claims(t, map[string]any{"client_id": "app", "iat": now.Add(-time.Hour).Unix()})
 	if call(rg.h, http.MethodPost, "/mcp", authHdr(old), body).Code != http.StatusOK || call(rg.h, http.MethodPost, "/mcp", authHdr(fakeAPIKey), body).Code != http.StatusOK {
 		t.Fatal("setup")
@@ -97,18 +97,41 @@ func TestEndedTokenMatchesRejectedJWT(t *testing.T) {
 	}
 }
 
+func TestLegacyInitializeKeepsClientName(t *testing.T) {
+	now := time.Date(2026, 6, 3, 12, 0, 0, 0, time.UTC)
+	rg := newRig(t, nil)
+	rg.useConnections(now)
+	tok := rg.claims(t, map[string]any{"client_id": "app", "iat": now.Unix()})
+	initBody := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"Legacy","version":"1.2"}}}`
+	hdr := map[string]string{
+		"Authorization":        "Bearer " + tok,
+		"Content-Type":         "application/json",
+		"Accept":               "application/json, text/event-stream",
+		"MCP-Protocol-Version": "2025-06-18",
+	}
+	rec := call(rg.h, http.MethodPost, "/mcp", hdr, initBody)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"protocolVersion":"2025-06-18"`) || rec.Header().Get("Mcp-Session-Id") != "" {
+		t.Fatalf("initialize %d session %q %s", rec.Code, rec.Header().Get("Mcp-Session-Id"), rec.Body.String())
+	}
+	rec = call(rg.h, http.MethodPost, "/mcp", hdr, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	listed := mustList(t, rg, userID)
+	if rec.Code != http.StatusOK || len(listed) != 1 || listed[0].ClientKey != "oauth:app" || listed[0].ClientName != "Legacy" || listed[0].ClientVersion != "1.2" {
+		t.Fatalf("follow-up %d %+v %s", rec.Code, listed, rec.Body.String())
+	}
+}
+
 func TestConnectionStoreErrorAndOff(t *testing.T) {
 	rg := newRig(t, nil)
 	rg.conns = connections.New(failStore{}, nil)
 	rg.h = rg.handler()
 	tok := rg.claims(t, map[string]any{"client_id": "app", "iat": time.Now().Unix()})
-	rec := call(rg.h, http.MethodPost, "/mcp", authHdr(tok), `{"jsonrpc":"2.0","method":"tools/list","id":1}`)
+	rec := call(rg.h, http.MethodPost, "/mcp", authHdr(tok), toolsList())
 	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("WWW-Authenticate") != "" || strings.Contains(rec.Body.String(), `"result"`) || !strings.Contains(rg.logs.String(), "connection record") {
 		t.Fatalf("%d %q %s", rec.Code, rec.Header().Get("WWW-Authenticate"), rec.Body.String())
 	}
 	assertCode(t, rec, "unavailable")
 	plain := newRig(t, nil)
-	if rec := call(plain.h, http.MethodPost, "/mcp", authHdr(plain.token(t)), `{"jsonrpc":"2.0","method":"tools/list","id":1}`); rec.Code != http.StatusOK {
+	if rec := call(plain.h, http.MethodPost, "/mcp", authHdr(plain.token(t)), toolsList()); rec.Code != http.StatusOK {
 		t.Fatal(rec.Body.String())
 	}
 	if listed, err := connections.New(plain.mem, nil).List(context.Background(), userID); err != nil || len(listed) != 0 {

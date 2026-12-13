@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -91,7 +92,11 @@ func (r *rig) handler() http.Handler {
 	if r.conns != nil {
 		opts = append(opts, httpapi.WithConnections(r.conns))
 	}
-	return httpapi.New(cfg, r.users, nil, slog.New(slog.NewTextHandler(&r.logs, nil)), opts...)
+	h, err := httpapi.New(cfg, r.users, nil, slog.New(slog.NewTextHandler(&r.logs, nil)), opts...)
+	if err != nil {
+		panic(err)
+	}
+	return h
 }
 
 func (r *rig) useConnections(now time.Time) {
@@ -124,5 +129,52 @@ func (r *rig) claims(t *testing.T, extra map[string]any) string {
 }
 
 func authHdr(tok string) map[string]string {
-	return map[string]string{"Authorization": "Bearer " + tok, "MCP-Protocol-Version": "2026-07-28"}
+	return map[string]string{
+		"Authorization":        "Bearer " + tok,
+		"Content-Type":         "application/json",
+		"Accept":               "application/json, text/event-stream",
+		"MCP-Protocol-Version": "2026-07-28",
+		"Mcp-Method":           "tools/list",
+	}
+}
+
+func protocolMeta(name, version string) map[string]any {
+	meta := map[string]any{
+		"io.modelcontextprotocol/protocolVersion":    "2026-07-28",
+		"io.modelcontextprotocol/clientCapabilities": map[string]any{},
+	}
+	if name != "" || version != "" {
+		meta["io.modelcontextprotocol/clientInfo"] = map[string]any{"name": name, "version": version}
+	}
+	return meta
+}
+
+func toolsListBody(id any, name, version string) string {
+	return rpcBody("tools/list", id, map[string]any{"_meta": protocolMeta(name, version)})
+}
+
+// whoamiCall is a tools/call for whoami. includeArgs false omits arguments.
+// args is encoded when includeArgs is true, including a nil that becomes null.
+func whoamiCall(id any, includeArgs bool, args any) string {
+	params := map[string]any{
+		"name":  "whoami",
+		"_meta": protocolMeta("", ""),
+	}
+	if includeArgs {
+		params["arguments"] = args
+	}
+	return rpcBody("tools/call", id, params)
+}
+
+func rpcBody(method string, id any, params map[string]any) string {
+	raw, err := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      id,
+		"method":  method,
+		"params":  params,
+	})
+	if err != nil {
+		panic(err)
+	}
+	return string(raw)
 }
