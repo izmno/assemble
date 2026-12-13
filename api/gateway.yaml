@@ -466,9 +466,45 @@ paths:
           $ref: "#/components/responses/Error"
         "403":
           $ref: "#/components/responses/Error"
+  /api/items/{itemId}:
+    get:
+      operationId: getItem
+      summary: Read one board item.
+      description: |
+        An unknown item is 404.
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+      responses:
+        "200":
+          description: The item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
   /api/items/{itemId}/artifacts:
     parameters:
       - $ref: "#/components/parameters/ItemId"
+    get:
+      operationId: listArtifacts
+      summary: List artifact versions for an item, newest first, at most 500.
+      description: |
+        Versions from every station, newest first, without content. An
+        unknown item is 404. An item with no versions returns an empty list.
+      responses:
+        "200":
+          description: The versions, newest first, without content.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactSummaryList"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
     post:
       operationId: submitArtifact
       summary: Submit the next artifact version for an item.
@@ -501,6 +537,37 @@ paths:
         "404":
           $ref: "#/components/responses/Error"
         "409":
+          $ref: "#/components/responses/Error"
+  /api/items/{itemId}/artifacts/{version}:
+    parameters:
+      - $ref: "#/components/parameters/ItemId"
+      - $ref: "#/components/parameters/Version"
+    get:
+      operationId: getArtifact
+      summary: Read one artifact version, including its content.
+      description: |
+        stationId is required and names the station whose version this is.
+        Any status is returned, including superseded and outdated. An unknown
+        item is 404. A missing version at that station is 404.
+      parameters:
+        - name: stationId
+          in: query
+          required: true
+          description: Station that holds this version.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The version, with its content and inspections.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Artifact"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
           $ref: "#/components/responses/Error"
 components:
   securitySchemes:
@@ -558,6 +625,14 @@ components:
       in: path
       required: true
       description: Saved configuration revision. The first save is revision 1.
+      schema:
+        type: integer
+        minimum: 1
+    Version:
+      name: version
+      in: path
+      required: true
+      description: Version number at the station, starting at 1.
       schema:
         type: integer
         minimum: 1
@@ -1125,6 +1200,60 @@ components:
           description: Active inspections of this version, oldest first. Empty when there are none.
           items:
             $ref: "#/components/schemas/Inspection"
+    ArtifactSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - version
+        - stationId
+        - type
+        - status
+        - note
+        - createdBy
+        - createdAt
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: Version number at this station, starting at 1.
+        stationId:
+          type: string
+          description: Station that holds this version. Never null.
+        type:
+          type: string
+          description: Kind of artifact. text is the only type the board accepts.
+        status:
+          type: string
+          description: |
+            current while this is the latest version at its station, then
+            superseded or outdated. Unknown status values should be treated
+            as superseded.
+        note:
+          type:
+            - string
+            - "null"
+          description: Optional note. Always present; null when the version has none.
+          x-omitempty: false
+        createdBy:
+          type: string
+          description: |
+            Display name of the user who submitted the version, read from
+            accounts.
+        createdAt:
+          type: string
+          format: date-time
+          description: RFC3339 timestamp.
+    ArtifactSummaryList:
+      type: object
+      additionalProperties: false
+      required:
+        - artifacts
+      properties:
+        artifacts:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/ArtifactSummary"
     Finding:
       type: object
       additionalProperties: false
@@ -1199,8 +1328,9 @@ components:
             and also covers a refused API key, `forbidden` for a failed CSRF
             check, `session_required` when the action needs a browser session
             (403), `invalid_request` for a bad
-            body, stationId, or revision, `not_found` when a station,
-            configuration revision, or item does not exist, `name_taken`
+            body, stationId, version, or revision, `not_found` when a station,
+            configuration revision, or item does not exist, or when an
+            artifact version is missing, `name_taken`
             when a station name already exists, `revision_conflict` when a
             configuration save uses a stale revision, `station_not_empty`
             when a station still has items (409, message "the station still

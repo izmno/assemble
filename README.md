@@ -350,6 +350,9 @@ The binary and the image pick services up from `cmd/assemble/registry.go`. No Do
 - `PUT /api/stations/{stationId}/config` replaces the whole configuration when `revision` matches. Same CSRF header. `200` with `revision` increased by one. `400` `invalid_request`, `404` `not_found`, `409` `revision_conflict` (nothing is changed). `updatedAt` in the body is ignored.
 - `GET /api/items` → `200` `{ "items": [...] }`, newest first, at most 200, or `401`.
 - `POST /api/items` with `{ "title", "description", "source" }` → `201` item. `description` and `source` may be omitted. Requires `X-Requested-With: assemble`.
+- `GET /api/items/{itemId}` → `200` item, the same fields as one entry of `GET /api/items`. `401`. An unknown item is `404` `not_found`.
+- `GET /api/items/{itemId}/artifacts` → `200` `{ "artifacts": [...] }`, newest first, at most 500, from every station, without content. `401`. An unknown item is `404` `not_found`. An item with no versions returns an empty list.
+- `GET /api/items/{itemId}/artifacts/{version}?stationId=<station id>` → `200` artifact with content and inspections. Any status is returned. `400` `invalid_request` for a bad version or stationId. `401`. `404` `not_found` with message `item not found` or `artifact not found`.
 - `POST /api/items/{itemId}/artifacts` with `{ "content", "type"?, "note"? }` → `201` artifact. `type` and `note` may be omitted. Cookie callers send `X-Requested-With: assemble`. `400` `invalid_request`, `401`, `403`, `404` `not_found`, `409` `not_accepting_artifact`.
 
 ```json

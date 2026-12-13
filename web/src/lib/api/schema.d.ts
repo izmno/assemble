@@ -269,6 +269,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/items/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one board item.
+         * @description An unknown item is 404.
+         */
+        get: operations["getItem"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/items/{itemId}/artifacts": {
         parameters: {
             query?: never;
@@ -279,7 +299,12 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List artifact versions for an item, newest first, at most 500.
+         * @description Versions from every station, newest first, without content. An
+         *     unknown item is 404. An item with no versions returns an empty list.
+         */
+        get: operations["listArtifacts"];
         put?: never;
         /**
          * Submit the next artifact version for an item.
@@ -289,6 +314,33 @@ export interface paths {
          *     or changes_requested, is 409 not_accepting_artifact.
          */
         post: operations["submitArtifact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/items/{itemId}/artifacts/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+                /** @description Version number at the station, starting at 1. */
+                version: components["parameters"]["Version"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read one artifact version, including its content.
+         * @description stationId is required and names the station whose version this is.
+         *     Any status is returned, including superseded and outdated. An unknown
+         *     item is 404. A missing version at that station is 404.
+         */
+        get: operations["getArtifact"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -595,6 +647,35 @@ export interface components {
             /** @description Active inspections of this version, oldest first. Empty when there are none. */
             inspections: components["schemas"]["Inspection"][];
         };
+        ArtifactSummary: {
+            /** @description Version number at this station, starting at 1. */
+            version: number;
+            /** @description Station that holds this version. Never null. */
+            stationId: string;
+            /** @description Kind of artifact. text is the only type the board accepts. */
+            type: string;
+            /**
+             * @description current while this is the latest version at its station, then
+             *     superseded or outdated. Unknown status values should be treated
+             *     as superseded.
+             */
+            status: string;
+            /** @description Optional note. Always present; null when the version has none. */
+            note: string | null;
+            /**
+             * @description Display name of the user who submitted the version, read from
+             *     accounts.
+             */
+            createdBy: string;
+            /**
+             * Format: date-time
+             * @description RFC3339 timestamp.
+             */
+            createdAt: string;
+        };
+        ArtifactSummaryList: {
+            artifacts: components["schemas"]["ArtifactSummary"][];
+        };
         Finding: {
             text: string;
             /** @enum {string} */
@@ -622,8 +703,9 @@ export interface components {
              *     and also covers a refused API key, `forbidden` for a failed CSRF
              *     check, `session_required` when the action needs a browser session
              *     (403), `invalid_request` for a bad
-             *     body, stationId, or revision, `not_found` when a station,
-             *     configuration revision, or item does not exist, `name_taken`
+             *     body, stationId, version, or revision, `not_found` when a station,
+             *     configuration revision, or item does not exist, or when an
+             *     artifact version is missing, `name_taken`
              *     when a station name already exists, `revision_conflict` when a
              *     configuration save uses a stale revision, `station_not_empty`
              *     when a station still has items (409, message "the station still
@@ -664,6 +746,8 @@ export interface components {
         KeyId: string;
         /** @description Saved configuration revision. The first save is revision 1. */
         Revision: number;
+        /** @description Version number at the station, starting at 1. */
+        Version: number;
     };
     requestBodies: never;
     headers: never;
@@ -1170,6 +1254,56 @@ export interface operations {
             403: components["responses"]["Error"];
         };
     };
+    getItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The item. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Item"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    listArtifacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions, newest first, without content. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactSummaryList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
     submitArtifact: {
         parameters: {
             query?: never;
@@ -1203,6 +1337,37 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    getArtifact: {
+        parameters: {
+            query: {
+                /** @description Station that holds this version. */
+                stationId: string;
+            };
+            header?: never;
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+                /** @description Version number at the station, starting at 1. */
+                version: components["parameters"]["Version"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The version, with its content and inspections. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Artifact"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
 }

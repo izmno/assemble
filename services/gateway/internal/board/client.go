@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -42,6 +43,17 @@ type NewArtifact struct {
 	Content string
 	Type    *string
 	Note    *string
+}
+
+// ArtifactSummary is one version of an item without its content.
+type ArtifactSummary struct {
+	Version   int       `json:"version"`
+	StationID string    `json:"stationId"`
+	Type      string    `json:"type"`
+	Status    string    `json:"status"`
+	Note      *string   `json:"note"`
+	CreatedBy string    `json:"createdBy"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // Artifact is one stored version of an item.
@@ -145,6 +157,51 @@ func (c *Client) SubmitArtifact(ctx context.Context, itemID string, in NewArtifa
 	}
 	if out.Inspections == nil {
 		out.Inspections = []Inspection{}
+	}
+	return out, nil
+}
+
+// GetItem returns one item.
+func (c *Client) GetItem(ctx context.Context, itemID string) (Item, error) {
+	var out Item
+	path := "/v1/items/" + url.PathEscape(itemID)
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return Item{}, err
+	}
+	return out, nil
+}
+
+// ListArtifacts returns every version of itemID, newest first, without content.
+func (c *Client) ListArtifacts(ctx context.Context, itemID string) ([]ArtifactSummary, error) {
+	var out struct {
+		Artifacts []ArtifactSummary `json:"artifacts"`
+	}
+	path := "/v1/items/" + url.PathEscape(itemID) + "/artifacts"
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	if out.Artifacts == nil {
+		out.Artifacts = []ArtifactSummary{}
+	}
+	return out.Artifacts, nil
+}
+
+// GetArtifact returns one version, including its content and inspections.
+func (c *Client) GetArtifact(ctx context.Context, itemID string, version int, stationID string) (Artifact, error) {
+	q := url.Values{}
+	q.Set("stationId", stationID)
+	path := "/v1/items/" + url.PathEscape(itemID) + "/artifacts/" + strconv.Itoa(version) + "?" + q.Encode()
+	var out Artifact
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return Artifact{}, err
+	}
+	if out.Inspections == nil {
+		out.Inspections = []Inspection{}
+	}
+	for i := range out.Inspections {
+		if out.Inspections[i].Findings == nil {
+			out.Inspections[i].Findings = []Finding{}
+		}
 	}
 	return out, nil
 }

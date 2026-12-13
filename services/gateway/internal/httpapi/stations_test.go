@@ -638,6 +638,18 @@ func (b *lineBoard) SubmitArtifact(context.Context, string, board.NewArtifact) (
 	return board.Artifact{}, nil
 }
 
+func (b *lineBoard) GetItem(context.Context, string) (board.Item, error) {
+	return board.Item{}, nil
+}
+
+func (b *lineBoard) ListArtifacts(context.Context, string) ([]board.ArtifactSummary, error) {
+	return []board.ArtifactSummary{}, nil
+}
+
+func (b *lineBoard) GetArtifact(context.Context, string, int, string) (board.Artifact, error) {
+	return board.Artifact{}, nil
+}
+
 type stationTap struct {
 	next   http.Handler
 	mu     sync.Mutex

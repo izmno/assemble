@@ -289,10 +289,10 @@ func TestSubmitArtifactMethodAndTrailingSlash(t *testing.T) {
 	items := &fakeBoard{}
 	srv := artifactServer(t, adaUser(), items, nil)
 	got := keyCall(t, srv, http.MethodGet, artifactPath(artifactID), "", "", "", "sess")
-	if got.StatusCode != http.StatusMethodNotAllowed {
-		t.Fatalf("get %d", got.StatusCode)
+	raw := readBody(t, got)
+	if got.StatusCode != http.StatusOK || strings.TrimSpace(raw) != `{"artifacts":[]}` {
+		t.Fatalf("get %d %s", got.StatusCode, raw)
 	}
-	assertExactError(t, got, "method_not_allowed", "method not allowed")
 	slash := keyCall(t, srv, http.MethodPost, artifactPath(artifactID)+"/", `{"content":"x"}`, "", "assemble", "sess")
 	if slash.StatusCode != http.StatusNotFound {
 		t.Fatalf("slash %d", slash.StatusCode)
