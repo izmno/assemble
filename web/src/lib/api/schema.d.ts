@@ -492,8 +492,8 @@ export interface paths {
         put?: never;
         /**
          * Approve an item, request changes, or send it back.
-         * @description Needs a browser session and `X-Requested-With: assemble`. An API key
-         *     is refused with 403 `session_required`. approve moves the item to the
+         * @description A cookie session or an API key is accepted. Cookie callers send
+         *     `X-Requested-With: assemble`. approve moves the item to the
          *     next station, or sets done at the last station. request_changes needs
          *     a comment and keeps the station with status changes_requested.
          *     send_back needs targetStationId and a comment, moves the item to that
@@ -1176,8 +1176,8 @@ export interface components {
              *     inspection or the version is not current (409), `already_claimed`
              *     when another user holds an active claim on the item (409), and
              *     `internal` for an unexpected failure.
-             *     `session_required` is also returned by the API key routes and
-             *     POST /api/items/{itemId}/review when called with an API key.
+             *     `session_required` is also returned by the API key routes when
+             *     called with an API key.
              * @example unauthenticated
              */
             code: string;

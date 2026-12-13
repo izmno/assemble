@@ -8,11 +8,9 @@ import (
 )
 
 // ReviewItem implements ServerInterface.
-// An API key is refused, then the CSRF header, then the session, then the body.
+// CSRF header for cookie callers, then the user from the session cookie or
+// the API key, then the body.
 func (h *Server) ReviewItem(w http.ResponseWriter, r *http.Request, itemID string, _ ReviewItemParams) {
-	if h.rejectKey(w, r) {
-		return
-	}
 	if h.csrfRejected(r) {
 		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
 		return
