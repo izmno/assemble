@@ -168,7 +168,7 @@ func TestStreamHeadersOnWriter(t *testing.T) {
 }
 
 func TestStreamPingAndServerTimeouts(t *testing.T) {
-	feed := &fnFeed{fn: func(after string, limit int) (board.ChangePage, error) {
+	feed := &fnFeed{fn: func(after string, _ int) (board.ChangePage, error) {
 		next := int64(0)
 		if after != "latest" {
 			n, _ := strconv.ParseInt(after, 10, 64)
@@ -237,7 +237,7 @@ func TestFullPagesAndFanout(t *testing.T) {
 		trace = append(trace, s)
 		traceMu.Unlock()
 	}
-	feed := &fnFeed{fn: func(after string, limit int) (board.ChangePage, error) {
+	feed := &fnFeed{fn: func(after string, _ int) (board.ChangePage, error) {
 		if after == "latest" {
 			note("latest")
 			return board.ChangePage{Next: 0}, nil
@@ -365,9 +365,9 @@ func TestCursorExpiredAndBackoff(t *testing.T) {
 	hub.SetWait(blockWait)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	one := dialStream(t, srv, ctx, nil)
+	one := dialStream(ctx, t, srv, nil)
 	<-entered
-	two := dialStream(t, srv, ctx, nil)
+	two := dialStream(ctx, t, srv, nil)
 	if mustFrame(t, one, time.Second) != "retry: 3000\n" || mustFrame(t, two, time.Second) != "retry: 3000\n" {
 		t.Fatal("retry")
 	}
@@ -387,7 +387,7 @@ func TestCursorExpiredAndBackoff(t *testing.T) {
 	latestFails := 0
 	pollFails := 0
 	var mu sync.Mutex
-	back := &fnFeed{fn: func(after string, limit int) (board.ChangePage, error) {
+	back := &fnFeed{fn: func(after string, _ int) (board.ChangePage, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if after == "latest" {
@@ -495,7 +495,7 @@ func TestLastEventID(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			frames := dialStream(t, srv, ctx, tc.header)
+			frames := dialStream(ctx, t, srv, tc.header)
 			if got := mustFrame(t, frames, time.Second); got != "retry: 3000\n" {
 				t.Fatalf("retry %q", got)
 			}
@@ -520,11 +520,47 @@ func TestLastEventID(t *testing.T) {
 	}
 }
 
+func TestReplayLargerThanBufferResyncs(t *testing.T) {
+	at := time.Date(2026, 12, 13, 15, 4, 5, 0, time.UTC)
+	changes := make([]board.Change, 70)
+	for i := range changes {
+		changes[i] = board.Change{Seq: int64(i + 1), Kind: "item.changed", ItemID: eventItem, At: at}
+	}
+	feed := &fnFeed{fn: script(
+		board.ChangePage{Next: 0},
+		board.ChangePage{Changes: changes, Next: 70},
+	)}
+	srv, hub := eventGateway(t, nil, feed, nil)
+	hub.SetIntervals(time.Hour, time.Hour)
+	ingested := make(chan struct{})
+	var once sync.Once
+	hub.SetWait(func(ctx context.Context, _ time.Duration) error {
+		once.Do(func() { close(ingested) })
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	openStream(t, srv, "sess", "", nil)
+	select {
+	case <-ingested:
+	case <-time.After(2 * time.Second):
+		t.Fatal("page was not ingested")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	frames := dialStream(ctx, t, srv, []string{"0"})
+	if mustFrame(t, frames, time.Second) != "retry: 3000\n" {
+		t.Fatal("retry")
+	}
+	if got := mustFrame(t, frames, time.Second); got != "event: resync\ndata: {}\n" {
+		t.Fatalf("oversized replay %q", got)
+	}
+}
+
 func TestSlowClientDropped(t *testing.T) {
 	releaseClients := make(chan struct{})
 	var seq atomic.Int64
 	at := time.Date(2026, 12, 13, 15, 4, 5, 0, time.UTC)
-	feed := &fnFeed{fn: func(after string, limit int) (board.ChangePage, error) {
+	feed := &fnFeed{fn: func(after string, _ int) (board.ChangePage, error) {
 		if after == "latest" {
 			return board.ChangePage{Next: 0}, nil
 		}
@@ -537,7 +573,7 @@ func TestSlowClientDropped(t *testing.T) {
 	h, hub := directServer(t, feed)
 	hub.SetIntervals(time.Hour, time.Hour)
 	next := make(chan struct{}, 1)
-	hub.SetWait(func(ctx context.Context, d time.Duration) error {
+	hub.SetWait(func(ctx context.Context, _ time.Duration) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -584,7 +620,7 @@ func TestSlowClientDropped(t *testing.T) {
 }
 
 func TestStationEvents(t *testing.T) {
-	feed := &fnFeed{fn: func(after string, limit int) (board.ChangePage, error) {
+	feed := &fnFeed{fn: func(after string, _ int) (board.ChangePage, error) {
 		if after == "latest" {
 			return board.ChangePage{Next: 0}, nil
 		}
@@ -749,7 +785,7 @@ func script(pages ...board.ChangePage) func(string, int) (board.ChangePage, erro
 
 func holdFeed(t *testing.T) *fnFeed {
 	t.Helper()
-	return &fnFeed{fn: func(after string, limit int) (board.ChangePage, error) {
+	return &fnFeed{fn: func(after string, _ int) (board.ChangePage, error) {
 		if after == "latest" {
 			return board.ChangePage{Next: 0}, nil
 		}
@@ -859,7 +895,7 @@ func openStream(t *testing.T, srv *httptest.Server, cookie, auth string, last []
 	return resp.Body
 }
 
-func dialStream(t *testing.T, srv *httptest.Server, ctx context.Context, last []string) <-chan string {
+func dialStream(ctx context.Context, t *testing.T, srv *httptest.Server, last []string) <-chan string {
 	t.Helper()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/events", nil)
 	if err != nil {

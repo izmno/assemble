@@ -7,7 +7,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"runtime"
 	"strconv"
 	"sync"
 	"time"
@@ -324,48 +323,12 @@ func (h *EventHub) ingest(page board.ChangePage) {
 	h.current = page.Next
 }
 
-// sendLocked delivers frame. The caller holds h.mu. A full buffer is not waited
-// on: runnable clients get a bounded chance to read, and a client that still
-// does not accept is removed.
+// sendLocked delivers frame. The caller holds h.mu. A client whose buffer is
+// full is removed. The hub does not wait for it.
 func (h *EventHub) sendLocked(frame []byte) {
-	waiting := h.clientsWaiting(frame)
-	spins := 0
-	for len(waiting) > 0 && spins < clientBuffer*4 {
-		spins++
-		h.mu.Unlock()
-		runtime.Gosched()
-		h.mu.Lock()
-		waiting = h.retryWaiting(waiting, frame)
-	}
-	for _, c := range waiting {
-		if _, ok := h.clients[c]; !ok {
-			continue
-		}
-		h.disconnectLocked(c)
-	}
-}
-
-func (h *EventHub) clientsWaiting(frame []byte) []*streamClient {
-	var waiting []*streamClient
 	for c := range h.clients {
-		if !h.deliverLocked(c, frame) {
-			waiting = append(waiting, c)
-		}
+		h.offerLocked(c, frame)
 	}
-	return waiting
-}
-
-func (h *EventHub) retryWaiting(waiting []*streamClient, frame []byte) []*streamClient {
-	next := make([]*streamClient, 0, len(waiting))
-	for _, c := range waiting {
-		if _, ok := h.clients[c]; !ok {
-			continue
-		}
-		if !h.deliverLocked(c, frame) {
-			next = append(next, c)
-		}
-	}
-	return next
 }
 
 func (h *EventHub) offerLocked(c *streamClient, frame []byte) {
@@ -403,7 +366,11 @@ func (h *EventHub) activateLocked(c *streamClient) {
 		}
 		initial = append([][]byte{resyncFrame}, rest...)
 	} else {
-		initial = append(h.replayLocked(c.ids), c.pending...)
+		replay := h.replayLocked(c.ids)
+		if len(replay) > clientBuffer {
+			replay = [][]byte{resyncFrame}
+		}
+		initial = append(replay, c.pending...)
 	}
 	c.initial = initial
 	c.pending = nil
