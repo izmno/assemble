@@ -217,6 +217,9 @@ export const handlers = [
     const configs = db.configs;
     delete configs[stationId];
     db.configs = configs;
+    const history = db.history;
+    delete history[stationId];
+    db.history = history;
     return new HttpResponse(null, { status: 204 });
   }),
 
@@ -260,8 +263,51 @@ export const handlers = [
       updatedAt: new Date().toISOString(),
     };
     db.configs = { ...db.configs, [stationId]: saved };
+    recordRevision(stationId, current, saved);
     return HttpResponse.json(saved);
   }),
+
+  http.get("/api/stations/:stationId/config/history", ({ params }) => {
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    const stationId = String(params.stationId);
+    if (!db.stations.some((station) => station.id === stationId)) {
+      return error(404, "not_found", "station not found");
+    }
+    const revisions = [...(db.history[stationId] ?? [])]
+      .reverse()
+      .slice(0, 100)
+      .map((row) => ({
+        revision: row.config.revision,
+        savedBy: row.savedBy,
+        savedAt: row.savedAt,
+        changed: row.changed,
+      }));
+    return HttpResponse.json({ revisions });
+  }),
+
+  http.get(
+    "/api/stations/:stationId/config/history/:revision",
+    ({ params }) => {
+      if (!db.authenticated) {
+        return error(401, "unauthenticated", "Sign in required");
+      }
+      const stationId = String(params.stationId);
+      if (!db.stations.some((station) => station.id === stationId)) {
+        return error(404, "not_found", "station not found");
+      }
+      const revision = Number(params.revision);
+      if (!Number.isInteger(revision)) {
+        return error(400, "invalid_request", "invalid request");
+      }
+      const row = (db.history[stationId] ?? []).find(
+        (item) => item.config.revision === revision,
+      );
+      if (!row) return error(404, "not_found", "revision not found");
+      return HttpResponse.json(row.config);
+    },
+  ),
 
   http.get("/api/items", () => {
     if (!db.authenticated) {
@@ -363,6 +409,43 @@ function validSource(value: string): boolean {
   } catch {
     return false;
   }
+}
+
+function recordRevision(
+  stationId: string,
+  previous: StationConfig,
+  saved: StationConfig,
+) {
+  const history = db.history;
+  const rows = history[stationId] ?? [];
+  rows.push({
+    savedBy: db.user.displayName,
+    savedAt: saved.updatedAt ?? new Date().toISOString(),
+    changed: changedSections(previous, saved),
+    config: saved,
+  });
+  history[stationId] = rows;
+  db.history = history;
+}
+
+function changedSections(
+  previous: StationConfig,
+  next: StationConfig,
+): string[] {
+  const changed: string[] = [];
+  if (previous.guidelines !== next.guidelines) changed.push("guidelines");
+  if (previous.builder.instructions !== next.builder.instructions) {
+    changed.push("builder");
+  }
+  if (
+    previous.inspector.enabled !== next.inspector.enabled ||
+    previous.inspector.instructions !== next.inspector.instructions ||
+    previous.inspector.blocksApproval !== next.inspector.blocksApproval
+  ) {
+    changed.push("inspector");
+  }
+  if (previous.sendBack !== next.sendBack) changed.push("sendBack");
+  return changed;
 }
 
 function defaultConfig(): StationConfig {
