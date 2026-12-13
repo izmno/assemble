@@ -411,6 +411,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/items/{itemId}/artifacts/{version}/inspection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+                /** @description Version number at the station, starting at 1. */
+                version: components["parameters"]["Version"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record an inspection of the current artifact version.
+         * @description Cookie callers send `X-Requested-With: assemble`. API key callers do
+         *     not. A browser session records kind human. An API key records kind
+         *     agent unless the body sets kind to human or agent. Recording again
+         *     supersedes that inspector's earlier inspection of this version. The
+         *     first inspection moves the item from inspecting to awaiting_review.
+         *     An unknown item is 404 item not found. An unknown version is 404
+         *     artifact not found. An item that is not open for inspection, or a
+         *     version that is not current, is 409 not_inspectable. Another user's
+         *     active claim is 409 already_claimed.
+         */
+        post: operations["recordInspection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -837,6 +870,12 @@ export interface components {
             /** Format: date-time */
             at: string;
         };
+        RecordInspectionRequest: {
+            verdict: string;
+            kind?: string | null;
+            findings?: components["schemas"]["Finding"][] | null;
+            summary?: string | null;
+        };
         ErrorResponse: {
             error: components["schemas"]["ErrorBody"];
         };
@@ -860,7 +899,10 @@ export interface components {
              *     is blocked by an unanswered question (409), `inspection_blocking`
              *     when a major inspection finding blocks approval (409),
              *     `send_back_not_allowed` when the station's send-back rule rejects
-             *     the target (409), and `internal` for an unexpected failure.
+             *     the target (409), `not_inspectable` when the item is not open for
+             *     inspection or the version is not current (409), `already_claimed`
+             *     when another user holds an active claim on the item (409), and
+             *     `internal` for an unexpected failure.
              *     `session_required` is also returned by the API key routes and
              *     POST /api/items/{itemId}/review when called with an API key.
              * @example unauthenticated
@@ -1617,6 +1659,44 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    recordInspection: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+                /** @description Version number at the station, starting at 1. */
+                version: components["parameters"]["Version"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordInspectionRequest"];
+            };
+        };
+        responses: {
+            /** @description The version, including its active inspections, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Artifact"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
         };
     };
 }

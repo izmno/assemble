@@ -86,6 +86,22 @@ type Finding struct {
 	Severity string `json:"severity"`
 }
 
+// FindingInput is one finding forwarded to the board.
+type FindingInput struct {
+	Text     string `json:"text"`
+	Severity string `json:"severity"`
+}
+
+// NewInspection is an inspection forwarded to the board.
+// UserID is the authenticated caller. Nil Findings and Summary are omitted.
+type NewInspection struct {
+	UserID   string
+	Kind     string
+	Verdict  string
+	Findings *[]FindingInput
+	Summary  *string
+}
+
 // Message is one conversation entry. The board's item id and author id are
 // not decoded.
 type Message struct {
@@ -227,6 +243,35 @@ func (c *Client) GetArtifact(ctx context.Context, itemID string, version int, st
 	path := "/v1/items/" + url.PathEscape(itemID) + "/artifacts/" + strconv.Itoa(version) + "?" + q.Encode()
 	var out Artifact
 	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return Artifact{}, err
+	}
+	if out.Inspections == nil {
+		out.Inspections = []Inspection{}
+	}
+	for i := range out.Inspections {
+		if out.Inspections[i].Findings == nil {
+			out.Inspections[i].Findings = []Finding{}
+		}
+	}
+	return out, nil
+}
+
+// RecordInspection posts an inspection of version and returns the artifact.
+func (c *Client) RecordInspection(ctx context.Context, itemID string, version int, in NewInspection) (Artifact, error) {
+	body := map[string]any{
+		"userId":  in.UserID,
+		"kind":    in.Kind,
+		"verdict": in.Verdict,
+	}
+	if in.Findings != nil {
+		body["findings"] = *in.Findings
+	}
+	if in.Summary != nil {
+		body["summary"] = *in.Summary
+	}
+	var out Artifact
+	path := "/v1/items/" + url.PathEscape(itemID) + "/artifacts/" + strconv.Itoa(version) + "/inspection"
+	if err := c.do(ctx, http.MethodPost, path, body, http.StatusOK, &out); err != nil {
 		return Artifact{}, err
 	}
 	if out.Inspections == nil {
