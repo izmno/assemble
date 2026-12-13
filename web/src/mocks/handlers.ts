@@ -206,6 +206,23 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 
+  http.get("/api/events", () => {
+    const denied = session(null);
+    if (denied) return denied;
+    // Stay open. A finished 200 makes the browser reconnect every few seconds.
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("retry: 3000\n\n"));
+      },
+    });
+    return new HttpResponse(stream, {
+      headers: {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache",
+      },
+    });
+  }),
+
   http.get("/api/stations", () => {
     if (!db.authenticated) {
       return error(401, "unauthenticated", "Sign in required");
