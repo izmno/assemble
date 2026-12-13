@@ -276,3 +276,29 @@ ORDER BY status_changed_at ASC, seq ASC;
 SELECT version, station_id, type, status, note, created_by, created_at, content
 FROM board_artifacts
 WHERE item_id = ? AND station_id = ? AND status = 'current';
+
+-- name: GetClaim :one
+SELECT item_id, station_id, role, claimed_by, claimed_at, expires_at
+FROM board_claims
+WHERE item_id = ?;
+
+-- name: ListClaims :many
+SELECT item_id, station_id, role, claimed_by, claimed_at, expires_at
+FROM board_claims
+WHERE item_id IN (sqlc.slice('item_ids'));
+
+-- name: UpsertClaim :exec
+INSERT INTO board_claims (
+    item_id, station_id, role, claimed_by, claimed_at, expires_at
+) VALUES (
+    ?, ?, ?, ?, ?, ?
+)
+ON DUPLICATE KEY UPDATE
+    station_id = VALUES(station_id),
+    role = VALUES(role),
+    claimed_by = VALUES(claimed_by),
+    claimed_at = VALUES(claimed_at),
+    expires_at = VALUES(expires_at);
+
+-- name: DeleteClaim :exec
+DELETE FROM board_claims WHERE item_id = ?;

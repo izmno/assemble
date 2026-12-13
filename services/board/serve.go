@@ -15,6 +15,7 @@ package board
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -27,6 +28,7 @@ import (
 	"github.com/Izmno/assemble/pkg/runtime"                       // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/accounts"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/artifacts" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/claims"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/config"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/decisions" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/httpapi"   // pragma: allowlist secret
@@ -125,7 +127,7 @@ func setup(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, co
 	jobs := work.New(store.NewWork(db), catalog, users)
 	handler := httpapi.Router(httpapi.New(svc, msgs, arts, revs, db, func() bool {
 		return a.State() == app.StateRunning
-	}, log).WithDecisions(decs).WithWork(jobs))
+	}, log).WithDecisions(decs).WithWork(jobs).WithClaims(newClaims(db, users, line)))
 	// The pool is registered before HTTP so it stops last, after requests drain.
 	a.Add(app.FromCloser("mysql-board", db))
 	return handler, cfg, nil
@@ -145,6 +147,15 @@ func stationsClient(cfg config.Config, deps runtime.Deps, log *slog.Logger) revi
 	}
 	log.Info("stations client", "mode", "http")
 	return stations.New(cfg.Stations.BaseURL)
+}
+
+// newClaims keeps a missing stations client as an untyped nil.
+func newClaims(db *sql.DB, users *accounts.Client, line review.Line) *claims.Service {
+	var gates claims.Stations
+	if src, ok := line.(claims.Stations); ok {
+		gates = src
+	}
+	return claims.New(store.NewClaims(db), users, gates)
 }
 
 func accountsClient(cfg config.Config, deps runtime.Deps, log *slog.Logger) (*accounts.Client, error) {

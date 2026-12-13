@@ -13,6 +13,42 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for ClaimRole.
+const (
+	ClaimRoleBuilder   ClaimRole = "builder"
+	ClaimRoleInspector ClaimRole = "inspector"
+)
+
+// Valid indicates whether the value is a known member of the ClaimRole enum.
+func (e ClaimRole) Valid() bool {
+	switch e {
+	case ClaimRoleBuilder:
+		return true
+	case ClaimRoleInspector:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ClaimRequestRole.
+const (
+	ClaimRequestRoleBuilder   ClaimRequestRole = "builder"
+	ClaimRequestRoleInspector ClaimRequestRole = "inspector"
+)
+
+// Valid indicates whether the value is a known member of the ClaimRequestRole enum.
+func (e ClaimRequestRole) Valid() bool {
+	switch e {
+	case ClaimRequestRoleBuilder:
+		return true
+	case ClaimRequestRoleInspector:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateMessageRequestKind.
 const (
 	CreateMessageRequestKindAnswer   CreateMessageRequestKind = "answer"
@@ -320,6 +356,35 @@ type ArtifactSummaryList struct {
 	Artifacts []ArtifactSummary `json:"artifacts"`
 }
 
+// Claim defines model for Claim.
+type Claim struct {
+	// By Display name of the claimer, or an empty string when accounts no longer knows that user.
+	By string `json:"by"`
+
+	// ExpiresAt When the lease ends. RFC3339 UTC.
+	ExpiresAt time.Time `json:"expiresAt"`
+	Role      ClaimRole `json:"role"`
+}
+
+// ClaimRole defines model for Claim.Role.
+type ClaimRole string
+
+// ClaimRequest defines model for ClaimRequest.
+type ClaimRequest struct {
+	Role ClaimRequestRole `json:"role"`
+
+	// UserId Accounts user id of the claimer.
+	UserId string `json:"userId"`
+}
+
+// ClaimRequestRole defines model for ClaimRequest.Role.
+type ClaimRequestRole string
+
+// ClaimResponse defines model for ClaimResponse.
+type ClaimResponse struct {
+	Claim Claim `json:"claim"`
+}
+
 // CreateArtifactRequest defines model for CreateArtifactRequest.
 type CreateArtifactRequest struct {
 	Content string `json:"content"`
@@ -436,6 +501,9 @@ type InspectionVerdict string
 
 // Item defines model for Item.
 type Item struct {
+	// Claim Active claim, or null when the item is not claimed.
+	Claim *Claim `json:"claim"`
+
 	// CreatedAt RFC3339 timestamp.
 	CreatedAt time.Time `json:"createdAt"`
 
@@ -543,6 +611,9 @@ type ReviewRequestDecision string
 
 // WorkEntry defines model for WorkEntry.
 type WorkEntry struct {
+	// Claim Active claim, or null when the item is not claimed.
+	Claim *Claim `json:"claim"`
+
 	// CurrentArtifact Current version at the item's station, or null when that station holds none.
 	CurrentArtifact *Artifact `json:"currentArtifact"`
 
@@ -621,6 +692,12 @@ type ListWorkParams struct {
 	UserId *string `form:"userId,omitempty" json:"userId,omitempty"`
 }
 
+// ReleaseWorkParams defines parameters for ReleaseWork.
+type ReleaseWorkParams struct {
+	// UserId Required. Accounts user id of the user releasing the claim.
+	UserId *string `form:"userId,omitempty" json:"userId,omitempty"`
+}
+
 // CreateItemJSONRequestBody defines body for CreateItem for application/json ContentType.
 type CreateItemJSONRequestBody = CreateItemRequest
 
@@ -635,6 +712,9 @@ type CreateMessageJSONRequestBody = CreateMessageRequest
 
 // ReviewItemJSONRequestBody defines body for ReviewItem for application/json ContentType.
 type ReviewItemJSONRequestBody = ReviewRequest
+
+// ClaimWorkJSONRequestBody defines body for ClaimWork for application/json ContentType.
+type ClaimWorkJSONRequestBody = ClaimRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -680,6 +760,12 @@ type ServerInterface interface {
 	// ListWork List items waiting for a builder or one inspector.
 	// (GET /v1/work)
 	ListWork(w http.ResponseWriter, r *http.Request, params ListWorkParams)
+	// ReleaseWork Release a work claim.
+	// (DELETE /v1/work/{itemId}/claim)
+	ReleaseWork(w http.ResponseWriter, r *http.Request, itemId string, params ReleaseWorkParams)
+	// ClaimWork Lease an item to one user for one role.
+	// (POST /v1/work/{itemId}/claim)
+	ClaimWork(w http.ResponseWriter, r *http.Request, itemId string)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -766,6 +852,18 @@ func (_ Unimplemented) ReviewItem(w http.ResponseWriter, r *http.Request, itemId
 // ListWork List items waiting for a builder or one inspector.
 // (GET /v1/work)
 func (_ Unimplemented) ListWork(w http.ResponseWriter, r *http.Request, params ListWorkParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReleaseWork Release a work claim.
+// (DELETE /v1/work/{itemId}/claim)
+func (_ Unimplemented) ReleaseWork(w http.ResponseWriter, r *http.Request, itemId string, params ReleaseWorkParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ClaimWork Lease an item to one user for one role.
+// (POST /v1/work/{itemId}/claim)
+func (_ Unimplemented) ClaimWork(w http.ResponseWriter, r *http.Request, itemId string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1229,6 +1327,74 @@ func (siw *ServerInterfaceWrapper) ListWork(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// ReleaseWork operation middleware
+func (siw *ServerInterfaceWrapper) ReleaseWork(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReleaseWorkParams
+
+	// ------------- Optional query parameter "userId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "userId", r.URL.Query(), &params.UserId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "userId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReleaseWork(w, r, itemId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClaimWork operation middleware
+func (siw *ServerInterfaceWrapper) ClaimWork(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClaimWork(w, r, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -1384,6 +1550,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/work", wrapper.ListWork)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/work/{itemId}/claim", wrapper.ReleaseWork)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/work/{itemId}/claim", wrapper.ClaimWork)
 	})
 
 	return r

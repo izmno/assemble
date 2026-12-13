@@ -24,6 +24,15 @@ type Artifact struct {
 	Seq       uint64
 }
 
+type BoardClaim struct {
+	ItemID    string
+	StationID string
+	Role      string
+	ClaimedBy string
+	ClaimedAt time.Time
+	ExpiresAt time.Time
+}
+
 type Decision struct {
 	ID              string
 	ItemID          string
