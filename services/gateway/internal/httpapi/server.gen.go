@@ -177,14 +177,17 @@ func (e MessageRole) Valid() bool {
 
 // Defines values for ReviewRequestDecision.
 const (
-	Approve        ReviewRequestDecision = "approve"
-	RequestChanges ReviewRequestDecision = "request_changes"
+	Approve          ReviewRequestDecision = "approve"
+	DecisionSendBack ReviewRequestDecision = "send_back"
+	RequestChanges   ReviewRequestDecision = "request_changes"
 )
 
 // Valid indicates whether the value is a known member of the ReviewRequestDecision enum.
 func (e ReviewRequestDecision) Valid() bool {
 	switch e {
 	case Approve:
+		return true
+	case DecisionSendBack:
 		return true
 	case RequestChanges:
 		return true
@@ -655,8 +658,9 @@ type ErrorBody struct {
 	// (409), `not_reviewable` when the item is not awaiting review or is
 	// not at a station on the line (409), `open_questions` when approve
 	// is blocked by an unanswered question (409), `inspection_blocking`
-	// when a major inspection finding blocks approval (409), and
-	// `internal` for an unexpected failure.
+	// when a major inspection finding blocks approval (409),
+	// `send_back_not_allowed` when the station's send-back rule rejects
+	// the target (409), and `internal` for an unexpected failure.
 	// `session_required` is also returned by the API key routes and
 	// POST /api/items/{itemId}/review when called with an API key.
 	//
@@ -791,15 +795,21 @@ type MessageList struct {
 
 // ReviewRequest defines model for ReviewRequest.
 type ReviewRequest struct {
-	// Comment Optional for approve. Required for request_changes. The board
-	// trims it and rejects a blank comment on request_changes.
+	// Comment Optional for approve. Required for request_changes and for
+	// send_back. The board trims it and rejects a blank comment on
+	// request_changes or send_back.
 	Comment *string `json:"comment"`
 
-	// Decision approve or request_changes.
+	// Decision approve, request_changes, or send_back.
 	Decision ReviewRequestDecision `json:"decision"`
+
+	// TargetStationId Station the item returns to. Required for send_back. Rejected
+	// for approve and request_changes. Null and omitted are the same
+	// as absent.
+	TargetStationId *string `json:"targetStationId"`
 }
 
-// ReviewRequestDecision approve or request_changes.
+// ReviewRequestDecision approve, request_changes, or send_back.
 type ReviewRequestDecision string
 
 // SendBack Where a human may send work back from this station.
@@ -1134,7 +1144,7 @@ type ServerInterface interface {
 	// CreateMessage Append a message to the conversation.
 	// (POST /api/items/{itemId}/messages)
 	CreateMessage(w http.ResponseWriter, r *http.Request, itemId ItemId, params CreateMessageParams)
-	// ReviewItem Approve an item or request changes.
+	// ReviewItem Approve an item, request changes, or send it back.
 	// (POST /api/items/{itemId}/review)
 	ReviewItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params ReviewItemParams)
 	// GetMe Return the signed-in user.
@@ -1238,7 +1248,7 @@ func (_ Unimplemented) CreateMessage(w http.ResponseWriter, r *http.Request, ite
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ReviewItem Approve an item or request changes.
+// ReviewItem Approve an item, request changes, or send it back.
 // (POST /api/items/{itemId}/review)
 func (_ Unimplemented) ReviewItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params ReviewItemParams) {
 	w.WriteHeader(http.StatusNotImplemented)

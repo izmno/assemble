@@ -356,7 +356,7 @@ The binary and the image pick services up from `cmd/assemble/registry.go`. No Do
 - `POST /api/items/{itemId}/artifacts` with `{ "content", "type"?, "note"? }` → `201` artifact. `type` and `note` may be omitted. Cookie callers send `X-Requested-With: assemble`. `400` `invalid_request`, `401`, `403`, `404` `not_found`, `409` `not_accepting_artifact`.
 - `GET /api/items/{itemId}/messages` → `200` `{ "messages": [...] }`, oldest first. `stationId` is optional: omitted reads the item's current station (the Inbox when it has none), `inbox` reads the Inbox, and a station id reads that station. `400` `invalid_request`, `401`, `404` `not_found` with message `item not found`.
 - `POST /api/items/{itemId}/messages` with `{ "kind", "role"?, "body", "replyTo"? }` → `201` message. Cookie callers send `X-Requested-With: assemble` and post as human. API key callers may send role `builder` or `inspector`. `400` `invalid_request`, `401`, `403`, `404` `not_found`.
-- `POST /api/items/{itemId}/review` with `{ "decision", "comment"? }` → `200` item. `decision` is `approve` or `request_changes`. Cookie callers send `X-Requested-With: assemble`. An API key is `403` `session_required`. `400` `invalid_request`, `401`, `403`, `404` `not_found`, `409` `not_reviewable`, `409` `open_questions`, `409` `inspection_blocking`.
+- `POST /api/items/{itemId}/review` with `{ "decision", "targetStationId"?, "comment"? }` → `200` item. `decision` is `approve`, `request_changes`, or `send_back`. Cookie callers send `X-Requested-With: assemble`. An API key is `403` `session_required`. `400` `invalid_request`, `401`, `403`, `404` `not_found`, `409` `not_reviewable`, `409` `open_questions`, `409` `inspection_blocking`, `409` `send_back_not_allowed`.
 
 ```json
 {
