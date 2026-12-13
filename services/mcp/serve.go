@@ -27,6 +27,13 @@
 // When MCP sign-in is configured, /mcp also accepts an API key sent as
 // "Authorization: Bearer asm_...". The key is checked with the accounts
 // API key verify call. No extra configuration is required.
+//
+// MCP_BOARD_BASE_URL is the board base URL for list_work and get_item.
+// Run and Mount use an in-process board handler when one is registered
+// and otherwise this URL. They return "missing MCP_BOARD_BASE_URL" only
+// when the listener and sign-in are both configured and neither source is
+// available. With sign-in off, an unset URL leaves those tools unavailable
+// and the process still starts.
 package mcp
 
 import (
@@ -42,6 +49,7 @@ import (
 	"github.com/Izmno/assemble/pkg/inproc"                        // pragma: allowlist secret
 	"github.com/Izmno/assemble/pkg/runtime"                       // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/mcp/internal/accounts"    // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/mcp/internal/board"       // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/mcp/internal/config"      // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/mcp/internal/connections" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/mcp/internal/httpapi"     // pragma: allowlist secret
@@ -52,10 +60,10 @@ const name = "mcp"
 
 // Run serves the MCP endpoint until the process is signaled.
 // It returns an error when MCP_PUBLIC_URL is unset, when the issuer is
-// set without MCP_ACCOUNTS_BASE_URL, when MCP_DB_DSN is set and the
-// database cannot be opened, when the MCP server cannot be built, or
-// when the configuration does not load, so the process can exit 1
-// without opening a port.
+// set without MCP_ACCOUNTS_BASE_URL, when sign-in is configured without
+// a board, when MCP_DB_DSN is set and the database cannot be opened,
+// when the MCP server cannot be built, or when the configuration does
+// not load, so the process can exit 1 without opening a port.
 func Run() error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -68,6 +76,10 @@ func Run() error {
 	if err != nil {
 		return err
 	}
+	boardAPI, err := boardClient(cfg, runtime.Deps{})
+	if err != nil {
+		return err
+	}
 	logger := runtime.ProcessLogger()
 	slog.SetDefault(logger)
 	app.Main(func(ctx context.Context, a *app.App) error {
@@ -75,7 +87,7 @@ func Run() error {
 		if err != nil {
 			return err
 		}
-		h, err := handler(a, cfg, users, conns)
+		h, err := handler(a, cfg, users, conns, boardAPI)
 		if err != nil {
 			return err
 		}
@@ -88,9 +100,11 @@ func Run() error {
 // Mount registers the MCP listener on a when MCP_PUBLIC_URL is set.
 // An unset URL adds no server. When the issuer is set, an in-process
 // accounts handler is used and MCP_ACCOUNTS_BASE_URL is ignored.
-// Otherwise that URL is required. When MCP_DB_DSN is set, the returned
-// handler lists and ends connection records for in-process callers.
-// It is nil when records are off.
+// Otherwise that URL is required. The board is the in-process handler
+// when one is registered, and MCP_BOARD_BASE_URL otherwise. That URL is
+// required only when sign-in is configured and no in-process board is
+// registered. When MCP_DB_DSN is set, the returned handler lists and ends
+// connection records for in-process callers. It is nil when records are off.
 func Mount(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, error) {
 	cfg, err := config.Load()
 	if err != nil {
@@ -103,12 +117,16 @@ func Mount(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, er
 	if err != nil {
 		return nil, err
 	}
+	boardAPI, err := boardClient(cfg, deps)
+	if err != nil {
+		return nil, err
+	}
 	log := runtime.Logger(name, cfg.Log.Level)
 	conns, err := openStore(ctx, a, cfg, log)
 	if err != nil {
 		return nil, err
 	}
-	h, err := handler(a, cfg, users, conns)
+	h, err := handler(a, cfg, users, conns, boardAPI)
 	if err != nil {
 		return nil, err
 	}
@@ -152,6 +170,22 @@ func accountsClient(cfg config.Config, deps runtime.Deps) (*accounts.Client, err
 	return accounts.New(cfg.Accounts.BaseURL, nil), nil
 }
 
+// boardClient prefers the in-process board handler. A nil client means the
+// tools that read the board report it as unavailable. The URL is required
+// only when the listener and sign-in are both configured.
+func boardClient(cfg config.Config, deps runtime.Deps) (*board.Client, error) {
+	if h := deps.Handler(runtime.Board); h != nil {
+		return board.NewWithClient(inproc.BaseURL, inproc.Client(h)), nil
+	}
+	if cfg.Board.BaseURL != "" {
+		return board.New(cfg.Board.BaseURL), nil
+	}
+	if cfg.PublicURL != "" && cfg.OIDC.Issuer != "" {
+		return nil, errors.New("missing MCP_BOARD_BASE_URL")
+	}
+	return nil, nil
+}
+
 func openStore(ctx context.Context, a *app.App, cfg config.Config, log *slog.Logger) (*connections.Service, error) {
 	if cfg.DB.DSN == "" {
 		log.Warn("connection records are off")
@@ -174,10 +208,13 @@ func openStore(ctx context.Context, a *app.App, cfg config.Config, log *slog.Log
 	return connections.New(store.NewMySQL(db), nil), nil
 }
 
-func handler(a *app.App, cfg config.Config, users *accounts.Client, conns *connections.Service) (http.Handler, error) {
+func handler(a *app.App, cfg config.Config, users *accounts.Client, conns *connections.Service, boardAPI *board.Client) (http.Handler, error) {
 	var opts []httpapi.Option
 	if conns != nil {
 		opts = append(opts, httpapi.WithConnections(conns))
+	}
+	if boardAPI != nil {
+		opts = append(opts, httpapi.WithBoard(boardAPI))
 	}
 	return httpapi.New(cfg, users, func() bool {
 		return a.State() == app.StateRunning

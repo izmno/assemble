@@ -1,0 +1,296 @@
+package board
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// maxBody is the most of a board response this client reads.
+const maxBody = 1 << 20
+
+// requestTimeout bounds one board call when the client supplies no HTTP client.
+const requestTimeout = 10 * time.Second
+
+// Claim is an active work lease. By is the claimer's display name, or empty when unknown.
+type Claim struct {
+	By        string `json:"by" jsonschema:"Display name of the person who holds the claim, or an empty string when that account is gone."`
+	Role      string `json:"role" jsonschema:"builder or inspector."`
+	ExpiresAt string `json:"expiresAt" jsonschema:"When the claim ends, as an RFC3339 timestamp."`
+}
+
+// Item is one board entry.
+type Item struct {
+	ID              string  `json:"id" jsonschema:"Item id."`
+	Title           string  `json:"title" jsonschema:"Item title."`
+	Description     *string `json:"description" jsonschema:"Item description. Null when the item has none."`
+	Source          *string `json:"source" jsonschema:"Source link. Null when the item has none."`
+	CreatedBy       string  `json:"createdBy" jsonschema:"Display name of the person who added the item, or an empty string when that account is gone."`
+	CreatedAt       string  `json:"createdAt" jsonschema:"When the item was added, as an RFC3339 timestamp."`
+	StationID       *string `json:"stationId" jsonschema:"Station that holds the item. Null means the Inbox."`
+	Status          string  `json:"status" jsonschema:"Current status, such as in_progress, inspecting, awaiting_review, changes_requested, or done."`
+	StatusChangedAt string  `json:"statusChangedAt" jsonschema:"When the status last changed, as an RFC3339 timestamp."`
+	Claim           *Claim  `json:"claim" jsonschema:"Active claim, or null when the item is not claimed."`
+}
+
+// WorkStation is the station shown on a work entry.
+type WorkStation struct {
+	ID       string `json:"id" jsonschema:"Station id."`
+	Name     string `json:"name" jsonschema:"Station name."`
+	Artifact string `json:"artifact" jsonschema:"Name of the artifact this station produces."`
+}
+
+// WorkInstructions is the station text for the requested role.
+type WorkInstructions struct {
+	Guidelines string `json:"guidelines" jsonschema:"Instruction text for the requested role."`
+	Role       string `json:"role" jsonschema:"Role these instructions are for: builder or inspector."`
+}
+
+// WorkEntry is one waiting item and the context that role needs.
+type WorkEntry struct {
+	Item            Item             `json:"item" jsonschema:"The waiting item."`
+	Station         WorkStation      `json:"station" jsonschema:"Station that holds the item."`
+	Instructions    WorkInstructions `json:"instructions" jsonschema:"Instructions for the role that was requested."`
+	CurrentArtifact *Artifact        `json:"currentArtifact" jsonschema:"Current artifact at the item's station, or null when that station holds none."`
+	Feedback        []Message        `json:"feedback" jsonschema:"Open feedback, oldest first. Empty when there is none."`
+	Claim           *Claim           `json:"claim" jsonschema:"Active claim, or null when the item is not claimed."`
+}
+
+// ArtifactSummary is one version of an item without its content.
+type ArtifactSummary struct {
+	Version   int     `json:"version" jsonschema:"Version number at this station, starting at 1."`
+	StationID string  `json:"stationId" jsonschema:"Station that holds this version."`
+	Type      string  `json:"type" jsonschema:"Kind of artifact. text is the type the board accepts."`
+	Status    string  `json:"status" jsonschema:"current while this is the latest version at its station, then superseded or outdated."`
+	Note      *string `json:"note" jsonschema:"Optional note. Null when the version has none."`
+	CreatedBy string  `json:"createdBy" jsonschema:"Display name of the person who submitted the version."`
+	CreatedAt string  `json:"createdAt" jsonschema:"When the version was submitted, as an RFC3339 timestamp."`
+}
+
+// Artifact is one stored version of an item, including its content.
+type Artifact struct {
+	Version     int          `json:"version" jsonschema:"Version number at this station, starting at 1."`
+	StationID   string       `json:"stationId" jsonschema:"Station that holds this version."`
+	Type        string       `json:"type" jsonschema:"Kind of artifact. text is the type the board accepts."`
+	Status      string       `json:"status" jsonschema:"current while this is the latest version at its station, then superseded or outdated."`
+	Content     string       `json:"content" jsonschema:"Artifact content."`
+	Note        *string      `json:"note" jsonschema:"Optional note. Null when the version has none."`
+	CreatedBy   string       `json:"createdBy" jsonschema:"Display name of the person who submitted the version."`
+	CreatedAt   string       `json:"createdAt" jsonschema:"When the version was submitted, as an RFC3339 timestamp."`
+	Inspections []Inspection `json:"inspections" jsonschema:"Inspections of this version, oldest first. Empty when there are none."`
+}
+
+// Inspection is one review of an artifact version.
+type Inspection struct {
+	By       string    `json:"by" jsonschema:"Display name of the inspector, or an empty string when unknown."`
+	UserID   string    `json:"userId" jsonschema:"Accounts user id of the inspector."`
+	Kind     string    `json:"kind" jsonschema:"human or agent."`
+	Verdict  string    `json:"verdict" jsonschema:"pass or findings."`
+	Findings []Finding `json:"findings" jsonschema:"Findings recorded by this inspection. Empty when there are none."`
+	Summary  *string   `json:"summary" jsonschema:"Inspection summary. Null when there is none."`
+	At       string    `json:"at" jsonschema:"When the inspection was recorded, as an RFC3339 timestamp."`
+}
+
+// Finding is one point recorded by an inspection.
+type Finding struct {
+	Text     string `json:"text" jsonschema:"What the inspection found."`
+	Severity string `json:"severity" jsonschema:"minor or major."`
+}
+
+// Message is one conversation entry. The board's item id and author id are not decoded.
+type Message struct {
+	ID        string  `json:"id" jsonschema:"Message id."`
+	StationID *string `json:"stationId" jsonschema:"Station whose conversation holds the message. Null means the Inbox."`
+	Kind      string  `json:"kind" jsonschema:"comment, question, or answer."`
+	Role      string  `json:"role" jsonschema:"human, builder, or inspector."`
+	Author    string  `json:"author" jsonschema:"Display name of the author, or an empty string when that account is gone."`
+	Body      string  `json:"body" jsonschema:"Message text."`
+	ReplyTo   *string `json:"replyTo" jsonschema:"Question this answer replies to. Null otherwise."`
+	Resolved  bool    `json:"resolved" jsonschema:"True when this message is a question that has an answer."`
+	CreatedAt string  `json:"createdAt" jsonschema:"When the message was added, as an RFC3339 timestamp."`
+}
+
+// APIError is an error response from the board service.
+type APIError struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+func (e *APIError) Error() string {
+	if e == nil {
+		return "board error"
+	}
+	return fmt.Sprintf("board %d %s: %s", e.Status, e.Code, e.Message)
+}
+
+// IsStatus reports whether err is an APIError with status.
+func IsStatus(err error, status int) bool {
+	var api *APIError
+	return errors.As(err, &api) && api.Status == status
+}
+
+// Client calls the board service.
+type Client struct {
+	base string
+	http *http.Client
+}
+
+// New returns a client for baseURL. A trailing slash is trimmed.
+func New(baseURL string) *Client {
+	return NewWithClient(baseURL, &http.Client{Timeout: requestTimeout})
+}
+
+// NewWithClient is New with an explicit HTTP client. A nil client gets a
+// 10 second timeout. All-in-one mode passes an in-process transport so the
+// request never leaves the process.
+func NewWithClient(baseURL string, c *http.Client) *Client {
+	if c == nil {
+		c = &http.Client{Timeout: requestTimeout}
+	}
+	return &Client{base: strings.TrimRight(baseURL, "/"), http: c}
+}
+
+// ListWork returns waiting items for role, oldest status change first.
+// stationID is omitted from the query when it is empty. userID is the signed-in user.
+func (c *Client) ListWork(ctx context.Context, role, stationID, userID string) ([]WorkEntry, error) {
+	q := url.Values{}
+	q.Set("role", role)
+	q.Set("userId", userID)
+	if stationID != "" {
+		q.Set("stationId", stationID)
+	}
+	var out struct {
+		Work []WorkEntry `json:"work"`
+	}
+	if err := c.do(ctx, "/v1/work?"+q.Encode(), &out); err != nil {
+		return nil, err
+	}
+	return readyWork(out.Work), nil
+}
+
+// GetItem returns one item.
+func (c *Client) GetItem(ctx context.Context, itemID string) (Item, error) {
+	var out Item
+	path := "/v1/items/" + url.PathEscape(itemID)
+	if err := c.do(ctx, path, &out); err != nil {
+		return Item{}, err
+	}
+	return out, nil
+}
+
+// ListArtifacts returns every version of itemID, newest first, without content.
+func (c *Client) ListArtifacts(ctx context.Context, itemID string) ([]ArtifactSummary, error) {
+	var out struct {
+		Artifacts []ArtifactSummary `json:"artifacts"`
+	}
+	path := "/v1/items/" + url.PathEscape(itemID) + "/artifacts"
+	if err := c.do(ctx, path, &out); err != nil {
+		return nil, err
+	}
+	if out.Artifacts == nil {
+		out.Artifacts = []ArtifactSummary{}
+	}
+	return out.Artifacts, nil
+}
+
+// ListMessages returns the current station's conversation, oldest first.
+// The station query is omitted so the board uses the item's current station,
+// which is the Inbox when the item has none.
+func (c *Client) ListMessages(ctx context.Context, itemID string) ([]Message, error) {
+	var out struct {
+		Messages []Message `json:"messages"`
+	}
+	path := "/v1/items/" + url.PathEscape(itemID) + "/messages"
+	if err := c.do(ctx, path, &out); err != nil {
+		return nil, err
+	}
+	if out.Messages == nil {
+		out.Messages = []Message{}
+	}
+	return out.Messages, nil
+}
+
+func readyWork(list []WorkEntry) []WorkEntry {
+	if list == nil {
+		list = []WorkEntry{}
+	}
+	for i := range list {
+		if list[i].Feedback == nil {
+			list[i].Feedback = []Message{}
+		}
+		normalizeArtifact(list[i].CurrentArtifact)
+	}
+	return list
+}
+
+func normalizeArtifact(art *Artifact) {
+	if art == nil {
+		return
+	}
+	if art.Inspections == nil {
+		art.Inspections = []Inspection{}
+	}
+	for i := range art.Inspections {
+		if art.Inspections[i].Findings == nil {
+			art.Inspections[i].Findings = []Finding{}
+		}
+	}
+}
+
+func (c *Client) do(ctx context.Context, path string, dst any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return scrub(err)
+	}
+	defer resp.Body.Close()
+	payload, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return apiError(resp.StatusCode, payload)
+	}
+	if dst == nil || len(bytes.TrimSpace(payload)) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(payload, dst); err != nil {
+		return fmt.Errorf("decode board response: %w", err)
+	}
+	return nil
+}
+
+func apiError(status int, payload []byte) error {
+	var body struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(payload, &body)
+	if body.Error.Code == "" {
+		body.Error.Code = "internal"
+		body.Error.Message = "board request failed"
+	}
+	return &APIError{Status: status, Code: body.Error.Code, Message: body.Error.Message}
+}
+
+// scrub drops the request URL so a transport error cannot carry the board address.
+func scrub(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) && ue.Err != nil {
+		return fmt.Errorf("%s: %w", ue.Op, ue.Err)
+	}
+	return err
+}

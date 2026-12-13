@@ -40,6 +40,11 @@ type Config struct {
 		// assemble all calls accounts in-process and ignores it.
 		BaseURL string `env:"BASE_URL" desc:"Accounts base URL. Required for assemble mcp; ignored by assemble all"`
 	} `env:"ACCOUNTS"`
+	// Board is optional. assemble all calls the board in-process and ignores BaseURL.
+	// assemble mcp needs BaseURL when sign-in is configured.
+	Board struct {
+		BaseURL string `env:"BASE_URL" desc:"Board base URL. Required for assemble mcp when sign-in is configured; ignored by assemble all"`
+	} `env:"BOARD"`
 }
 
 // Load reads Config from the environment.
@@ -75,6 +80,11 @@ func (c Config) Validate() error {
 	if c.Accounts.BaseURL != "" {
 		if err := absoluteHTTPURL(c.Accounts.BaseURL); err != nil {
 			errs = append(errs, conf.FieldError("Accounts.BaseURL", err))
+		}
+	}
+	if c.Board.BaseURL != "" {
+		if err := absoluteHTTPURL(c.Board.BaseURL); err != nil {
+			errs = append(errs, conf.FieldError("Board.BaseURL", err))
 		}
 	}
 	if c.DB.DSN != "" {

@@ -7,9 +7,9 @@
 //	<name>.examples.json  example calls, appended to the description
 //
 // The .go file embeds the other two and declares the tool with a def
-// literal. all lists every tool defined that way. whoami is registered
-// beside that list: its name, description, and schemas are fixed.
-// Nothing outside this package registers tools on the server.
+// literal. all lists every tool defined that way, in registration order.
+// whoami is registered after that list: its name, description, and schemas
+// are fixed. Nothing outside this package registers tools on the server.
 //
 // tools_test.go checks every tool in all, and
 // testdata/tools_list.golden.json records exactly what a client sees.
@@ -26,12 +26,16 @@ import (
 
 // Deps holds what tool handlers need to reach the services that own the
 // data. Handlers call those services' APIs, never their stores.
-// Fields are added as tools need them.
-type Deps struct{}
+// Board may be nil when the board is not configured. list_work and get_item
+// then report that it is unavailable.
+type Deps struct {
+	Board Board
+}
 
-// all lists every tool the server exposes, in registration order.
-func all(_ Deps) []Tool {
-	return []Tool{}
+// all lists every tool defined with def, in registration order.
+// whoami is registered after this list.
+func all(d Deps) []Tool {
+	return []Tool{listWork(d), getItem(d)}
 }
 
 // NewServer builds the MCP server with every tool registered.

@@ -14,7 +14,7 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.HTTP.Addr != ":8084" || cfg.Log.Level.String() != "INFO" || cfg.PublicURL != "" || len(cfg.AllowedOrigins) != 0 || cfg.DB.DSN != "" {
+	if cfg.HTTP.Addr != ":8084" || cfg.Log.Level.String() != "INFO" || cfg.PublicURL != "" || len(cfg.AllowedOrigins) != 0 || cfg.DB.DSN != "" || cfg.Board.BaseURL != "" {
 		t.Fatalf("%+v", cfg)
 	}
 	if cfg.OIDC.Issuer != "" || cfg.Accounts.BaseURL != "" || len(cfg.OIDC.Audiences) != 0 {
@@ -125,6 +125,32 @@ func TestLoadRejectsOIDCAndAccounts(t *testing.T) {
 		}))
 		if err == nil || !strings.Contains(err.Error(), tc.key) {
 			t.Fatalf("%s=%q: %v", tc.key, tc.val, err)
+		}
+	}
+}
+
+func TestLoadBoardURL(t *testing.T) {
+	cfg, err := conf.Load[config.Config](conf.Prefix("MCP"), conf.Strict(), conf.FromMap(map[string]string{
+		"MCP_PUBLIC_URL":     "https://assemble.example.com/mcp",
+		"MCP_OIDC_ISSUER":    "https://idp.example",
+		"MCP_BOARD_BASE_URL": "https://board.example/board",
+	}))
+	if err != nil || cfg.Board.BaseURL != "https://board.example/board" {
+		t.Fatalf("%v %+v", err, cfg.Board)
+	}
+	cfg, err = conf.Load[config.Config](conf.Prefix("MCP"), conf.Strict(), conf.FromMap(map[string]string{
+		"MCP_PUBLIC_URL":  "https://assemble.example.com/mcp",
+		"MCP_OIDC_ISSUER": "https://idp.example",
+	}))
+	if err != nil || cfg.Board.BaseURL != "" {
+		t.Fatalf("empty url %v %+v", err, cfg.Board)
+	}
+	for _, raw := range []string{"board.example", "ftp://board.example", "/v1"} {
+		_, err = conf.Load[config.Config](conf.Prefix("MCP"), conf.Strict(), conf.FromMap(map[string]string{
+			"MCP_BOARD_BASE_URL": raw,
+		}))
+		if err == nil || !strings.Contains(err.Error(), "MCP_BOARD_BASE_URL") {
+			t.Fatalf("%q: %v", raw, err)
 		}
 	}
 }

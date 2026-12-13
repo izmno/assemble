@@ -10,6 +10,665 @@
   "cacheScope": "public",
   "tools": [
     {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read one item together with its artifact summaries and the current conversation.\n\nThe item is read first. Artifacts are summaries from every station, newest first, and do not include the artifact content. Messages are the conversation at the item's current station, oldest first. An item in the Inbox has the Inbox conversation. Both lists are empty when there is nothing to return.\n\n## Examples\n\nRead an item:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\"}\n```",
+      "inputSchema": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "itemId": "33333333-3333-4333-8333-333333333333"
+          }
+        ],
+        "properties": {
+          "itemId": {
+            "description": "Item to read.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "itemId"
+        ],
+        "type": "object"
+      },
+      "name": "get_item",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "artifacts": {
+            "description": "Artifact summaries from every station, newest first, without content. Empty when the item has none.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "createdAt": {
+                  "description": "When the version was submitted, as an RFC3339 timestamp.",
+                  "type": "string"
+                },
+                "createdBy": {
+                  "description": "Display name of the person who submitted the version.",
+                  "type": "string"
+                },
+                "note": {
+                  "description": "Optional note. Null when the version has none.",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "stationId": {
+                  "description": "Station that holds this version.",
+                  "type": "string"
+                },
+                "status": {
+                  "description": "current while this is the latest version at its station, then superseded or outdated.",
+                  "type": "string"
+                },
+                "type": {
+                  "description": "Kind of artifact. text is the type the board accepts.",
+                  "type": "string"
+                },
+                "version": {
+                  "description": "Version number at this station, starting at 1.",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "version",
+                "stationId",
+                "type",
+                "status",
+                "note",
+                "createdBy",
+                "createdAt"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "item": {
+            "additionalProperties": false,
+            "description": "The item.",
+            "properties": {
+              "claim": {
+                "additionalProperties": false,
+                "description": "Active claim, or null when the item is not claimed.",
+                "properties": {
+                  "by": {
+                    "description": "Display name of the person who holds the claim, or an empty string when that account is gone.",
+                    "type": "string"
+                  },
+                  "expiresAt": {
+                    "description": "When the claim ends, as an RFC3339 timestamp.",
+                    "type": "string"
+                  },
+                  "role": {
+                    "description": "builder or inspector.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "by",
+                  "role",
+                  "expiresAt"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "createdAt": {
+                "description": "When the item was added, as an RFC3339 timestamp.",
+                "type": "string"
+              },
+              "createdBy": {
+                "description": "Display name of the person who added the item, or an empty string when that account is gone.",
+                "type": "string"
+              },
+              "description": {
+                "description": "Item description. Null when the item has none.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "id": {
+                "description": "Item id.",
+                "type": "string"
+              },
+              "source": {
+                "description": "Source link. Null when the item has none.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "stationId": {
+                "description": "Station that holds the item. Null means the Inbox.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "status": {
+                "description": "Current status, such as in_progress, inspecting, awaiting_review, changes_requested, or done.",
+                "type": "string"
+              },
+              "statusChangedAt": {
+                "description": "When the status last changed, as an RFC3339 timestamp.",
+                "type": "string"
+              },
+              "title": {
+                "description": "Item title.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "description",
+              "source",
+              "createdBy",
+              "createdAt",
+              "stationId",
+              "status",
+              "statusChangedAt",
+              "claim"
+            ],
+            "type": "object"
+          },
+          "messages": {
+            "description": "Conversation at the item's current station, oldest first. The Inbox conversation when the item is in the Inbox. Empty when there are no messages.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "author": {
+                  "description": "Display name of the author, or an empty string when that account is gone.",
+                  "type": "string"
+                },
+                "body": {
+                  "description": "Message text.",
+                  "type": "string"
+                },
+                "createdAt": {
+                  "description": "When the message was added, as an RFC3339 timestamp.",
+                  "type": "string"
+                },
+                "id": {
+                  "description": "Message id.",
+                  "type": "string"
+                },
+                "kind": {
+                  "description": "comment, question, or answer.",
+                  "type": "string"
+                },
+                "replyTo": {
+                  "description": "Question this answer replies to. Null otherwise.",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "resolved": {
+                  "description": "True when this message is a question that has an answer.",
+                  "type": "boolean"
+                },
+                "role": {
+                  "description": "human, builder, or inspector.",
+                  "type": "string"
+                },
+                "stationId": {
+                  "description": "Station whose conversation holds the message. Null means the Inbox.",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "stationId",
+                "kind",
+                "role",
+                "author",
+                "body",
+                "replyTo",
+                "resolved",
+                "createdAt"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "item",
+          "artifacts",
+          "messages"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "List items waiting for a builder or an inspector.\n\nYou choose the role. Pass builder for work a builder can pick up, or inspector for work the signed-in user has not yet inspected. How the user signed in does not choose the role.\n\nPass stationId to limit the list to one station. Omit it to list every station. An unknown station id is an empty list.\n\nEach entry has the item, the station, the instructions for the role you asked for, the current artifact at that station or null, open feedback oldest first, and the active claim or null.\n\n## Examples\n\nList builder work at one station:\n\n```json\n{\"role\":\"builder\",\"stationId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n```\n\nOmit stationId to list every station.\n\nList inspector work across the line:\n\n```json\n{\"role\":\"inspector\"}\n```",
+      "inputSchema": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "role": "builder",
+            "stationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+          },
+          {
+            "role": "inspector"
+          }
+        ],
+        "properties": {
+          "role": {
+            "description": "builder or inspector. The caller chooses this; how they signed in does not.",
+            "enum": [
+              "builder",
+              "inspector"
+            ],
+            "type": "string"
+          },
+          "stationId": {
+            "description": "Station to list. Omit it to list every station. An unknown station id is an empty list.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "type": "object"
+      },
+      "name": "list_work",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "work": {
+            "description": "Items waiting for this role, oldest status change first. Empty when there is nothing to do.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "claim": {
+                  "additionalProperties": false,
+                  "description": "Active claim, or null when the item is not claimed.",
+                  "properties": {
+                    "by": {
+                      "description": "Display name of the person who holds the claim, or an empty string when that account is gone.",
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "description": "When the claim ends, as an RFC3339 timestamp.",
+                      "type": "string"
+                    },
+                    "role": {
+                      "description": "builder or inspector.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "by",
+                    "role",
+                    "expiresAt"
+                  ],
+                  "type": [
+                    "null",
+                    "object"
+                  ]
+                },
+                "currentArtifact": {
+                  "additionalProperties": false,
+                  "description": "Current artifact at the item's station, or null when that station holds none.",
+                  "properties": {
+                    "content": {
+                      "description": "Artifact content.",
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "description": "When the version was submitted, as an RFC3339 timestamp.",
+                      "type": "string"
+                    },
+                    "createdBy": {
+                      "description": "Display name of the person who submitted the version.",
+                      "type": "string"
+                    },
+                    "inspections": {
+                      "description": "Inspections of this version, oldest first. Empty when there are none.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "at": {
+                            "description": "When the inspection was recorded, as an RFC3339 timestamp.",
+                            "type": "string"
+                          },
+                          "by": {
+                            "description": "Display name of the inspector, or an empty string when unknown.",
+                            "type": "string"
+                          },
+                          "findings": {
+                            "description": "Findings recorded by this inspection. Empty when there are none.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "severity": {
+                                  "description": "minor or major.",
+                                  "type": "string"
+                                },
+                                "text": {
+                                  "description": "What the inspection found.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "text",
+                                "severity"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "kind": {
+                            "description": "human or agent.",
+                            "type": "string"
+                          },
+                          "summary": {
+                            "description": "Inspection summary. Null when there is none.",
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "userId": {
+                            "description": "Accounts user id of the inspector.",
+                            "type": "string"
+                          },
+                          "verdict": {
+                            "description": "pass or findings.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "by",
+                          "userId",
+                          "kind",
+                          "verdict",
+                          "findings",
+                          "summary",
+                          "at"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "note": {
+                      "description": "Optional note. Null when the version has none.",
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "stationId": {
+                      "description": "Station that holds this version.",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "current while this is the latest version at its station, then superseded or outdated.",
+                      "type": "string"
+                    },
+                    "type": {
+                      "description": "Kind of artifact. text is the type the board accepts.",
+                      "type": "string"
+                    },
+                    "version": {
+                      "description": "Version number at this station, starting at 1.",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "stationId",
+                    "type",
+                    "status",
+                    "content",
+                    "note",
+                    "createdBy",
+                    "createdAt",
+                    "inspections"
+                  ],
+                  "type": [
+                    "null",
+                    "object"
+                  ]
+                },
+                "feedback": {
+                  "description": "Open feedback, oldest first. Empty when there is none.",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "author": {
+                        "description": "Display name of the author, or an empty string when that account is gone.",
+                        "type": "string"
+                      },
+                      "body": {
+                        "description": "Message text.",
+                        "type": "string"
+                      },
+                      "createdAt": {
+                        "description": "When the message was added, as an RFC3339 timestamp.",
+                        "type": "string"
+                      },
+                      "id": {
+                        "description": "Message id.",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "description": "comment, question, or answer.",
+                        "type": "string"
+                      },
+                      "replyTo": {
+                        "description": "Question this answer replies to. Null otherwise.",
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "resolved": {
+                        "description": "True when this message is a question that has an answer.",
+                        "type": "boolean"
+                      },
+                      "role": {
+                        "description": "human, builder, or inspector.",
+                        "type": "string"
+                      },
+                      "stationId": {
+                        "description": "Station whose conversation holds the message. Null means the Inbox.",
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "stationId",
+                      "kind",
+                      "role",
+                      "author",
+                      "body",
+                      "replyTo",
+                      "resolved",
+                      "createdAt"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "instructions": {
+                  "additionalProperties": false,
+                  "description": "Instructions for the role that was requested.",
+                  "properties": {
+                    "guidelines": {
+                      "description": "Instruction text for the requested role.",
+                      "type": "string"
+                    },
+                    "role": {
+                      "description": "Role these instructions are for: builder or inspector.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "guidelines",
+                    "role"
+                  ],
+                  "type": "object"
+                },
+                "item": {
+                  "additionalProperties": false,
+                  "description": "The waiting item.",
+                  "properties": {
+                    "claim": {
+                      "additionalProperties": false,
+                      "description": "Active claim, or null when the item is not claimed.",
+                      "properties": {
+                        "by": {
+                          "description": "Display name of the person who holds the claim, or an empty string when that account is gone.",
+                          "type": "string"
+                        },
+                        "expiresAt": {
+                          "description": "When the claim ends, as an RFC3339 timestamp.",
+                          "type": "string"
+                        },
+                        "role": {
+                          "description": "builder or inspector.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "by",
+                        "role",
+                        "expiresAt"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
+                    "createdAt": {
+                      "description": "When the item was added, as an RFC3339 timestamp.",
+                      "type": "string"
+                    },
+                    "createdBy": {
+                      "description": "Display name of the person who added the item, or an empty string when that account is gone.",
+                      "type": "string"
+                    },
+                    "description": {
+                      "description": "Item description. Null when the item has none.",
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "id": {
+                      "description": "Item id.",
+                      "type": "string"
+                    },
+                    "source": {
+                      "description": "Source link. Null when the item has none.",
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "stationId": {
+                      "description": "Station that holds the item. Null means the Inbox.",
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "status": {
+                      "description": "Current status, such as in_progress, inspecting, awaiting_review, changes_requested, or done.",
+                      "type": "string"
+                    },
+                    "statusChangedAt": {
+                      "description": "When the status last changed, as an RFC3339 timestamp.",
+                      "type": "string"
+                    },
+                    "title": {
+                      "description": "Item title.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "description",
+                    "source",
+                    "createdBy",
+                    "createdAt",
+                    "stationId",
+                    "status",
+                    "statusChangedAt",
+                    "claim"
+                  ],
+                  "type": "object"
+                },
+                "station": {
+                  "additionalProperties": false,
+                  "description": "Station that holds the item.",
+                  "properties": {
+                    "artifact": {
+                      "description": "Name of the artifact this station produces.",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Station id.",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "Station name.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "artifact"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "item",
+                "station",
+                "instructions",
+                "currentArtifact",
+                "feedback",
+                "claim"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "work"
+        ],
+        "type": "object"
+      }
+    },
+    {
       "description": "Show the signed-in Assemble user.",
       "inputSchema": {
         "additionalProperties": false,

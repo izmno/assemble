@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -157,6 +158,120 @@ func TestRejectsBadDSN(t *testing.T) {
 	})
 }
 
+func TestRunRequiresBoardURL(t *testing.T) {
+	setMCPEnv(t, "https://idp.example", "")
+	if err := mcp.Run(); err == nil || err.Error() != "missing MCP_BOARD_BASE_URL" {
+		t.Fatal(err)
+	}
+}
+
+func TestMountRequiresBoardURL(t *testing.T) {
+	setMCPEnv(t, "https://idp.example", "")
+	a := app.New(app.WithoutSignals(), app.WithStopTimeout(2*time.Second))
+	if _, err := mcp.Mount(context.Background(), a, runtime.Deps{}); err == nil || err.Error() != "missing MCP_BOARD_BASE_URL" {
+		t.Fatal(err)
+	}
+}
+
+func TestMountStartsWithoutBoardWhenSignInIsOff(t *testing.T) {
+	setMCPEnv(t, "", "")
+	a := app.New(app.WithoutSignals(), app.WithStopTimeout(2*time.Second))
+	h, err := mcp.Mount(context.Background(), a, runtime.Deps{})
+	if err != nil || h != nil || len(services(t, a)) == 0 {
+		t.Fatalf("handler %v err %v services %d", h, err, len(services(t, a)))
+	}
+}
+
+func TestMountBoardSource(t *testing.T) {
+	idp, err := oidctest.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(idp.Close)
+	const userID = "11111111-1111-4111-8111-111111111111"
+	accounts := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/users" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"`+userID+`","email":"ada@example.com","displayName":"Ada"}`)
+	})
+	var got string
+	boardHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.EscapedPath() + "?" + r.URL.RawQuery
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"work":[]}`)
+	})
+	remote := httptest.NewServer(boardHandler)
+	t.Cleanup(remote.Close)
+
+	start := func(t *testing.T, boardURL string, handlers map[string]http.Handler) string {
+		t.Helper()
+		got = ""
+		setMCPEnv(t, idp.URL, boardURL)
+		a := app.New(app.WithoutSignals(), app.WithStopTimeout(2*time.Second))
+		if _, err := mcp.Mount(context.Background(), a, runtime.Deps{Handlers: handlers}); err != nil {
+			t.Fatal(err)
+		}
+		stop := apptest.Start(t, a)
+		t.Cleanup(stop)
+		status, raw := postTool(t, listenerAddr(t, a), idp.Token("user-1", "https://assemble.example.com/mcp"))
+		if status != http.StatusOK || strings.Contains(raw, `"isError":true`) || !strings.Contains(raw, `"work":[]`) {
+			t.Fatalf("%d %s", status, raw)
+		}
+		if !strings.Contains(got, "/v1/work?") || !strings.Contains(got, "role=inspector") || !strings.Contains(got, "userId="+userID) {
+			t.Fatalf("board request %s", got)
+		}
+		return got
+	}
+	t.Run("in-process", func(t *testing.T) {
+		start(t, "http://127.0.0.1:1", map[string]http.Handler{
+			runtime.Accounts: accounts,
+			runtime.Board:    boardHandler,
+		})
+	})
+	t.Run("url", func(t *testing.T) {
+		start(t, remote.URL, map[string]http.Handler{runtime.Accounts: accounts})
+	})
+}
+
+func setMCPEnv(t *testing.T, issuer, boardURL string) {
+	t.Helper()
+	t.Setenv("MCP_PUBLIC_URL", "https://assemble.example.com/mcp")
+	t.Setenv("MCP_ALLOWED_ORIGINS", "")
+	t.Setenv("MCP_OIDC_ISSUER", issuer)
+	t.Setenv("MCP_OIDC_AUDIENCES", "")
+	t.Setenv("MCP_ACCOUNTS_BASE_URL", "http://accounts.example")
+	t.Setenv("MCP_BOARD_BASE_URL", boardURL)
+	t.Setenv("MCP_HTTP_ADDR", "127.0.0.1:0")
+	t.Setenv("MCP_DB_DSN", "")
+}
+
+func postTool(t *testing.T, addr, token string) (int, string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	body := `{"jsonrpc":"2.0","id":"1","method":"tools/call","params":{"name":"list_work","arguments":{"role":"inspector"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}`
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+"/mcp", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("MCP-Protocol-Version", "2026-07-28")
+	req.Header.Set("Mcp-Method", "tools/call")
+	req.Header.Set("Mcp-Name", "list_work")
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(raw)
+}
+
 func mount(t *testing.T, publicURL string, accounts http.Handler) *app.App {
 	t.Helper()
 	t.Setenv("MCP_PUBLIC_URL", publicURL)
@@ -167,6 +282,9 @@ func mount(t *testing.T, publicURL string, accounts http.Handler) *app.App {
 	if publicURL == "" {
 		t.Setenv("MCP_OIDC_ISSUER", "")
 		t.Setenv("MCP_ACCOUNTS_BASE_URL", "")
+		t.Setenv("MCP_BOARD_BASE_URL", "")
+	} else {
+		t.Setenv("MCP_BOARD_BASE_URL", "http://board.example")
 	}
 	a := app.New(app.WithoutSignals(), app.WithStopTimeout(2*time.Second))
 	deps := runtime.Deps{}
