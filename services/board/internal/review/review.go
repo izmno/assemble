@@ -6,7 +6,8 @@
 // station, sets changes_requested, and outdates current artifacts on later
 // stations. The item can be reviewed only while it is awaiting review at a
 // station that has a current artifact version. Approve also requires every
-// question at that station to be answered.
+// question at that station to be answered, and is rejected when the station
+// inspector blocks approval and the current version has a major finding.
 package review
 
 import (
@@ -59,6 +60,9 @@ var ErrNotReviewable = errors.New("item is not awaiting review")
 // ErrOpenQuestions means a question at the station under review has no answer.
 var ErrOpenQuestions = errors.New("a question at this station is unanswered")
 
+// ErrInspectionBlocking means a major finding on the current version blocks approval.
+var ErrInspectionBlocking = errors.New("a major inspection finding blocks approval")
+
 // ErrSendBackNotAllowed means this station's rule rejects the chosen target.
 var ErrSendBackNotAllowed = errors.New("this station does not allow sending back to that station")
 
@@ -86,9 +90,9 @@ type ItemRecord struct {
 
 // State is an item row seen under the decision lock.
 type State struct {
-	ID, Status                    string
-	StationID                     *string
-	CurrentVersion, OpenQuestions int
+	ID, Status                                         string
+	StationID                                          *string
+	CurrentVersion, OpenQuestions, BlockingInspections int
 }
 
 // Plan is the decision row, the comment posted on MessageStationID,
@@ -124,11 +128,13 @@ type Store interface {
 }
 
 // Line is the assembly line. Line returns station ids in position order.
-// SendBack returns the station's send-back rule. stations.ErrNotFound means
-// that station is not on the line.
+// SendBack returns the station's send-back rule. Inspector returns the
+// station's inspector settings. stations.ErrNotFound means that station
+// is not on the line.
 type Line interface {
 	Line(ctx context.Context) ([]string, error)
 	SendBack(ctx context.Context, stationID string) (string, error)
+	Inspector(ctx context.Context, stationID string) (stations.Inspector, error)
 }
 
 // Service records review decisions.
@@ -164,7 +170,8 @@ func (s *Service) SetClock(now func() time.Time) {
 // item's station and status under the row lock. An unknown item is
 // ErrItemNotFound. An unknown decider is ErrUnknownUser. An item that cannot
 // be reviewed is ErrNotReviewable. Approve with an unanswered question is
-// ErrOpenQuestions. A send-back the station rule rejects is
+// ErrOpenQuestions. Approve blocked by a major finding is
+// ErrInspectionBlocking. A send-back the station rule rejects is
 // ErrSendBackNotAllowed. A bad field is *item.Invalid.
 func (s *Service) Decide(ctx context.Context, itemID string, in Input) (items.Item, error) {
 	norm, err := normalize(in)
@@ -182,12 +189,12 @@ func (s *Service) Decide(ctx context.Context, itemID string, in Input) (items.It
 	if _, ok := names[norm.userID]; !ok {
 		return items.Item{}, ErrUnknownUser
 	}
-	line, rule, err := s.assembly(ctx, norm.decision, rec.StationID)
+	line, rule, insp, err := s.assembly(ctx, norm.decision, rec.StationID)
 	if err != nil {
 		return items.Item{}, err
 	}
 	updated, err := s.store.Decide(ctx, itemID, func(state State) (Plan, error) {
-		return s.plan(state, norm, line, rec.StationID, rule)
+		return s.plan(state, norm, line, rec.StationID, rule, insp)
 	})
 	if err != nil {
 		return items.Item{}, err
@@ -202,32 +209,52 @@ func lookupIDs(decider, creator string) []string {
 	return []string{decider, creator}
 }
 
-// assembly reads the line before the item lock. SendBack runs only when the
-// pre-read station is on that line. A nil client or a stations error other
-// than stations.ErrNotFound is returned to the caller. ErrNotFound drops the
-// station from the snapshot so the locked check treats it as off the line.
-func (s *Service) assembly(ctx context.Context, decision string, station *string) ([]string, string, error) {
+// assembly reads the line before the item lock. Approve also reads the
+// pre-read station's inspector settings. SendBack runs only when that
+// station is on the line. A nil client or a stations error other than
+// stations.ErrNotFound is returned to the caller. ErrNotFound leaves the
+// inspector off, and for send-back drops the station from the snapshot so
+// the locked check treats it as off the line.
+func (s *Service) assembly(ctx context.Context, decision string, station *string) ([]string, string, stations.Inspector, error) {
 	if decision != DecisionApprove && decision != DecisionSendBack {
-		return nil, "", nil
+		return nil, "", stations.Inspector{}, nil
 	}
 	if s.line == nil {
-		return nil, "", errors.New("stations line is not configured")
+		return nil, "", stations.Inspector{}, errors.New("stations line is not configured")
 	}
 	line, err := s.line.Line(ctx)
 	if err != nil {
-		return nil, "", err
+		return nil, "", stations.Inspector{}, err
 	}
-	if decision != DecisionSendBack || station == nil || stationIndex(line, *station) < 0 {
-		return line, "", nil
+	if decision == DecisionApprove {
+		insp, err := s.inspectorOf(ctx, station)
+		if err != nil {
+			return nil, "", stations.Inspector{}, err
+		}
+		return line, "", insp, nil
+	}
+	if station == nil || stationIndex(line, *station) < 0 {
+		return line, "", stations.Inspector{}, nil
 	}
 	rule, err := s.line.SendBack(ctx, *station)
 	if errors.Is(err, stations.ErrNotFound) {
-		return dropStation(line, *station), "", nil
+		return dropStation(line, *station), "", stations.Inspector{}, nil
 	}
 	if err != nil {
-		return nil, "", err
+		return nil, "", stations.Inspector{}, err
 	}
-	return line, rule, nil
+	return line, rule, stations.Inspector{}, nil
+}
+
+func (s *Service) inspectorOf(ctx context.Context, station *string) (stations.Inspector, error) {
+	if station == nil {
+		return stations.Inspector{}, nil
+	}
+	cfg, err := s.line.Inspector(ctx, *station)
+	if errors.Is(err, stations.ErrNotFound) {
+		return stations.Inspector{}, nil
+	}
+	return cfg, err
 }
 
 type normalized struct {
@@ -287,7 +314,7 @@ func commentOf(raw *string) (*string, error) {
 	return &trimmed, nil
 }
 
-func (s *Service) plan(state State, norm normalized, line []string, prior *string, rule string) (Plan, error) {
+func (s *Service) plan(state State, norm normalized, line []string, prior *string, rule string, insp stations.Inspector) (Plan, error) {
 	if state.StationID == nil || state.Status != statusAwaitingReview || state.CurrentVersion < 1 {
 		return Plan{}, notReviewable("item is not awaiting review")
 	}
@@ -307,6 +334,9 @@ func (s *Service) plan(state State, norm normalized, line []string, prior *strin
 		}
 		if state.OpenQuestions != 0 {
 			return Plan{}, ErrOpenQuestions
+		}
+		if insp.Enabled && insp.BlocksApproval && state.BlockingInspections > 0 {
+			return Plan{}, ErrInspectionBlocking
 		}
 		stored = decisionApproved
 		nextStatus = statusDone

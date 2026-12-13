@@ -1,9 +1,10 @@
 // Package artifacts stores one version of an item's artifact per submission.
 //
 // A version belongs to the item's current station. Submitting a version
-// supersedes the current version at that station and sets the item to
-// awaiting_review. The item accepts a version only while it is at a station
-// and its status is in_progress or changes_requested.
+// supersedes the current version at that station. The item status becomes
+// inspecting when that station's inspector is enabled, and awaiting_review
+// otherwise. The item accepts a version only while it is at a station and
+// its status is in_progress or changes_requested.
 package artifacts
 
 import (
@@ -15,8 +16,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/Izmno/assemble/pkg/item"                      // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/items" // pragma: allowlist secret
+	"github.com/Izmno/assemble/pkg/item"                         // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/items"    // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/stations" // pragma: allowlist secret
 )
 
 const (
@@ -28,6 +30,8 @@ const (
 	StatusSuperseded = "superseded"
 	// StatusOutdated is a current version left behind when work is sent back.
 	StatusOutdated = "outdated"
+	// StatusInspecting is the item status until the first inspection is recorded.
+	StatusInspecting = "inspecting"
 	// MaxContent is the most characters in content, counted in Unicode code points.
 	MaxContent = 100000
 	// MaxNote is the most characters in a note, counted in Unicode code points.
@@ -42,6 +46,7 @@ const maxVersion = 4294967295
 const (
 	statusInProgress       = "in_progress"
 	statusChangesRequested = "changes_requested"
+	statusAwaitingReview   = "awaiting_review"
 )
 
 // ErrItemNotFound means the item does not exist.
@@ -59,14 +64,15 @@ var ErrNotAccepting = errors.New("item is not accepting an artifact")
 // Artifact is a stored version with the submitter's display name.
 // CreatedBy is that name at submit time. Note is nil when the version has none.
 type Artifact struct {
-	Version   int
-	StationID string
-	Type      string
-	Status    string
-	Content   string
-	Note      *string
-	CreatedBy string
-	CreatedAt time.Time
+	Version     int
+	StationID   string
+	Type        string
+	Status      string
+	Content     string
+	Note        *string
+	CreatedBy   string
+	CreatedAt   time.Time
+	Inspections []Inspection
 }
 
 // Input is a create request after JSON decoding. A nil Type means the field
@@ -99,26 +105,48 @@ type Record struct {
 	CreatedAt time.Time
 }
 
+// Submission is the station read before the submit lock and the status to store.
+type Submission struct {
+	StationID *string
+	Status    string
+}
+
 // Store is the persistence used by Service.
 // ItemExists is false when the item is missing.
+// ItemStation reports whether the item exists and its current station.
+// StationID is nil in the Inbox. A missing item is found false.
 // List returns every station's versions, newest first, at most MaxList,
 // without content. Rows that share CreatedAt are in reverse insertion order.
 // Get returns one version, including content. A missing version is ErrNotFound.
-// Submit runs build inside a transaction that locks the item. latest is the
-// highest version at the item's station, or 0 when it has no station or no
-// versions. An error from build is returned unchanged and nothing is stored.
+// ListInspections returns the active inspections of one version, oldest first.
+// Submit runs build inside a transaction that locks the item. The locked
+// station must still be sub.StationID. latest is the highest version at
+// that station, or 0 when it has no station or no versions. The item status
+// becomes sub.Status. An error from build stores nothing.
+// Inspect runs build inside a transaction that locks the item. An error
+// from build is returned unchanged and nothing is stored.
 type Store interface {
 	ItemExists(ctx context.Context, id string) (bool, error)
+	ItemStation(ctx context.Context, id string) (found bool, stationID *string, err error)
 	List(ctx context.Context, itemID string) ([]Record, error)
 	Get(ctx context.Context, itemID, stationID string, version int) (Record, error)
-	Submit(ctx context.Context, itemID string, build func(ItemState, int) (Record, error)) (Record, error)
+	ListInspections(ctx context.Context, itemID, stationID string, version int) ([]InspectionRecord, error)
+	Submit(ctx context.Context, itemID string, sub Submission, build func(ItemState, int) (Record, error)) (Record, error)
+	Inspect(ctx context.Context, itemID string, version int, build func(Locked) (Plan, error)) (Record, []InspectionRecord, error)
+}
+
+// inspectors is the stations client. A nil client means the inspector is off.
+// Callers must not store a typed nil *stations.Client in this interface.
+type inspectors interface {
+	Inspector(ctx context.Context, stationID string) (stations.Inspector, error)
 }
 
 // Service submits artifact versions and reads them back.
 type Service struct {
-	store Store
-	users items.Users
-	now   func() time.Time
+	store    Store
+	users    items.Users
+	stations inspectors
+	now      func() time.Time
 }
 
 // New returns a service that reads the current time and mints UUIDs.
@@ -137,6 +165,12 @@ func (s *Service) SetClock(now func() time.Time) {
 	}
 }
 
+// SetStations sets the stations client used to choose the status on submit.
+// A nil client leaves the inspector off. Do not pass a typed nil.
+func (s *Service) SetStations(line inspectors) {
+	s.stations = line
+}
+
 // Create stores the next artifact version. Checks run in order: fields, the
 // item exists, the user exists, then the item's station and status under the
 // row lock. An unknown item is ErrItemNotFound. An unknown user is
@@ -147,22 +181,22 @@ func (s *Service) Create(ctx context.Context, itemID string, in Input) (Artifact
 	if err != nil {
 		return Artifact{}, err
 	}
-	ok, err := s.store.ItemExists(ctx, itemID)
+	found, stationID, err := s.store.ItemStation(ctx, itemID)
 	if err != nil {
 		return Artifact{}, err
 	}
-	if !ok {
+	if !found {
 		return Artifact{}, ErrItemNotFound
 	}
-	names, err := s.users.DisplayNames(ctx, []string{norm.userID})
+	name, err := s.knownUser(ctx, norm.userID)
 	if err != nil {
 		return Artifact{}, err
 	}
-	name, ok := names[norm.userID]
-	if !ok {
-		return Artifact{}, ErrUnknownUser
+	status, err := s.nextStatus(ctx, stationID)
+	if err != nil {
+		return Artifact{}, err
 	}
-	rec, err := s.store.Submit(ctx, itemID, func(state ItemState, latest int) (Record, error) {
+	rec, err := s.store.Submit(ctx, itemID, Submission{StationID: stationID, Status: status}, func(state ItemState, latest int) (Record, error) {
 		if !accepting(state) {
 			return Record{}, ErrNotAccepting
 		}
@@ -224,11 +258,11 @@ func (s *Service) Get(ctx context.Context, itemID, stationID string, version int
 	if err != nil {
 		return Artifact{}, err
 	}
-	named, err := s.withNames(ctx, []Record{rec})
+	rows, err := s.store.ListInspections(ctx, itemID, rec.StationID, rec.Version)
 	if err != nil {
 		return Artifact{}, err
 	}
-	return named[0], nil
+	return s.present(ctx, rec, rows, false)
 }
 
 func (s *Service) ensureItem(ctx context.Context, itemID string) error {
@@ -361,13 +395,14 @@ func typeOf(raw *string) (string, error) {
 
 func toArtifact(rec Record, name string) Artifact {
 	return Artifact{
-		Version:   rec.Version,
-		StationID: rec.StationID,
-		Type:      rec.Type,
-		Status:    rec.Status,
-		Content:   rec.Content,
-		Note:      rec.Note,
-		CreatedBy: name,
-		CreatedAt: rec.CreatedAt,
+		Version:     rec.Version,
+		StationID:   rec.StationID,
+		Type:        rec.Type,
+		Status:      rec.Status,
+		Content:     rec.Content,
+		Note:        rec.Note,
+		CreatedBy:   name,
+		CreatedAt:   rec.CreatedAt,
+		Inspections: []Inspection{},
 	}
 }

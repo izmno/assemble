@@ -38,6 +38,7 @@ func TestReviewItemHTTP(t *testing.T) {
 		{review.ErrNotReviewable, 409, `"not_reviewable"`},
 		{review.ErrOpenQuestions, 409, `"open_questions"`},
 		{review.ErrSendBackNotAllowed, 409, `"send_back_not_allowed"`},
+		{review.ErrInspectionBlocking, 409, `"inspection_blocking"`},
 		{&item.Invalid{Message: "comment is required"}, 400, "comment is required"},
 		{&item.Invalid{Message: "decision must be approve, request_changes or send_back"}, 400, "decision must be approve, request_changes or send_back"},
 		{&item.Invalid{Message: "targetStationId is required for send_back"}, 400, "targetStationId is required for send_back"},
@@ -50,6 +51,11 @@ func TestReviewItemHTTP(t *testing.T) {
 		if status != tc.status || !strings.Contains(raw, tc.want) || (tc.status == 500 && strings.Contains(raw, "accounts")) || (tc.status == 200 && strings.Contains(raw, `"comment"`)) {
 			t.Fatalf("%v %d %s", tc.err, status, raw)
 		}
+	}
+	stub.err = review.ErrInspectionBlocking
+	status, raw = call(http.MethodPost, body)
+	if status != http.StatusConflict || !strings.Contains(raw, `"inspection_blocking"`) || !strings.Contains(raw, "a major inspection finding blocks approval") {
+		t.Fatalf("%d %s", status, raw)
 	}
 	stub.err = review.ErrSendBackNotAllowed
 	status, raw = call(http.MethodPost, body)

@@ -174,6 +174,45 @@ INSERT INTO board_artifacts (
     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 );
 
+-- name: GetArtifactAt :one
+SELECT version, station_id, type, status, note, created_by, created_at, content
+FROM board_artifacts
+WHERE item_id = ? AND station_id = ? AND version = ?;
+
+-- name: SupersedeInspection :exec
+UPDATE board_inspections
+SET superseded_at = ?
+WHERE item_id = ? AND station_id = ? AND artifact_version = ?
+    AND created_by = ? AND superseded_at IS NULL;
+
+-- name: InsertInspection :exec
+INSERT INTO board_inspections (
+    id,
+    item_id,
+    station_id,
+    artifact_version,
+    created_by,
+    kind,
+    verdict,
+    findings,
+    major_findings,
+    summary,
+    created_at
+) VALUES (
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+);
+
+-- name: ListActiveInspections :many
+SELECT created_by, kind, verdict, findings, summary, created_at
+FROM board_inspections
+WHERE item_id = ? AND station_id = ? AND artifact_version = ? AND superseded_at IS NULL
+ORDER BY created_at ASC, seq ASC;
+
+-- name: CountBlockingInspections :one
+SELECT COUNT(*) FROM board_inspections
+WHERE item_id = ? AND station_id = ? AND artifact_version = ?
+    AND superseded_at IS NULL AND major_findings > 0;
+
 -- name: SetItemStatus :exec
 UPDATE board_items
 SET status = ?, status_changed_at = ?

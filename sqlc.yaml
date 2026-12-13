@@ -60,6 +60,7 @@ sql:
       - services/board/internal/store/migrations/000007_review_decisions.up.sql
       - services/board/internal/store/migrations/000008_decision_target.up.sql
       - services/board/internal/store/migrations/000009_decision_list_index.up.sql
+      - services/board/internal/store/migrations/000010_inspections.up.sql
     queries: services/board/internal/store/query.sql
     gen:
       go:
@@ -75,3 +76,4 @@ sql:
           board_message: Message
           board_artifact: Artifact
           board_decision: Decision
+          board_inspection: Inspection

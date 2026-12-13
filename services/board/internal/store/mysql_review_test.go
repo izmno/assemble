@@ -10,10 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Izmno/assemble/pkg/item"                       // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/items"  // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/review" // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/store"  // pragma: allowlist secret
+	"github.com/Izmno/assemble/pkg/item"                         // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/items"    // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/review"   // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/stations" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/store"    // pragma: allowlist secret
 )
 
 const (
@@ -31,7 +32,7 @@ func TestMigrateDecisionsFromVersion6(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -3); err != nil {
+	if err := store.Steps(testDSN, -4); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 6 || dirty {
@@ -40,13 +41,13 @@ func TestMigrateDecisionsFromVersion6(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 9 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 10 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
 	if schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'board_decisions'`) != 1 || schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'board_decisions' AND column_name = 'deleted_at'`) != 0 {
 		t.Fatal("schema")
 	}
-	if err := store.Steps(testDSN, -3); err != nil {
+	if err := store.Steps(testDSN, -4); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 6 || dirty || schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'board_decisions'`) != 0 {
@@ -151,11 +152,17 @@ func seedAwaiting(ctx context.Context, t *testing.T, db *sql.DB, station string)
 }
 
 type staticLine struct {
-	ids  []string
-	rule string
+	ids     []string
+	rule    string
+	insp    stations.Inspector
+	inspErr error
 }
 
 func (s staticLine) Line(context.Context) ([]string, error) { return s.ids, nil }
+
+func (s staticLine) Inspector(context.Context, string) (stations.Inspector, error) {
+	return s.insp, s.inspErr
+}
 
 func (s staticLine) SendBack(context.Context, string) (string, error) {
 	if s.rule == "" {
@@ -305,10 +312,10 @@ func TestMigrateDecisionTarget(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 9 || dirty || targetColumn(ctx, t, db) != 1 {
+	if version, dirty := migrationVersion(ctx, t, db); version != 10 || dirty || targetColumn(ctx, t, db) != 1 {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
-	if err := store.Steps(testDSN, -2); err != nil {
+	if err := store.Steps(testDSN, -3); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 7 || dirty || targetColumn(ctx, t, db) != 0 {
@@ -330,13 +337,13 @@ func TestMigrateDecisionTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	var target sql.NullString
-	if version, dirty := migrationVersion(ctx, t, db); version != 9 || dirty || targetColumn(ctx, t, db) != 1 {
+	if version, dirty := migrationVersion(ctx, t, db); version != 10 || dirty || targetColumn(ctx, t, db) != 1 {
 		t.Fatalf("up %d dirty %v", version, dirty)
 	}
 	if err := db.QueryRowContext(ctx, `SELECT target_station_id FROM board_decisions WHERE id = ?`, decID).Scan(&target); err != nil || target.Valid {
 		t.Fatalf("%v valid %v", err, target.Valid)
 	}
-	if err := store.Steps(testDSN, -2); err != nil {
+	if err := store.Steps(testDSN, -3); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 7 || dirty || targetColumn(ctx, t, db) != 0 || decisionCount(ctx, t, db) != 1 {

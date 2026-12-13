@@ -21,6 +21,12 @@ import (
 // ErrNotFound means the stations service has no station with that id.
 var ErrNotFound = errors.New("station not found")
 
+// Inspector is a station's inspector settings.
+type Inspector struct {
+	Enabled        bool `json:"enabled"`
+	BlocksApproval bool `json:"blocksApproval"`
+}
+
 // Client calls the stations service.
 type Client struct {
 	base string
@@ -67,25 +73,46 @@ func (c *Client) Line(ctx context.Context) ([]string, error) {
 
 // SendBack returns the station's send-back rule.
 // A missing station is ErrNotFound. Other non-200 responses and undecodable
-// bodies are errors. Fields besides sendBack are ignored.
+// bodies are errors.
 func (c *Client) SendBack(ctx context.Context, stationID string) (string, error) {
-	payload, status, err := c.get(ctx, c.base+"/v1/stations/"+url.PathEscape(stationID)+"/config")
+	cfg, err := c.stationConfig(ctx, stationID)
 	if err != nil {
 		return "", err
 	}
+	return cfg.SendBack, nil
+}
+
+// Inspector returns whether the station asks for inspection and whether a
+// major finding blocks approval. A missing station is ErrNotFound.
+func (c *Client) Inspector(ctx context.Context, stationID string) (Inspector, error) {
+	cfg, err := c.stationConfig(ctx, stationID)
+	if err != nil {
+		return Inspector{}, err
+	}
+	return cfg.Inspector, nil
+}
+
+type stationConfig struct {
+	SendBack  string    `json:"sendBack"`
+	Inspector Inspector `json:"inspector"`
+}
+
+func (c *Client) stationConfig(ctx context.Context, stationID string) (stationConfig, error) {
+	payload, status, err := c.get(ctx, c.base+"/v1/stations/"+url.PathEscape(stationID)+"/config")
+	if err != nil {
+		return stationConfig{}, err
+	}
 	if status == http.StatusNotFound {
-		return "", ErrNotFound
+		return stationConfig{}, ErrNotFound
 	}
 	if status != http.StatusOK {
-		return "", fmt.Errorf("stations %d", status)
+		return stationConfig{}, fmt.Errorf("stations %d", status)
 	}
-	var out struct {
-		SendBack string `json:"sendBack"`
-	}
+	var out stationConfig
 	if err := json.Unmarshal(payload, &out); err != nil {
-		return "", fmt.Errorf("decode stations response: %w", err)
+		return stationConfig{}, fmt.Errorf("decode stations response: %w", err)
 	}
-	return out.SendBack, nil
+	return out, nil
 }
 
 func (c *Client) get(ctx context.Context, rawURL string) ([]byte, int, error) {

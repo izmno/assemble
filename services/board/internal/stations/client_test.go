@@ -57,7 +57,7 @@ func TestSendBack(t *testing.T) {
 		case strings.Contains(r.URL.EscapedPath(), "/bad/"):
 			_, _ = io.WriteString(w, `{`)
 		default:
-			_, _ = io.WriteString(w, `{"sendBack":"previous_only","guidelines":"keep"}`)
+			_, _ = io.WriteString(w, `{"sendBack":"previous_only","guidelines":"keep","inspector":{"enabled":true,"blocksApproval":true}}`)
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -73,6 +73,19 @@ func TestSendBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err = c.SendBack(context.Background(), "bad"); err == nil || !strings.Contains(err.Error(), "decode") {
+		t.Fatal(err)
+	}
+	insp, err := c.Inspector(context.Background(), "a/b")
+	if err != nil || !insp.Enabled || !insp.BlocksApproval {
+		t.Fatalf("%v %+v", err, insp)
+	}
+	if _, err = c.Inspector(context.Background(), "missing"); !errors.Is(err, stations.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, err = c.Inspector(context.Background(), "down"); err == nil || !strings.Contains(err.Error(), "500") {
+		t.Fatal(err)
+	}
+	if _, err = c.Inspector(context.Background(), "bad"); err == nil || !strings.Contains(err.Error(), "decode") {
 		t.Fatal(err)
 	}
 }

@@ -13,7 +13,7 @@ info:
     Every item has a current station and a status. stationId is null while
     the item is in the Inbox. A new item starts there with status
     in_progress and statusChangedAt set to createdAt. status is one of
-    in_progress, awaiting_review, changes_requested, and done.
+    in_progress, inspecting, awaiting_review, changes_requested, and done.
 
     GET /v1/items takes an optional stationId query parameter. Omit it to
     list every item, pass inbox for the Inbox, or pass a station id to list
@@ -33,7 +33,8 @@ info:
     The board also stores artifact versions per item and station.
     POST /v1/items/{itemId}/artifacts submits the next version for the
     item's current station. The previous current version at that station
-    becomes superseded, and the item status becomes awaiting_review. The
+    becomes superseded. When that station's inspector is enabled the item
+    status becomes inspecting; otherwise it becomes awaiting_review. The
     item accepts an artifact only while it is at a station and its status
     is in_progress or changes_requested.
 
@@ -43,6 +44,8 @@ info:
     one version and its content, including superseded and outdated
     versions. The version number is per item and station, so stationId is
     required.
+
+    One inspection is active per inspector and version; recording again supersedes that row. Every inspection is copied into the station conversation. inspecting ends at the first inspection, which sets awaiting_review. When the inspector is enabled and blocks approval, a major finding on the current version rejects approve.
 
     POST /v1/items/{itemId}/review records an approve, request_changes, or
     send_back decision on the current artifact version. approve moves the item
@@ -57,7 +60,8 @@ info:
 
     Errors use `{ "error": { "code": string, "message": string } }`.
     invalid_request is 400. not_found is 404. not_accepting_artifact,
-    not_reviewable, open_questions, and send_back_not_allowed are 409.
+    not_reviewable, open_questions, send_back_not_allowed, not_inspectable,
+    and inspection_blocking are 409.
 servers:
   - url: /
 paths:
@@ -230,8 +234,9 @@ paths:
       operationId: createArtifact
       summary: Submit the next artifact version for an item.
       description: |
-        Stores the next version on the item's current station and sets the
-        item status to awaiting_review. An unknown item is 404. An unknown
+        Stores the next version on the item's current station. The item
+        status becomes inspecting when that station's inspector is enabled,
+        and awaiting_review otherwise. An unknown item is 404. An unknown
         user is 400. An item in the Inbox, or whose status is not
         in_progress or changes_requested, is 409 not_accepting_artifact.
       requestBody:
@@ -242,7 +247,7 @@ paths:
               $ref: "#/components/schemas/CreateArtifactRequest"
       responses:
         "201":
-          description: The stored version, with the submitter's current display name.
+          description: The stored version. inspections is [].
           content:
             application/json:
               schema:
@@ -293,6 +298,44 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/items/{itemId}/artifacts/{version}/inspection:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        description: Item id.
+        schema:
+          type: string
+      - name: version
+        in: path
+        required: true
+        description: Version number at the item's current station, starting at 1.
+        schema:
+          type: integer
+          minimum: 1
+    post:
+      operationId: recordInspection
+      summary: Record an inspection of the current artifact version.
+      description: Records an inspection of the current version and copies it into the station conversation. Re-recording supersedes that inspector's row. The first one moves inspecting to awaiting_review. Unknown item or version is 404. Unknown user is 400. not_inspectable is 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecordInspectionRequest"
+      responses:
+        "200":
+          description: The version, including its active inspections, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Artifact"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /v1/items/{itemId}/review:
     parameters:
       - name: itemId
@@ -306,7 +349,7 @@ paths:
       summary: Approve an item, request changes, or send it back.
       description: |
         An unknown item is 404. An unknown user is 400. not_reviewable,
-        open_questions, and send_back_not_allowed are 409.
+        open_questions, send_back_not_allowed, and inspection_blocking are 409.
       requestBody:
         required: true
         content:
@@ -370,7 +413,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     Conflict:
-      description: The item is not accepting an artifact.
+      description: The item is not in a state that allows the request.
       content:
         application/json:
           schema:
@@ -447,6 +490,7 @@ components:
           description: Current status of the item.
           enum:
             - in_progress
+            - inspecting
             - awaiting_review
             - changes_requested
             - done
@@ -611,6 +655,7 @@ components:
         - note
         - createdBy
         - createdAt
+        - inspections
       properties:
         version:
           type: integer
@@ -644,6 +689,67 @@ components:
           type: string
           format: date-time
           description: RFC3339 timestamp.
+        inspections:
+          type: array
+          description: Active inspections of this version, oldest first. Empty when there are none.
+          items:
+            $ref: "#/components/schemas/Inspection"
+    Finding:
+      type: object
+      additionalProperties: false
+      required: [text, severity]
+      properties:
+        text:
+          type: string
+        severity:
+          type: string
+          enum: [minor, major]
+    Inspection:
+      type: object
+      additionalProperties: false
+      required: [by, userId, kind, verdict, findings, summary, at]
+      properties:
+        by:
+          type: string
+          description: Display name of the inspector, or an empty string when unknown.
+        userId:
+          type: string
+        kind:
+          type: string
+          enum: [human, agent]
+        verdict:
+          type: string
+          enum: [pass, findings]
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/Finding"
+        summary:
+          type: [string, "null"]
+        at:
+          type: string
+          format: date-time
+    RecordInspectionRequest:
+      type: object
+      additionalProperties: false
+      required: [userId, kind, verdict]
+      properties:
+        userId:
+          type: string
+          minLength: 1
+        kind:
+          type: string
+          enum: [human, agent]
+        verdict:
+          type: string
+          enum: [pass, findings]
+        findings:
+          type: [array, "null"]
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/Finding"
+        summary:
+          type: [string, "null"]
     ArtifactSummary:
       type: object
       additionalProperties: false

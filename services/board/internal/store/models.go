@@ -6,6 +6,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"time"
 )
 
@@ -34,6 +35,22 @@ type Decision struct {
 	CreatedAt       time.Time
 	Seq             uint64
 	TargetStationID sql.NullString
+}
+
+type Inspection struct {
+	ID              string
+	ItemID          string
+	StationID       string
+	ArtifactVersion uint32
+	CreatedBy       string
+	Kind            string
+	Verdict         string
+	Findings        json.RawMessage
+	MajorFindings   uint16
+	Summary         sql.NullString
+	CreatedAt       time.Time
+	SupersededAt    sql.NullTime
+	Seq             uint64
 }
 
 type Item struct {
