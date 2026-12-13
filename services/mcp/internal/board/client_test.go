@@ -379,6 +379,63 @@ func TestClientSubmitAndInspect(t *testing.T) {
 	}
 }
 
+func TestClientCreateMessage(t *testing.T) {
+	var method, path, raw, contentType string
+	var status int
+	var reply string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, path, contentType = r.Method, r.URL.EscapedPath(), r.Header.Get("Content-Type")
+		buf, _ := io.ReadAll(r.Body)
+		raw = string(buf)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, reply)
+	}))
+	defer srv.Close()
+	c := New(srv.URL)
+
+	const id = "88888888-8888-4888-8888-888888888888"
+	status = http.StatusCreated
+	reply = `{"id":"` + id + `","stationId":null,"kind":"comment","role":"builder","author":"Ada","body":"Per IP or per account?","replyTo":null,"resolved":false,"createdAt":"2026-12-13T12:00:00.123456Z"}`
+	got, err := c.CreateMessage(context.Background(), "a/b", NewMessage{UserID: "user/ada", Role: "builder", Kind: "comment", Body: "Per IP or per account?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodPost || path != "/v1/items/a%2Fb/messages" || contentType != "application/json" || raw != `{"kind":"comment","role":"builder","createdBy":"user/ada","body":"Per IP or per account?"}` {
+		t.Fatalf("%s %s type %q body %s", method, path, contentType, raw)
+	}
+	if got.ID != id || got.StationID != nil || got.Kind != "comment" || got.Role != "builder" || got.Author != "Ada" || got.Body != "Per IP or per account?" || got.ReplyTo != nil || got.Resolved || got.CreatedAt != "2026-12-13T12:00:00.123456Z" {
+		t.Fatalf("%+v", got)
+	}
+
+	replyTo := "66666666-6666-4666-8666-666666666666"
+	reply = `{"id":"` + id + `","stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","kind":"answer","role":"inspector","author":"Ada","body":"Per account.","replyTo":"` + replyTo + `","resolved":false,"createdAt":"2026-12-13T12:00:00.123456Z"}`
+	got, err = c.CreateMessage(context.Background(), "a/b", NewMessage{UserID: "user/ada", Role: "inspector", Kind: "answer", Body: "Per account.", ReplyTo: &replyTo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != "/v1/items/a%2Fb/messages" || raw != `{"kind":"answer","role":"inspector","createdBy":"user/ada","body":"Per account.","replyTo":"`+replyTo+`"}` || got.ReplyTo == nil || *got.ReplyTo != replyTo || got.Kind != "answer" || got.Role != "inspector" || got.StationID == nil || *got.StationID != "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" {
+		t.Fatalf("%s %+v", raw, got)
+	}
+
+	for _, tc := range []struct {
+		status int
+		body   string
+		code   string
+		msg    string
+	}{
+		{http.StatusBadRequest, `{"error":{"code":"invalid_request","message":"body is required"}}`, "invalid_request", "body is required"},
+		{http.StatusNotFound, `{"error":{"code":"not_found","message":"item not found"}}`, "not_found", "item not found"},
+	} {
+		status, reply = tc.status, tc.body
+		_, err = c.CreateMessage(context.Background(), "item-1", NewMessage{UserID: "user-ada", Role: "builder", Kind: "comment", Body: "Hi"})
+		var api *APIError
+		if !errors.As(err, &api) || api.Status != tc.status || api.Code != tc.code || api.Message != tc.msg {
+			t.Fatalf("%d %v", tc.status, err)
+		}
+	}
+}
+
 func TestClientBodyLimit(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

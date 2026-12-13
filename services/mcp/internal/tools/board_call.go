@@ -35,6 +35,8 @@ type Board interface {
 	// RecordInspection stores an inspection of one artifact version for in.UserID.
 	// The board returns that version and its active inspections.
 	RecordInspection(ctx context.Context, itemID string, version int, in board.NewInspection) (board.Artifact, error)
+	// CreateMessage posts a message to itemID's conversation for in.UserID.
+	CreateMessage(ctx context.Context, itemID string, in board.NewMessage) (board.Message, error)
 }
 
 var errBoardUnconfigured = errors.New("unavailable: board is not configured")
