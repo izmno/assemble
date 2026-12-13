@@ -335,12 +335,16 @@ export const handlers = [
     } else if (record.source != null && record.source !== "") {
       return error(400, "invalid_request", "invalid request");
     }
+    const createdAt = new Date().toISOString();
     const item: MockItem = {
       id: crypto.randomUUID(),
       title,
       description,
       source,
-      createdAt: new Date().toISOString(),
+      createdAt,
+      stationId: null,
+      status: "in_progress",
+      statusChangedAt: createdAt,
     };
     db.items = [item, ...db.items].slice(0, 200);
     return HttpResponse.json(
