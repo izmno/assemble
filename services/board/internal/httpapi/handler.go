@@ -14,6 +14,7 @@ import (
 
 	"github.com/Izmno/assemble/pkg/item"                          // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/artifacts" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/claims"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/decisions" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/items"     // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/messages"  // pragma: allowlist secret
@@ -29,6 +30,7 @@ type Server struct {
 	reviews   reviewAPI
 	decisions decisionAPI
 	work      workAPI
+	claims    claimAPI
 	db        *sql.DB
 	ready     func() bool
 	log       *slog.Logger
@@ -64,6 +66,12 @@ type workAPI interface {
 	List(ctx context.Context, role, stationID, userID string) ([]work.Entry, error)
 }
 
+type claimAPI interface {
+	Claim(ctx context.Context, itemID, role, userID string) (claims.Claim, error)
+	Release(ctx context.Context, itemID, userID string) error
+	Active(ctx context.Context, states []claims.State) (map[string]claims.Claim, error)
+}
+
 // New builds the handler. ready reports whether the process should take
 // traffic; a nil ready func is treated as ready. db is pinged by /readyz.
 func New(items itemAPI, msgs messageAPI, artifacts artifactAPI, reviews reviewAPI, db *sql.DB, ready func() bool, log *slog.Logger) *Server {
@@ -83,6 +91,13 @@ func (h *Server) WithDecisions(api decisionAPI) *Server {
 // WithWork sets the work list. ListWork answers 500 when it was never called.
 func (h *Server) WithWork(api workAPI) *Server {
 	h.work = api
+	return h
+}
+
+// WithClaims sets the claim service. Claim routes answer 500 when it was never called.
+// Item and work reads then report claim null.
+func (h *Server) WithClaims(api claimAPI) *Server {
+	h.claims = api
 	return h
 }
 
@@ -138,7 +153,13 @@ func (h *Server) ListItems(w http.ResponseWriter, r *http.Request, params ListIt
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
-	writeJSON(w, http.StatusOK, ItemList{Items: toItems(list)})
+	owned, err := h.itemClaims(r.Context(), list)
+	if err != nil {
+		h.log.Error("list items", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, ItemList{Items: toItems(list, owned)})
 }
 
 // ListDecisions implements ServerInterface.
@@ -190,7 +211,13 @@ func (h *Server) ListWork(w http.ResponseWriter, r *http.Request, params ListWor
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
-	writeJSON(w, http.StatusOK, toWorkList(list))
+	owned, err := h.workClaims(r.Context(), list)
+	if err != nil {
+		h.log.Error("list work", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, toWorkList(list, owned))
 }
 
 func queryString(v *string) string {
@@ -200,7 +227,7 @@ func queryString(v *string) string {
 	return *v
 }
 
-func toWorkList(list []work.Entry) WorkList {
+func toWorkList(list []work.Entry, owned map[string]*Claim) WorkList {
 	out := make([]WorkEntry, 0, len(list))
 	for _, entry := range list {
 		var current *Artifact
@@ -208,9 +235,10 @@ func toWorkList(list []work.Entry) WorkList {
 			art := toArtifact(*entry.Current)
 			current = &art
 		}
+		claim := claimFor(owned, entry.Item.ID)
 		out = append(out, WorkEntry{
-			Item: toItem(entry.Item), Station: WorkStation{Id: entry.Station.ID, Name: entry.Station.Name, Artifact: entry.Station.Artifact},
-			Instructions: WorkInstructions{Guidelines: entry.Instructions.Guidelines, Role: entry.Instructions.Role}, CurrentArtifact: current, Feedback: toMessages(entry.Feedback),
+			Item: toItem(entry.Item, claim), Station: WorkStation{Id: entry.Station.ID, Name: entry.Station.Name, Artifact: entry.Station.Artifact},
+			Instructions: WorkInstructions{Guidelines: entry.Instructions.Guidelines, Role: entry.Instructions.Role}, CurrentArtifact: current, Feedback: toMessages(entry.Feedback), Claim: claim,
 		})
 	}
 	return WorkList{Work: out}
@@ -232,7 +260,7 @@ func (h *Server) CreateItem(w http.ResponseWriter, r *http.Request) {
 		h.writeItemError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, toItem(created))
+	writeJSON(w, http.StatusCreated, toItem(created, nil))
 }
 
 // GetItem implements ServerInterface.
@@ -247,7 +275,13 @@ func (h *Server) GetItem(w http.ResponseWriter, r *http.Request, itemID string) 
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
-	writeJSON(w, http.StatusOK, toItem(got))
+	claim, err := h.oneClaim(r.Context(), got)
+	if err != nil {
+		h.log.Error("get item", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, toItem(got, claim))
 }
 
 // ListMessages implements ServerInterface.
@@ -367,7 +401,13 @@ func (h *Server) ReviewItem(w http.ResponseWriter, r *http.Request, itemID strin
 		h.writeReviewError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toItem(decided))
+	claim, err := h.oneClaim(r.Context(), decided)
+	if err != nil {
+		h.log.Error("review item", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, toItem(decided, claim))
 }
 
 func (h *Server) writeDecisionError(w http.ResponseWriter, err error) {
@@ -449,6 +489,10 @@ func (h *Server) writeArtifactError(w http.ResponseWriter, err error) {
 	}
 	if errors.Is(err, artifacts.ErrNotInspectable) {
 		writeError(w, http.StatusConflict, "not_inspectable", err.Error())
+		return
+	}
+	if errors.Is(err, artifacts.ErrAlreadyClaimed) {
+		writeError(w, http.StatusConflict, "already_claimed", "item is claimed by someone else")
 		return
 	}
 	h.log.Error("artifact", "err", err)
@@ -575,15 +619,15 @@ func (h *Server) writeItemError(w http.ResponseWriter, err error) {
 	writeError(w, http.StatusInternalServerError, "internal", "internal error")
 }
 
-func toItems(list []items.Item) []Item {
+func toItems(list []items.Item, owned map[string]*Claim) []Item {
 	out := make([]Item, 0, len(list))
 	for _, it := range list {
-		out = append(out, toItem(it))
+		out = append(out, toItem(it, claimFor(owned, it.ID)))
 	}
 	return out
 }
 
-func toItem(it items.Item) Item {
+func toItem(it items.Item, claim *Claim) Item {
 	return Item{
 		Id:              it.ID,
 		Title:           it.Title,
@@ -594,6 +638,117 @@ func toItem(it items.Item) Item {
 		StationId:       it.StationID,
 		Status:          ItemStatus(it.Status),
 		StatusChangedAt: it.StatusChangedAt,
+		Claim:           claim,
+	}
+}
+
+func claimFor(owned map[string]*Claim, id string) *Claim {
+	if owned == nil {
+		return nil
+	}
+	return owned[id]
+}
+
+func (h *Server) itemClaims(ctx context.Context, list []items.Item) (map[string]*Claim, error) {
+	if h.claims == nil || len(list) == 0 {
+		return nil, nil
+	}
+	states := make([]claims.State, len(list))
+	for i, it := range list {
+		states[i] = claims.State{ID: it.ID, Status: it.Status, StationID: it.StationID}
+	}
+	return h.claimsOf(ctx, states)
+}
+
+func (h *Server) workClaims(ctx context.Context, list []work.Entry) (map[string]*Claim, error) {
+	if h.claims == nil || len(list) == 0 {
+		return nil, nil
+	}
+	states := make([]claims.State, len(list))
+	for i, entry := range list {
+		states[i] = claims.State{ID: entry.Item.ID, Status: entry.Item.Status, StationID: entry.Item.StationID}
+	}
+	return h.claimsOf(ctx, states)
+}
+
+func (h *Server) oneClaim(ctx context.Context, it items.Item) (*Claim, error) {
+	owned, err := h.itemClaims(ctx, []items.Item{it})
+	if err != nil || owned == nil {
+		return nil, err
+	}
+	return owned[it.ID], nil
+}
+
+func (h *Server) claimsOf(ctx context.Context, states []claims.State) (map[string]*Claim, error) {
+	found, err := h.claims.Active(ctx, states)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]*Claim, len(found))
+	for id, row := range found {
+		out[id] = &Claim{By: row.By, Role: ClaimRole(row.Role), ExpiresAt: row.ExpiresAt}
+	}
+	return out, nil
+}
+
+// ClaimWork implements ServerInterface.
+func (h *Server) ClaimWork(w http.ResponseWriter, r *http.Request, itemID string) {
+	if h.claims == nil {
+		h.log.Error("claim work", "err", "claims are not configured")
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	var body ClaimRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	got, err := h.claims.Claim(r.Context(), itemID, string(body.Role), body.UserId)
+	if err != nil {
+		h.writeClaimError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ClaimResponse{Claim: Claim{By: got.By, Role: ClaimRole(got.Role), ExpiresAt: got.ExpiresAt}})
+}
+
+// ReleaseWork implements ServerInterface.
+func (h *Server) ReleaseWork(w http.ResponseWriter, r *http.Request, itemID string, params ReleaseWorkParams) {
+	if len(r.URL.Query()["userId"]) > 1 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	if queryString(params.UserId) == "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "user is required")
+		return
+	}
+	if h.claims == nil {
+		h.log.Error("release work", "err", "claims are not configured")
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	if err := h.claims.Release(r.Context(), itemID, queryString(params.UserId)); err != nil {
+		h.writeClaimError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Server) writeClaimError(w http.ResponseWriter, err error) {
+	var invalid *claims.Invalid
+	switch {
+	case errors.As(err, &invalid) && invalid != nil && invalid.Message != "":
+		writeError(w, http.StatusBadRequest, "invalid_request", invalid.Message)
+	case errors.Is(err, claims.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "item not found")
+	case errors.Is(err, claims.ErrUnknownUser):
+		writeError(w, http.StatusBadRequest, "invalid_request", "unknown user")
+	case errors.Is(err, claims.ErrAlreadyClaimed):
+		writeError(w, http.StatusConflict, "already_claimed", "item is claimed by someone else")
+	case errors.Is(err, claims.ErrNotClaimable):
+		writeError(w, http.StatusConflict, "not_claimable", "item has no work for that role")
+	default:
+		h.log.Error("claim", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 	}
 }
 

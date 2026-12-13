@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -49,6 +50,15 @@ func (q *Queries) CountOpenQuestions(ctx context.Context, arg CountOpenQuestions
 	return count, err
 }
 
+const deleteClaim = `-- name: DeleteClaim :exec
+DELETE FROM board_claims WHERE item_id = ?
+`
+
+func (q *Queries) DeleteClaim(ctx context.Context, itemID string) error {
+	_, err := q.db.ExecContext(ctx, deleteClaim, itemID)
+	return err
+}
+
 const getArtifactAt = `-- name: GetArtifactAt :one
 SELECT version, station_id, type, status, note, created_by, created_at, content
 FROM board_artifacts
@@ -84,6 +94,26 @@ func (q *Queries) GetArtifactAt(ctx context.Context, arg GetArtifactAtParams) (G
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.Content,
+	)
+	return i, err
+}
+
+const getClaim = `-- name: GetClaim :one
+SELECT item_id, station_id, role, claimed_by, claimed_at, expires_at
+FROM board_claims
+WHERE item_id = ?
+`
+
+func (q *Queries) GetClaim(ctx context.Context, itemID string) (BoardClaim, error) {
+	row := q.db.QueryRowContext(ctx, getClaim, itemID)
+	var i BoardClaim
+	err := row.Scan(
+		&i.ItemID,
+		&i.StationID,
+		&i.Role,
+		&i.ClaimedBy,
+		&i.ClaimedAt,
+		&i.ExpiresAt,
 	)
 	return i, err
 }
@@ -585,6 +615,52 @@ func (q *Queries) ListBuilderWork(ctx context.Context) ([]ListBuilderWorkRow, er
 			&i.StationID,
 			&i.Status,
 			&i.StatusChangedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listClaims = `-- name: ListClaims :many
+SELECT item_id, station_id, role, claimed_by, claimed_at, expires_at
+FROM board_claims
+WHERE item_id IN (/*SLICE:item_ids*/?)
+`
+
+func (q *Queries) ListClaims(ctx context.Context, itemIds []string) ([]BoardClaim, error) {
+	query := listClaims
+	var queryParams []interface{}
+	if len(itemIds) > 0 {
+		for _, v := range itemIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:item_ids*/?", strings.Repeat(",?", len(itemIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:item_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BoardClaim{}
+	for rows.Next() {
+		var i BoardClaim
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.StationID,
+			&i.Role,
+			&i.ClaimedBy,
+			&i.ClaimedAt,
+			&i.ExpiresAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1268,6 +1344,41 @@ func (q *Queries) SupersedeInspection(ctx context.Context, arg SupersedeInspecti
 		arg.StationID,
 		arg.ArtifactVersion,
 		arg.CreatedBy,
+	)
+	return err
+}
+
+const upsertClaim = `-- name: UpsertClaim :exec
+INSERT INTO board_claims (
+    item_id, station_id, role, claimed_by, claimed_at, expires_at
+) VALUES (
+    ?, ?, ?, ?, ?, ?
+)
+ON DUPLICATE KEY UPDATE
+    station_id = VALUES(station_id),
+    role = VALUES(role),
+    claimed_by = VALUES(claimed_by),
+    claimed_at = VALUES(claimed_at),
+    expires_at = VALUES(expires_at)
+`
+
+type UpsertClaimParams struct {
+	ItemID    string
+	StationID string
+	Role      string
+	ClaimedBy string
+	ClaimedAt time.Time
+	ExpiresAt time.Time
+}
+
+func (q *Queries) UpsertClaim(ctx context.Context, arg UpsertClaimParams) error {
+	_, err := q.db.ExecContext(ctx, upsertClaim,
+		arg.ItemID,
+		arg.StationID,
+		arg.Role,
+		arg.ClaimedBy,
+		arg.ClaimedAt,
+		arg.ExpiresAt,
 	)
 	return err
 }

@@ -64,10 +64,12 @@ info:
     new version lists it again). Entries include the station, role
     instructions, current artifact, and open feedback. Oldest first, at most 200; feedback keeps the newest 50.
 
+    POST /v1/work/{itemId}/claim leases an item to one accounts user as a builder or an inspector for 30 minutes. The claimer renews it by claiming the same role again. DELETE releases it. While the lease is active, only the claimer may submit an artifact or record an inspection. Item and work responses include that claim, or null.
+
     Errors use `{ "error": { "code": string, "message": string } }`.
     invalid_request is 400. not_found is 404. not_accepting_artifact,
     not_reviewable, open_questions, send_back_not_allowed, not_inspectable,
-    and inspection_blocking are 409.
+    inspection_blocking, already_claimed, and not_claimable are 409.
 servers:
   - url: /
 paths:
@@ -245,6 +247,7 @@ paths:
         and awaiting_review otherwise. An unknown item is 404. An unknown
         user is 400. An item in the Inbox, or whose status is not
         in_progress or changes_requested, is 409 not_accepting_artifact.
+        While a builder claim is active, a different user is 409 already_claimed.
       requestBody:
         required: true
         content:
@@ -322,7 +325,7 @@ paths:
     post:
       operationId: recordInspection
       summary: Record an inspection of the current artifact version.
-      description: Records an inspection of the current version and copies it into the station conversation. Re-recording supersedes that inspector's row. The first one moves inspecting to awaiting_review. Unknown item or version is 404. Unknown user is 400. not_inspectable is 409.
+      description: Records an inspection of the current version and copies it into the station conversation. Re-recording supersedes that inspector's row. The first one moves inspecting to awaiting_review. Unknown item or version is 404. Unknown user is 400. not_inspectable is 409. While an inspector claim is active, a different user is 409 already_claimed.
       requestBody:
         required: true
         content:
@@ -433,6 +436,57 @@ paths:
               schema: {$ref: "#/components/schemas/WorkList"}
         "400":
           $ref: "#/components/responses/Error"
+  /v1/work/{itemId}/claim:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        description: Item id.
+        schema:
+          type: string
+    post:
+      operationId: claimWork
+      summary: Lease an item to one user for one role.
+      description: role is builder or inspector. The lease is 30 minutes and claiming the same role again renews it. Unknown item is 404. Unknown user is 400. already_claimed and not_claimable are 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClaimRequest"
+      responses:
+        "200":
+          description: The active claim.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClaimResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      operationId: releaseWork
+      summary: Release a work claim.
+      description: userId releases the claim. An unclaimed item, an expired claim, or the claimer's own claim is 204. Another user's active claim is 409 already_claimed.
+      parameters:
+        - name: userId
+          in: query
+          required: false
+          description: Required. Accounts user id of the user releasing the claim.
+          schema:
+            type: string
+      responses:
+        "204":
+          description: The stored claim was deleted, or there was nothing to delete.
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 components:
   responses:
     Error:
@@ -490,6 +544,7 @@ components:
         - stationId
         - status
         - statusChangedAt
+        - claim
       properties:
         id:
           type: string
@@ -533,6 +588,11 @@ components:
           type: string
           format: date-time
           description: When the status last changed. RFC3339 timestamp.
+        claim:
+          description: Active claim, or null when the item is not claimed.
+          anyOf:
+            - $ref: "#/components/schemas/Claim"
+            - type: "null"
     ItemList:
       type: object
       additionalProperties: false
@@ -925,11 +985,16 @@ components:
     WorkEntry:
       type: object
       additionalProperties: false
-      required: [item, station, instructions, currentArtifact, feedback]
+      required: [item, station, instructions, currentArtifact, feedback, claim]
       properties:
         item: {$ref: "#/components/schemas/Item"}
         station: {$ref: "#/components/schemas/WorkStation"}
         instructions: {$ref: "#/components/schemas/WorkInstructions"}
+        claim:
+          description: Active claim, or null when the item is not claimed.
+          anyOf:
+            - {$ref: "#/components/schemas/Claim"}
+            - {type: "null"}
         currentArtifact:
           description: Current version at the item's station, or null when that station holds none.
           anyOf:
@@ -957,6 +1022,40 @@ components:
         role:
           type: string
           description: Instructions for the requested role.
+    ClaimRequest:
+      type: object
+      additionalProperties: false
+      required: [role, userId]
+      properties:
+        role:
+          type: string
+          enum: [builder, inspector]
+        userId:
+          type: string
+          minLength: 1
+          description: Accounts user id of the claimer.
+    Claim:
+      type: object
+      additionalProperties: false
+      required: [by, role, expiresAt]
+      properties:
+        by:
+          type: string
+          description: Display name of the claimer, or an empty string when accounts no longer knows that user.
+        role:
+          type: string
+          enum: [builder, inspector]
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the lease ends. RFC3339 UTC.
+    ClaimResponse:
+      type: object
+      additionalProperties: false
+      required: [claim]
+      properties:
+        claim:
+          $ref: "#/components/schemas/Claim"
     ErrorResponse:
       type: object
       additionalProperties: false

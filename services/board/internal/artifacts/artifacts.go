@@ -61,6 +61,9 @@ var ErrUnknownUser = errors.New("unknown user")
 // ErrNotAccepting means the item is not at a station in a status that takes an artifact.
 var ErrNotAccepting = errors.New("item is not accepting an artifact")
 
+// ErrAlreadyClaimed means another user holds the active claim for this role.
+var ErrAlreadyClaimed = errors.New("item is claimed by someone else")
+
 // Artifact is a stored version with the submitter's display name.
 // CreatedBy is that name at submit time. Note is nil when the version has none.
 type Artifact struct {

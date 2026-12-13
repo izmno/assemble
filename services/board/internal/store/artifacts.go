@@ -142,6 +142,9 @@ func (a *Artifacts) Submit(ctx context.Context, itemID string, sub artifacts.Sub
 	if err != nil {
 		return artifacts.Record{}, err
 	}
+	if err := rejectOtherClaim(ctx, q, state.ID, state.Status, state.StationID, "builder", rec.UserID); err != nil {
+		return artifacts.Record{}, err
+	}
 	if err := q.SupersedeArtifacts(ctx, SupersedeArtifactsParams{
 		ItemID:    rec.ItemID,
 		StationID: rec.StationID,
@@ -167,6 +170,9 @@ func (a *Artifacts) Submit(ctx context.Context, itemID string, sub artifacts.Sub
 		StatusChangedAt: rec.CreatedAt,
 		ID:              rec.ItemID,
 	}); err != nil {
+		return artifacts.Record{}, err
+	}
+	if err := q.DeleteClaim(ctx, rec.ItemID); err != nil {
 		return artifacts.Record{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -198,6 +204,9 @@ func (a *Artifacts) Inspect(ctx context.Context, itemID string, version int, bui
 	if locked.Artifact == nil {
 		return artifacts.Record{}, nil, artifacts.ErrNotFound
 	}
+	if err := rejectOtherClaim(ctx, q, locked.ID, locked.Status, locked.StationID, "inspector", plan.UserID); err != nil {
+		return artifacts.Record{}, nil, err
+	}
 	if err := writeInspection(ctx, q, plan); err != nil {
 		return artifacts.Record{}, nil, err
 	}
@@ -209,6 +218,9 @@ func (a *Artifacts) Inspect(ctx context.Context, itemID string, version int, bui
 	}
 	found, err := inspectionRecords(rows)
 	if err != nil {
+		return artifacts.Record{}, nil, err
+	}
+	if err := q.DeleteClaim(ctx, plan.ItemID); err != nil {
 		return artifacts.Record{}, nil, err
 	}
 	if err := tx.Commit(); err != nil {
