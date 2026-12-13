@@ -67,7 +67,7 @@ func (h *Server) DeleteStation(w http.ResponseWriter, r *http.Request, stationID
 }
 
 // validStationPatch reports whether body is a JSON object whose keys are
-// only name, artifact, and position. The bytes are forwarded unchanged.
+// only name, artifact, position, and wipLimit. The bytes are forwarded unchanged.
 func validStationPatch(body []byte) bool {
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
@@ -80,7 +80,7 @@ func validStationPatch(body []byte) bool {
 	}
 	for key := range fields {
 		switch key {
-		case "name", "artifact", "position":
+		case "name", "artifact", "position", "wipLimit":
 		default:
 			return false
 		}

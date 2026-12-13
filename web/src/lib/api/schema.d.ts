@@ -83,7 +83,10 @@ export interface paths {
         /** List the stations of the line, ordered by position. */
         get: operations["listStations"];
         put?: never;
-        /** Add a station to the line. */
+        /**
+         * Add a station to the line.
+         * @description The new station may carry a WIP limit. Omitted or null means no limit.
+         */
         post: operations["createStation"];
         delete?: never;
         options?: never;
@@ -111,9 +114,10 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Change a station's name, artifact, or position.
-         * @description Changes any subset of name, artifact, and position. Omitted fields
-         *     stay as they are. An empty object changes nothing.
+         * Change a station's name, artifact, position, or WIP limit.
+         * @description Changes any subset of name, artifact, position, and wipLimit. Omitted
+         *     fields stay as they are. Null wipLimit clears the limit. An empty
+         *     object changes nothing.
          */
         patch: operations["updateStation"];
         trace?: never;
@@ -251,6 +255,8 @@ export interface components {
             artifact: string;
             /** @description 1-based position on the line. */
             position: number;
+            /** @description Soft cap of 1 to 99 on the items at this station. Null means no limit. Always present in responses; a client should treat a missing value as null. */
+            wipLimit?: number | null;
             /**
              * Format: date-time
              * @description RFC 3339 timestamp in UTC.
@@ -265,12 +271,16 @@ export interface components {
             artifact: string;
             /** @description 1-based. Omitted means the end of the line. */
             position?: number;
+            /** @description Soft cap of 1 to 99. Omitted or null means no limit. */
+            wipLimit?: number | null;
         };
         UpdateStationRequest: {
             name?: string;
             artifact?: string;
             /** @description 1-based position on the line. */
             position?: number;
+            /** @description Soft cap of 1 to 99. Omitted leaves it unchanged. Null clears the limit. */
+            wipLimit?: number | null;
         };
         /**
          * @example {

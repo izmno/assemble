@@ -295,7 +295,7 @@ func TestUpdateAndDeleteStation(t *testing.T) {
 
 	writes, calls := env.stations.mutations(), env.board.called()
 	over := strings.Repeat("x", 1<<20+1)
-	for _, body := range []string{`{"wipLimit":1}`, `{"nope":true}`, `[]`, `not json`, `null`, over} {
+	for _, body := range []string{`{"nope":true}`, `[]`, `not json`, `null`, over} {
 		resp := callStationID(t, srv, http.MethodPatch, idA, body, true, "assemble")
 		if resp.StatusCode != http.StatusBadRequest {
 			resp.Body.Close()
@@ -543,7 +543,7 @@ func patchStationAPI(t *testing.T, srv *httptest.Server, id, body string) map[st
 			t.Fatalf("missing %s in %#v", key, out)
 		}
 	}
-	if _, ok := out["wipLimit"]; ok || len(out) != 5 {
+	if _, ok := out["wipLimit"]; !ok || len(out) != 6 {
 		t.Fatalf("shape %#v", out)
 	}
 	return out
