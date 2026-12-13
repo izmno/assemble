@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -297,6 +298,7 @@ func (f *fakeOIDC) Complete(_ context.Context, code string, txn auth.Txn) (auth.
 }
 
 type fakeAccounts struct {
+	mu           sync.Mutex
 	user         accounts.User
 	session      accounts.Session
 	created      accounts.Identity
@@ -330,6 +332,8 @@ func (f *fakeAccounts) CreateSession(_ context.Context, in accounts.Identity) (a
 }
 
 func (f *fakeAccounts) Session(_ context.Context, id string) (accounts.User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.sessions++
 	if id == "" {
 		return accounts.User{}, &accounts.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated", Message: "authentication required"}
@@ -445,16 +449,22 @@ func (f *fakeAccounts) DeleteAPIKey(_ context.Context, userID, keyID string) err
 func (f *fakeAccounts) Ready(context.Context) error { return nil }
 
 type fakeStations struct {
-	historyFn func(id string) (json.RawMessage, error)
-	configFn  func(id string, revision int) (json.RawMessage, error)
-	historyN  int
-	configN   int
-	putUser   string
-	putBody   []byte
-	putN      int
-	rows      []gwstations.Station
-	listErr   error
-	listN     int
+	historyFn     func(id string) (json.RawMessage, error)
+	configFn      func(id string, revision int) (json.RawMessage, error)
+	historyN      int
+	configN       int
+	putUser       string
+	putBody       []byte
+	putN          int
+	rows          []gwstations.Station
+	listErr       error
+	listN         int
+	createStation gwstations.Station
+	createErr     error
+	updateStation gwstations.Station
+	updateErr     error
+	deleteErr     error
+	putErr        error
 }
 
 func (f *fakeStations) List(context.Context) ([]gwstations.Station, error) {
@@ -469,14 +479,20 @@ func (f *fakeStations) List(context.Context) ([]gwstations.Station, error) {
 }
 
 func (f *fakeStations) Create(context.Context, []byte) (gwstations.Station, error) {
-	return gwstations.Station{}, nil
+	if f.createErr != nil {
+		return gwstations.Station{}, f.createErr
+	}
+	return f.createStation, nil
 }
 
 func (f *fakeStations) Update(context.Context, string, []byte) (gwstations.Station, error) {
-	return gwstations.Station{}, nil
+	if f.updateErr != nil {
+		return gwstations.Station{}, f.updateErr
+	}
+	return f.updateStation, nil
 }
 
-func (f *fakeStations) Delete(context.Context, string) error { return nil }
+func (f *fakeStations) Delete(context.Context, string) error { return f.deleteErr }
 
 func (f *fakeStations) GetConfig(context.Context, string) (json.RawMessage, error) {
 	return json.RawMessage(`{"guidelines":"","builder":{"instructions":""},"inspector":{"enabled":false,"instructions":"","blocksApproval":false},"sendBack":"any_earlier","revision":0,"updatedAt":null}`), nil
@@ -502,6 +518,9 @@ func (f *fakeStations) PutConfig(_ context.Context, _ string, userID string, bod
 	f.putN++
 	f.putUser = userID
 	f.putBody = append([]byte(nil), body...)
+	if f.putErr != nil {
+		return nil, f.putErr
+	}
 	return json.RawMessage(`{"guidelines":"","builder":{"instructions":""},"inspector":{"enabled":false,"instructions":"","blocksApproval":false},"sendBack":"any_earlier","revision":1,"updatedAt":"2026-12-11T20:00:00Z"}`), nil
 }
 

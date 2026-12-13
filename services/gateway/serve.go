@@ -79,6 +79,12 @@ func Mount(_ context.Context, a *app.App, deps runtime.Deps) (http.Handler, erro
 	} else {
 		log.Info("mcp sessions client", "mode", "off")
 	}
+	hub := httpapi.NewEventHub(items, log)
+	srv = srv.WithEvents(hub)
+	a.BeforeStop(func(context.Context) error {
+		hub.Close()
+		return nil
+	})
 	handler := httpapi.Router(srv)
 	// Discovery runs before the listener opens, so /readyz is not served
 	// until the issuer metadata has been fetched.

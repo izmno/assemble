@@ -183,6 +183,21 @@ type DecisionPage struct {
 	NextCursor *string    `json:"nextCursor"`
 }
 
+// Change is one board feed entry. StationID is nil for the Inbox.
+type Change struct {
+	Seq       int64     `json:"seq"`
+	Kind      string    `json:"kind"`
+	ItemID    string    `json:"itemId"`
+	StationID *string   `json:"stationId"`
+	At        time.Time `json:"at"`
+}
+
+// ChangePage is one page of the board change feed. Next is the cursor to pass as after.
+type ChangePage struct {
+	Changes []Change `json:"changes"`
+	Next    int64    `json:"next"`
+}
+
 // APIError is an error response from the board service.
 type APIError struct {
 	Status  int
@@ -505,6 +520,25 @@ func (c *Client) ListDecisions(ctx context.Context, decision string, since time.
 	}
 	if out.Decisions == nil {
 		out.Decisions = []Decision{}
+	}
+	return out, nil
+}
+
+// ListChanges reads one page of the change feed.
+// after is a decimal sequence or the exact value latest, and is sent unchanged.
+// limit is omitted when it is not positive.
+func (c *Client) ListChanges(ctx context.Context, after string, limit int) (ChangePage, error) {
+	q := url.Values{}
+	q.Set("after", after)
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	var out ChangePage
+	if err := c.do(ctx, http.MethodGet, "/v1/changes?"+q.Encode(), nil, http.StatusOK, &out); err != nil {
+		return ChangePage{}, err
+	}
+	if out.Changes == nil {
+		out.Changes = []Change{}
 	}
 	return out, nil
 }

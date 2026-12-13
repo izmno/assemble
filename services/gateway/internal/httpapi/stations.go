@@ -30,6 +30,7 @@ func (h *Server) UpdateStation(w http.ResponseWriter, r *http.Request, stationID
 		h.writeStationError(w, err)
 		return
 	}
+	h.publishStation(stationID)
 	writeJSON(w, http.StatusOK, toStation(updated))
 }
 
@@ -63,6 +64,7 @@ func (h *Server) DeleteStation(w http.ResponseWriter, r *http.Request, stationID
 		h.writeStationError(w, err)
 		return
 	}
+	h.publishStation(stationID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
