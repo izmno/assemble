@@ -421,6 +421,42 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /api/line/summary:
+    get:
+      operationId: getLineSummary
+      summary: Summarize items per station and recent send-backs.
+      description: |
+        Cookie session or API key. No CSRF header. days is optional, an
+        integer from 1 to 30, and defaults to 7. The window starts at now
+        minus that many 24-hour periods. stations follows the line and
+        includes every current station. counts is how many items sit at
+        that station in each status. A station with no items is included
+        with every count 0. Inbox items and items at stations that are not
+        on the line are omitted. A status other than the five known ones
+        counts as in_progress. sendBacks counts send-backs in the window
+        whose two stations are both on the line, ordered by the from
+        station's position, then the to station's position. Pairs with
+        count 0 are omitted.
+      parameters:
+        - name: days
+          in: query
+          required: false
+          description: Window length in days, from 1 to 30. Defaults to 7.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Item counts per station and recent send-backs.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LineSummary"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
   /api/items:
     get:
       operationId: listItems
@@ -1624,6 +1660,66 @@ components:
           type:
             - string
             - "null"
+    LineSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - stations
+        - sendBacks
+      properties:
+        stations:
+          type: array
+          items:
+            $ref: "#/components/schemas/LineStationSummary"
+        sendBacks:
+          type: array
+          items:
+            $ref: "#/components/schemas/SendBackCount"
+    LineStationSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - stationId
+        - counts
+      properties:
+        stationId:
+          type: string
+        counts:
+          $ref: "#/components/schemas/LineCounts"
+    LineCounts:
+      type: object
+      additionalProperties: false
+      required:
+        - in_progress
+        - changes_requested
+        - inspecting
+        - awaiting_review
+        - done
+      properties:
+        in_progress:
+          type: integer
+        changes_requested:
+          type: integer
+        inspecting:
+          type: integer
+        awaiting_review:
+          type: integer
+        done:
+          type: integer
+    SendBackCount:
+      type: object
+      additionalProperties: false
+      required:
+        - fromStationId
+        - toStationId
+        - count
+      properties:
+        fromStationId:
+          type: string
+        toStationId:
+          type: string
+        count:
+          type: integer
     ErrorResponse:
       type: object
       additionalProperties: false

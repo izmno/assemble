@@ -247,6 +247,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/line/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Summarize items per station and recent send-backs.
+         * @description Cookie session or API key. No CSRF header. days is optional, an
+         *     integer from 1 to 30, and defaults to 7. The window starts at now
+         *     minus that many 24-hour periods. stations follows the line and
+         *     includes every current station. counts is how many items sit at
+         *     that station in each status. A station with no items is included
+         *     with every count 0. Inbox items and items at stations that are not
+         *     on the line are omitted. A status other than the five known ones
+         *     counts as in_progress. sendBacks counts send-backs in the window
+         *     whose two stations are both on the line, ordered by the from
+         *     station's position, then the to station's position. Pairs with
+         *     count 0 are omitted.
+         */
+        get: operations["getLineSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/items": {
         parameters: {
             query?: never;
@@ -876,6 +906,26 @@ export interface components {
             findings?: components["schemas"]["Finding"][] | null;
             summary?: string | null;
         };
+        LineSummary: {
+            stations: components["schemas"]["LineStationSummary"][];
+            sendBacks: components["schemas"]["SendBackCount"][];
+        };
+        LineStationSummary: {
+            stationId: string;
+            counts: components["schemas"]["LineCounts"];
+        };
+        LineCounts: {
+            in_progress: number;
+            changes_requested: number;
+            inspecting: number;
+            awaiting_review: number;
+            done: number;
+        };
+        SendBackCount: {
+            fromStationId: string;
+            toStationId: string;
+            count: number;
+        };
         ErrorResponse: {
             error: components["schemas"]["ErrorBody"];
         };
@@ -1387,6 +1437,32 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    getLineSummary: {
+        parameters: {
+            query?: {
+                /** @description Window length in days, from 1 to 30. Defaults to 7. */
+                days?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Item counts per station and recent send-backs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LineSummary"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            500: components["responses"]["Error"];
         };
     };
     listItems: {

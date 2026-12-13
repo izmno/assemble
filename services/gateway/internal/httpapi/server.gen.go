@@ -768,6 +768,27 @@ type ItemList struct {
 	Items []Item `json:"items"`
 }
 
+// LineCounts defines model for LineCounts.
+type LineCounts struct {
+	AwaitingReview   int `json:"awaiting_review"`
+	ChangesRequested int `json:"changes_requested"`
+	Done             int `json:"done"`
+	InProgress       int `json:"in_progress"`
+	Inspecting       int `json:"inspecting"`
+}
+
+// LineStationSummary defines model for LineStationSummary.
+type LineStationSummary struct {
+	Counts    LineCounts `json:"counts"`
+	StationId string     `json:"stationId"`
+}
+
+// LineSummary defines model for LineSummary.
+type LineSummary struct {
+	SendBacks []SendBackCount      `json:"sendBacks"`
+	Stations  []LineStationSummary `json:"stations"`
+}
+
 // Message defines model for Message.
 type Message struct {
 	// Author Display name of the author, or an empty string when accounts
@@ -840,6 +861,13 @@ type ReviewRequestDecision string
 
 // SendBack Where a human may send work back from this station.
 type SendBack string
+
+// SendBackCount defines model for SendBackCount.
+type SendBackCount struct {
+	Count         int    `json:"count"`
+	FromStationId string `json:"fromStationId"`
+	ToStationId   string `json:"toStationId"`
+}
 
 // Station defines model for Station.
 type Station struct {
@@ -1040,6 +1068,12 @@ type ReviewItemParams struct {
 // ReviewItemParamsXRequestedWith defines parameters for ReviewItem.
 type ReviewItemParamsXRequestedWith string
 
+// GetLineSummaryParams defines parameters for GetLineSummary.
+type GetLineSummaryParams struct {
+	// Days Window length in days, from 1 to 30. Defaults to 7.
+	Days *string `form:"days,omitempty" json:"days,omitempty"`
+}
+
 // UpdateMeParams defines parameters for UpdateMe.
 type UpdateMeParams struct {
 	// XRequestedWith Required for cookie callers. Ignored for API key callers.
@@ -1188,6 +1222,9 @@ type ServerInterface interface {
 	// ReviewItem Approve an item, request changes, or send it back.
 	// (POST /api/items/{itemId}/review)
 	ReviewItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params ReviewItemParams)
+	// GetLineSummary Summarize items per station and recent send-backs.
+	// (GET /api/line/summary)
+	GetLineSummary(w http.ResponseWriter, r *http.Request, params GetLineSummaryParams)
 	// GetMe Return the signed-in user.
 	// (GET /api/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
@@ -1298,6 +1335,12 @@ func (_ Unimplemented) CreateMessage(w http.ResponseWriter, r *http.Request, ite
 // ReviewItem Approve an item, request changes, or send it back.
 // (POST /api/items/{itemId}/review)
 func (_ Unimplemented) ReviewItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params ReviewItemParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetLineSummary Summarize items per station and recent send-backs.
+// (GET /api/line/summary)
+func (_ Unimplemented) GetLineSummary(w http.ResponseWriter, r *http.Request, params GetLineSummaryParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1825,6 +1868,39 @@ func (siw *ServerInterfaceWrapper) ReviewItem(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReviewItem(w, r, itemId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetLineSummary operation middleware
+func (siw *ServerInterfaceWrapper) GetLineSummary(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetLineSummaryParams
+
+	// ------------- Optional query parameter "days" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "days", r.URL.Query(), &params.Days, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "days"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "days", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetLineSummary(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2584,6 +2660,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/stations/{stationId}/config/history/{revision}", wrapper.GetStationConfigRevision)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/line/summary", wrapper.GetLineSummary)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/items", wrapper.ListItems)

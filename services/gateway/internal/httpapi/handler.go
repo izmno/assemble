@@ -88,8 +88,17 @@ func Router(h *Server) http.Handler {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 	})
 	return HandlerWithOptions(h, ChiServerOptions{
-		BaseRouter:       r,
-		ErrorHandlerFunc: paramError,
+		BaseRouter: r,
+		// A repeated days key is rejected by the generated binder before the
+		// handler. Send that request through GetLineSummary so authentication
+		// still runs before the days check.
+		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			if lineDaysRejected(err) {
+				h.GetLineSummary(w, r, GetLineSummaryParams{})
+				return
+			}
+			paramError(w, r, err)
+		},
 	})
 }
 
