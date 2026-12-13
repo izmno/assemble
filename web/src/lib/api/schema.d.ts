@@ -269,6 +269,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/items/{itemId}/artifacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit the next artifact version for an item.
+         * @description Stores the next version on the item's current station. Cookie callers
+         *     send `X-Requested-With: assemble`. API key callers do not. An unknown
+         *     item is 404. An item in the Inbox, or whose status is not in_progress
+         *     or changes_requested, is 409 not_accepting_artifact.
+         */
+        post: operations["submitArtifact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -532,6 +558,61 @@ export interface components {
         ItemList: {
             items: components["schemas"]["Item"][];
         };
+        SubmitArtifactRequest: {
+            /** @description Markdown text, 1 to 100000 characters. */
+            content: string;
+            /** @description Optional. Omitted means text. Any other value is a 400. */
+            type?: string;
+            /** @description Optional note, at most 2000 characters. Null and whitespace are stored as absent. */
+            note?: string | null;
+        };
+        Artifact: {
+            /** @description Version number at this station, starting at 1. */
+            version: number;
+            /** @description Station that holds this version. Never null. */
+            stationId: string;
+            /** @description Kind of artifact. text is the only type the board accepts. */
+            type: string;
+            /**
+             * @description current while this is the latest version at its station, then
+             *     superseded or outdated. Unknown status values should be treated
+             *     as superseded.
+             */
+            status: string;
+            content: string;
+            /** @description Optional note. Always present; null when the version has none. */
+            note: string | null;
+            /**
+             * @description Display name of the user who submitted the version, read from
+             *     accounts.
+             */
+            createdBy: string;
+            /**
+             * Format: date-time
+             * @description RFC3339 timestamp.
+             */
+            createdAt: string;
+            /** @description Active inspections of this version, oldest first. Empty when there are none. */
+            inspections: components["schemas"]["Inspection"][];
+        };
+        Finding: {
+            text: string;
+            /** @enum {string} */
+            severity: "minor" | "major";
+        };
+        Inspection: {
+            /** @description Display name of the inspector, or an empty string when unknown. */
+            by: string;
+            userId: string;
+            /** @enum {string} */
+            kind: "human" | "agent";
+            /** @enum {string} */
+            verdict: "pass" | "findings";
+            findings: components["schemas"]["Finding"][];
+            summary: string | null;
+            /** Format: date-time */
+            at: string;
+        };
         ErrorResponse: {
             error: components["schemas"]["ErrorBody"];
         };
@@ -541,13 +622,15 @@ export interface components {
              *     and also covers a refused API key, `forbidden` for a failed CSRF
              *     check, `session_required` when the action needs a browser session
              *     (403), `invalid_request` for a bad
-             *     body, stationId, or revision, `not_found` when a station or
-             *     configuration revision does not exist, `name_taken`
+             *     body, stationId, or revision, `not_found` when a station,
+             *     configuration revision, or item does not exist, `name_taken`
              *     when a station name already exists, `revision_conflict` when a
              *     configuration save uses a stale revision, `station_not_empty`
              *     when a station still has items (409, message "the station still
              *     has items"), `limit_reached` when the user already holds ten
-             *     active API keys (409), and `internal` for an unexpected failure.
+             *     active API keys (409), `not_accepting_artifact` when the item is
+             *     in the Inbox or its status is not in_progress or changes_requested
+             *     (409), and `internal` for an unexpected failure.
              *     `session_required` is also returned by the API key routes when
              *     called with an API key.
              * @example unauthenticated
@@ -575,6 +658,8 @@ export interface components {
         SessionCSRF: "assemble";
         /** @description Station id from the stations list. */
         StationId: string;
+        /** @description Item id. */
+        ItemId: string;
         /** @description Key id from the list. */
         KeyId: string;
         /** @description Saved configuration revision. The first save is revision 1. */
@@ -1083,6 +1168,41 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+        };
+    };
+    submitArtifact: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitArtifactRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored version. inspections is []. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Artifact"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
 }

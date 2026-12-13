@@ -520,14 +520,19 @@ func doItemQuery(t *testing.T, base, method, session, rawQuery string, csrf bool
 }
 
 type fakeBoard struct {
-	mu      sync.Mutex
-	names   map[string]string
-	userIDs []string
-	items   []board.Item
-	creates int
-	lists   int
-	filters []string
-	fail    error
+	mu          sync.Mutex
+	names       map[string]string
+	userIDs     []string
+	items       []board.Item
+	creates     int
+	lists       int
+	filters     []string
+	fail        error
+	submits     int
+	submitItem  string
+	submitIn    board.NewArtifact
+	submitErr   error
+	submitReply *board.Artifact
 }
 
 func (f *fakeBoard) Create(_ context.Context, in board.NewItem) (board.Item, error) {
@@ -634,3 +639,32 @@ func (f *fakeBoard) lookup(id string) string {
 }
 
 func (f *fakeBoard) Ready(context.Context) error { return nil }
+
+func (f *fakeBoard) SubmitArtifact(_ context.Context, itemID string, in board.NewArtifact) (board.Artifact, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.submits++
+	f.submitItem = itemID
+	f.submitIn = in
+	if f.submitErr != nil {
+		return board.Artifact{}, f.submitErr
+	}
+	if f.submitReply != nil {
+		return *f.submitReply, nil
+	}
+	typ := "text"
+	if in.Type != nil {
+		typ = *in.Type
+	}
+	return board.Artifact{
+		Version:     1,
+		StationID:   "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+		Type:        typ,
+		Status:      "current",
+		Content:     in.Content,
+		Note:        in.Note,
+		CreatedBy:   f.lookup(in.UserID),
+		CreatedAt:   time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC),
+		Inspections: []board.Inspection{},
+	}, nil
+}

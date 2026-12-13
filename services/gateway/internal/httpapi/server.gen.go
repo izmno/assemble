@@ -13,6 +13,60 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for FindingSeverity.
+const (
+	Major FindingSeverity = "major"
+	Minor FindingSeverity = "minor"
+)
+
+// Valid indicates whether the value is a known member of the FindingSeverity enum.
+func (e FindingSeverity) Valid() bool {
+	switch e {
+	case Major:
+		return true
+	case Minor:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InspectionKind.
+const (
+	Agent InspectionKind = "agent"
+	Human InspectionKind = "human"
+)
+
+// Valid indicates whether the value is a known member of the InspectionKind enum.
+func (e InspectionKind) Valid() bool {
+	switch e {
+	case Agent:
+		return true
+	case Human:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InspectionVerdict.
+const (
+	Findings InspectionVerdict = "findings"
+	Pass     InspectionVerdict = "pass"
+)
+
+// Valid indicates whether the value is a known member of the InspectionVerdict enum.
+func (e InspectionVerdict) Valid() bool {
+	switch e {
+	case Findings:
+		return true
+	case Pass:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ItemStatus.
 const (
 	AwaitingReview   ItemStatus = "awaiting_review"
@@ -97,6 +151,21 @@ const (
 func (e CreateItemParamsXRequestedWith) Valid() bool {
 	switch e {
 	case CreateItemParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SubmitArtifactParamsXRequestedWith.
+const (
+	SubmitArtifactParamsXRequestedWithAssemble SubmitArtifactParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the SubmitArtifactParamsXRequestedWith enum.
+func (e SubmitArtifactParamsXRequestedWith) Valid() bool {
+	switch e {
+	case SubmitArtifactParamsXRequestedWithAssemble:
 		return true
 	default:
 		return false
@@ -259,6 +328,38 @@ type ApiKeyList struct {
 	ApiKeys []ApiKey `json:"apiKeys"`
 }
 
+// Artifact defines model for Artifact.
+type Artifact struct {
+	Content string `json:"content"`
+
+	// CreatedAt RFC3339 timestamp.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// CreatedBy Display name of the user who submitted the version, read from
+	// accounts.
+	CreatedBy string `json:"createdBy"`
+
+	// Inspections Active inspections of this version, oldest first. Empty when there are none.
+	Inspections []Inspection `json:"inspections"`
+
+	// Note Optional note. Always present; null when the version has none.
+	Note *string `json:"note"`
+
+	// StationId Station that holds this version. Never null.
+	StationId string `json:"stationId"`
+
+	// Status current while this is the latest version at its station, then
+	// superseded or outdated. Unknown status values should be treated
+	// as superseded.
+	Status string `json:"status"`
+
+	// Type Kind of artifact. text is the only type the board accepts.
+	Type string `json:"type"`
+
+	// Version Version number at this station, starting at 1.
+	Version int `json:"version"`
+}
+
 // BuilderConfig defines model for BuilderConfig.
 type BuilderConfig struct {
 	// Instructions Builder instruction text. The limit counts Unicode code points.
@@ -355,13 +456,15 @@ type ErrorBody struct {
 	// and also covers a refused API key, `forbidden` for a failed CSRF
 	// check, `session_required` when the action needs a browser session
 	// (403), `invalid_request` for a bad
-	// body, stationId, or revision, `not_found` when a station or
-	// configuration revision does not exist, `name_taken`
+	// body, stationId, or revision, `not_found` when a station,
+	// configuration revision, or item does not exist, `name_taken`
 	// when a station name already exists, `revision_conflict` when a
 	// configuration save uses a stale revision, `station_not_empty`
 	// when a station still has items (409, message "the station still
 	// has items"), `limit_reached` when the user already holds ten
-	// active API keys (409), and `internal` for an unexpected failure.
+	// active API keys (409), `not_accepting_artifact` when the item is
+	// in the Inbox or its status is not in_progress or changes_requested
+	// (409), and `internal` for an unexpected failure.
 	// `session_required` is also returned by the API key routes when
 	// called with an API key.
 	//
@@ -377,6 +480,34 @@ type ErrorBody struct {
 type ErrorResponse struct {
 	Error ErrorBody `json:"error"`
 }
+
+// Finding defines model for Finding.
+type Finding struct {
+	Severity FindingSeverity `json:"severity"`
+	Text     string          `json:"text"`
+}
+
+// FindingSeverity defines model for Finding.Severity.
+type FindingSeverity string
+
+// Inspection defines model for Inspection.
+type Inspection struct {
+	At time.Time `json:"at"`
+
+	// By Display name of the inspector, or an empty string when unknown.
+	By       string            `json:"by"`
+	Findings []Finding         `json:"findings"`
+	Kind     InspectionKind    `json:"kind"`
+	Summary  *string           `json:"summary"`
+	UserId   string            `json:"userId"`
+	Verdict  InspectionVerdict `json:"verdict"`
+}
+
+// InspectionKind defines model for Inspection.Kind.
+type InspectionKind string
+
+// InspectionVerdict defines model for Inspection.Verdict.
+type InspectionVerdict string
 
 // InspectorConfig defines model for InspectorConfig.
 type InspectorConfig struct {
@@ -484,6 +615,18 @@ type StationList struct {
 	Stations []Station `json:"stations"`
 }
 
+// SubmitArtifactRequest defines model for SubmitArtifactRequest.
+type SubmitArtifactRequest struct {
+	// Content Markdown text, 1 to 100000 characters.
+	Content string `json:"content"`
+
+	// Note Optional note, at most 2000 characters. Null and whitespace are stored as absent.
+	Note *string `json:"note"`
+
+	// Type Optional. Omitted means text. Any other value is a 400.
+	Type *string `json:"type,omitempty"`
+}
+
 // UpdateMeRequest defines model for UpdateMeRequest.
 type UpdateMeRequest struct {
 	DisplayName string `json:"displayName"`
@@ -528,6 +671,9 @@ type User struct {
 // CSRF defines model for CSRF.
 type CSRF string
 
+// ItemId defines model for ItemId.
+type ItemId = string
+
 // KeyId defines model for KeyId.
 type KeyId = string
 
@@ -557,6 +703,15 @@ type CreateItemParams struct {
 
 // CreateItemParamsXRequestedWith defines parameters for CreateItem.
 type CreateItemParamsXRequestedWith string
+
+// SubmitArtifactParams defines parameters for SubmitArtifact.
+type SubmitArtifactParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *SubmitArtifactParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// SubmitArtifactParamsXRequestedWith defines parameters for SubmitArtifact.
+type SubmitArtifactParamsXRequestedWith string
 
 // UpdateMeParams defines parameters for UpdateMe.
 type UpdateMeParams struct {
@@ -647,6 +802,9 @@ type LogoutParamsXRequestedWith string
 // CreateItemJSONRequestBody defines body for CreateItem for application/json ContentType.
 type CreateItemJSONRequestBody = CreateItemRequest
 
+// SubmitArtifactJSONRequestBody defines body for SubmitArtifact for application/json ContentType.
+type SubmitArtifactJSONRequestBody = SubmitArtifactRequest
+
 // UpdateMeJSONRequestBody defines body for UpdateMe for application/json ContentType.
 type UpdateMeJSONRequestBody = UpdateMeRequest
 
@@ -670,6 +828,9 @@ type ServerInterface interface {
 	// CreateItem Add a board item.
 	// (POST /api/items)
 	CreateItem(w http.ResponseWriter, r *http.Request, params CreateItemParams)
+	// SubmitArtifact Submit the next artifact version for an item.
+	// (POST /api/items/{itemId}/artifacts)
+	SubmitArtifact(w http.ResponseWriter, r *http.Request, itemId ItemId, params SubmitArtifactParams)
 	// GetMe Return the signed-in user.
 	// (GET /api/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
@@ -732,6 +893,12 @@ func (_ Unimplemented) ListItems(w http.ResponseWriter, r *http.Request, params 
 // CreateItem Add a board item.
 // (POST /api/items)
 func (_ Unimplemented) CreateItem(w http.ResponseWriter, r *http.Request, params CreateItemParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SubmitArtifact Submit the next artifact version for an item.
+// (POST /api/items/{itemId}/artifacts)
+func (_ Unimplemented) SubmitArtifact(w http.ResponseWriter, r *http.Request, itemId ItemId, params SubmitArtifactParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -905,6 +1072,56 @@ func (siw *ServerInterfaceWrapper) CreateItem(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateItem(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SubmitArtifact operation middleware
+func (siw *ServerInterfaceWrapper) SubmitArtifact(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SubmitArtifactParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith SubmitArtifactParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SubmitArtifact(w, r, itemId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1670,6 +1887,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/items", wrapper.CreateItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/items/{itemId}/artifacts", wrapper.SubmitArtifact)
 	})
 
 	return r

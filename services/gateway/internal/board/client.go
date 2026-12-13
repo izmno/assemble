@@ -34,6 +34,46 @@ type NewItem struct {
 	Source      *string
 }
 
+// NewArtifact is the submission forwarded to the board.
+// UserID is the authenticated caller and is not taken from the request body.
+// Type and Note are omitted from the board body when nil.
+type NewArtifact struct {
+	UserID  string
+	Content string
+	Type    *string
+	Note    *string
+}
+
+// Artifact is one stored version of an item.
+type Artifact struct {
+	Version     int          `json:"version"`
+	StationID   string       `json:"stationId"`
+	Type        string       `json:"type"`
+	Status      string       `json:"status"`
+	Content     string       `json:"content"`
+	Note        *string      `json:"note"`
+	CreatedBy   string       `json:"createdBy"`
+	CreatedAt   time.Time    `json:"createdAt"`
+	Inspections []Inspection `json:"inspections"`
+}
+
+// Inspection is one review of an artifact version.
+type Inspection struct {
+	By       string    `json:"by"`
+	UserID   string    `json:"userId"`
+	Kind     string    `json:"kind"`
+	Verdict  string    `json:"verdict"`
+	Findings []Finding `json:"findings"`
+	Summary  *string   `json:"summary"`
+	At       time.Time `json:"at"`
+}
+
+// Finding is one point recorded by an inspection.
+type Finding struct {
+	Text     string `json:"text"`
+	Severity string `json:"severity"`
+}
+
 // APIError is an error response from the board service.
 type APIError struct {
 	Status  int
@@ -82,6 +122,29 @@ func (c *Client) Create(ctx context.Context, in NewItem) (Item, error) {
 	var out Item
 	if err := c.do(ctx, http.MethodPost, "/v1/items", body, http.StatusCreated, &out); err != nil {
 		return Item{}, err
+	}
+	return out, nil
+}
+
+// SubmitArtifact posts the next version of itemID and returns the stored artifact.
+func (c *Client) SubmitArtifact(ctx context.Context, itemID string, in NewArtifact) (Artifact, error) {
+	body := map[string]any{
+		"userId":  in.UserID,
+		"content": in.Content,
+	}
+	if in.Type != nil {
+		body["type"] = *in.Type
+	}
+	if in.Note != nil {
+		body["note"] = *in.Note
+	}
+	var out Artifact
+	path := "/v1/items/" + url.PathEscape(itemID) + "/artifacts"
+	if err := c.do(ctx, http.MethodPost, path, body, http.StatusCreated, &out); err != nil {
+		return Artifact{}, err
+	}
+	if out.Inspections == nil {
+		out.Inspections = []Inspection{}
 	}
 	return out, nil
 }

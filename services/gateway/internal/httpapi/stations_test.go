@@ -634,6 +634,10 @@ func (b *lineBoard) List(context.Context) ([]board.Item, error) { return []board
 
 func (b *lineBoard) Ready(context.Context) error { return nil }
 
+func (b *lineBoard) SubmitArtifact(context.Context, string, board.NewArtifact) (board.Artifact, error) {
+	return board.Artifact{}, nil
+}
+
 type stationTap struct {
 	next   http.Handler
 	mu     sync.Mutex
