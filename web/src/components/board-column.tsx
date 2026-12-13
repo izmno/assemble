@@ -1,27 +1,45 @@
 import { Link } from "@tanstack/react-router";
 import { StatusChip } from "@/components/status-chip";
+import { WipMarker } from "@/components/wip-marker";
 import type { Item } from "@/lib/api/types";
 import { formatRelativeTime } from "@/lib/relative-time";
+import { wipCount, wipState } from "@/lib/wip";
 
 export function BoardColumn({
   headingId,
   title,
   items,
   emptyText,
+  wipLimit,
 }: {
   headingId: string;
   title: string;
   items: Item[];
   emptyText: string;
+  wipLimit?: number | null;
 }) {
+  const count = wipCount(items);
+  const limited = typeof wipLimit === "number";
+  const heading = limited
+    ? `${title} ${count} / ${wipLimit}`
+    : `${title} - ${count}`;
   return (
     <section
       aria-labelledby={headingId}
       className="flex w-72 shrink-0 flex-col"
     >
-      <h2 id={headingId} className="text-sm font-medium">
-        {title} - {items.length}
-      </h2>
+      <div className="flex items-center gap-1.5">
+        <h2 id={headingId} className="text-sm font-medium">
+          {heading}
+        </h2>
+        {limited ? (
+          <WipMarker
+            count={count}
+            limit={wipLimit}
+            state={wipState(count, wipLimit)}
+          />
+        ) : null}
+      </div>
       {items.length === 0 ? (
         <p className="text-sm text-muted-foreground">{emptyText}</p>
       ) : (

@@ -166,7 +166,9 @@ export const handlers = [
     if (!db.authenticated) {
       return error(401, "unauthenticated", "Sign in required");
     }
-    const stations = [...db.stations].sort((a, b) => a.position - b.position);
+    const stations = [...db.stations]
+      .sort((a, b) => a.position - b.position)
+      .map(withWipLimit);
     return HttpResponse.json({ stations });
   }),
 
@@ -227,6 +229,7 @@ export const handlers = [
       name,
       artifact,
       position,
+      wipLimit: parsed.wipLimit ?? null,
       createdAt: new Date().toISOString(),
     };
     const next = stations.map((station) =>
@@ -237,7 +240,7 @@ export const handlers = [
     next.push(created);
     next.sort((a, b) => a.position - b.position);
     db.stations = next;
-    return HttpResponse.json(created, { status: 201 });
+    return HttpResponse.json(withWipLimit(created), { status: 201 });
   }),
 
   http.patch("/api/stations/:stationId", async ({ params, request }) => {
@@ -277,19 +280,21 @@ export const handlers = [
       return error(400, "invalid_request", "position is out of range");
     }
     const moved = moveStation({ stations }, stationId, position).stations.map(
-      (station) =>
-        station.id === stationId
-          ? {
-              ...station,
-              name: name ?? station.name,
-              artifact: artifact ?? station.artifact,
-            }
-          : station,
+      (station) => {
+        if (station.id !== stationId) return station;
+        const next: Station = {
+          ...station,
+          name: name ?? station.name,
+          artifact: artifact ?? station.artifact,
+        };
+        if (parsed.wipLimit !== undefined) next.wipLimit = parsed.wipLimit;
+        return next;
+      },
     );
     db.stations = moved;
     const saved = moved.find((station) => station.id === stationId);
     if (!saved) return error(404, "not_found", "station not found");
-    return HttpResponse.json(saved);
+    return HttpResponse.json(withWipLimit(saved));
   }),
 
   http.delete("/api/stations/:stationId", ({ params, request }) => {
@@ -1015,10 +1020,33 @@ function objectField(
   return record;
 }
 
-function parseUpdate(
-  body: unknown,
-):
-  | { ok: true; name?: string; artifact?: string; position?: number }
+function withWipLimit(station: Station): Station {
+  return { ...station, wipLimit: station.wipLimit ?? null };
+}
+
+function parseWipLimit(
+  value: unknown,
+): { ok: true; wipLimit: number | null } | { ok: false; message: string } {
+  if (value === null) return { ok: true, wipLimit: null };
+  if (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= 99
+  ) {
+    return { ok: true, wipLimit: value };
+  }
+  return { ok: false, message: "wipLimit must be 1 to 99" };
+}
+
+function parseUpdate(body: unknown):
+  | {
+      ok: true;
+      name?: string;
+      artifact?: string;
+      position?: number;
+      wipLimit?: number | null;
+    }
   | { ok: false; message: string } {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return { ok: false, message: "invalid request" };
@@ -1029,6 +1057,7 @@ function parseUpdate(
     name?: string;
     artifact?: string;
     position?: number;
+    wipLimit?: number | null;
   } = { ok: true };
   for (const key of Object.keys(record)) {
     const value = record[key];
@@ -1036,22 +1065,35 @@ function parseUpdate(
       parsed[key] = value;
     } else if (key === "position" && Number.isInteger(value)) {
       parsed.position = value as number;
+    } else if (key === "wipLimit") {
+      const limit = parseWipLimit(value);
+      if (!limit.ok) return limit;
+      parsed.wipLimit = limit.wipLimit;
     } else return { ok: false, message: "invalid request" };
   }
   return parsed;
 }
 
-function parseCreate(
-  body: unknown,
-):
-  | { ok: true; name: string; artifact: string; position?: number }
+function parseCreate(body: unknown):
+  | {
+      ok: true;
+      name: string;
+      artifact: string;
+      position?: number;
+      wipLimit?: number | null;
+    }
   | { ok: false; message: string } {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return { ok: false, message: "invalid request" };
   }
   const record = body as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    if (key !== "name" && key !== "artifact" && key !== "position") {
+    if (
+      key !== "name" &&
+      key !== "artifact" &&
+      key !== "position" &&
+      key !== "wipLimit"
+    ) {
       return { ok: false, message: "invalid request" };
     }
   }
@@ -1061,10 +1103,17 @@ function parseCreate(
   if ("position" in record && !Number.isInteger(record.position)) {
     return { ok: false, message: "invalid request" };
   }
+  let wipLimit: number | null | undefined;
+  if ("wipLimit" in record) {
+    const limit = parseWipLimit(record.wipLimit);
+    if (!limit.ok) return limit;
+    wipLimit = limit.wipLimit;
+  }
   return {
     ok: true,
     name: record.name,
     artifact: record.artifact,
     position: "position" in record ? (record.position as number) : undefined,
+    ...("wipLimit" in record ? { wipLimit } : {}),
   };
 }
