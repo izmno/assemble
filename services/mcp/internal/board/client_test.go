@@ -436,6 +436,65 @@ func TestClientCreateMessage(t *testing.T) {
 	}
 }
 
+func TestClientReviewItem(t *testing.T) {
+	var method, path, raw, contentType string
+	var status int
+	var reply string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, path, contentType = r.Method, r.URL.EscapedPath(), r.Header.Get("Content-Type")
+		buf, _ := io.ReadAll(r.Body)
+		raw = string(buf)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, reply)
+	}))
+	defer srv.Close()
+	c := New(srv.URL)
+
+	const id = "33333333-3333-4333-8333-333333333333"
+	station := "4f1c4f1c-4f1c-4f1c-8f1c-4f1c4f1c4f1c"
+	status = http.StatusOK
+	reply = `{"id":"` + id + `","title":"Rate limit","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00.123456Z","stationId":null,"status":"done","statusChangedAt":"2026-12-13T12:00:00.123456Z","claim":null}`
+	got, err := c.ReviewItem(context.Background(), "a/b", ReviewDecision{UserID: "user/ada", Decision: "approve"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodPost || path != "/v1/items/a%2Fb/review" || contentType != "application/json" || raw != `{"userId":"user/ada","decision":"approve"}` {
+		t.Fatalf("%s %s type %q body %s", method, path, contentType, raw)
+	}
+	if got.ID != id || got.Title != "Rate limit" || got.CreatedBy != "Ada" || got.Status != "done" || got.StationID != nil || got.Claim != nil || got.Description != nil || got.Source != nil || got.CreatedAt != "2026-12-13T12:00:00.123456Z" || got.StatusChangedAt != "2026-12-13T12:00:00.123456Z" {
+		t.Fatalf("%+v", got)
+	}
+
+	comment := "Cover the retry case"
+	reply = `{"id":"` + id + `","title":"Rate limit","createdBy":"Ada","createdAt":"2026-12-13T12:00:00.123456Z","stationId":"` + station + `","status":"in_progress","statusChangedAt":"2026-12-13T12:00:00.123456Z"}`
+	got, err = c.ReviewItem(context.Background(), "a/b", ReviewDecision{UserID: "user/ada", Decision: "send_back", Comment: &comment, TargetStationID: &station})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"userId":"user/ada","decision":"send_back","comment":"Cover the retry case","targetStationId":"` + station + `"}`
+	if method != http.MethodPost || path != "/v1/items/a%2Fb/review" || contentType != "application/json" || raw != want || got.Status != "in_progress" || got.StationID == nil || *got.StationID != station {
+		t.Fatalf("%s %s type %q body %s item %+v", method, path, contentType, raw, got)
+	}
+
+	for _, tc := range []struct {
+		status int
+		body   string
+		code   string
+		msg    string
+	}{
+		{http.StatusConflict, `{"error":{"code":"not_reviewable","message":"item is not awaiting review"}}`, "not_reviewable", "item is not awaiting review"},
+		{http.StatusNotFound, `{"error":{"code":"not_found","message":"item not found"}}`, "not_found", "item not found"},
+	} {
+		status, reply = tc.status, tc.body
+		_, err = c.ReviewItem(context.Background(), id, ReviewDecision{UserID: "user/ada", Decision: "approve"})
+		var api *APIError
+		if !errors.As(err, &api) || api.Status != tc.status || api.Code != tc.code || api.Message != tc.msg {
+			t.Fatalf("%d %v", tc.status, err)
+		}
+	}
+}
+
 func TestClientBodyLimit(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

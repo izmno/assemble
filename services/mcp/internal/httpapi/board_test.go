@@ -252,6 +252,59 @@ func TestPostMessageSameForTokenAndKey(t *testing.T) {
 	}
 }
 
+func TestReviewItemSameForTokenAndKey(t *testing.T) {
+	const itemID = "33333333-3333-4333-8333-333333333333"
+	const userID = "11111111-1111-4111-8111-111111111111"
+	var mu sync.Mutex
+	var hits []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		buf, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		hits = append(hits, r.Method+" "+r.URL.EscapedPath()+" "+string(buf))
+		mu.Unlock()
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/items/"+itemID+"/review" || r.Header.Get("Content-Type") != "application/json" {
+			http.Error(w, "bad review request", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"`+itemID+`","title":"Rate limit","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","stationId":null,"status":"done","statusChangedAt":"2026-12-13T12:00:00Z","claim":null}`)
+	}))
+	defer srv.Close()
+
+	rg := newRig(t, nil)
+	cfg := config.Config{PublicURL: "https://assemble.example.com/mcp"}
+	cfg.OIDC.Issuer = rg.idp.URL
+	h, err := httpapi.New(cfg, rg.users, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), httpapi.WithBoard(board.New(srv.URL)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := rpcBody("tools/call", 1, map[string]any{
+		"name": "review_item",
+		"arguments": map[string]any{
+			"itemId": itemID, "decision": "approve", "comment": "Looks good",
+		},
+		"_meta": protocolMeta("", ""),
+	})
+	tokenHdr := authHdr(rg.token(t))
+	tokenHdr["Mcp-Method"] = "tools/call"
+	tokenHdr["Mcp-Name"] = "review_item"
+	keyHdr := authHdr(fakeAPIKey)
+	keyHdr["Mcp-Method"] = "tools/call"
+	keyHdr["Mcp-Name"] = "review_item"
+	token := call(h, http.MethodPost, "/mcp", tokenHdr, body)
+	key := call(h, http.MethodPost, "/mcp", keyHdr, body)
+	if token.Code != http.StatusOK || key.Code != http.StatusOK || token.Body.String() != key.Body.String() {
+		t.Fatalf("token %d %s\nkey %d %s", token.Code, token.Body.String(), key.Code, key.Body.String())
+	}
+	if strings.Contains(token.Body.String(), `"isError":true`) || !strings.Contains(token.Body.String(), `"status":"done"`) {
+		t.Fatal(token.Body.String())
+	}
+	want := `POST /v1/items/` + itemID + `/review {"userId":"` + userID + `","decision":"approve","comment":"Looks good"}`
+	if len(hits) != 2 || hits[0] != hits[1] || hits[0] != want || strings.Contains(hits[0], "kind") {
+		t.Fatalf("%v\nwant %s", hits, want)
+	}
+}
+
 func TestNilBoardIsUnavailable(t *testing.T) {
 	rg := newRig(t, nil)
 	hdr := authHdr(rg.token(t))

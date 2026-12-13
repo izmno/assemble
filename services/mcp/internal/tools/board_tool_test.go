@@ -36,6 +36,7 @@ func TestToolOrder(t *testing.T) {
 		"submit_artifact":   {readOnly: false, destructive: false, idempotent: false},
 		"submit_inspection": {readOnly: false, destructive: false, idempotent: false},
 		"post_message":      {readOnly: false, destructive: false, idempotent: false},
+		"review_item":       {readOnly: false, destructive: false, idempotent: false},
 	}
 	var names []string
 	for _, tool := range res.Tools {
@@ -53,7 +54,7 @@ func TestToolOrder(t *testing.T) {
 		}
 	}
 	// The SDK lists tools by name. whoami is registered after all.
-	if strings.Join(names, ",") != "claim_work,get_item,list_work,post_message,release_work,submit_artifact,submit_inspection,whoami" {
+	if strings.Join(names, ",") != "claim_work,get_item,list_work,post_message,release_work,review_item,submit_artifact,submit_inspection,whoami" {
 		t.Fatal(names)
 	}
 }
@@ -831,6 +832,121 @@ func TestPostMessageErrors(t *testing.T) {
 	}
 }
 
+func TestReviewItem(t *testing.T) {
+	changes := "Cover the retry case"
+	target := "4f1c4f1c-4f1c-4f1c-8f1c-4f1c4f1c4f1c"
+	next := stationID
+	fake := &fakeBoard{}
+	cs := connectBoard(t, fake, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"})
+	for _, tc := range []struct {
+		decision string
+		comment  *string
+		target   *string
+		status   string
+		station  *string
+	}{
+		{"approve", nil, nil, "done", nil},
+		{"request_changes", &changes, nil, "changes_requested", &next},
+		{"send_back", &changes, &target, "in_progress", &target},
+	} {
+		fake.reviewed = board.Item{
+			ID: itemAtStation, Title: "Rate limit", CreatedBy: "Ada", CreatedAt: when,
+			Status: tc.status, StatusChangedAt: when, StationID: tc.station,
+		}
+		args := map[string]any{"itemId": itemAtStation, "decision": tc.decision}
+		if tc.comment != nil {
+			args["comment"] = *tc.comment
+		}
+		if tc.target != nil {
+			args["targetStationId"] = *tc.target
+		}
+		item, ok := structured(t, callTool(t, cs, "review_item", args))["item"].(map[string]any)
+		if !ok || item["id"] != fake.reviewed.ID || item["status"] != fake.reviewed.Status {
+			t.Fatalf("%s %#v", tc.decision, item)
+		}
+		if (tc.station == nil && item["stationId"] != nil) || (tc.station != nil && item["stationId"] != *tc.station) {
+			t.Fatalf("%s station %v", tc.decision, item["stationId"])
+		}
+		got := fake.reviews[len(fake.reviews)-1]
+		if got.itemID != itemAtStation || got.in.UserID != userID || got.in.Decision != tc.decision || !ptrEq(got.in.Comment, tc.comment) || !ptrEq(got.in.TargetStationID, tc.target) {
+			t.Fatalf("%s %+v", tc.decision, got.in)
+		}
+	}
+}
+
+func TestReviewItemValidation(t *testing.T) {
+	user := User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"}
+	fake := &fakeBoard{}
+	ctx := WithUser(context.Background(), user)
+	comment := "Cover the retry case"
+	spaces := "  "
+	target := "4f1c4f1c-4f1c-4f1c-8f1c-4f1c4f1c4f1c"
+	for _, tc := range []struct {
+		ctx   context.Context
+		board Board
+		in    reviewItemInput
+		want  string
+	}{
+		{ctx, fake, reviewItemInput{ItemID: " ", Decision: "approve"}, "invalid_request: itemId is required"},
+		{ctx, fake, reviewItemInput{ItemID: itemAtStation, Decision: "nope"}, "invalid_request: decision must be approve, request_changes, or send_back"},
+		{ctx, fake, reviewItemInput{ItemID: itemAtStation, Decision: "request_changes"}, "invalid_request: comment is required"},
+		{ctx, fake, reviewItemInput{ItemID: itemAtStation, Decision: "send_back", Comment: &spaces, TargetStationID: &target}, "invalid_request: comment is required"},
+		{ctx, fake, reviewItemInput{ItemID: itemAtStation, Decision: "send_back", Comment: &comment}, "invalid_request: targetStationId is required for send_back"},
+		{ctx, fake, reviewItemInput{ItemID: itemAtStation, Decision: "send_back", Comment: &comment, TargetStationID: &spaces}, "invalid_request: targetStationId is required for send_back"},
+		{ctx, fake, reviewItemInput{ItemID: itemAtStation, Decision: "approve", TargetStationID: &target}, "invalid_request: targetStationId is only allowed with send_back"},
+		{ctx, fake, reviewItemInput{ItemID: itemAtStation, Decision: "request_changes", Comment: &comment, TargetStationID: &target}, "invalid_request: targetStationId is only allowed with send_back"},
+		{context.Background(), fake, reviewItemInput{ItemID: itemAtStation, Decision: "approve"}, "unavailable: no signed-in user"},
+		{ctx, nil, reviewItemInput{ItemID: itemAtStation, Decision: "approve"}, "unavailable: board is not configured"},
+	} {
+		_, _, err := reviewItemHandler(Deps{Board: tc.board})(tc.ctx, nil, tc.in)
+		if err == nil || err.Error() != tc.want {
+			t.Fatalf("%+v %v", tc.in, err)
+		}
+	}
+	cs := connectBoard(t, fake, user)
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "review_item",
+		Arguments: map[string]any{"itemId": itemAtStation, "decision": "approve", "kind": "agent", "role": "inspector"},
+	})
+	if err != nil || res == nil || !res.IsError || len(fake.reviews) != 0 {
+		t.Fatalf("err %v text %q calls %d", err, toolText(res), len(fake.reviews))
+	}
+}
+
+func TestReviewItemErrors(t *testing.T) {
+	fake := &fakeBoard{}
+	cs := connectBoard(t, fake, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"})
+	args := map[string]any{"itemId": itemAtStation, "decision": "approve"}
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{&board.APIError{Status: http.StatusConflict, Code: "not_reviewable", Message: "item is not awaiting review"}, "not_reviewable: item is not awaiting review"},
+		{&board.APIError{Status: http.StatusConflict, Code: "open_questions", Message: "a question is unanswered"}, "open_questions: a question is unanswered"},
+		{&board.APIError{Status: http.StatusConflict, Code: "inspection_blocking", Message: "a major finding blocks approval"}, "inspection_blocking: a major finding blocks approval"},
+		{&board.APIError{Status: http.StatusConflict, Code: "send_back_not_allowed", Message: "that station is not allowed"}, "send_back_not_allowed: that station is not allowed"},
+		{&board.APIError{Status: http.StatusConflict, Code: "conflict", Message: "nope"}, "unavailable: nope"},
+		{&board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "comment is too long"}, "invalid_request: comment is too long"},
+		{&board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "item not found"}, "not_found: item not found"},
+		{&board.APIError{Status: http.StatusInternalServerError, Code: "internal", Message: "board request failed"}, "unavailable: board request failed"},
+		{context.DeadlineExceeded, "unavailable: board request timed out"},
+	}
+	for _, tc := range cases {
+		fake.err = tc.err
+		assertToolText(t, callToolOK(t, cs, "review_item", args), tc.want)
+	}
+	if len(fake.reviews) != len(cases) {
+		t.Fatalf("calls %d", len(fake.reviews))
+	}
+}
+
+func ptrEq(got, want *string) bool {
+	if got == nil || want == nil {
+		return got == nil && want == nil
+	}
+	return *got == *want
+}
+
 func builderEntry() board.WorkEntry {
 	station := stationID
 	desc := "Limit requests."
@@ -897,6 +1013,11 @@ type messageCall struct {
 	in     board.NewMessage
 }
 
+type reviewCall struct {
+	itemID string
+	in     board.ReviewDecision
+}
+
 type fakeBoard struct {
 	entries     map[string][]board.WorkEntry
 	items       map[string]board.Item
@@ -911,6 +1032,8 @@ type fakeBoard struct {
 	submits     []submitCall
 	inspections []inspectCall
 	posts       []messageCall
+	reviews     []reviewCall
+	reviewed    board.Item
 	reply       board.Artifact
 }
 
@@ -1020,6 +1143,31 @@ func (f *fakeBoard) RecordInspection(_ context.Context, itemID string, version i
 			Findings: findings, Summary: in.Summary, At: when,
 		}},
 	}, nil
+}
+
+func (f *fakeBoard) ReviewItem(_ context.Context, itemID string, in board.ReviewDecision) (board.Item, error) {
+	f.reviews = append(f.reviews, reviewCall{itemID: itemID, in: in})
+	if f.err != nil && (f.errOn == "" || f.errOn == "review") {
+		return board.Item{}, f.err
+	}
+	if f.reviewed.ID != "" {
+		return f.reviewed, nil
+	}
+	station := stationID
+	item := board.Item{
+		ID: itemID, Title: "Rate limit", CreatedBy: "Ada", CreatedAt: when,
+		Status: "in_progress", StatusChangedAt: when, StationID: &station,
+	}
+	switch in.Decision {
+	case "approve":
+		item.Status = "done"
+		item.StationID = nil
+	case "request_changes":
+		item.Status = "changes_requested"
+	case "send_back":
+		item.StationID = in.TargetStationID
+	}
+	return item, nil
 }
 
 func connectBoard(t *testing.T, b Board, user User) *mcp.ClientSession {
