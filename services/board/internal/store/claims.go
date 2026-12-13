@@ -61,10 +61,17 @@ func (c *Claims) Mutate(ctx context.Context, itemID string, apply func(claims.St
 		if err := q.DeleteClaim(ctx, itemID); err != nil {
 			return err
 		}
+		if cur != nil {
+			if err := recordChanges(ctx, q, itemChanged(itemID, stationPtr(cur.StationID), time.Now().UTC().Truncate(time.Microsecond))); err != nil {
+				return err
+			}
+		}
 	} else if err := q.UpsertClaim(ctx, UpsertClaimParams{
 		ItemID: next.ItemID, StationID: next.StationID, Role: next.Role,
 		ClaimedBy: next.UserID, ClaimedAt: next.ClaimedAt, ExpiresAt: next.ExpiresAt,
 	}); err != nil {
+		return err
+	} else if err := recordChanges(ctx, q, itemChanged(next.ItemID, stationPtr(next.StationID), next.ClaimedAt)); err != nil {
 		return err
 	}
 	return tx.Commit()

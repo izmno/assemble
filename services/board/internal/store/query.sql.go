@@ -59,6 +59,15 @@ func (q *Queries) DeleteClaim(ctx context.Context, itemID string) error {
 	return err
 }
 
+const deleteExpiredChanges = `-- name: DeleteExpiredChanges :exec
+DELETE FROM board_changes WHERE created_at < ?
+`
+
+func (q *Queries) DeleteExpiredChanges(ctx context.Context, createdAt time.Time) error {
+	_, err := q.db.ExecContext(ctx, deleteExpiredChanges, createdAt)
+	return err
+}
+
 const getArtifactAt = `-- name: GetArtifactAt :one
 SELECT version, station_id, type, status, note, created_by, created_at, content
 FROM board_artifacts
@@ -345,6 +354,28 @@ func (q *Queries) InsertArtifact(ctx context.Context, arg InsertArtifactParams) 
 	return err
 }
 
+const insertChange = `-- name: InsertChange :exec
+INSERT INTO board_changes (kind, item_id, station_id, created_at)
+VALUES (?, ?, ?, ?)
+`
+
+type InsertChangeParams struct {
+	Kind      string
+	ItemID    string
+	StationID sql.NullString
+	CreatedAt time.Time
+}
+
+func (q *Queries) InsertChange(ctx context.Context, arg InsertChangeParams) error {
+	_, err := q.db.ExecContext(ctx, insertChange,
+		arg.Kind,
+		arg.ItemID,
+		arg.StationID,
+		arg.CreatedAt,
+	)
+	return err
+}
+
 const insertDecision = `-- name: InsertDecision :exec
 INSERT INTO board_decisions (
     id, item_id, station_id, artifact_version, decision, target_station_id, comment, decided_by, created_at
@@ -615,6 +646,56 @@ func (q *Queries) ListBuilderWork(ctx context.Context) ([]ListBuilderWorkRow, er
 			&i.StationID,
 			&i.Status,
 			&i.StatusChangedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listChangesAfter = `-- name: ListChangesAfter :many
+SELECT CAST(seq AS SIGNED) AS seq, kind, item_id, station_id, created_at
+FROM board_changes
+WHERE seq > ?
+ORDER BY seq ASC
+LIMIT ?
+`
+
+type ListChangesAfterParams struct {
+	Seq   uint64
+	Limit int32
+}
+
+type ListChangesAfterRow struct {
+	Seq       int64
+	Kind      string
+	ItemID    string
+	StationID sql.NullString
+	CreatedAt time.Time
+}
+
+func (q *Queries) ListChangesAfter(ctx context.Context, arg ListChangesAfterParams) ([]ListChangesAfterRow, error) {
+	rows, err := q.db.QueryContext(ctx, listChangesAfter, arg.Seq, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListChangesAfterRow{}
+	for rows.Next() {
+		var i ListChangesAfterRow
+		if err := rows.Scan(
+			&i.Seq,
+			&i.Kind,
+			&i.ItemID,
+			&i.StationID,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1216,6 +1297,20 @@ func (q *Queries) ListStationMessages(ctx context.Context, arg ListStationMessag
 	return items, nil
 }
 
+const lockChangeLog = `-- name: LockChangeLog :one
+SELECT CAST(expired_seq AS SIGNED) AS expired_seq
+FROM board_change_log
+WHERE id = 1
+FOR UPDATE
+`
+
+func (q *Queries) LockChangeLog(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, lockChangeLog)
+	var expired_seq int64
+	err := row.Scan(&expired_seq)
+	return expired_seq, err
+}
+
 const lockItem = `-- name: LockItem :one
 SELECT id, station_id, status
 FROM board_items
@@ -1254,6 +1349,19 @@ func (q *Queries) MaxArtifactVersion(ctx context.Context, arg MaxArtifactVersion
 	return version, err
 }
 
+const maxExpiredChangeSeq = `-- name: MaxExpiredChangeSeq :one
+SELECT CAST(COALESCE(MAX(seq), 0) AS SIGNED) AS seq
+FROM board_changes
+WHERE created_at < ?
+`
+
+func (q *Queries) MaxExpiredChangeSeq(ctx context.Context, createdAt time.Time) (int64, error) {
+	row := q.db.QueryRowContext(ctx, maxExpiredChangeSeq, createdAt)
+	var seq int64
+	err := row.Scan(&seq)
+	return seq, err
+}
+
 const moveItem = `-- name: MoveItem :exec
 UPDATE board_items SET station_id = ?, status = ?, status_changed_at = ? WHERE id = ?
 `
@@ -1286,6 +1394,15 @@ type OutdateArtifactParams struct {
 
 func (q *Queries) OutdateArtifact(ctx context.Context, arg OutdateArtifactParams) error {
 	_, err := q.db.ExecContext(ctx, outdateArtifact, arg.ItemID, arg.StationID)
+	return err
+}
+
+const setChangeWatermark = `-- name: SetChangeWatermark :exec
+UPDATE board_change_log SET expired_seq = ? WHERE id = 1
+`
+
+func (q *Queries) SetChangeWatermark(ctx context.Context, expiredSeq uint64) error {
+	_, err := q.db.ExecContext(ctx, setChangeWatermark, expiredSeq)
 	return err
 }
 

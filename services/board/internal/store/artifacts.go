@@ -175,6 +175,9 @@ func (a *Artifacts) Submit(ctx context.Context, itemID string, sub artifacts.Sub
 	if err := q.DeleteClaim(ctx, rec.ItemID); err != nil {
 		return artifacts.Record{}, err
 	}
+	if err := recordChanges(ctx, q, itemChanged(rec.ItemID, state.StationID, rec.CreatedAt)); err != nil {
+		return artifacts.Record{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return artifacts.Record{}, err
 	}
@@ -221,6 +224,12 @@ func (a *Artifacts) Inspect(ctx context.Context, itemID string, version int, bui
 		return artifacts.Record{}, nil, err
 	}
 	if err := q.DeleteClaim(ctx, plan.ItemID); err != nil {
+		return artifacts.Record{}, nil, err
+	}
+	if err := recordChanges(ctx, q,
+		itemChanged(plan.ItemID, locked.StationID, plan.At),
+		messageCreated(plan.ItemID, locked.StationID, plan.At),
+	); err != nil {
 		return artifacts.Record{}, nil, err
 	}
 	if err := tx.Commit(); err != nil {
