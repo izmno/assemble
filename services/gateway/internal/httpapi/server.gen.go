@@ -133,6 +133,7 @@ const (
 	ChangesRequested ItemStatus = "changes_requested"
 	Done             ItemStatus = "done"
 	InProgress       ItemStatus = "in_progress"
+	Inspecting       ItemStatus = "inspecting"
 )
 
 // Valid indicates whether the value is a known member of the ItemStatus enum.
@@ -145,6 +146,8 @@ func (e ItemStatus) Valid() bool {
 	case Done:
 		return true
 	case InProgress:
+		return true
+	case Inspecting:
 		return true
 	default:
 		return false
@@ -872,7 +875,8 @@ type Item struct {
 	// in the Inbox.
 	StationId *string `json:"stationId"`
 
-	// Status Current status of the item.
+	// Status Current status of the item. inspecting while the station's inspector
+	// has not yet recorded an inspection of the current version.
 	Status *ItemStatus `json:"status,omitempty"`
 
 	// StatusChangedAt When the status last changed. RFC3339 timestamp.
@@ -885,7 +889,8 @@ type ItemList struct {
 	Items []Item `json:"items"`
 }
 
-// ItemStatus Current status of the item.
+// ItemStatus Current status of the item. inspecting while the station's inspector
+// has not yet recorded an inspection of the current version.
 type ItemStatus string
 
 // LineCounts defines model for LineCounts.
@@ -1034,7 +1039,8 @@ type SendBackEntry struct {
 	At     time.Time `json:"at"`
 	ItemId string    `json:"itemId"`
 
-	// Status Current status of the item.
+	// Status Current status of the item. inspecting while the station's inspector
+	// has not yet recorded an inspection of the current version.
 	Status ItemStatus `json:"status"`
 	Title  string     `json:"title"`
 }

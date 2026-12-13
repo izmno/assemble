@@ -1553,9 +1553,12 @@ components:
           format: uri
     ItemStatus:
       type: string
-      description: Current status of the item.
+      description: |
+        Current status of the item. inspecting while the station's inspector
+        has not yet recorded an inspection of the current version.
       enum:
         - in_progress
+        - inspecting
         - awaiting_review
         - changes_requested
         - done
