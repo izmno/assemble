@@ -8,7 +8,7 @@ import type {
   StationConfig,
 } from "@/lib/api/types";
 import { sanitizeRedirect } from "@/lib/redirect";
-import { db, type MockArtifact, type MockItem } from "./db";
+import { db, type MockArtifact, type MockItem, type MockMessage } from "./db";
 
 const maxStations = 20;
 const maxApiKeys = 10;
@@ -589,6 +589,78 @@ export const handlers = [
     return HttpResponse.json(toArtifact(stored), { status: 201 });
   }),
 
+  http.get("/api/items/:itemId/messages", ({ params, request }) => {
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    const item = db.items.find((row) => row.id === String(params.itemId));
+    if (!item) return error(404, "not_found", "item not found");
+    const stationId = messageStation(request, item);
+    if (stationId === "invalid") {
+      return error(
+        400,
+        "invalid_request",
+        "stationId must be a station id or inbox",
+      );
+    }
+    const messages = (db.messages[item.id] ?? [])
+      .filter((message) => message.stationId === stationId)
+      .sort(byOldestMessage);
+    return HttpResponse.json({ messages });
+  }),
+
+  http.post("/api/items/:itemId/messages", async ({ params, request }) => {
+    if (!hasCsrf(request)) {
+      return error(403, "forbidden", "X-Requested-With: assemble is required");
+    }
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return error(400, "invalid_request", "invalid JSON body");
+    }
+    const parsed = parseMessage(body);
+    if (!parsed.ok) return error(400, "invalid_request", parsed.message);
+    const itemId = String(params.itemId);
+    const item = db.items.find((row) => row.id === itemId);
+    if (!item) return error(404, "not_found", "item not found");
+    const existing = db.messages[itemId] ?? [];
+    let stationId = item.stationId ?? null;
+    let replyTo: string | null = null;
+    if (parsed.kind === "answer") {
+      const question = existing.find(
+        (message) => message.id === parsed.replyTo,
+      );
+      if (question?.kind !== "question") {
+        return error(400, "invalid_request", "replyTo must be a question");
+      }
+      stationId = question.stationId;
+      replyTo = question.id;
+    }
+    const stored: MockMessage = {
+      id: crypto.randomUUID(),
+      stationId,
+      kind: parsed.kind,
+      role: "human",
+      author: db.user.displayName,
+      body: parsed.body,
+      replyTo,
+      resolved: false,
+      createdAt: new Date().toISOString(),
+    };
+    const next = existing.map((message) =>
+      replyTo !== null && message.id === replyTo
+        ? { ...message, resolved: true }
+        : message,
+    );
+    next.push(stored);
+    db.messages = { ...db.messages, [itemId]: next };
+    return HttpResponse.json(stored, { status: 201 });
+  }),
+
   http.get("/api/line/summary", ({ request }) => {
     if (!db.authenticated) {
       return error(401, "unauthenticated", "Sign in required");
@@ -749,6 +821,81 @@ function listSendBacks(
       status: row.status,
       at: row.at,
     }));
+}
+
+function messageStation(
+  request: Request,
+  item: MockItem,
+): string | null | "invalid" {
+  const params = new URL(request.url).searchParams;
+  if (!params.has("stationId")) return item.stationId ?? null;
+  const value = params.get("stationId") ?? "";
+  if (value === "") return "invalid";
+  if (value === "inbox") return null;
+  return value;
+}
+
+function byOldestMessage(a: MockMessage, b: MockMessage) {
+  if (a.createdAt === b.createdAt) return 0;
+  return a.createdAt < b.createdAt ? -1 : 1;
+}
+
+function parseMessage(body: unknown):
+  | {
+      ok: true;
+      kind: MockMessage["kind"];
+      body: string;
+      replyTo: string | null;
+    }
+  | { ok: false; message: string } {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { ok: false, message: "invalid JSON body" };
+  }
+  const record = body as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (
+      key !== "kind" &&
+      key !== "body" &&
+      key !== "replyTo" &&
+      key !== "role"
+    ) {
+      return { ok: false, message: "invalid request" };
+    }
+  }
+  if (
+    record.kind !== "comment" &&
+    record.kind !== "question" &&
+    record.kind !== "answer"
+  ) {
+    return { ok: false, message: "invalid request" };
+  }
+  if ("role" in record && record.role !== "human") {
+    return {
+      ok: false,
+      message: "role must be human for a browser session",
+    };
+  }
+  if (typeof record.body !== "string" || record.body.trim() === "") {
+    return { ok: false, message: "body is required" };
+  }
+  if (codePoints(record.body) > 10000) {
+    return { ok: false, message: "body must be at most 10000 characters" };
+  }
+  if (record.kind === "answer") {
+    if (typeof record.replyTo !== "string" || record.replyTo === "") {
+      return { ok: false, message: "replyTo must be a question" };
+    }
+    return {
+      ok: true,
+      kind: record.kind,
+      body: record.body,
+      replyTo: record.replyTo,
+    };
+  }
+  if ("replyTo" in record && record.replyTo != null) {
+    return { ok: false, message: "replyTo is only allowed for an answer" };
+  }
+  return { ok: true, kind: record.kind, body: record.body, replyTo: null };
 }
 
 function byNewestArtifact(a: MockArtifact, b: MockArtifact) {

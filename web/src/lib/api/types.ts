@@ -22,5 +22,9 @@ export type ArtifactSummary = components["schemas"]["ArtifactSummary"];
 export type ArtifactSummaryList = components["schemas"]["ArtifactSummaryList"];
 export type SubmitArtifactRequest =
   components["schemas"]["SubmitArtifactRequest"];
+export type Message = components["schemas"]["Message"];
+export type MessageList = components["schemas"]["MessageList"];
+export type CreateMessageRequest =
+  components["schemas"]["CreateMessageRequest"];
 export type ApiKey = components["schemas"]["ApiKey"];
 export type CreatedApiKey = components["schemas"]["CreatedApiKey"];
