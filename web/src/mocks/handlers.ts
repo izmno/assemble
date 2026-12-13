@@ -1,7 +1,12 @@
 import { HttpResponse, http } from "msw/http";
 import { CSRF_HEADER, CSRF_VALUE } from "@/lib/api/csrf";
 import { moveStation, removeStation } from "@/lib/api/stations";
-import type { ApiKey, Station, StationConfig } from "@/lib/api/types";
+import type {
+  ApiKey,
+  LineCounts,
+  Station,
+  StationConfig,
+} from "@/lib/api/types";
 import { sanitizeRedirect } from "@/lib/redirect";
 import { db, type MockItem } from "./db";
 
@@ -479,7 +484,66 @@ export const handlers = [
       { status: 201 },
     );
   }),
+
+  http.get("/api/line/summary", ({ request }) => {
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    const days = new URL(request.url).searchParams.get("days");
+    if (days !== null && !/^(?:[1-9]|[12]\d|30)$/.test(days)) {
+      return error(
+        400,
+        "invalid_request",
+        "days must be an integer from 1 to 30",
+      );
+    }
+    return HttpResponse.json(lineSummary());
+  }),
 ];
+
+function emptyCounts(): LineCounts {
+  return {
+    in_progress: 0,
+    changes_requested: 0,
+    inspecting: 0,
+    awaiting_review: 0,
+    done: 0,
+  };
+}
+
+function countStatus(status: string | undefined): keyof LineCounts {
+  if (
+    status === "in_progress" ||
+    status === "changes_requested" ||
+    status === "inspecting" ||
+    status === "awaiting_review" ||
+    status === "done"
+  ) {
+    return status;
+  }
+  return "in_progress";
+}
+
+function lineSummary() {
+  const stations = [...db.stations].sort((a, b) => a.position - b.position);
+  const counts = new Map(
+    stations.map((station) => [station.id, emptyCounts()]),
+  );
+  for (const item of db.items) {
+    const stationId = item.stationId;
+    if (!stationId) continue;
+    const row = counts.get(stationId);
+    if (!row) continue;
+    row[countStatus(item.status)] += 1;
+  }
+  return {
+    stations: stations.map((station) => ({
+      stationId: station.id,
+      counts: counts.get(station.id) ?? emptyCounts(),
+    })),
+    sendBacks: [],
+  };
+}
 
 function validSource(value: string): boolean {
   try {
