@@ -81,10 +81,11 @@ export async function getStationConfig(id: string): Promise<StationConfig> {
   return data;
 }
 
-export function useStationConfig(id: string) {
+export function useStationConfig(id: string | null) {
   return useQuery({
-    queryKey: stationConfigKey(id),
-    queryFn: () => getStationConfig(id),
+    queryKey: stationConfigKey(id ?? ""),
+    queryFn: () => getStationConfig(id ?? ""),
+    enabled: Boolean(id),
     retry: false,
   });
 }

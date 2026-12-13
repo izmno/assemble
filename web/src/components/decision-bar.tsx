@@ -55,18 +55,32 @@ function approveCopy(stations: Station[] | undefined, stationId: string) {
   };
 }
 
-export function DecisionBar({ item }: { item: Item }) {
+export function DecisionBar({
+  item,
+  blocking = false,
+  findingsPrefill = "",
+}: {
+  item: Item;
+  blocking?: boolean;
+  findingsPrefill?: string;
+}) {
   const stations = useStations();
   const messages = useMessages(item.id, stationKey(item));
   const review = useReviewItem(item.id);
   const [open, setOpen] = useState(false);
   const [comment, setComment] = useState("");
+  const [edited, setEdited] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
   const [changesError, setChangesError] = useState<string | null>(null);
   const headingId = useId();
   const commentId = useId();
   const reasonId = useId();
+  const blockingId = useId();
   const visible = item.status === "awaiting_review" && item.stationId != null;
+  // An untouched field picks up findings, including ones that arrive after open.
+  if (visible && open && !edited && comment !== findingsPrefill) {
+    setComment(findingsPrefill);
+  }
   const copy = approveCopy(
     stations.isSuccess ? stations.data.stations : undefined,
     item.stationId ?? "",
@@ -76,12 +90,17 @@ export function DecisionBar({ item }: { item: Item }) {
     messages.data.messages.some(
       (message) => message.kind === "question" && !message.resolved,
     );
+  const describedBy =
+    [openQuestion ? reasonId : undefined, blocking ? blockingId : undefined]
+      .filter((id): id is string => id != null)
+      .join(" ") || undefined;
   const pending = review.isPending;
   const approving = pending && review.variables?.decision === "approve";
   const trimmed = comment.trim();
 
   function closeDialog() {
     setComment("");
+    setEdited(false);
     setChangesError(null);
     setOpen(false);
   }
@@ -118,14 +137,17 @@ export function DecisionBar({ item }: { item: Item }) {
           type="button"
           variant="outline"
           disabled={pending}
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            if (!edited) setComment(findingsPrefill);
+            setOpen(true);
+          }}
         >
           Request changes
         </Button>
         <Button
           type="button"
-          disabled={pending || messages.isPending || openQuestion}
-          aria-describedby={openQuestion ? reasonId : undefined}
+          disabled={pending || messages.isPending || openQuestion || blocking}
+          aria-describedby={describedBy}
           onClick={() => {
             setApproveError(null);
             review.mutate(
@@ -142,6 +164,11 @@ export function DecisionBar({ item }: { item: Item }) {
         {openQuestion ? (
           <span id={reasonId} className="text-sm text-muted-foreground">
             Answer the open question first
+          </span>
+        ) : null}
+        {blocking ? (
+          <span id={blockingId} className="text-sm text-muted-foreground">
+            Blocking inspector findings: request changes or send back
           </span>
         ) : null}
       </div>
@@ -190,7 +217,10 @@ export function DecisionBar({ item }: { item: Item }) {
                 value={comment}
                 aria-required="true"
                 maxLength={2000}
-                onChange={(event) => setComment(event.target.value)}
+                onChange={(event) => {
+                  setEdited(true);
+                  setComment(event.target.value);
+                }}
               />
             </div>
             {changesError ? (
