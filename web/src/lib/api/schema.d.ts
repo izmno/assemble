@@ -396,8 +396,10 @@ export interface components {
         };
         ErrorBody: {
             /**
-             * @description Stable machine-readable code. `unauthenticated` is used for 401,
-             *     `forbidden` for a failed CSRF check, `invalid_request` for a bad
+             * @description Stable machine-readable code. `unauthenticated` is used for 401
+             *     and also covers a refused API key, `forbidden` for a failed CSRF
+             *     check, `session_required` when the action needs a browser session
+             *     (403), `invalid_request` for a bad
              *     body, stationId, or revision, `not_found` when a station or
              *     configuration revision does not exist, `name_taken`
              *     when a station name already exists, `revision_conflict` when a
@@ -425,6 +427,8 @@ export interface components {
     parameters: {
         /** @description Must be the value `assemble`. */
         CSRF: "assemble";
+        /** @description Required for cookie callers. Ignored for API key callers. */
+        SessionCSRF: "assemble";
         /** @description Station id from the stations list. */
         StationId: string;
         /** @description Saved configuration revision. The first save is revision 1. */
@@ -535,9 +539,9 @@ export interface operations {
     updateMe: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Must be the value `assemble`. */
-                "X-Requested-With": components["parameters"]["CSRF"];
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
             };
             path?: never;
             cookie?: never;
@@ -586,9 +590,9 @@ export interface operations {
     createStation: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Must be the value `assemble`. */
-                "X-Requested-With": components["parameters"]["CSRF"];
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
             };
             path?: never;
             cookie?: never;
@@ -617,9 +621,9 @@ export interface operations {
     deleteStation: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Must be the value `assemble`. */
-                "X-Requested-With": components["parameters"]["CSRF"];
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
             };
             path: {
                 /** @description Station id from the stations list. */
@@ -653,9 +657,9 @@ export interface operations {
     updateStation: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Must be the value `assemble`. */
-                "X-Requested-With": components["parameters"]["CSRF"];
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
             };
             path: {
                 /** @description Station id from the stations list. */
@@ -713,9 +717,9 @@ export interface operations {
     updateStationConfig: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Must be the value `assemble`. */
-                "X-Requested-With": components["parameters"]["CSRF"];
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
             };
             path: {
                 /** @description Station id from the stations list. */
@@ -826,9 +830,9 @@ export interface operations {
     createItem: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Must be the value `assemble`. */
-                "X-Requested-With": components["parameters"]["CSRF"];
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
             };
             path?: never;
             cookie?: never;

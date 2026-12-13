@@ -4,23 +4,31 @@ info:
   version: 0.1.0
   description: |
     Public HTTP API for the Assemble dashboard. The browser talks only to the
-    gateway. Session authentication is an HttpOnly cookie set by the login
-    flow; the browser never sees OIDC tokens.
+    gateway. Callers authenticate with a session cookie or an API key.
 
-    State-changing requests (POST /auth/logout, PATCH /api/me, POST /api/stations,
+    Session authentication is an HttpOnly cookie set by the login flow; the
+    browser never sees OIDC tokens. An API key is sent as
+    `Authorization: Bearer asm_...` and is accepted on `/api/*` only.
+
+    Cookie callers send `X-Requested-With: assemble` on state-changing requests
+    (POST /auth/logout, PATCH /api/me, POST /api/stations,
     PATCH /api/stations/{stationId}, DELETE /api/stations/{stationId},
-    PUT /api/stations/{stationId}/config, and POST /api/items) must send the
-    header `X-Requested-With: assemble`.
+    PUT /api/stations/{stationId}/config, and POST /api/items).
+    API key callers do not.
     The session cookie is SameSite=Lax, and the gateway does not enable CORS,
     so a cross-site page cannot attach that header.
 
     Errors use `{ "error": { "code": string, "message": string } }`.
 servers:
   - url: /
+security:
+  - cookieSession: []
+  - apiKey: []
 paths:
   /auth/login:
     get:
       operationId: login
+      security: []
       summary: Start the OIDC authorization code flow.
       parameters:
         - name: redirect
@@ -44,6 +52,7 @@ paths:
   /auth/callback:
     get:
       operationId: callback
+      security: []
       summary: Finish login, set the session cookie, and redirect.
       parameters:
         - name: code
@@ -75,6 +84,8 @@ paths:
   /auth/logout:
     post:
       operationId: logout
+      security:
+        - cookieSession: []
       summary: Clear the session.
       parameters:
         - $ref: "#/components/parameters/CSRF"
@@ -100,7 +111,7 @@ paths:
       operationId: updateMe
       summary: Update the signed-in user's display name.
       parameters:
-        - $ref: "#/components/parameters/CSRF"
+        - $ref: "#/components/parameters/SessionCSRF"
       requestBody:
         required: true
         content:
@@ -137,7 +148,7 @@ paths:
       operationId: createStation
       summary: Add a station to the line.
       parameters:
-        - $ref: "#/components/parameters/CSRF"
+        - $ref: "#/components/parameters/SessionCSRF"
       requestBody:
         required: true
         content:
@@ -168,7 +179,7 @@ paths:
         stay as they are. An empty object changes nothing.
       parameters:
         - $ref: "#/components/parameters/StationId"
-        - $ref: "#/components/parameters/CSRF"
+        - $ref: "#/components/parameters/SessionCSRF"
       requestBody:
         required: true
         content:
@@ -201,7 +212,7 @@ paths:
         "the station still has items".
       parameters:
         - $ref: "#/components/parameters/StationId"
-        - $ref: "#/components/parameters/CSRF"
+        - $ref: "#/components/parameters/SessionCSRF"
       responses:
         "204":
           description: The station was removed. The response has no body.
@@ -248,7 +259,7 @@ paths:
         revision responds 409 and changes nothing.
       parameters:
         - $ref: "#/components/parameters/StationId"
-        - $ref: "#/components/parameters/CSRF"
+        - $ref: "#/components/parameters/SessionCSRF"
       requestBody:
         required: true
         content:
@@ -347,7 +358,7 @@ paths:
       operationId: createItem
       summary: Add a board item.
       parameters:
-        - $ref: "#/components/parameters/CSRF"
+        - $ref: "#/components/parameters/SessionCSRF"
       requestBody:
         required: true
         content:
@@ -368,12 +379,31 @@ paths:
         "403":
           $ref: "#/components/responses/Error"
 components:
+  securitySchemes:
+    cookieSession:
+      type: apiKey
+      in: cookie
+      name: assemble_session
+      description: Browser session cookie. The cookie name is configurable.
+    apiKey:
+      type: http
+      scheme: bearer
+      description: "`Authorization: Bearer asm_...`. Accepted on `/api/*` only."
   parameters:
     CSRF:
       name: X-Requested-With
       in: header
       required: true
       description: Must be the value `assemble`.
+      schema:
+        type: string
+        enum:
+          - assemble
+    SessionCSRF:
+      name: X-Requested-With
+      in: header
+      required: false
+      description: Required for cookie callers. Ignored for API key callers.
       schema:
         type: string
         enum:
@@ -762,8 +792,10 @@ components:
         code:
           type: string
           description: |
-            Stable machine-readable code. `unauthenticated` is used for 401,
-            `forbidden` for a failed CSRF check, `invalid_request` for a bad
+            Stable machine-readable code. `unauthenticated` is used for 401
+            and also covers a refused API key, `forbidden` for a failed CSRF
+            check, `session_required` when the action needs a browser session
+            (403), `invalid_request` for a bad
             body, stationId, or revision, `not_found` when a station or
             configuration revision does not exist, `name_taken`
             when a station name already exists, `revision_conflict` when a
