@@ -24,16 +24,19 @@ test("adds a board item and opens its detail", async ({ page }) => {
 
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("heading", { name: "Inbox - 1" })).toBeVisible();
-  await page.getByRole("button", { name: /Rate-limit login/ }).click();
-  const detail = page.getByRole("dialog", { name: "Rate-limit login" });
+  await page.getByRole("link", { name: /Rate-limit login/ }).click();
+  await expect(page).toHaveURL(/\/items\//);
   await expect(
-    detail.getByText("Too many tries on the login form."),
+    page.getByRole("heading", { name: "Rate-limit login" }),
   ).toBeVisible();
   await expect(
-    detail.getByRole("link", { name: "https://example.com/x" }),
+    page.getByText("Too many tries on the login form."),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "https://example.com/x" }),
   ).toHaveAttribute("href", "https://example.com/x");
   await expect(
-    detail.getByRole("button", { name: /edit|move|delete/i }),
+    page.getByRole("button", { name: /edit|move|delete/i }),
   ).toHaveCount(0);
 });
 
@@ -88,7 +91,7 @@ test("shows a column for each station", async ({ page }) => {
   await expect(dialog).toBeHidden();
 
   const input = page.getByRole("region", { name: "Input - 1" });
-  const card = input.getByRole("button").first();
+  const card = input.getByRole("link").first();
   await expect(card).toContainText("Rate-limit login");
   await expect(card.getByText("In progress")).toBeVisible();
 
@@ -97,11 +100,14 @@ test("shows a column for each station", async ({ page }) => {
   await expect(card).toBeFocused();
   await page.keyboard.press("Enter");
 
-  const detail = page.getByRole("dialog", { name: "Rate-limit login" });
+  await expect(page).toHaveURL(/\/items\//);
   await expect(
-    detail.getByText("Too many tries on the login form."),
+    page.getByRole("heading", { name: "Rate-limit login" }),
   ).toBeVisible();
   await expect(
-    detail.getByRole("button", { name: /edit|move|delete/i }),
+    page.getByText("Too many tries on the login form."),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /edit|move|delete/i }),
   ).toHaveCount(0);
 });

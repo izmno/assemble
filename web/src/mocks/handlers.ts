@@ -8,7 +8,7 @@ import type {
   StationConfig,
 } from "@/lib/api/types";
 import { sanitizeRedirect } from "@/lib/redirect";
-import { db, type MockItem } from "./db";
+import { db, type MockArtifact, type MockItem } from "./db";
 
 const maxStations = 20;
 const maxApiKeys = 10;
@@ -485,6 +485,105 @@ export const handlers = [
     );
   }),
 
+  http.get("/api/items/:itemId", ({ params }) => {
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    const item = db.items.find((row) => row.id === String(params.itemId));
+    if (!item) return error(404, "not_found", "item not found");
+    return HttpResponse.json({ ...item, createdBy: db.user.displayName });
+  }),
+
+  http.get("/api/items/:itemId/artifacts", ({ params }) => {
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    const itemId = String(params.itemId);
+    if (!db.items.some((row) => row.id === itemId)) {
+      return error(404, "not_found", "item not found");
+    }
+    const artifacts = [...(db.artifacts[itemId] ?? [])]
+      .sort(byNewestArtifact)
+      .slice(0, 500)
+      .map(toArtifactSummary);
+    return HttpResponse.json({ artifacts });
+  }),
+
+  http.get("/api/items/:itemId/artifacts/:version", ({ params, request }) => {
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    const stationId = new URL(request.url).searchParams.get("stationId");
+    if (stationId == null || stationId.trim() === "") {
+      return error(400, "invalid_request", "stationId must be a station id");
+    }
+    const version = versionNumber(String(params.version));
+    if (version == null) {
+      return error(
+        400,
+        "invalid_request",
+        "version must be a positive integer",
+      );
+    }
+    const itemId = String(params.itemId);
+    if (!db.items.some((row) => row.id === itemId)) {
+      return error(404, "not_found", "item not found");
+    }
+    const row = (db.artifacts[itemId] ?? []).find(
+      (artifact) =>
+        artifact.stationId === stationId && artifact.version === version,
+    );
+    if (!row) return error(404, "not_found", "artifact not found");
+    return HttpResponse.json(toArtifact(row));
+  }),
+
+  http.post("/api/items/:itemId/artifacts", async ({ params, request }) => {
+    if (!hasCsrf(request)) {
+      return error(403, "forbidden", "missing X-Requested-With header");
+    }
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return error(400, "invalid_request", "invalid JSON body");
+    }
+    const parsed = parseArtifact(body);
+    if (!parsed.ok) return error(400, "invalid_request", parsed.message);
+    const itemId = String(params.itemId);
+    const item = db.items.find((row) => row.id === itemId);
+    if (!item) return error(404, "not_found", "item not found");
+    const status = item.status ?? "in_progress";
+    if (
+      item.stationId == null ||
+      (status !== "in_progress" && status !== "changes_requested")
+    ) {
+      return error(
+        409,
+        "not_accepting_artifact",
+        "item is not accepting an artifact",
+      );
+    }
+    const stored = storeArtifact(
+      itemId,
+      item.stationId,
+      parsed.content,
+      parsed.note,
+    );
+    db.items = db.items.map((row) =>
+      row.id === itemId
+        ? {
+            ...row,
+            status: "awaiting_review",
+            statusChangedAt: stored.createdAt,
+          }
+        : row,
+    );
+    return HttpResponse.json(toArtifact(stored), { status: 201 });
+  }),
+
   http.get("/api/line/summary", ({ request }) => {
     if (!db.authenticated) {
       return error(401, "unauthenticated", "Sign in required");
@@ -645,6 +744,121 @@ function listSendBacks(
       status: row.status,
       at: row.at,
     }));
+}
+
+function byNewestArtifact(a: MockArtifact, b: MockArtifact) {
+  if (a.createdAt === b.createdAt) return b.version - a.version;
+  return a.createdAt < b.createdAt ? 1 : -1;
+}
+
+function toArtifactSummary(row: MockArtifact) {
+  return {
+    version: row.version,
+    stationId: row.stationId,
+    type: row.type,
+    status: row.status,
+    note: row.note,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt,
+  };
+}
+
+function toArtifact(row: MockArtifact) {
+  return {
+    ...toArtifactSummary(row),
+    content: row.content,
+    inspections: row.inspections ?? [],
+  };
+}
+
+function versionNumber(raw: string): number | null {
+  if (!/^[1-9]\d*$/.test(raw)) return null;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value > 4294967295) return null;
+  return value;
+}
+
+function parseArtifact(
+  body: unknown,
+):
+  | { ok: true; content: string; note: string | null }
+  | { ok: false; message: string } {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { ok: false, message: "invalid JSON body" };
+  }
+  const record = body as Record<string, unknown>;
+  if (record.content == null || record.content === "") {
+    return { ok: false, message: "content is required" };
+  }
+  if (typeof record.content !== "string") {
+    return { ok: false, message: "invalid request" };
+  }
+  if (record.content.trim() === "") {
+    return { ok: false, message: "content is required" };
+  }
+  if ([...record.content].length > 100000) {
+    return {
+      ok: false,
+      message: "content must be at most 100000 characters",
+    };
+  }
+  let note: string | null = null;
+  if (record.note != null) {
+    if (typeof record.note !== "string") {
+      return { ok: false, message: "invalid request" };
+    }
+    const trimmed = record.note.trim();
+    if (trimmed !== "") {
+      if ([...trimmed].length > 2000) {
+        return {
+          ok: false,
+          message: "note must be at most 2000 characters",
+        };
+      }
+      note = trimmed;
+    }
+  }
+  if (record.type != null && record.type !== "text") {
+    return { ok: false, message: "type must be text" };
+  }
+  return { ok: true, content: record.content, note };
+}
+
+function storeArtifact(
+  itemId: string,
+  stationId: string,
+  content: string,
+  note: string | null,
+): MockArtifact {
+  const existing = db.artifacts[itemId] ?? [];
+  const latest = existing.reduce(
+    (max, row) =>
+      row.stationId === stationId ? Math.max(max, row.version) : max,
+    0,
+  );
+  const created: MockArtifact = {
+    version: latest + 1,
+    stationId,
+    type: "text",
+    status: "current",
+    content,
+    note,
+    createdBy: db.user.displayName,
+    createdAt: new Date().toISOString(),
+    inspections: [],
+  };
+  db.artifacts = {
+    ...db.artifacts,
+    [itemId]: [
+      ...existing.map((row) =>
+        row.stationId === stationId && row.status === "current"
+          ? { ...row, status: "superseded" }
+          : row,
+      ),
+      created,
+    ],
+  };
+  return created;
 }
 
 function validSource(value: string): boolean {

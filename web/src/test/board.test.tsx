@@ -53,7 +53,7 @@ describe("board", () => {
     expect(
       await screen.findByRole("heading", { name: "Inbox - 2" }),
     ).toBeInTheDocument();
-    const cards = screen.getAllByRole("button", { name: /Ada Lovelace -/ });
+    const cards = screen.getAllByRole("link", { name: /Ada Lovelace -/ });
     expect(cards[0]).toHaveTextContent("Rate-limit login");
     expect(cards[0]).toHaveTextContent("Ada Lovelace - 2 min ago");
     expect(cards[1]).toHaveTextContent("Dark mode for the board");
@@ -128,7 +128,7 @@ describe("board", () => {
     expect(
       await screen.findByRole("heading", { name: "Inbox - 2" }),
     ).toBeInTheDocument();
-    const cards = screen.getAllByRole("button", { name: /Ada Lovelace -/ });
+    const cards = screen.getAllByRole("link", { name: /Ada Lovelace -/ });
     expect(cards[0]).toHaveTextContent("Rate-limit login");
     expect(cards[1]).toHaveTextContent("Dark mode for the board");
     expect(
@@ -178,7 +178,7 @@ describe("board", () => {
     );
   });
 
-  it("opens a read-only detail panel", async () => {
+  it("opens the item page from a card", async () => {
     db.authenticated = true;
     db.items = [
       {
@@ -190,27 +190,26 @@ describe("board", () => {
       },
     ];
     const user = userEvent.setup();
-    renderApp("/board");
-    await user.click(
-      await screen.findByRole("button", { name: /Rate-limit login/ }),
-    );
+    const { router } = renderApp("/board");
+    const card = await screen.findByRole("link", { name: /Rate-limit login/ });
+    expect(card).toHaveAttribute("href", "/items/new");
+    await user.click(card);
 
-    const panel = await screen.findByRole("dialog", {
-      name: "Rate-limit login",
-    });
+    expect(router.state.location.pathname).toBe("/items/new");
     expect(
-      within(panel).getByText("Too many tries on the login form."),
+      await screen.findByRole("heading", { name: "Rate-limit login" }),
     ).toBeInTheDocument();
-    const link = within(panel).getByRole("link", {
-      name: "https://example.com/x",
-    });
+    expect(
+      screen.getByText("Too many tries on the login form."),
+    ).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: "https://example.com/x" });
     expect(link).toHaveAttribute("href", "https://example.com/x");
     expect(link).toHaveAttribute("target", "_blank");
     expect(
-      within(panel).getByText(/Ada Lovelace - 2 min ago/),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: /edit|move|delete/i }),
+    ).not.toBeInTheDocument();
     expect(
-      within(panel).queryByRole("button", { name: /edit|move|delete/i }),
+      screen.queryByRole("dialog", { name: "Rate-limit login" }),
     ).not.toBeInTheDocument();
   });
 });
@@ -272,23 +271,19 @@ describe("board station filter", () => {
     expect(
       screen.getByRole("heading", { name: "Spec - 2" }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /Spec work/ }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /Done work/ }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Spec work/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Done work/ })).toBeInTheDocument();
     expect(
       screen.queryByRole("heading", { name: /Input/ }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /Input work/ }),
+      screen.queryByRole("link", { name: /Input work/ }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /Inbox work/ }),
+      screen.queryByRole("link", { name: /Inbox work/ }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /Lost work/ }),
+      screen.queryByRole("link", { name: /Lost work/ }),
     ).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("link", { name: "Show all stations" }));
@@ -303,11 +298,9 @@ describe("board station filter", () => {
       screen.queryByRole("link", { name: "Show all stations" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /Inbox work/ }),
+      screen.getByRole("link", { name: /Inbox work/ }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /Lost work/ }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Lost work/ })).toBeInTheDocument();
   });
 
   it("keeps every column when the station is not on the line", async () => {

@@ -17,5 +17,10 @@ export type SendBackCount = components["schemas"]["SendBackCount"];
 export type SendBackList = components["schemas"]["SendBackList"];
 export type SendBackEntry = components["schemas"]["SendBackEntry"];
 export type CreateItemRequest = components["schemas"]["CreateItemRequest"];
+export type Artifact = components["schemas"]["Artifact"];
+export type ArtifactSummary = components["schemas"]["ArtifactSummary"];
+export type ArtifactSummaryList = components["schemas"]["ArtifactSummaryList"];
+export type SubmitArtifactRequest =
+  components["schemas"]["SubmitArtifactRequest"];
 export type ApiKey = components["schemas"]["ApiKey"];
 export type CreatedApiKey = components["schemas"]["CreatedApiKey"];

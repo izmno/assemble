@@ -1,5 +1,6 @@
 import type {
   ApiKey,
+  Artifact,
   Item,
   SendBackEntry,
   Station,
@@ -16,6 +17,18 @@ export type MockRevision = {
   savedAt: string;
   changed: string[];
   config: StationConfig;
+};
+
+export type MockArtifact = {
+  version: number;
+  stationId: string;
+  type: string;
+  status: string;
+  content: string;
+  note: string | null;
+  createdBy: string;
+  createdAt: string;
+  inspections?: Artifact["inspections"];
 };
 
 export type MockSendBack = {
@@ -49,6 +62,7 @@ let memoryStations: Station[] = [];
 let memoryConfigs: Record<string, StationConfig> = {};
 let memoryHistory: Record<string, MockRevision[]> = {};
 let memoryItems: MockItem[] = [];
+let memoryArtifacts: Record<string, MockArtifact[]> = {};
 let memoryApiKeys: ApiKey[] = [];
 let memorySendBacks: MockSendBack[] = [];
 
@@ -131,6 +145,12 @@ export const db = {
   set items(value: MockItem[]) {
     memoryItems = value;
   },
+  get artifacts() {
+    return memoryArtifacts;
+  },
+  set artifacts(value: Record<string, MockArtifact[]>) {
+    memoryArtifacts = value;
+  },
   get apiKeys(): ApiKey[] {
     return memoryApiKeys.map((key) => ({ ...key }));
   },
@@ -152,6 +172,7 @@ export function resetMockDb() {
   memoryConfigs = {};
   memoryHistory = {};
   memoryItems = [];
+  memoryArtifacts = {};
   memoryApiKeys = [];
   memorySendBacks = [];
   const store = storage();
