@@ -15,6 +15,7 @@ package board
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -27,13 +28,17 @@ import (
 	"github.com/Izmno/assemble/pkg/runtime"                       // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/accounts"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/artifacts" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/changes"   // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/claims"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/config"    // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/decisions" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/httpapi"   // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/items"     // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/messages"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/review"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/stations"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/store"     // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/work"      // pragma: allowlist secret
 )
 
 // Run serves the board HTTP API until the process is signaled.
@@ -109,18 +114,30 @@ func setup(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, co
 	svc := items.New(store.NewMySQL(db), users)
 	msgs := messages.New(store.NewMessages(db), users)
 	arts := artifacts.New(store.NewArtifacts(db), users)
-	revs := review.New(store.NewReviews(db), users, stationsClient(cfg, deps, log))
+	line := stationsClient(cfg, deps, log)
+	if line != nil {
+		arts.SetStations(line)
+	}
+	revs := review.New(store.NewReviews(db), users, line)
+	decs := decisions.New(store.NewDecisions(db))
+	// A missing stations client is an untyped nil. A typed nil would panic.
+	var catalog work.Stations
+	if src, ok := line.(work.Stations); ok {
+		catalog = src
+	}
+	jobs := work.New(store.NewWork(db), catalog, users)
+	feed := changes.New(store.NewChangeFeed(db))
 	handler := httpapi.Router(httpapi.New(svc, msgs, arts, revs, db, func() bool {
 		return a.State() == app.StateRunning
-	}, log))
+	}, log).WithDecisions(decs).WithWork(jobs).WithClaims(newClaims(db, users, line)).WithChanges(feed))
 	// The pool is registered before HTTP so it stops last, after requests drain.
 	a.Add(app.FromCloser("mysql-board", db))
 	return handler, cfg, nil
 }
 
 // stationsClient prefers the in-process stations handler. A nil return is an
-// untyped nil: a nil *stations.Client must not be stored in a review.Line,
-// or approve would call Line on a typed nil.
+// untyped nil: a nil *stations.Client must not be stored in an interface,
+// or a method call would panic on the typed nil.
 func stationsClient(cfg config.Config, deps runtime.Deps, log *slog.Logger) review.Line {
 	if h := deps.Handler(runtime.Stations); h != nil {
 		log.Info("stations client", "mode", "in-process")
@@ -132,6 +149,15 @@ func stationsClient(cfg config.Config, deps runtime.Deps, log *slog.Logger) revi
 	}
 	log.Info("stations client", "mode", "http")
 	return stations.New(cfg.Stations.BaseURL)
+}
+
+// newClaims keeps a missing stations client as an untyped nil.
+func newClaims(db *sql.DB, users *accounts.Client, line review.Line) *claims.Service {
+	var gates claims.Stations
+	if src, ok := line.(claims.Stations); ok {
+		gates = src
+	}
+	return claims.New(store.NewClaims(db), users, gates)
 }
 
 func accountsClient(cfg config.Config, deps runtime.Deps, log *slog.Logger) (*accounts.Client, error) {

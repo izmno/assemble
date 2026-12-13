@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -22,7 +24,7 @@ func TestMigrateArtifactsFromVersion5(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -2); err != nil {
+	if err := store.Steps(testDSN, -7); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 5 || dirty {
@@ -43,7 +45,7 @@ func TestMigrateArtifactsFromVersion5(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 7 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 12 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
 	if got := artifactTable(ctx, t, db); got != 1 {
@@ -58,7 +60,7 @@ func TestMigrateArtifactsFromVersion5(t *testing.T) {
 	if got := itemCount(ctx, t, db); got != 3 {
 		t.Fatalf("items %d", got)
 	}
-	if err := store.Steps(testDSN, -2); err != nil {
+	if err := store.Steps(testDSN, -7); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 5 || dirty {
@@ -246,6 +248,104 @@ func artifactForeignKeys(ctx context.Context, t *testing.T, db *sql.DB) int {
 func itemCount(ctx context.Context, t *testing.T, db *sql.DB) int {
 	t.Helper()
 	return schemaCount(ctx, t, db, `SELECT COUNT(*) FROM board_items`)
+}
+
+func TestMySQLArtifactReads(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	db := emptyDB(ctx, t)
+	if err := store.Migrate(testDSN); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		itemA    = "11111111-1111-4111-8111-111111111111"
+		itemB    = "22222222-2222-4222-8222-222222222222"
+		stationA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+		stationB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+		stationC = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+	)
+	t0 := time.Date(2026, 12, 12, 8, 0, 0, 123456000, time.UTC)
+	t1 := t0.Add(time.Hour)
+	t2 := t0.Add(2 * time.Hour)
+	for _, id := range []string{itemA, itemB} {
+		if _, err := db.ExecContext(ctx, `
+			INSERT INTO board_items (id, title, created_by, created_at, status, status_changed_at)
+			VALUES (?, 'Dark mode', 'user-ada', ?, 'in_progress', ?)`, id, t0, t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	note := "keep"
+	body := strings.Repeat("á", 100000)
+	insert := func(id, itemID, stationID string, version int, status, content string, n *string, at time.Time) {
+		t.Helper()
+		var stored sql.NullString
+		if n != nil {
+			stored = sql.NullString{String: *n, Valid: true}
+		}
+		if _, err := db.ExecContext(ctx, `
+			INSERT INTO board_artifacts (
+				id, item_id, station_id, version, type, status, content, note, created_by, created_at
+			) VALUES (?, ?, ?, ?, 'text', ?, ?, ?, 'user-ada', ?)`,
+			id, itemID, stationID, version, status, content, stored, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert("aaaaaaaa-1111-4111-8111-111111111111", itemA, stationA, 1, "superseded", "old", nil, t0)
+	insert("bbbbbbbb-1111-4111-8111-111111111111", itemA, stationB, 1, "outdated", body, nil, t1)
+	insert("cccccccc-1111-4111-8111-111111111111", itemA, stationA, 2, "current", "tie-a", &note, t2)
+	insert("dddddddd-1111-4111-8111-111111111111", itemA, stationB, 2, "superseded", "tie-b", nil, t2)
+	insert("eeeeeeee-1111-4111-8111-111111111111", itemB, stationA, 2, "current", "other", nil, t2)
+
+	arts := store.NewArtifacts(db)
+	listed, err := arts.List(ctx, itemA)
+	if err != nil || len(listed) != 4 {
+		t.Fatalf("%v len %d", err, len(listed))
+	}
+	want := []string{"2 " + stationB + " superseded", "2 " + stationA + " current", "1 " + stationB + " outdated", "1 " + stationA + " superseded"}
+	for i, row := range listed {
+		got := strconv.Itoa(row.Version) + " " + row.StationID + " " + row.Status
+		if got != want[i] || row.Content != "" || row.UserID != "user-ada" {
+			t.Fatalf("%d %s content %q user %s", i, got, row.Content, row.UserID)
+		}
+	}
+	if listed[0].Note != nil || listed[2].Note != nil || listed[1].Note == nil || *listed[1].Note != note || !listed[0].CreatedAt.Equal(t2) || !listed[1].CreatedAt.Equal(t2) {
+		t.Fatalf("note %+v %+v", listed[0].Note, listed[1].Note)
+	}
+	got, err := arts.Get(ctx, itemA, stationB, 1)
+	if err != nil || got.Content != body || got.Status != "outdated" || got.Note != nil || !got.CreatedAt.Equal(t1) {
+		t.Fatalf("%v runes %d status %s", err, len([]rune(got.Content)), got.Status)
+	}
+	if _, err := arts.Get(ctx, itemA, stationC, 2); !errors.Is(err, artifacts.ErrNotFound) {
+		t.Fatalf("station %v", err)
+	}
+	if _, err := arts.Get(ctx, itemB, stationA, 1); !errors.Is(err, artifacts.ErrNotFound) {
+		t.Fatalf("item %v", err)
+	}
+	later := t2.Add(time.Minute)
+	extra := artifacts.MaxList + 1 - 4
+	for i := 0; i < extra; i++ {
+		insert(fmt.Sprintf("00000000-0000-4000-8000-%012d", i), itemA, stationA, 3+i, "superseded", "n", nil, later)
+	}
+	listed, err = arts.List(ctx, itemA)
+	if err != nil || len(listed) != artifacts.MaxList || listed[0].Version != 2+extra {
+		t.Fatalf("%v len %d first %d", err, len(listed), listed[0].Version)
+	}
+	sawOld := false
+	tieB, tieA := -1, -1
+	for i, row := range listed {
+		if row.Version == 1 && row.StationID == stationA {
+			sawOld = true
+		}
+		if row.Version == 2 && row.StationID == stationB {
+			tieB = i
+		}
+		if row.Version == 2 && row.StationID == stationA {
+			tieA = i
+		}
+	}
+	if sawOld || tieB < 0 || tieA < 0 || tieB > tieA {
+		t.Fatalf("old %v tie %d %d", sawOld, tieB, tieA)
+	}
 }
 
 func schemaCount(ctx context.Context, t *testing.T, db *sql.DB, query string) int {

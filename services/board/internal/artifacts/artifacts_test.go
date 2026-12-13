@@ -8,7 +8,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Izmno/assemble/pkg/item" // pragma: allowlist secret
+	"github.com/Izmno/assemble/pkg/item"                         // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/stations" // pragma: allowlist secret
 )
 
 const (
@@ -80,6 +81,7 @@ func TestNotAccepting(t *testing.T) {
 	}{
 		{"inbox", nil, statusInProgress},
 		{"awaiting_review", &station, "awaiting_review"},
+		{"inspecting", &station, StatusInspecting},
 		{"done", &station, "done"},
 	}
 	for _, tc := range cases {
@@ -157,6 +159,99 @@ func TestLimits(t *testing.T) {
 	}
 }
 
+func TestListAndGet(t *testing.T) {
+	m := newMem()
+	m.add(itemID, &station, statusInProgress)
+	const grace = "user-grace"
+	other := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	otherItem := "22222222-2222-4222-8222-222222222222"
+	emptyID := "33333333-3333-4333-8333-333333333333"
+	m.add(otherItem, &station, statusInProgress)
+	m.add(emptyID, &station, statusInProgress)
+	m.names[userAda] = "Ada"
+	m.names[grace] = "Grace"
+	when := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	note := "keep"
+	m.rows = []Record{
+		{ItemID: itemID, StationID: other, Version: 2, Type: TypeText, Status: StatusSuperseded, Content: "hidden", Note: &note, UserID: grace, CreatedAt: when},
+		{ItemID: itemID, StationID: station, Version: 1, Type: TypeText, Status: StatusOutdated, Content: "body", UserID: userAda, CreatedAt: when.Add(-time.Hour)},
+		{ItemID: otherItem, StationID: station, Version: 7, Type: TypeText, Status: StatusCurrent, Content: "else", UserID: userAda, CreatedAt: when.Add(time.Hour)},
+	}
+	svc := New(m, m)
+	listed, err := svc.List(context.Background(), itemID)
+	if err != nil || len(listed) != 2 || listed[0].Version != 2 || listed[0].StationID != other || listed[0].CreatedBy != "Grace" || listed[0].Content != "" || listed[0].Note == nil || *listed[0].Note != note || listed[0].Status != StatusSuperseded || listed[1].Version != 1 || listed[1].StationID != station || listed[1].CreatedBy != "Ada" || listed[1].Status != StatusOutdated || listed[1].Content != "" {
+		t.Fatalf("%v %+v", err, listed)
+	}
+	if len(m.asked) != 2 || m.asked[0] != grace || m.asked[1] != userAda {
+		t.Fatalf("asked %v", m.asked)
+	}
+	delete(m.names, grace)
+	listed, err = svc.List(context.Background(), itemID)
+	if err != nil || listed[0].CreatedBy != "" {
+		t.Fatalf("name %v %+v", err, listed)
+	}
+	lookups := m.lookups
+	empty, err := svc.List(context.Background(), emptyID)
+	if err != nil || len(empty) != 0 || empty == nil || m.lookups != lookups {
+		t.Fatalf("empty %v %#v lookups %d", err, empty, m.lookups)
+	}
+	lists := m.lists
+	if _, err := svc.List(context.Background(), "missing"); !errors.Is(err, ErrItemNotFound) || m.lists != lists || m.lookups != lookups {
+		t.Fatalf("missing item %v lists %d", err, m.lists)
+	}
+	got, err := svc.Get(context.Background(), itemID, strings.ToUpper(station), 1)
+	if err != nil || got.Status != StatusOutdated || got.Content != "body" || got.StationID != station || got.CreatedBy != "Ada" || got.Note != nil {
+		t.Fatalf("%v %+v", err, got)
+	}
+	if _, err := svc.Get(context.Background(), itemID, other, 1); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("other station %v", err)
+	}
+	if _, err := svc.Get(context.Background(), itemID, station, 7); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("other item version %v", err)
+	}
+	if _, err := svc.Get(context.Background(), otherItem, station, 1); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("other item %v", err)
+	}
+	exists, gets, lookups := m.exists, m.gets, m.lookups
+	cases := []struct {
+		station string
+		version int
+		want    string
+	}{
+		{"inbox", 1, "stationId must be a station id"},
+		{"", 1, "stationId must be a station id"},
+		{"text", 1, "stationId must be a station id"},
+		{station, 0, "version must be a positive integer"},
+		{station, -1, "version must be a positive integer"},
+		{station, maxVersion + 1, "version must be a positive integer"},
+		{"inbox", 0, "stationId must be a station id"},
+	}
+	for _, tc := range cases {
+		_, err := svc.Get(context.Background(), "missing", tc.station, tc.version)
+		if invalidMessage(err) != tc.want || m.exists != exists || m.gets != gets || m.lookups != lookups {
+			t.Fatalf("%+v %v exists %d gets %d", tc, err, m.exists, m.gets)
+		}
+	}
+	if _, err := svc.Get(context.Background(), "missing", station, maxVersion); !errors.Is(err, ErrItemNotFound) || m.gets != gets {
+		t.Fatalf("max %v gets %d", err, m.gets)
+	}
+	m.userErr = errors.New("accounts down")
+	if _, err := svc.List(context.Background(), itemID); !errors.Is(err, m.userErr) {
+		t.Fatal(err)
+	}
+	if _, err := svc.Get(context.Background(), itemID, station, 1); !errors.Is(err, m.userErr) {
+		t.Fatal(err)
+	}
+	m.userErr = nil
+	m.storeErr = errors.New("db down")
+	if _, err := svc.List(context.Background(), itemID); !errors.Is(err, m.storeErr) {
+		t.Fatal(err)
+	}
+	if _, err := svc.Get(context.Background(), itemID, station, 1); !errors.Is(err, m.storeErr) {
+		t.Fatal(err)
+	}
+}
+
 func invalidMessage(err error) string {
 	var inv *item.Invalid
 	if !errors.As(err, &inv) || inv == nil {
@@ -166,13 +261,35 @@ func invalidMessage(err error) string {
 }
 
 type mem struct {
-	items   map[string]ItemState
-	rows    []Record
-	names   map[string]string
-	userErr error
-	exists  int
-	lookups int
-	submits int
+	items          map[string]ItemState
+	rows           []Record
+	names          map[string]string
+	userErr        error
+	exists         int
+	lookups        int
+	submits        int
+	lists          int
+	gets           int
+	asked          []string
+	storeErr       error
+	inspector      stations.Inspector
+	inspectErr     error
+	inspects       int
+	inspected      string
+	useLock        bool
+	lockStation    *string
+	statusAt       time.Time
+	inspectCalls   int
+	kept           []keptInspection
+	bodies         []string
+	failNamesAfter int
+}
+
+type keptInspection struct {
+	item, station, user string
+	version             int
+	active              bool
+	rec                 InspectionRecord
 }
 
 func newMem() *mem {
@@ -189,18 +306,75 @@ func (m *mem) setStatus(id, status string) {
 	m.items[id] = st
 }
 
+func (m *mem) ItemStation(_ context.Context, id string) (bool, *string, error) {
+	if m.storeErr != nil {
+		return false, nil, m.storeErr
+	}
+	st, ok := m.items[id]
+	if !ok {
+		return false, nil, nil
+	}
+	return true, st.StationID, nil
+}
+
 func (m *mem) ItemExists(_ context.Context, id string) (bool, error) {
 	m.exists++
+	if m.storeErr != nil {
+		return false, m.storeErr
+	}
 	_, ok := m.items[id]
 	return ok, nil
 }
 
-func (m *mem) Submit(_ context.Context, itemID string, build func(ItemState, int) (Record, error)) (Record, error) {
+func (m *mem) List(_ context.Context, itemID string) ([]Record, error) {
+	m.lists++
+	if m.storeErr != nil {
+		return nil, m.storeErr
+	}
+	out := make([]Record, 0)
+	for _, row := range m.rows {
+		if row.ItemID == itemID {
+			row.Content = ""
+			out = append(out, row)
+		}
+	}
+	return out, nil
+}
+
+func (m *mem) Get(_ context.Context, itemID, stationID string, version int) (Record, error) {
+	m.gets++
+	if m.storeErr != nil {
+		return Record{}, m.storeErr
+	}
+	for _, row := range m.rows {
+		if row.ItemID == itemID && row.StationID == stationID && row.Version == version {
+			return row, nil
+		}
+	}
+	return Record{}, ErrNotFound
+}
+
+func (m *mem) ListInspections(_ context.Context, itemID, stationID string, version int) ([]InspectionRecord, error) {
+	if m.storeErr != nil {
+		return nil, m.storeErr
+	}
+	return m.active(itemID, stationID, version), nil
+}
+
+func (m *mem) Submit(_ context.Context, itemID string, sub Submission, build func(ItemState, int) (Record, error)) (Record, error) {
 	m.submits++
 	state, ok := m.items[itemID]
 	if !ok {
 		return Record{}, ErrItemNotFound
 	}
+	locked := state.StationID
+	if m.useLock {
+		locked = m.lockStation
+	}
+	if !sameStation(locked, sub.StationID) {
+		return Record{}, ErrNotAccepting
+	}
+	state.StationID = locked
 	latest := 0
 	if state.StationID != nil {
 		for _, row := range m.rows {
@@ -219,15 +393,91 @@ func (m *mem) Submit(_ context.Context, itemID string, build func(ItemState, int
 		}
 	}
 	m.rows = append(m.rows, rec)
-	state.Status = "awaiting_review"
+	state.Status = sub.Status
+	m.statusAt = rec.CreatedAt
 	m.items[itemID] = state
 	return rec, nil
 }
 
+func (m *mem) Inspect(_ context.Context, itemID string, version int, build func(Locked) (Plan, error)) (Record, []InspectionRecord, error) {
+	m.inspectCalls++
+	if m.storeErr != nil {
+		return Record{}, nil, m.storeErr
+	}
+	st, ok := m.items[itemID]
+	if !ok {
+		return Record{}, nil, ErrItemNotFound
+	}
+	locked := Locked{ID: st.ID, StationID: st.StationID, Status: st.Status}
+	if st.StationID != nil {
+		for i := range m.rows {
+			row := m.rows[i]
+			if row.ItemID == itemID && row.StationID == *st.StationID && row.Version == version {
+				locked.Artifact = &row
+				break
+			}
+		}
+	}
+	plan, err := build(locked)
+	if err != nil {
+		return Record{}, nil, err
+	}
+	m.keep(plan)
+	if plan.NextStatus != "" {
+		st.Status = plan.NextStatus
+		m.statusAt = plan.At
+		m.items[itemID] = st
+	}
+	return *locked.Artifact, m.active(plan.ItemID, plan.StationID, plan.Version), nil
+}
+
+func (m *mem) keep(plan Plan) {
+	for i := range m.kept {
+		if m.kept[i].active && m.kept[i].item == plan.ItemID && m.kept[i].station == plan.StationID && m.kept[i].version == plan.Version && m.kept[i].user == plan.UserID {
+			m.kept[i].active = false
+		}
+	}
+	m.kept = append(m.kept, keptInspection{
+		item: plan.ItemID, station: plan.StationID, user: plan.UserID, version: plan.Version, active: true,
+		rec: InspectionRecord{UserID: plan.UserID, Kind: plan.Kind, Verdict: plan.Verdict, Findings: append([]Finding{}, plan.Findings...), Summary: plan.Summary, At: plan.At},
+	})
+	m.bodies = append(m.bodies, plan.Body)
+}
+
+func (m *mem) active(itemID, stationID string, version int) []InspectionRecord {
+	out := make([]InspectionRecord, 0)
+	for _, row := range m.kept {
+		if row.active && row.item == itemID && row.station == stationID && row.version == version {
+			out = append(out, row.rec)
+		}
+	}
+	return out
+}
+
+func (m *mem) Inspector(_ context.Context, id string) (stations.Inspector, error) {
+	m.inspects++
+	m.inspected = id
+	if m.inspectErr != nil {
+		return stations.Inspector{}, m.inspectErr
+	}
+	return m.inspector, nil
+}
+
+func sameStation(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
 func (m *mem) DisplayNames(_ context.Context, ids []string) (map[string]string, error) {
 	m.lookups++
+	m.asked = append([]string(nil), ids...)
 	if m.userErr != nil {
 		return nil, m.userErr
+	}
+	if m.failNamesAfter > 0 && m.lookups >= m.failNamesAfter {
+		return nil, errors.New("accounts down")
 	}
 	out := map[string]string{}
 	for _, id := range ids {

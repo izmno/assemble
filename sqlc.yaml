@@ -58,6 +58,10 @@ sql:
       - services/board/internal/store/migrations/000005_messages.up.sql
       - services/board/internal/store/migrations/000006_artifacts.up.sql
       - services/board/internal/store/migrations/000007_review_decisions.up.sql
+      - services/board/internal/store/migrations/000008_decision_target.up.sql
+      - services/board/internal/store/migrations/000009_decision_list_index.up.sql
+      - services/board/internal/store/migrations/000010_inspections.up.sql
+      - services/board/internal/store/migrations/000012_changes.up.sql
     queries: services/board/internal/store/query.sql
     gen:
       go:
@@ -73,3 +77,19 @@ sql:
           board_message: Message
           board_artifact: Artifact
           board_decision: Decision
+          board_inspection: Inspection
+  - engine: mysql
+    schema:
+      - services/mcp/internal/store/migrations/000001_connections.up.sql
+    queries: services/mcp/internal/store/query.sql
+    gen:
+      go:
+        package: store
+        out: services/mcp/internal/store
+        sql_package: database/sql
+        emit_pointers_for_null_types: true
+        emit_empty_slices: true
+        omit_unused_structs: false
+        # Model names stay unprefixed: the package already says mcp.
+        rename:
+          mcp_connection: Connection

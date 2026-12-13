@@ -5,8 +5,10 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
+	"strings"
 
 	"github.com/Izmno/groundwork/conf" // pragma: allowlist secret
+	"github.com/go-sql-driver/mysql"
 )
 
 // Config is the mcp process configuration.
@@ -18,6 +20,10 @@ type Config struct {
 	Log struct {
 		Level slog.Level `env:"LEVEL" default:"info" desc:"Log level (debug, info, warn, error)"`
 	} `env:"LOG"`
+	// DB is optional. An empty DSN leaves connection records off.
+	DB struct {
+		DSN string `env:"DSN" conf:"secret" desc:"MySQL DSN for connection records. Empty turns connection records off"`
+	} `env:"DB"`
 	// PublicURL is the absolute URL clients use to reach this server.
 	// Empty disables the listener. A path is allowed; its origin is what
 	// the Origin check compares.
@@ -25,6 +31,15 @@ type Config struct {
 	// AllowedOrigins are extra browser origins that may call /mcp.
 	// Comma-separated. The public URL's origin is always allowed too.
 	AllowedOrigins []string `env:"ALLOWED_ORIGINS" desc:"Extra allowed browser origins, comma-separated"`
+	OIDC           struct {
+		Issuer    string   `env:"ISSUER" desc:"OIDC issuer URL. Empty disables MCP sign-in"`
+		Audiences []string `env:"AUDIENCES" desc:"Accepted token audiences, comma-separated"`
+	} `env:"OIDC"`
+	Accounts struct {
+		// BaseURL is required for assemble mcp when MCP_OIDC_ISSUER is set.
+		// assemble all calls accounts in-process and ignores it.
+		BaseURL string `env:"BASE_URL" desc:"Accounts base URL. Required for assemble mcp; ignored by assemble all"`
+	} `env:"ACCOUNTS"`
 }
 
 // Load reads Config from the environment.
@@ -34,6 +49,7 @@ func Load() (Config, error) {
 
 // Validate checks values the tags cannot express.
 // An empty PublicURL is valid and means the listener stays off.
+// An empty issuer leaves sign-in unconfigured.
 func (c Config) Validate() error {
 	var errs []error
 	if c.PublicURL != "" {
@@ -46,7 +62,75 @@ func (c Config) Validate() error {
 			errs = append(errs, conf.FieldError("AllowedOrigins", err))
 		}
 	}
+	if c.OIDC.Issuer != "" {
+		if err := absoluteHTTPURL(c.OIDC.Issuer); err != nil {
+			errs = append(errs, conf.FieldError("OIDC.Issuer", err))
+		}
+	}
+	for _, aud := range c.OIDC.Audiences {
+		if strings.TrimSpace(aud) == "" {
+			errs = append(errs, conf.FieldError("OIDC.Audiences", errors.New("must not be blank")))
+		}
+	}
+	if c.Accounts.BaseURL != "" {
+		if err := absoluteHTTPURL(c.Accounts.BaseURL); err != nil {
+			errs = append(errs, conf.FieldError("Accounts.BaseURL", err))
+		}
+	}
+	if c.DB.DSN != "" {
+		if _, err := mysql.ParseDSN(c.DB.DSN); err != nil {
+			errs = append(errs, conf.FieldError("DB.DSN", errors.New("must be a MySQL DSN")))
+		}
+	}
 	return errors.Join(errs...)
+}
+
+// ResourceURL is the MCP resource identifier. It is PublicURL without a
+// trailing slash. /mcp is appended when the path does not already end in /mcp.
+func (c Config) ResourceURL() string {
+	raw := strings.TrimRight(c.PublicURL, "/")
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return raw
+	}
+	if !strings.HasSuffix(u.Path, "/mcp") {
+		u.Path += "/mcp"
+	}
+	return u.String()
+}
+
+// MetadataPath is the protected-resource metadata path for ResourceURL.
+func (c Config) MetadataPath() string {
+	return "/.well-known/oauth-protected-resource" + resourcePath(c.ResourceURL())
+}
+
+// MetadataURL is the absolute metadata URL: the resource origin plus MetadataPath.
+func (c Config) MetadataURL() string {
+	u, err := url.Parse(c.ResourceURL())
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return c.MetadataPath()
+	}
+	return u.Scheme + "://" + u.Host + c.MetadataPath()
+}
+
+// AcceptedAudiences is the configured audience list, or the resource URL
+// when the list is empty.
+func (c Config) AcceptedAudiences() []string {
+	if len(c.OIDC.Audiences) == 0 {
+		return []string{c.ResourceURL()}
+	}
+	return append([]string(nil), c.OIDC.Audiences...)
+}
+
+func resourcePath(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Path == "" {
+		return "/mcp"
+	}
+	if !strings.HasPrefix(u.Path, "/") {
+		return "/" + u.Path
+	}
+	return u.Path
 }
 
 func absoluteHTTPURL(raw string) error {

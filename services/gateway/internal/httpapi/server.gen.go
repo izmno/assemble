@@ -13,6 +13,120 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for ClaimRole.
+const (
+	ClaimRoleBuilder   ClaimRole = "builder"
+	ClaimRoleInspector ClaimRole = "inspector"
+)
+
+// Valid indicates whether the value is a known member of the ClaimRole enum.
+func (e ClaimRole) Valid() bool {
+	switch e {
+	case ClaimRoleBuilder:
+		return true
+	case ClaimRoleInspector:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateMessageRequestKind.
+const (
+	CreateMessageRequestKindAnswer   CreateMessageRequestKind = "answer"
+	CreateMessageRequestKindComment  CreateMessageRequestKind = "comment"
+	CreateMessageRequestKindQuestion CreateMessageRequestKind = "question"
+)
+
+// Valid indicates whether the value is a known member of the CreateMessageRequestKind enum.
+func (e CreateMessageRequestKind) Valid() bool {
+	switch e {
+	case CreateMessageRequestKindAnswer:
+		return true
+	case CreateMessageRequestKindComment:
+		return true
+	case CreateMessageRequestKindQuestion:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateMessageRequestRole.
+const (
+	CreateMessageRequestRoleBuilder   CreateMessageRequestRole = "builder"
+	CreateMessageRequestRoleHuman     CreateMessageRequestRole = "human"
+	CreateMessageRequestRoleInspector CreateMessageRequestRole = "inspector"
+)
+
+// Valid indicates whether the value is a known member of the CreateMessageRequestRole enum.
+func (e CreateMessageRequestRole) Valid() bool {
+	switch e {
+	case CreateMessageRequestRoleBuilder:
+		return true
+	case CreateMessageRequestRoleHuman:
+		return true
+	case CreateMessageRequestRoleInspector:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FindingSeverity.
+const (
+	Major FindingSeverity = "major"
+	Minor FindingSeverity = "minor"
+)
+
+// Valid indicates whether the value is a known member of the FindingSeverity enum.
+func (e FindingSeverity) Valid() bool {
+	switch e {
+	case Major:
+		return true
+	case Minor:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InspectionKind.
+const (
+	InspectionKindAgent InspectionKind = "agent"
+	InspectionKindHuman InspectionKind = "human"
+)
+
+// Valid indicates whether the value is a known member of the InspectionKind enum.
+func (e InspectionKind) Valid() bool {
+	switch e {
+	case InspectionKindAgent:
+		return true
+	case InspectionKindHuman:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InspectionVerdict.
+const (
+	Findings InspectionVerdict = "findings"
+	Pass     InspectionVerdict = "pass"
+)
+
+// Valid indicates whether the value is a known member of the InspectionVerdict enum.
+func (e InspectionVerdict) Valid() bool {
+	switch e {
+	case Findings:
+		return true
+	case Pass:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ItemStatus.
 const (
 	AwaitingReview   ItemStatus = "awaiting_review"
@@ -31,6 +145,69 @@ func (e ItemStatus) Valid() bool {
 	case Done:
 		return true
 	case InProgress:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MessageKind.
+const (
+	MessageKindAnswer   MessageKind = "answer"
+	MessageKindComment  MessageKind = "comment"
+	MessageKindQuestion MessageKind = "question"
+)
+
+// Valid indicates whether the value is a known member of the MessageKind enum.
+func (e MessageKind) Valid() bool {
+	switch e {
+	case MessageKindAnswer:
+		return true
+	case MessageKindComment:
+		return true
+	case MessageKindQuestion:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MessageRole.
+const (
+	MessageRoleBuilder   MessageRole = "builder"
+	MessageRoleHuman     MessageRole = "human"
+	MessageRoleInspector MessageRole = "inspector"
+)
+
+// Valid indicates whether the value is a known member of the MessageRole enum.
+func (e MessageRole) Valid() bool {
+	switch e {
+	case MessageRoleBuilder:
+		return true
+	case MessageRoleHuman:
+		return true
+	case MessageRoleInspector:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReviewRequestDecision.
+const (
+	Approve          ReviewRequestDecision = "approve"
+	DecisionSendBack ReviewRequestDecision = "send_back"
+	RequestChanges   ReviewRequestDecision = "request_changes"
+)
+
+// Valid indicates whether the value is a known member of the ReviewRequestDecision enum.
+func (e ReviewRequestDecision) Valid() bool {
+	switch e {
+	case Approve:
+		return true
+	case DecisionSendBack:
+		return true
+	case RequestChanges:
 		return true
 	default:
 		return false
@@ -58,6 +235,24 @@ func (e SendBack) Valid() bool {
 	}
 }
 
+// Defines values for WorkClaimRequestRole.
+const (
+	WorkClaimRequestRoleBuilder   WorkClaimRequestRole = "builder"
+	WorkClaimRequestRoleInspector WorkClaimRequestRole = "inspector"
+)
+
+// Valid indicates whether the value is a known member of the WorkClaimRequestRole enum.
+func (e WorkClaimRequestRole) Valid() bool {
+	switch e {
+	case WorkClaimRequestRoleBuilder:
+		return true
+	case WorkClaimRequestRoleInspector:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CSRF.
 const (
 	CSRFAssemble CSRF = "assemble"
@@ -67,6 +262,21 @@ const (
 func (e CSRF) Valid() bool {
 	switch e {
 	case CSRFAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SessionCSRF.
+const (
+	SessionCSRFAssemble SessionCSRF = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the SessionCSRF enum.
+func (e SessionCSRF) Valid() bool {
+	switch e {
+	case SessionCSRFAssemble:
 		return true
 	default:
 		return false
@@ -88,6 +298,66 @@ func (e CreateItemParamsXRequestedWith) Valid() bool {
 	}
 }
 
+// Defines values for SubmitArtifactParamsXRequestedWith.
+const (
+	SubmitArtifactParamsXRequestedWithAssemble SubmitArtifactParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the SubmitArtifactParamsXRequestedWith enum.
+func (e SubmitArtifactParamsXRequestedWith) Valid() bool {
+	switch e {
+	case SubmitArtifactParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RecordInspectionParamsXRequestedWith.
+const (
+	RecordInspectionParamsXRequestedWithAssemble RecordInspectionParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the RecordInspectionParamsXRequestedWith enum.
+func (e RecordInspectionParamsXRequestedWith) Valid() bool {
+	switch e {
+	case RecordInspectionParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateMessageParamsXRequestedWith.
+const (
+	CreateMessageParamsXRequestedWithAssemble CreateMessageParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the CreateMessageParamsXRequestedWith enum.
+func (e CreateMessageParamsXRequestedWith) Valid() bool {
+	switch e {
+	case CreateMessageParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReviewItemParamsXRequestedWith.
+const (
+	ReviewItemParamsXRequestedWithAssemble ReviewItemParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the ReviewItemParamsXRequestedWith enum.
+func (e ReviewItemParamsXRequestedWith) Valid() bool {
+	switch e {
+	case ReviewItemParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UpdateMeParamsXRequestedWith.
 const (
 	UpdateMeParamsXRequestedWithAssemble UpdateMeParamsXRequestedWith = "assemble"
@@ -97,6 +367,36 @@ const (
 func (e UpdateMeParamsXRequestedWith) Valid() bool {
 	switch e {
 	case UpdateMeParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateApiKeyParamsXRequestedWith.
+const (
+	CreateApiKeyParamsXRequestedWithAssemble CreateApiKeyParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the CreateApiKeyParamsXRequestedWith enum.
+func (e CreateApiKeyParamsXRequestedWith) Valid() bool {
+	switch e {
+	case CreateApiKeyParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DeleteApiKeyParamsXRequestedWith.
+const (
+	DeleteApiKeyParamsXRequestedWithAssemble DeleteApiKeyParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the DeleteApiKeyParamsXRequestedWith enum.
+func (e DeleteApiKeyParamsXRequestedWith) Valid() bool {
+	switch e {
+	case DeleteApiKeyParamsXRequestedWithAssemble:
 		return true
 	default:
 		return false
@@ -163,6 +463,36 @@ func (e UpdateStationConfigParamsXRequestedWith) Valid() bool {
 	}
 }
 
+// Defines values for ReleaseWorkParamsXRequestedWith.
+const (
+	ReleaseWorkParamsXRequestedWithAssemble ReleaseWorkParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the ReleaseWorkParamsXRequestedWith enum.
+func (e ReleaseWorkParamsXRequestedWith) Valid() bool {
+	switch e {
+	case ReleaseWorkParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ClaimWorkParamsXRequestedWith.
+const (
+	ClaimWorkParamsXRequestedWithAssemble ClaimWorkParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the ClaimWorkParamsXRequestedWith enum.
+func (e ClaimWorkParamsXRequestedWith) Valid() bool {
+	switch e {
+	case ClaimWorkParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LogoutParamsXRequestedWith.
 const (
 	LogoutParamsXRequestedWithAssemble LogoutParamsXRequestedWith = "assemble"
@@ -178,10 +508,157 @@ func (e LogoutParamsXRequestedWith) Valid() bool {
 	}
 }
 
+// ApiKey defines model for ApiKey.
+type ApiKey struct {
+	// CreatedAt RFC3339 timestamp.
+	//
+	// Examples: 2026-12-08T12:00:00Z
+	CreatedAt time.Time `json:"createdAt"`
+
+	// ExpiresAt When the key expires. Expired keys stay listed until deleted.
+	//
+	// Examples: 2027-03-08T12:00:00Z
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// Id Key id (UUID).
+	//
+	// Examples: 6b1e2a44-1c0a-4e3b-9f77-0c1d2e3f4a5b
+	Id string `json:"id"`
+
+	// LastUsedAt Updated at most once a minute and null until first use.
+	//
+	// Examples: 2026-12-09T15:04:00Z, null
+	LastUsedAt *time.Time `json:"lastUsedAt"`
+
+	// Name Examples: ci-bot
+	Name string `json:"name"`
+
+	// Prefix The first eight characters of the secret.
+	//
+	// Examples: asm_aaaa
+	Prefix string `json:"prefix"`
+}
+
+// ApiKeyList defines model for ApiKeyList.
+type ApiKeyList struct {
+	ApiKeys []ApiKey `json:"apiKeys"`
+}
+
+// Artifact defines model for Artifact.
+type Artifact struct {
+	Content string `json:"content"`
+
+	// CreatedAt RFC3339 timestamp.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// CreatedBy Display name of the user who submitted the version, read from
+	// accounts.
+	CreatedBy string `json:"createdBy"`
+
+	// Inspections Active inspections of this version, oldest first. Empty when there are none.
+	Inspections []Inspection `json:"inspections"`
+
+	// Note Optional note. Always present; null when the version has none.
+	Note *string `json:"note"`
+
+	// StationId Station that holds this version. Never null.
+	StationId string `json:"stationId"`
+
+	// Status current while this is the latest version at its station, then
+	// superseded or outdated. Unknown status values should be treated
+	// as superseded.
+	Status string `json:"status"`
+
+	// Type Kind of artifact. text is the only type the board accepts.
+	Type string `json:"type"`
+
+	// Version Version number at this station, starting at 1.
+	Version int `json:"version"`
+}
+
+// ArtifactSummary defines model for ArtifactSummary.
+type ArtifactSummary struct {
+	// CreatedAt RFC3339 timestamp.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// CreatedBy Display name of the user who submitted the version, read from
+	// accounts.
+	CreatedBy string `json:"createdBy"`
+
+	// Note Optional note. Always present; null when the version has none.
+	Note *string `json:"note"`
+
+	// StationId Station that holds this version. Never null.
+	StationId string `json:"stationId"`
+
+	// Status current while this is the latest version at its station, then
+	// superseded or outdated. Unknown status values should be treated
+	// as superseded.
+	Status string `json:"status"`
+
+	// Type Kind of artifact. text is the only type the board accepts.
+	Type string `json:"type"`
+
+	// Version Version number at this station, starting at 1.
+	Version int `json:"version"`
+}
+
+// ArtifactSummaryList defines model for ArtifactSummaryList.
+type ArtifactSummaryList struct {
+	Artifacts []ArtifactSummary `json:"artifacts"`
+}
+
 // BuilderConfig defines model for BuilderConfig.
 type BuilderConfig struct {
 	// Instructions Builder instruction text. The limit counts Unicode code points.
 	Instructions string `json:"instructions"`
+}
+
+// Claim defines model for Claim.
+type Claim struct {
+	// By Display name of the claimer, or an empty string when accounts no longer knows that user.
+	By string `json:"by"`
+
+	// ExpiresAt When the lease ends. RFC3339 UTC.
+	ExpiresAt time.Time `json:"expiresAt"`
+	Role      ClaimRole `json:"role"`
+}
+
+// ClaimRole defines model for Claim.Role.
+type ClaimRole string
+
+// ClaimResponse defines model for ClaimResponse.
+type ClaimResponse struct {
+	Claim Claim `json:"claim"`
+}
+
+// ConfigRevision defines model for ConfigRevision.
+type ConfigRevision struct {
+	// Changed Names of fields that changed in this revision. Empty when none are reported.
+	Changed []string `json:"changed"`
+
+	// Revision Saved revision number. The first save is 1.
+	Revision int `json:"revision"`
+
+	// SavedAt RFC3339 time of the save.
+	SavedAt time.Time `json:"savedAt"`
+
+	// SavedBy Display name of the user who saved this revision, or null when that user is unknown.
+	SavedBy *string `json:"savedBy"`
+}
+
+// ConfigRevisionList defines model for ConfigRevisionList.
+type ConfigRevisionList struct {
+	// Revisions Newest first.
+	Revisions []ConfigRevision `json:"revisions"`
+}
+
+// CreateApiKeyRequest defines model for CreateApiKeyRequest.
+type CreateApiKeyRequest struct {
+	// Name Trimmed. 1 to 64 characters.
+	//
+	// Examples: ci-bot
+	Name string `json:"name"`
 }
 
 // CreateItemRequest defines model for CreateItemRequest.
@@ -191,6 +668,29 @@ type CreateItemRequest struct {
 	Title       string  `json:"title"`
 }
 
+// CreateMessageRequest defines model for CreateMessageRequest.
+type CreateMessageRequest struct {
+	Body string `json:"body"`
+
+	// Kind comment, question, or answer.
+	Kind CreateMessageRequestKind `json:"kind"`
+
+	// ReplyTo Required when kind is answer, and the id of a question on this
+	// item. Omit it for a comment or a question.
+	ReplyTo *string `json:"replyTo"`
+
+	// Role human, builder, or inspector. Omitted means human. A browser
+	// session may only send human.
+	Role *CreateMessageRequestRole `json:"role,omitempty"`
+}
+
+// CreateMessageRequestKind comment, question, or answer.
+type CreateMessageRequestKind string
+
+// CreateMessageRequestRole human, builder, or inspector. Omitted means human. A browser
+// session may only send human.
+type CreateMessageRequestRole string
+
 // CreateStationRequest defines model for CreateStationRequest.
 type CreateStationRequest struct {
 	Artifact string `json:"artifact"`
@@ -198,17 +698,73 @@ type CreateStationRequest struct {
 
 	// Position 1-based. Omitted means the end of the line.
 	Position *int `json:"position,omitempty"`
+
+	// WipLimit Soft cap of 1 to 99. Omitted or null means no limit.
+	WipLimit *int `json:"wipLimit"`
+}
+
+// CreatedApiKey defines model for CreatedApiKey.
+type CreatedApiKey struct {
+	// CreatedAt RFC3339 timestamp.
+	//
+	// Examples: 2026-12-08T12:00:00Z
+	CreatedAt time.Time `json:"createdAt"`
+
+	// ExpiresAt When the key expires. Expired keys stay listed until deleted.
+	//
+	// Examples: 2027-03-08T12:00:00Z
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// Id Key id (UUID).
+	//
+	// Examples: 6b1e2a44-1c0a-4e3b-9f77-0c1d2e3f4a5b
+	Id string `json:"id"`
+
+	// LastUsedAt Updated at most once a minute and null until first use.
+	//
+	// Examples: null
+	LastUsedAt *time.Time `json:"lastUsedAt"`
+
+	// Name Examples: ci-bot
+	Name string `json:"name"`
+
+	// Prefix The first eight characters of the secret.
+	//
+	// Examples: asm_aaaa
+	Prefix string `json:"prefix"`
+
+	// Secret Returned only when the key is created.
+	//
+	// Examples: asm_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+	Secret string `json:"secret"`
 }
 
 // ErrorBody defines model for ErrorBody.
 type ErrorBody struct {
-	// Code Stable machine-readable code. `unauthenticated` is used for 401,
-	// `forbidden` for a failed CSRF check, `invalid_request` for a bad
-	// body or stationId, `not_found` when a station does not exist, `name_taken`
+	// Code Stable machine-readable code. `unauthenticated` is used for 401
+	// and also covers a refused API key, `forbidden` for a failed CSRF
+	// check, `session_required` when the action needs a browser session
+	// (403), `invalid_request` for a bad
+	// body, message, stationId, version, or revision, `not_found` when a station,
+	// configuration revision, or item does not exist, or when an
+	// artifact version is missing, `name_taken`
 	// when a station name already exists, `revision_conflict` when a
 	// configuration save uses a stale revision, `station_not_empty`
 	// when a station still has items (409, message "the station still
-	// has items"), and `internal` for an unexpected failure.
+	// has items"), `limit_reached` when the user already holds ten
+	// active API keys (409), `not_accepting_artifact` when the item is
+	// in the Inbox or its status is not in_progress or changes_requested
+	// (409), `not_reviewable` when the item is not awaiting review or is
+	// not at a station on the line (409), `open_questions` when approve
+	// is blocked by an unanswered question (409), `inspection_blocking`
+	// when a major inspection finding blocks approval (409),
+	// `send_back_not_allowed` when the station's send-back rule rejects
+	// the target (409), `not_inspectable` when the item is not open for
+	// inspection or the version is not current (409), `already_claimed`
+	// when another user holds an active claim on the item (409), and
+	// `internal` for an unexpected failure.
+	// `session_required` is also returned by the API key routes and
+	// POST /api/items/{itemId}/review when called with an API key.
 	//
 	//
 	// Examples: unauthenticated
@@ -222,6 +778,34 @@ type ErrorBody struct {
 type ErrorResponse struct {
 	Error ErrorBody `json:"error"`
 }
+
+// Finding defines model for Finding.
+type Finding struct {
+	Severity FindingSeverity `json:"severity"`
+	Text     string          `json:"text"`
+}
+
+// FindingSeverity defines model for Finding.Severity.
+type FindingSeverity string
+
+// Inspection defines model for Inspection.
+type Inspection struct {
+	At time.Time `json:"at"`
+
+	// By Display name of the inspector, or an empty string when unknown.
+	By       string            `json:"by"`
+	Findings []Finding         `json:"findings"`
+	Kind     InspectionKind    `json:"kind"`
+	Summary  *string           `json:"summary"`
+	UserId   string            `json:"userId"`
+	Verdict  InspectionVerdict `json:"verdict"`
+}
+
+// InspectionKind defines model for Inspection.Kind.
+type InspectionKind string
+
+// InspectionVerdict defines model for Inspection.Verdict.
+type InspectionVerdict string
 
 // InspectorConfig defines model for InspectorConfig.
 type InspectorConfig struct {
@@ -237,6 +821,9 @@ type InspectorConfig struct {
 
 // Item defines model for Item.
 type Item struct {
+	// Claim Active claim, or null when the item is not claimed.
+	Claim *Claim `json:"claim"`
+
 	// CreatedAt RFC3339 timestamp.
 	CreatedAt time.Time `json:"createdAt"`
 
@@ -260,16 +847,129 @@ type Item struct {
 	Title           string     `json:"title"`
 }
 
-// ItemStatus Current status of the item.
-type ItemStatus string
-
 // ItemList defines model for ItemList.
 type ItemList struct {
 	Items []Item `json:"items"`
 }
 
+// ItemStatus Current status of the item.
+type ItemStatus string
+
+// LineCounts defines model for LineCounts.
+type LineCounts struct {
+	AwaitingReview   int `json:"awaiting_review"`
+	ChangesRequested int `json:"changes_requested"`
+	Done             int `json:"done"`
+	InProgress       int `json:"in_progress"`
+	Inspecting       int `json:"inspecting"`
+}
+
+// LineStationSummary defines model for LineStationSummary.
+type LineStationSummary struct {
+	Counts    LineCounts `json:"counts"`
+	StationId string     `json:"stationId"`
+}
+
+// LineSummary defines model for LineSummary.
+type LineSummary struct {
+	SendBacks []SendBackCount      `json:"sendBacks"`
+	Stations  []LineStationSummary `json:"stations"`
+}
+
+// Message defines model for Message.
+type Message struct {
+	// Author Display name of the author, or an empty string when accounts
+	// no longer knows that user.
+	Author string `json:"author"`
+	Body   string `json:"body"`
+
+	// CreatedAt RFC3339 timestamp.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id Message id (UUID).
+	Id string `json:"id"`
+
+	// Kind comment, question, or answer.
+	Kind MessageKind `json:"kind"`
+
+	// ReplyTo Question this answer replies to. Null otherwise.
+	ReplyTo *string `json:"replyTo"`
+
+	// Resolved True when this message is a question with at least one answer.
+	// False for every other message.
+	Resolved bool `json:"resolved"`
+
+	// Role human, builder, or inspector.
+	Role MessageRole `json:"role"`
+
+	// StationId Station whose conversation holds the message. Null means the
+	// Inbox conversation.
+	StationId *string `json:"stationId"`
+}
+
+// MessageKind comment, question, or answer.
+type MessageKind string
+
+// MessageRole human, builder, or inspector.
+type MessageRole string
+
+// MessageList defines model for MessageList.
+type MessageList struct {
+	// Messages The conversation, oldest first. Empty when there are none.
+	Messages []Message `json:"messages"`
+}
+
+// RecordInspectionRequest defines model for RecordInspectionRequest.
+type RecordInspectionRequest struct {
+	Findings *[]Finding `json:"findings"`
+	Kind     *string    `json:"kind"`
+	Summary  *string    `json:"summary"`
+	Verdict  string     `json:"verdict"`
+}
+
+// ReviewRequest defines model for ReviewRequest.
+type ReviewRequest struct {
+	// Comment Optional for approve. Required for request_changes and for
+	// send_back. The board trims it and rejects a blank comment on
+	// request_changes or send_back.
+	Comment *string `json:"comment"`
+
+	// Decision approve, request_changes, or send_back.
+	Decision ReviewRequestDecision `json:"decision"`
+
+	// TargetStationId Station the item returns to. Required for send_back. Rejected
+	// for approve and request_changes. Null and omitted are the same
+	// as absent.
+	TargetStationId *string `json:"targetStationId"`
+}
+
+// ReviewRequestDecision approve, request_changes, or send_back.
+type ReviewRequestDecision string
+
 // SendBack Where a human may send work back from this station.
 type SendBack string
+
+// SendBackCount defines model for SendBackCount.
+type SendBackCount struct {
+	Count         int    `json:"count"`
+	FromStationId string `json:"fromStationId"`
+	ToStationId   string `json:"toStationId"`
+}
+
+// SendBackEntry defines model for SendBackEntry.
+type SendBackEntry struct {
+	At     time.Time `json:"at"`
+	ItemId string    `json:"itemId"`
+
+	// Status Current status of the item.
+	Status ItemStatus `json:"status"`
+	Title  string     `json:"title"`
+}
+
+// SendBackList defines model for SendBackList.
+type SendBackList struct {
+	SendBacks []SendBackEntry `json:"sendBacks"`
+}
 
 // Station defines model for Station.
 type Station struct {
@@ -284,6 +984,9 @@ type Station struct {
 
 	// Position 1-based position on the line.
 	Position int `json:"position"`
+
+	// WipLimit Soft cap of 1 to 99 on the items at this station. Null means no limit. Always present in responses; a client should treat a missing value as null.
+	WipLimit *int `json:"wipLimit"`
 }
 
 // StationConfig Example: {"builder":{"instructions":""},"guidelines":"","inspector":{"blocksApproval":false,"enabled":false,"instructions":""},"revision":0,"sendBack":"any_earlier","updatedAt":null}
@@ -326,6 +1029,18 @@ type StationList struct {
 	Stations []Station `json:"stations"`
 }
 
+// SubmitArtifactRequest defines model for SubmitArtifactRequest.
+type SubmitArtifactRequest struct {
+	// Content Markdown text, 1 to 100000 characters.
+	Content string `json:"content"`
+
+	// Note Optional note, at most 2000 characters. Null and whitespace are stored as absent.
+	Note *string `json:"note"`
+
+	// Type Optional. Omitted means text. Any other value is a 400.
+	Type *string `json:"type,omitempty"`
+}
+
 // UpdateMeRequest defines model for UpdateMeRequest.
 type UpdateMeRequest struct {
 	DisplayName string `json:"displayName"`
@@ -338,6 +1053,9 @@ type UpdateStationRequest struct {
 
 	// Position 1-based position on the line.
 	Position *int `json:"position,omitempty"`
+
+	// WipLimit Soft cap of 1 to 99. Omitted leaves it unchanged. Null clears the limit.
+	WipLimit *int `json:"wipLimit"`
 }
 
 // User defines model for User.
@@ -364,11 +1082,69 @@ type User struct {
 	Id string `json:"id"`
 }
 
+// WorkClaimRequest defines model for WorkClaimRequest.
+type WorkClaimRequest struct {
+	Role WorkClaimRequestRole `json:"role"`
+}
+
+// WorkClaimRequestRole defines model for WorkClaimRequest.Role.
+type WorkClaimRequestRole string
+
+// WorkEntry defines model for WorkEntry.
+type WorkEntry struct {
+	// Claim Active claim, or null when the item is not claimed.
+	Claim *Claim `json:"claim"`
+
+	// CurrentArtifact Current version at the item's station, or null when that station holds none.
+	CurrentArtifact *Artifact `json:"currentArtifact"`
+
+	// Feedback Open feedback, oldest first. Empty when there is none.
+	Feedback     []Message        `json:"feedback"`
+	Instructions WorkInstructions `json:"instructions"`
+	Item         Item             `json:"item"`
+	Station      WorkStation      `json:"station"`
+}
+
+// WorkInstructions defines model for WorkInstructions.
+type WorkInstructions struct {
+	Guidelines string `json:"guidelines"`
+
+	// Role Instructions for the requested role.
+	Role string `json:"role"`
+}
+
+// WorkList defines model for WorkList.
+type WorkList struct {
+	Work []WorkEntry `json:"work"`
+}
+
+// WorkStation defines model for WorkStation.
+type WorkStation struct {
+	Artifact string `json:"artifact"`
+	Id       string `json:"id"`
+	Name     string `json:"name"`
+}
+
 // CSRF defines model for CSRF.
 type CSRF string
 
+// ItemId defines model for ItemId.
+type ItemId = string
+
+// KeyId defines model for KeyId.
+type KeyId = string
+
+// Revision defines model for Revision.
+type Revision = int
+
+// SessionCSRF defines model for SessionCSRF.
+type SessionCSRF string
+
 // StationId defines model for StationId.
 type StationId = string
+
+// Version defines model for Version.
+type Version = int
 
 // Error defines model for Error.
 type Error = ErrorResponse
@@ -381,26 +1157,111 @@ type ListItemsParams struct {
 
 // CreateItemParams defines parameters for CreateItem.
 type CreateItemParams struct {
-	// XRequestedWith Must be the value `assemble`.
-	XRequestedWith CreateItemParamsXRequestedWith `json:"X-Requested-With"`
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *CreateItemParamsXRequestedWith `json:"X-Requested-With,omitempty"`
 }
 
 // CreateItemParamsXRequestedWith defines parameters for CreateItem.
 type CreateItemParamsXRequestedWith string
 
+// SubmitArtifactParams defines parameters for SubmitArtifact.
+type SubmitArtifactParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *SubmitArtifactParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// SubmitArtifactParamsXRequestedWith defines parameters for SubmitArtifact.
+type SubmitArtifactParamsXRequestedWith string
+
+// GetArtifactParams defines parameters for GetArtifact.
+type GetArtifactParams struct {
+	// StationId Station that holds this version.
+	StationId string `form:"stationId" json:"stationId"`
+}
+
+// RecordInspectionParams defines parameters for RecordInspection.
+type RecordInspectionParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *RecordInspectionParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// RecordInspectionParamsXRequestedWith defines parameters for RecordInspection.
+type RecordInspectionParamsXRequestedWith string
+
+// ListMessagesParams defines parameters for ListMessages.
+type ListMessagesParams struct {
+	// StationId A station id, or inbox. Omit the parameter to use the item's
+	// current station, which is the Inbox when the item has none.
+	StationId *string `form:"stationId,omitempty" json:"stationId,omitempty"`
+}
+
+// CreateMessageParams defines parameters for CreateMessage.
+type CreateMessageParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *CreateMessageParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// CreateMessageParamsXRequestedWith defines parameters for CreateMessage.
+type CreateMessageParamsXRequestedWith string
+
+// ReviewItemParams defines parameters for ReviewItem.
+type ReviewItemParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *ReviewItemParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// ReviewItemParamsXRequestedWith defines parameters for ReviewItem.
+type ReviewItemParamsXRequestedWith string
+
+// ListLineSendBacksParams defines parameters for ListLineSendBacks.
+type ListLineSendBacksParams struct {
+	// FromStationId Station where the send-back was decided.
+	FromStationId *string `form:"fromStationId,omitempty" json:"fromStationId,omitempty"`
+
+	// ToStationId Station the item was sent back to.
+	ToStationId *string `form:"toStationId,omitempty" json:"toStationId,omitempty"`
+
+	// Days Window length in days, from 1 to 30. Defaults to 7.
+	Days *string `form:"days,omitempty" json:"days,omitempty"`
+}
+
+// GetLineSummaryParams defines parameters for GetLineSummary.
+type GetLineSummaryParams struct {
+	// Days Window length in days, from 1 to 30. Defaults to 7.
+	Days *string `form:"days,omitempty" json:"days,omitempty"`
+}
+
 // UpdateMeParams defines parameters for UpdateMe.
 type UpdateMeParams struct {
-	// XRequestedWith Must be the value `assemble`.
-	XRequestedWith UpdateMeParamsXRequestedWith `json:"X-Requested-With"`
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *UpdateMeParamsXRequestedWith `json:"X-Requested-With,omitempty"`
 }
 
 // UpdateMeParamsXRequestedWith defines parameters for UpdateMe.
 type UpdateMeParamsXRequestedWith string
 
+// CreateApiKeyParams defines parameters for CreateApiKey.
+type CreateApiKeyParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *CreateApiKeyParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// CreateApiKeyParamsXRequestedWith defines parameters for CreateApiKey.
+type CreateApiKeyParamsXRequestedWith string
+
+// DeleteApiKeyParams defines parameters for DeleteApiKey.
+type DeleteApiKeyParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *DeleteApiKeyParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// DeleteApiKeyParamsXRequestedWith defines parameters for DeleteApiKey.
+type DeleteApiKeyParamsXRequestedWith string
+
 // CreateStationParams defines parameters for CreateStation.
 type CreateStationParams struct {
-	// XRequestedWith Must be the value `assemble`.
-	XRequestedWith CreateStationParamsXRequestedWith `json:"X-Requested-With"`
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *CreateStationParamsXRequestedWith `json:"X-Requested-With,omitempty"`
 }
 
 // CreateStationParamsXRequestedWith defines parameters for CreateStation.
@@ -408,8 +1269,8 @@ type CreateStationParamsXRequestedWith string
 
 // DeleteStationParams defines parameters for DeleteStation.
 type DeleteStationParams struct {
-	// XRequestedWith Must be the value `assemble`.
-	XRequestedWith DeleteStationParamsXRequestedWith `json:"X-Requested-With"`
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *DeleteStationParamsXRequestedWith `json:"X-Requested-With,omitempty"`
 }
 
 // DeleteStationParamsXRequestedWith defines parameters for DeleteStation.
@@ -417,8 +1278,8 @@ type DeleteStationParamsXRequestedWith string
 
 // UpdateStationParams defines parameters for UpdateStation.
 type UpdateStationParams struct {
-	// XRequestedWith Must be the value `assemble`.
-	XRequestedWith UpdateStationParamsXRequestedWith `json:"X-Requested-With"`
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *UpdateStationParamsXRequestedWith `json:"X-Requested-With,omitempty"`
 }
 
 // UpdateStationParamsXRequestedWith defines parameters for UpdateStation.
@@ -426,12 +1287,39 @@ type UpdateStationParamsXRequestedWith string
 
 // UpdateStationConfigParams defines parameters for UpdateStationConfig.
 type UpdateStationConfigParams struct {
-	// XRequestedWith Must be the value `assemble`.
-	XRequestedWith UpdateStationConfigParamsXRequestedWith `json:"X-Requested-With"`
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *UpdateStationConfigParamsXRequestedWith `json:"X-Requested-With,omitempty"`
 }
 
 // UpdateStationConfigParamsXRequestedWith defines parameters for UpdateStationConfig.
 type UpdateStationConfigParamsXRequestedWith string
+
+// ListWorkParams defines parameters for ListWork.
+type ListWorkParams struct {
+	// Role builder or inspector.
+	Role *string `form:"role,omitempty" json:"role,omitempty"`
+
+	// StationId Station id. Omit it to list every station.
+	StationId *string `form:"stationId,omitempty" json:"stationId,omitempty"`
+}
+
+// ReleaseWorkParams defines parameters for ReleaseWork.
+type ReleaseWorkParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *ReleaseWorkParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// ReleaseWorkParamsXRequestedWith defines parameters for ReleaseWork.
+type ReleaseWorkParamsXRequestedWith string
+
+// ClaimWorkParams defines parameters for ClaimWork.
+type ClaimWorkParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *ClaimWorkParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// ClaimWorkParamsXRequestedWith defines parameters for ClaimWork.
+type ClaimWorkParamsXRequestedWith string
 
 // CallbackParams defines parameters for Callback.
 type CallbackParams struct {
@@ -459,8 +1347,23 @@ type LogoutParamsXRequestedWith string
 // CreateItemJSONRequestBody defines body for CreateItem for application/json ContentType.
 type CreateItemJSONRequestBody = CreateItemRequest
 
+// SubmitArtifactJSONRequestBody defines body for SubmitArtifact for application/json ContentType.
+type SubmitArtifactJSONRequestBody = SubmitArtifactRequest
+
+// RecordInspectionJSONRequestBody defines body for RecordInspection for application/json ContentType.
+type RecordInspectionJSONRequestBody = RecordInspectionRequest
+
+// CreateMessageJSONRequestBody defines body for CreateMessage for application/json ContentType.
+type CreateMessageJSONRequestBody = CreateMessageRequest
+
+// ReviewItemJSONRequestBody defines body for ReviewItem for application/json ContentType.
+type ReviewItemJSONRequestBody = ReviewRequest
+
 // UpdateMeJSONRequestBody defines body for UpdateMe for application/json ContentType.
 type UpdateMeJSONRequestBody = UpdateMeRequest
+
+// CreateApiKeyJSONRequestBody defines body for CreateApiKey for application/json ContentType.
+type CreateApiKeyJSONRequestBody = CreateApiKeyRequest
 
 // CreateStationJSONRequestBody defines body for CreateStation for application/json ContentType.
 type CreateStationJSONRequestBody = CreateStationRequest
@@ -471,6 +1374,9 @@ type UpdateStationJSONRequestBody = UpdateStationRequest
 // UpdateStationConfigJSONRequestBody defines body for UpdateStationConfig for application/json ContentType.
 type UpdateStationConfigJSONRequestBody = StationConfigUpdate
 
+// ClaimWorkJSONRequestBody defines body for ClaimWork for application/json ContentType.
+type ClaimWorkJSONRequestBody = WorkClaimRequest
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// ListItems List board items, newest first, at most 200.
@@ -479,12 +1385,51 @@ type ServerInterface interface {
 	// CreateItem Add a board item.
 	// (POST /api/items)
 	CreateItem(w http.ResponseWriter, r *http.Request, params CreateItemParams)
+	// GetItem Read one board item.
+	// (GET /api/items/{itemId})
+	GetItem(w http.ResponseWriter, r *http.Request, itemId ItemId)
+	// ListArtifacts List artifact versions for an item, newest first, at most 500.
+	// (GET /api/items/{itemId}/artifacts)
+	ListArtifacts(w http.ResponseWriter, r *http.Request, itemId ItemId)
+	// SubmitArtifact Submit the next artifact version for an item.
+	// (POST /api/items/{itemId}/artifacts)
+	SubmitArtifact(w http.ResponseWriter, r *http.Request, itemId ItemId, params SubmitArtifactParams)
+	// GetArtifact Read one artifact version, including its content.
+	// (GET /api/items/{itemId}/artifacts/{version})
+	GetArtifact(w http.ResponseWriter, r *http.Request, itemId ItemId, version Version, params GetArtifactParams)
+	// RecordInspection Record an inspection of the current artifact version.
+	// (POST /api/items/{itemId}/artifacts/{version}/inspection)
+	RecordInspection(w http.ResponseWriter, r *http.Request, itemId ItemId, version Version, params RecordInspectionParams)
+	// ListMessages List one conversation of an item, oldest first.
+	// (GET /api/items/{itemId}/messages)
+	ListMessages(w http.ResponseWriter, r *http.Request, itemId ItemId, params ListMessagesParams)
+	// CreateMessage Append a message to the conversation.
+	// (POST /api/items/{itemId}/messages)
+	CreateMessage(w http.ResponseWriter, r *http.Request, itemId ItemId, params CreateMessageParams)
+	// ReviewItem Approve an item, request changes, or send it back.
+	// (POST /api/items/{itemId}/review)
+	ReviewItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params ReviewItemParams)
+	// ListLineSendBacks List send-backs from one station to another.
+	// (GET /api/line/send-backs)
+	ListLineSendBacks(w http.ResponseWriter, r *http.Request, params ListLineSendBacksParams)
+	// GetLineSummary Summarize items per station and recent send-backs.
+	// (GET /api/line/summary)
+	GetLineSummary(w http.ResponseWriter, r *http.Request, params GetLineSummaryParams)
 	// GetMe Return the signed-in user.
 	// (GET /api/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
 	// UpdateMe Update the signed-in user's display name.
 	// (PATCH /api/me)
 	UpdateMe(w http.ResponseWriter, r *http.Request, params UpdateMeParams)
+	// ListApiKeys List the signed-in user's API keys.
+	// (GET /api/me/api-keys)
+	ListApiKeys(w http.ResponseWriter, r *http.Request)
+	// CreateApiKey Create an API key for the signed-in user.
+	// (POST /api/me/api-keys)
+	CreateApiKey(w http.ResponseWriter, r *http.Request, params CreateApiKeyParams)
+	// DeleteApiKey Delete one of the signed-in user's API keys.
+	// (DELETE /api/me/api-keys/{keyId})
+	DeleteApiKey(w http.ResponseWriter, r *http.Request, keyId KeyId, params DeleteApiKeyParams)
 	// ListStations List the stations of the line, ordered by position.
 	// (GET /api/stations)
 	ListStations(w http.ResponseWriter, r *http.Request)
@@ -494,7 +1439,7 @@ type ServerInterface interface {
 	// DeleteStation Remove a station from the line.
 	// (DELETE /api/stations/{stationId})
 	DeleteStation(w http.ResponseWriter, r *http.Request, stationId StationId, params DeleteStationParams)
-	// UpdateStation Change a station's name, artifact, or position.
+	// UpdateStation Change a station's name, artifact, position, or WIP limit.
 	// (PATCH /api/stations/{stationId})
 	UpdateStation(w http.ResponseWriter, r *http.Request, stationId StationId, params UpdateStationParams)
 	// GetStationConfig Read one station's configuration.
@@ -503,6 +1448,21 @@ type ServerInterface interface {
 	// UpdateStationConfig Replace one station's configuration.
 	// (PUT /api/stations/{stationId}/config)
 	UpdateStationConfig(w http.ResponseWriter, r *http.Request, stationId StationId, params UpdateStationConfigParams)
+	// ListStationConfigRevisions List saved configuration revisions, newest first.
+	// (GET /api/stations/{stationId}/config/history)
+	ListStationConfigRevisions(w http.ResponseWriter, r *http.Request, stationId StationId)
+	// GetStationConfigRevision Read one saved configuration revision.
+	// (GET /api/stations/{stationId}/config/history/{revision})
+	GetStationConfigRevision(w http.ResponseWriter, r *http.Request, stationId StationId, revision Revision)
+	// ListWork List items waiting for a builder or one inspector.
+	// (GET /api/work)
+	ListWork(w http.ResponseWriter, r *http.Request, params ListWorkParams)
+	// ReleaseWork Release a work claim.
+	// (DELETE /api/work/{itemId}/claim)
+	ReleaseWork(w http.ResponseWriter, r *http.Request, itemId ItemId, params ReleaseWorkParams)
+	// ClaimWork Lease an item for one role.
+	// (POST /api/work/{itemId}/claim)
+	ClaimWork(w http.ResponseWriter, r *http.Request, itemId ItemId, params ClaimWorkParams)
 	// Callback Finish login, set the session cookie, and redirect.
 	// (GET /auth/callback)
 	Callback(w http.ResponseWriter, r *http.Request, params CallbackParams)
@@ -529,6 +1489,66 @@ func (_ Unimplemented) CreateItem(w http.ResponseWriter, r *http.Request, params
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetItem Read one board item.
+// (GET /api/items/{itemId})
+func (_ Unimplemented) GetItem(w http.ResponseWriter, r *http.Request, itemId ItemId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListArtifacts List artifact versions for an item, newest first, at most 500.
+// (GET /api/items/{itemId}/artifacts)
+func (_ Unimplemented) ListArtifacts(w http.ResponseWriter, r *http.Request, itemId ItemId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SubmitArtifact Submit the next artifact version for an item.
+// (POST /api/items/{itemId}/artifacts)
+func (_ Unimplemented) SubmitArtifact(w http.ResponseWriter, r *http.Request, itemId ItemId, params SubmitArtifactParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetArtifact Read one artifact version, including its content.
+// (GET /api/items/{itemId}/artifacts/{version})
+func (_ Unimplemented) GetArtifact(w http.ResponseWriter, r *http.Request, itemId ItemId, version Version, params GetArtifactParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RecordInspection Record an inspection of the current artifact version.
+// (POST /api/items/{itemId}/artifacts/{version}/inspection)
+func (_ Unimplemented) RecordInspection(w http.ResponseWriter, r *http.Request, itemId ItemId, version Version, params RecordInspectionParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListMessages List one conversation of an item, oldest first.
+// (GET /api/items/{itemId}/messages)
+func (_ Unimplemented) ListMessages(w http.ResponseWriter, r *http.Request, itemId ItemId, params ListMessagesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateMessage Append a message to the conversation.
+// (POST /api/items/{itemId}/messages)
+func (_ Unimplemented) CreateMessage(w http.ResponseWriter, r *http.Request, itemId ItemId, params CreateMessageParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReviewItem Approve an item, request changes, or send it back.
+// (POST /api/items/{itemId}/review)
+func (_ Unimplemented) ReviewItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params ReviewItemParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListLineSendBacks List send-backs from one station to another.
+// (GET /api/line/send-backs)
+func (_ Unimplemented) ListLineSendBacks(w http.ResponseWriter, r *http.Request, params ListLineSendBacksParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetLineSummary Summarize items per station and recent send-backs.
+// (GET /api/line/summary)
+func (_ Unimplemented) GetLineSummary(w http.ResponseWriter, r *http.Request, params GetLineSummaryParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetMe Return the signed-in user.
 // (GET /api/me)
 func (_ Unimplemented) GetMe(w http.ResponseWriter, r *http.Request) {
@@ -538,6 +1558,24 @@ func (_ Unimplemented) GetMe(w http.ResponseWriter, r *http.Request) {
 // UpdateMe Update the signed-in user's display name.
 // (PATCH /api/me)
 func (_ Unimplemented) UpdateMe(w http.ResponseWriter, r *http.Request, params UpdateMeParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListApiKeys List the signed-in user's API keys.
+// (GET /api/me/api-keys)
+func (_ Unimplemented) ListApiKeys(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateApiKey Create an API key for the signed-in user.
+// (POST /api/me/api-keys)
+func (_ Unimplemented) CreateApiKey(w http.ResponseWriter, r *http.Request, params CreateApiKeyParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteApiKey Delete one of the signed-in user's API keys.
+// (DELETE /api/me/api-keys/{keyId})
+func (_ Unimplemented) DeleteApiKey(w http.ResponseWriter, r *http.Request, keyId KeyId, params DeleteApiKeyParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -559,7 +1597,7 @@ func (_ Unimplemented) DeleteStation(w http.ResponseWriter, r *http.Request, sta
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateStation Change a station's name, artifact, or position.
+// UpdateStation Change a station's name, artifact, position, or WIP limit.
 // (PATCH /api/stations/{stationId})
 func (_ Unimplemented) UpdateStation(w http.ResponseWriter, r *http.Request, stationId StationId, params UpdateStationParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -574,6 +1612,36 @@ func (_ Unimplemented) GetStationConfig(w http.ResponseWriter, r *http.Request, 
 // UpdateStationConfig Replace one station's configuration.
 // (PUT /api/stations/{stationId}/config)
 func (_ Unimplemented) UpdateStationConfig(w http.ResponseWriter, r *http.Request, stationId StationId, params UpdateStationConfigParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListStationConfigRevisions List saved configuration revisions, newest first.
+// (GET /api/stations/{stationId}/config/history)
+func (_ Unimplemented) ListStationConfigRevisions(w http.ResponseWriter, r *http.Request, stationId StationId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetStationConfigRevision Read one saved configuration revision.
+// (GET /api/stations/{stationId}/config/history/{revision})
+func (_ Unimplemented) GetStationConfigRevision(w http.ResponseWriter, r *http.Request, stationId StationId, revision Revision) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListWork List items waiting for a builder or one inspector.
+// (GET /api/work)
+func (_ Unimplemented) ListWork(w http.ResponseWriter, r *http.Request, params ListWorkParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReleaseWork Release a work claim.
+// (DELETE /api/work/{itemId}/claim)
+func (_ Unimplemented) ReleaseWork(w http.ResponseWriter, r *http.Request, itemId ItemId, params ReleaseWorkParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ClaimWork Lease an item for one role.
+// (POST /api/work/{itemId}/claim)
+func (_ Unimplemented) ClaimWork(w http.ResponseWriter, r *http.Request, itemId ItemId, params ClaimWorkParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -648,7 +1716,7 @@ func (siw *ServerInterfaceWrapper) CreateItem(w http.ResponseWriter, r *http.Req
 
 	headers := r.Header
 
-	// ------------- Required header parameter "X-Requested-With" -------------
+	// ------------- Optional header parameter "X-Requested-With" -------------
 	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
 		var XRequestedWith CreateItemParamsXRequestedWith
 		n := len(valueList)
@@ -657,22 +1725,464 @@ func (siw *ServerInterfaceWrapper) CreateItem(w http.ResponseWriter, r *http.Req
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
 			return
 		}
 
-		params.XRequestedWith = XRequestedWith
+		params.XRequestedWith = &XRequestedWith
 
-	} else {
-		err := fmt.Errorf("Header parameter X-Requested-With is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Requested-With", Err: err})
-		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateItem(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetItem operation middleware
+func (siw *ServerInterfaceWrapper) GetItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetItem(w, r, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListArtifacts operation middleware
+func (siw *ServerInterfaceWrapper) ListArtifacts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListArtifacts(w, r, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SubmitArtifact operation middleware
+func (siw *ServerInterfaceWrapper) SubmitArtifact(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SubmitArtifactParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith SubmitArtifactParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SubmitArtifact(w, r, itemId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetArtifact operation middleware
+func (siw *ServerInterfaceWrapper) GetArtifact(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "version" -------------
+	var version Version
+
+	err = runtime.BindStyledParameterWithOptions("simple", "version", chi.URLParam(r, "version"), &version, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetArtifactParams
+
+	// ------------- Required query parameter "stationId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "stationId", r.URL.Query(), &params.StationId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stationId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetArtifact(w, r, itemId, version, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RecordInspection operation middleware
+func (siw *ServerInterfaceWrapper) RecordInspection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "version" -------------
+	var version Version
+
+	err = runtime.BindStyledParameterWithOptions("simple", "version", chi.URLParam(r, "version"), &version, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RecordInspectionParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith RecordInspectionParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RecordInspection(w, r, itemId, version, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMessages operation middleware
+func (siw *ServerInterfaceWrapper) ListMessages(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMessagesParams
+
+	// ------------- Optional query parameter "stationId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "stationId", r.URL.Query(), &params.StationId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stationId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMessages(w, r, itemId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateMessage operation middleware
+func (siw *ServerInterfaceWrapper) CreateMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateMessageParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith CreateMessageParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateMessage(w, r, itemId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReviewItem operation middleware
+func (siw *ServerInterfaceWrapper) ReviewItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReviewItemParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith ReviewItemParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReviewItem(w, r, itemId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListLineSendBacks operation middleware
+func (siw *ServerInterfaceWrapper) ListLineSendBacks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListLineSendBacksParams
+
+	// ------------- Optional query parameter "fromStationId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "fromStationId", r.URL.Query(), &params.FromStationId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "fromStationId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "fromStationId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "toStationId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "toStationId", r.URL.Query(), &params.ToStationId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "toStationId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "toStationId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "days" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "days", r.URL.Query(), &params.Days, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "days"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "days", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListLineSendBacks(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetLineSummary operation middleware
+func (siw *ServerInterfaceWrapper) GetLineSummary(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetLineSummaryParams
+
+	// ------------- Optional query parameter "days" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "days", r.URL.Query(), &params.Days, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "days"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "days", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetLineSummary(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -707,7 +2217,7 @@ func (siw *ServerInterfaceWrapper) UpdateMe(w http.ResponseWriter, r *http.Reque
 
 	headers := r.Header
 
-	// ------------- Required header parameter "X-Requested-With" -------------
+	// ------------- Optional header parameter "X-Requested-With" -------------
 	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
 		var XRequestedWith UpdateMeParamsXRequestedWith
 		n := len(valueList)
@@ -716,22 +2226,123 @@ func (siw *ServerInterfaceWrapper) UpdateMe(w http.ResponseWriter, r *http.Reque
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
 			return
 		}
 
-		params.XRequestedWith = XRequestedWith
+		params.XRequestedWith = &XRequestedWith
 
-	} else {
-		err := fmt.Errorf("Header parameter X-Requested-With is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Requested-With", Err: err})
-		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateMe(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListApiKeys operation middleware
+func (siw *ServerInterfaceWrapper) ListApiKeys(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListApiKeys(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateApiKey operation middleware
+func (siw *ServerInterfaceWrapper) CreateApiKey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateApiKeyParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith CreateApiKeyParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateApiKey(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteApiKey operation middleware
+func (siw *ServerInterfaceWrapper) DeleteApiKey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "keyId" -------------
+	var keyId KeyId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "keyId", chi.URLParam(r, "keyId"), &keyId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "keyId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteApiKeyParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith DeleteApiKeyParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteApiKey(w, r, keyId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -766,7 +2377,7 @@ func (siw *ServerInterfaceWrapper) CreateStation(w http.ResponseWriter, r *http.
 
 	headers := r.Header
 
-	// ------------- Required header parameter "X-Requested-With" -------------
+	// ------------- Optional header parameter "X-Requested-With" -------------
 	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
 		var XRequestedWith CreateStationParamsXRequestedWith
 		n := len(valueList)
@@ -775,18 +2386,14 @@ func (siw *ServerInterfaceWrapper) CreateStation(w http.ResponseWriter, r *http.
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
 			return
 		}
 
-		params.XRequestedWith = XRequestedWith
+		params.XRequestedWith = &XRequestedWith
 
-	} else {
-		err := fmt.Errorf("Header parameter X-Requested-With is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Requested-With", Err: err})
-		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -820,7 +2427,7 @@ func (siw *ServerInterfaceWrapper) DeleteStation(w http.ResponseWriter, r *http.
 
 	headers := r.Header
 
-	// ------------- Required header parameter "X-Requested-With" -------------
+	// ------------- Optional header parameter "X-Requested-With" -------------
 	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
 		var XRequestedWith DeleteStationParamsXRequestedWith
 		n := len(valueList)
@@ -829,18 +2436,14 @@ func (siw *ServerInterfaceWrapper) DeleteStation(w http.ResponseWriter, r *http.
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
 			return
 		}
 
-		params.XRequestedWith = XRequestedWith
+		params.XRequestedWith = &XRequestedWith
 
-	} else {
-		err := fmt.Errorf("Header parameter X-Requested-With is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Requested-With", Err: err})
-		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -874,7 +2477,7 @@ func (siw *ServerInterfaceWrapper) UpdateStation(w http.ResponseWriter, r *http.
 
 	headers := r.Header
 
-	// ------------- Required header parameter "X-Requested-With" -------------
+	// ------------- Optional header parameter "X-Requested-With" -------------
 	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
 		var XRequestedWith UpdateStationParamsXRequestedWith
 		n := len(valueList)
@@ -883,18 +2486,14 @@ func (siw *ServerInterfaceWrapper) UpdateStation(w http.ResponseWriter, r *http.
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
 			return
 		}
 
-		params.XRequestedWith = XRequestedWith
+		params.XRequestedWith = &XRequestedWith
 
-	} else {
-		err := fmt.Errorf("Header parameter X-Requested-With is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Requested-With", Err: err})
-		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -954,7 +2553,7 @@ func (siw *ServerInterfaceWrapper) UpdateStationConfig(w http.ResponseWriter, r 
 
 	headers := r.Header
 
-	// ------------- Required header parameter "X-Requested-With" -------------
+	// ------------- Optional header parameter "X-Requested-With" -------------
 	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
 		var XRequestedWith UpdateStationConfigParamsXRequestedWith
 		n := len(valueList)
@@ -963,22 +2562,225 @@ func (siw *ServerInterfaceWrapper) UpdateStationConfig(w http.ResponseWriter, r 
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
 			return
 		}
 
-		params.XRequestedWith = XRequestedWith
+		params.XRequestedWith = &XRequestedWith
 
-	} else {
-		err := fmt.Errorf("Header parameter X-Requested-With is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Requested-With", Err: err})
-		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateStationConfig(w, r, stationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListStationConfigRevisions operation middleware
+func (siw *ServerInterfaceWrapper) ListStationConfigRevisions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "stationId" -------------
+	var stationId StationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "stationId", chi.URLParam(r, "stationId"), &stationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListStationConfigRevisions(w, r, stationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetStationConfigRevision operation middleware
+func (siw *ServerInterfaceWrapper) GetStationConfigRevision(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "stationId" -------------
+	var stationId StationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "stationId", chi.URLParam(r, "stationId"), &stationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "revision" -------------
+	var revision Revision
+
+	err = runtime.BindStyledParameterWithOptions("simple", "revision", chi.URLParam(r, "revision"), &revision, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "revision", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetStationConfigRevision(w, r, stationId, revision)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListWork operation middleware
+func (siw *ServerInterfaceWrapper) ListWork(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkParams
+
+	// ------------- Optional query parameter "role" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "role", r.URL.Query(), &params.Role, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "role"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "role", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "stationId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "stationId", r.URL.Query(), &params.StationId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stationId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWork(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReleaseWork operation middleware
+func (siw *ServerInterfaceWrapper) ReleaseWork(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReleaseWorkParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith ReleaseWorkParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReleaseWork(w, r, itemId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClaimWork operation middleware
+func (siw *ServerInterfaceWrapper) ClaimWork(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ClaimWorkParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith ClaimWorkParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClaimWork(w, r, itemId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1255,6 +3057,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Patch(options.BaseURL+"/api/me", wrapper.UpdateMe)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/me/api-keys", wrapper.ListApiKeys)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/me/api-keys", wrapper.CreateApiKey)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/me/api-keys/{keyId}", wrapper.DeleteApiKey)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/stations", wrapper.ListStations)
 	})
 	r.Group(func(r chi.Router) {
@@ -1273,10 +3084,55 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/api/stations/{stationId}/config", wrapper.UpdateStationConfig)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/stations/{stationId}/config/history", wrapper.ListStationConfigRevisions)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/stations/{stationId}/config/history/{revision}", wrapper.GetStationConfigRevision)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/line/summary", wrapper.GetLineSummary)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/line/send-backs", wrapper.ListLineSendBacks)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/work", wrapper.ListWork)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/work/{itemId}/claim", wrapper.ReleaseWork)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/work/{itemId}/claim", wrapper.ClaimWork)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/items", wrapper.ListItems)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/items", wrapper.CreateItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/items/{itemId}", wrapper.GetItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/items/{itemId}/messages", wrapper.ListMessages)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/items/{itemId}/messages", wrapper.CreateMessage)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/items/{itemId}/review", wrapper.ReviewItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/items/{itemId}/artifacts", wrapper.ListArtifacts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/items/{itemId}/artifacts", wrapper.SubmitArtifact)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/items/{itemId}/artifacts/{version}", wrapper.GetArtifact)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/items/{itemId}/artifacts/{version}/inspection", wrapper.RecordInspection)
 	})
 
 	return r

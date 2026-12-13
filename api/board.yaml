@@ -13,7 +13,7 @@ info:
     Every item has a current station and a status. stationId is null while
     the item is in the Inbox. A new item starts there with status
     in_progress and statusChangedAt set to createdAt. status is one of
-    in_progress, awaiting_review, changes_requested, and done.
+    in_progress, inspecting, awaiting_review, changes_requested, and done.
 
     GET /v1/items takes an optional stationId query parameter. Omit it to
     list every item, pass inbox for the Inbox, or pass a station id to list
@@ -33,18 +33,45 @@ info:
     The board also stores artifact versions per item and station.
     POST /v1/items/{itemId}/artifacts submits the next version for the
     item's current station. The previous current version at that station
-    becomes superseded, and the item status becomes awaiting_review. The
+    becomes superseded. When that station's inspector is enabled the item
+    status becomes inspecting; otherwise it becomes awaiting_review. The
     item accepts an artifact only while it is at a station and its status
     is in_progress or changes_requested.
 
-    POST /v1/items/{itemId}/review records an approve or request_changes
-    decision on the current artifact version. approve moves the item to the
-    next station, or sets it done on the last station. request_changes keeps
-    the station. The comment is not part of the item response.
+    GET /v1/items/{itemId} reads one item. GET /v1/items/{itemId}/artifacts
+    lists versions from every station of that item, newest first, at most
+    500, without content. GET /v1/items/{itemId}/artifacts/{version} reads
+    one version and its content, including superseded and outdated
+    versions. The version number is per item and station, so stationId is
+    required.
+
+    One inspection is active per inspector and version; recording again supersedes that row. Every inspection is copied into the station conversation. inspecting ends at the first inspection, which sets awaiting_review. When the inspector is enabled and blocks approval, a major finding on the current version rejects approve.
+
+    POST /v1/items/{itemId}/review records an approve, request_changes, or
+    send_back decision on the current artifact version. approve moves the item
+    to the next station, or sets it done on the last station. request_changes
+    keeps the station. send_back moves the item to an earlier station and
+    marks current artifacts at later stations outdated. The comment is not
+    part of the item response.
+
+    GET /v1/decisions lists recorded decisions, newest first, at most 100
+    per page. It is read-only and returns ids only. decision, since, and
+    cursor are optional filters; cursor continues the previous page.
+
+    GET /v1/work lists items waiting for a builder (in_progress or
+    changes_requested) or one inspector (inspecting or awaiting_review,
+    inspector enabled, current artifact not yet inspected by that user; a
+    new version lists it again). Entries include the station, role
+    instructions, current artifact, and open feedback. Oldest first, at most 200; feedback keeps the newest 50.
+
+    POST /v1/work/{itemId}/claim leases an item to one accounts user as a builder or an inspector for 30 minutes. The claimer renews it by claiming the same role again. DELETE releases it. While the lease is active, only the claimer may submit an artifact or record an inspection. Item and work responses include that claim, or null.
+
+    GET /v1/changes lists ids of item and message writes after a cursor, in commit order. Entries are kept for 24 hours. A cursor that points into a deleted entry is 410.
 
     Errors use `{ "error": { "code": string, "message": string } }`.
-    invalid_request is 400. not_found is 404. not_accepting_artifact,
-    not_reviewable, and open_questions are 409.
+    invalid_request is 400. cursor_expired is 410. not_found is 404. not_accepting_artifact,
+    not_reviewable, open_questions, send_back_not_allowed, not_inspectable,
+    inspection_blocking, already_claimed, and not_claimable are 409.
 servers:
   - url: /
 paths:
@@ -107,6 +134,29 @@ paths:
                 $ref: "#/components/schemas/Item"
         "400":
           $ref: "#/components/responses/Error"
+  /v1/items/{itemId}:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        description: Item id.
+        schema:
+          type: string
+    get:
+      operationId: getItem
+      summary: Read one board item.
+      description: |
+        An unknown item is 404. createdBy is the creator's display name at
+        read time, or an empty string when accounts no longer knows the user.
+      responses:
+        "200":
+          description: The item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /v1/items/{itemId}/messages:
     parameters:
       - name: itemId
@@ -174,14 +224,32 @@ paths:
         description: Item id.
         schema:
           type: string
+    get:
+      operationId: listArtifacts
+      summary: List artifact versions for an item, newest first, at most 500.
+      description: |
+        Versions from every station of the item, newest first, without
+        content. An unknown item is 404. An item with no versions returns
+        an empty list.
+      responses:
+        "200":
+          description: The versions, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactSummaryList"
+        "404":
+          $ref: "#/components/responses/NotFound"
     post:
       operationId: createArtifact
       summary: Submit the next artifact version for an item.
       description: |
-        Stores the next version on the item's current station and sets the
-        item status to awaiting_review. An unknown item is 404. An unknown
+        Stores the next version on the item's current station. The item
+        status becomes inspecting when that station's inspector is enabled,
+        and awaiting_review otherwise. An unknown item is 404. An unknown
         user is 400. An item in the Inbox, or whose status is not
         in_progress or changes_requested, is 409 not_accepting_artifact.
+        While a builder claim is active, a different user is 409 already_claimed.
       requestBody:
         required: true
         content:
@@ -190,7 +258,85 @@ paths:
               $ref: "#/components/schemas/CreateArtifactRequest"
       responses:
         "201":
-          description: The stored version, with the submitter's current display name.
+          description: The stored version. inspections is [].
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Artifact"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/items/{itemId}/artifacts/{version}:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        description: Item id.
+        schema:
+          type: string
+      - name: version
+        in: path
+        required: true
+        description: Version number at the station, starting at 1.
+        schema:
+          type: integer
+          minimum: 1
+    get:
+      operationId: getArtifact
+      summary: Read one artifact version, including its content.
+      description: |
+        stationId is required and names the station whose version this is.
+        Any status is returned, including superseded and outdated. An unknown
+        item is 404. A missing version at that station is 404.
+      parameters:
+        - name: stationId
+          in: query
+          required: true
+          description: Station that holds this version.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The version, with its content.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Artifact"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/items/{itemId}/artifacts/{version}/inspection:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        description: Item id.
+        schema:
+          type: string
+      - name: version
+        in: path
+        required: true
+        description: Version number at the item's current station, starting at 1.
+        schema:
+          type: integer
+          minimum: 1
+    post:
+      operationId: recordInspection
+      summary: Record an inspection of the current artifact version.
+      description: Records an inspection of the current version and copies it into the station conversation. Re-recording supersedes that inspector's row. The first one moves inspecting to awaiting_review. Unknown item or version is 404. Unknown user is 400. not_inspectable is 409. While an inspector claim is active, a different user is 409 already_claimed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecordInspectionRequest"
+      responses:
+        "200":
+          description: The version, including its active inspections, oldest first.
           content:
             application/json:
               schema:
@@ -211,10 +357,10 @@ paths:
           type: string
     post:
       operationId: reviewItem
-      summary: Approve an item or request changes.
+      summary: Approve an item, request changes, or send it back.
       description: |
-        An unknown item is 404. An unknown user is 400. not_reviewable and
-        open_questions are 409.
+        An unknown item is 404. An unknown user is 400. not_reviewable,
+        open_questions, send_back_not_allowed, and inspection_blocking are 409.
       requestBody:
         required: true
         content:
@@ -234,6 +380,147 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /v1/decisions:
+    get:
+      operationId: listDecisions
+      summary: List recorded decisions, newest first, 100 per page.
+      parameters:
+        - name: decision
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: since
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Recorded decisions, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionList"
+        "400":
+          $ref: "#/components/responses/Error"
+  /v1/changes:
+    get:
+      operationId: listChanges
+      summary: List board changes after a cursor.
+      description: after is the last seq already seen and is exclusive. Omit it for 0. limit defaults to 200 and must be from 1 to 500. Entries older than 24 hours are removed on read.
+      parameters:
+        - name: after
+          in: query
+          required: false
+          schema: {type: string}
+        - name: limit
+          in: query
+          required: false
+          schema: {type: string}
+      responses:
+        "200":
+          description: Changes after the cursor, oldest first.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ChangeList"}
+        "400":
+          $ref: "#/components/responses/Error"
+        "410":
+          description: cursor_expired. The cursor points into deleted entries.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ErrorResponse"}
+        "500":
+          description: internal.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ErrorResponse"}
+  /v1/work:
+    get:
+      operationId: listWork
+      summary: List items waiting for a builder or one inspector.
+      description: role is builder or inspector. stationId is optional. userId is required for an inspector and ignored for a builder. An unknown station id is an empty list.
+      parameters:
+        - name: role
+          in: query
+          required: false
+          description: Required. builder or inspector.
+          schema: {type: string}
+        - name: stationId
+          in: query
+          required: false
+          description: Station id. Omit it to list every station.
+          schema: {type: string}
+        - name: userId
+          in: query
+          required: false
+          description: Inspector's accounts user id. Required when role is inspector.
+          schema: {type: string}
+      responses:
+        "200":
+          description: Waiting items, oldest status change first.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/WorkList"}
+        "400":
+          $ref: "#/components/responses/Error"
+  /v1/work/{itemId}/claim:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        description: Item id.
+        schema:
+          type: string
+    post:
+      operationId: claimWork
+      summary: Lease an item to one user for one role.
+      description: role is builder or inspector. The lease is 30 minutes and claiming the same role again renews it. Unknown item is 404. Unknown user is 400. already_claimed and not_claimable are 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClaimRequest"
+      responses:
+        "200":
+          description: The active claim.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClaimResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      operationId: releaseWork
+      summary: Release a work claim.
+      description: userId releases the claim. An unclaimed item, an expired claim, or the claimer's own claim is 204. Another user's active claim is 409 already_claimed.
+      parameters:
+        - name: userId
+          in: query
+          required: false
+          description: Required. Accounts user id of the user releasing the claim.
+          schema:
+            type: string
+      responses:
+        "204":
+          description: The stored claim was deleted, or there was nothing to delete.
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 components:
   responses:
     Error:
@@ -243,13 +530,13 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     NotFound:
-      description: The item does not exist.
+      description: The item or artifact does not exist.
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     Conflict:
-      description: The item is not accepting an artifact.
+      description: The item is not in a state that allows the request.
       content:
         application/json:
           schema:
@@ -291,6 +578,7 @@ components:
         - stationId
         - status
         - statusChangedAt
+        - claim
       properties:
         id:
           type: string
@@ -326,6 +614,7 @@ components:
           description: Current status of the item.
           enum:
             - in_progress
+            - inspecting
             - awaiting_review
             - changes_requested
             - done
@@ -333,6 +622,11 @@ components:
           type: string
           format: date-time
           description: When the status last changed. RFC3339 timestamp.
+        claim:
+          description: Active claim, or null when the item is not claimed.
+          anyOf:
+            - $ref: "#/components/schemas/Claim"
+            - type: "null"
     ItemList:
       type: object
       additionalProperties: false
@@ -490,6 +784,7 @@ components:
         - note
         - createdBy
         - createdAt
+        - inspections
       properties:
         version:
           type: integer
@@ -505,7 +800,8 @@ components:
           type: string
           description: |
             current while this is the latest version at its station, then
-            superseded. Unknown status values should be treated as superseded.
+            superseded or outdated. Unknown status values should be treated
+            as superseded.
         content:
           type: string
         note:
@@ -522,6 +818,120 @@ components:
           type: string
           format: date-time
           description: RFC3339 timestamp.
+        inspections:
+          type: array
+          description: Active inspections of this version, oldest first. Empty when there are none.
+          items:
+            $ref: "#/components/schemas/Inspection"
+    Finding:
+      type: object
+      additionalProperties: false
+      required: [text, severity]
+      properties:
+        text:
+          type: string
+        severity:
+          type: string
+          enum: [minor, major]
+    Inspection:
+      type: object
+      additionalProperties: false
+      required: [by, userId, kind, verdict, findings, summary, at]
+      properties:
+        by:
+          type: string
+          description: Display name of the inspector, or an empty string when unknown.
+        userId:
+          type: string
+        kind:
+          type: string
+          enum: [human, agent]
+        verdict:
+          type: string
+          enum: [pass, findings]
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/Finding"
+        summary:
+          type: [string, "null"]
+        at:
+          type: string
+          format: date-time
+    RecordInspectionRequest:
+      type: object
+      additionalProperties: false
+      required: [userId, kind, verdict]
+      properties:
+        userId:
+          type: string
+          minLength: 1
+        kind:
+          type: string
+          enum: [human, agent]
+        verdict:
+          type: string
+          enum: [pass, findings]
+        findings:
+          type: [array, "null"]
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/Finding"
+        summary:
+          type: [string, "null"]
+    ArtifactSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - version
+        - stationId
+        - type
+        - status
+        - note
+        - createdBy
+        - createdAt
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: Version number at this station, starting at 1.
+        stationId:
+          type: string
+          description: Station that holds this version. Never null.
+        type:
+          type: string
+          description: Kind of artifact. text is the only type the board accepts.
+        status:
+          type: string
+          description: |
+            current while this is the latest version at its station, then
+            superseded or outdated. Unknown status values should be treated
+            as superseded.
+        note:
+          type:
+            - string
+            - "null"
+          description: Optional note. Always present; null when the version has none.
+        createdBy:
+          type: string
+          description: |
+            Display name of the user who submitted the version, read from
+            accounts.
+        createdAt:
+          type: string
+          format: date-time
+          description: RFC3339 timestamp.
+    ArtifactSummaryList:
+      type: object
+      additionalProperties: false
+      required:
+        - artifacts
+      properties:
+        artifacts:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/ArtifactSummary"
     ReviewRequest:
       type: object
       additionalProperties: false
@@ -536,10 +946,172 @@ components:
           enum:
             - approve
             - request_changes
+            - send_back
+        targetStationId:
+          type:
+            - string
+            - "null"
+          description: |
+            Station the item returns to. Required for send_back. Rejected
+            when the decision is approve or request_changes. Null and
+            omitted are the same as absent.
         comment:
           type:
             - string
             - "null"
+    DecisionRecord:
+      type: object
+      additionalProperties: false
+      required:
+        - itemId
+        - decision
+        - stationId
+        - targetStationId
+        - at
+      properties:
+        itemId:
+          type: string
+          description: Item id (UUID).
+        decision:
+          type: string
+          enum:
+            - approve
+            - request_changes
+            - send_back
+        stationId:
+          type: string
+          description: Station that recorded the decision. Never null.
+        targetStationId:
+          type:
+            - string
+            - "null"
+          description: Station the item was sent back to. Null unless send_back.
+        at:
+          type: string
+          format: date-time
+          description: RFC 3339 UTC, microsecond precision.
+    Change:
+      type: object
+      additionalProperties: false
+      required: [seq, kind, itemId, stationId, at]
+      properties:
+        seq: {type: integer, format: int64}
+        kind:
+          type: string
+          enum: ["item.changed", "message.created"]
+        itemId: {type: string}
+        stationId:
+          type: [string, "null"]
+        at: {type: string, format: date-time}
+    ChangeList:
+      type: object
+      additionalProperties: false
+      required: [changes, next]
+      properties:
+        changes:
+          type: array
+          items: {$ref: "#/components/schemas/Change"}
+        next: {type: integer, format: int64}
+    DecisionList:
+      type: object
+      additionalProperties: false
+      required:
+        - decisions
+        - nextCursor
+      properties:
+        decisions:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/DecisionRecord"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          description: Null on the last page.
+    WorkList:
+      type: object
+      additionalProperties: false
+      required: [work]
+      properties:
+        work:
+          type: array
+          maxItems: 200
+          items: {$ref: "#/components/schemas/WorkEntry"}
+    WorkEntry:
+      type: object
+      additionalProperties: false
+      required: [item, station, instructions, currentArtifact, feedback, claim]
+      properties:
+        item: {$ref: "#/components/schemas/Item"}
+        station: {$ref: "#/components/schemas/WorkStation"}
+        instructions: {$ref: "#/components/schemas/WorkInstructions"}
+        claim:
+          description: Active claim, or null when the item is not claimed.
+          anyOf:
+            - {$ref: "#/components/schemas/Claim"}
+            - {type: "null"}
+        currentArtifact:
+          description: Current version at the item's station, or null when that station holds none.
+          anyOf:
+            - {$ref: "#/components/schemas/Artifact"}
+            - {type: "null"}
+        feedback:
+          type: array
+          maxItems: 50
+          description: Open feedback, oldest first. Empty when there is none.
+          items: {$ref: "#/components/schemas/Message"}
+    WorkStation:
+      type: object
+      additionalProperties: false
+      required: [id, name, artifact]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        artifact: {type: string}
+    WorkInstructions:
+      type: object
+      additionalProperties: false
+      required: [guidelines, role]
+      properties:
+        guidelines: {type: string}
+        role:
+          type: string
+          description: Instructions for the requested role.
+    ClaimRequest:
+      type: object
+      additionalProperties: false
+      required: [role, userId]
+      properties:
+        role:
+          type: string
+          enum: [builder, inspector]
+        userId:
+          type: string
+          minLength: 1
+          description: Accounts user id of the claimer.
+    Claim:
+      type: object
+      additionalProperties: false
+      required: [by, role, expiresAt]
+      properties:
+        by:
+          type: string
+          description: Display name of the claimer, or an empty string when accounts no longer knows that user.
+        role:
+          type: string
+          enum: [builder, inspector]
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the lease ends. RFC3339 UTC.
+    ClaimResponse:
+      type: object
+      additionalProperties: false
+      required: [claim]
+      properties:
+        claim:
+          $ref: "#/components/schemas/Claim"
     ErrorResponse:
       type: object
       additionalProperties: false

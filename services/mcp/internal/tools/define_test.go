@@ -52,7 +52,7 @@ func TestFixtureConforms(t *testing.T) {
 }
 
 func TestFixtureOverMCP(t *testing.T) {
-	cs := connect(t, []Tool{echoDef().tool()})
+	cs := connect(t, []Tool{echoDef().tool()}, false)
 	ctx := context.Background()
 	res, err := cs.ListTools(ctx, nil)
 	if err != nil {
@@ -167,7 +167,7 @@ func TestConformanceRejects(t *testing.T) {
 func TestNewServerRejectsBadExamples(t *testing.T) {
 	d := echoDef()
 	d.examples = []byte(`[{"title": "No text", "input": {}}]`)
-	if _, err := newServer([]Tool{d.tool()}, "test", nil); err == nil || !strings.Contains(err.Error(), "tool echo_text") {
+	if _, err := newServer([]Tool{d.tool()}, "test", nil, false); err == nil || !strings.Contains(err.Error(), "tool echo_text") {
 		t.Fatalf("err %v", err)
 	}
 }

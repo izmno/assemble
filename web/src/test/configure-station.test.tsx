@@ -442,9 +442,14 @@ describe("configure station", () => {
     const close = within(panel).getByRole("button", { name: "Close" });
     await waitFor(() => expect(close).toHaveFocus());
     await user.tab();
+    expect(within(panel).getByRole("tab", { name: "Settings" })).toHaveFocus();
+    await user.tab();
     expect(within(panel).getByLabelText("Guidelines")).toHaveFocus();
     await user.tab({ shift: true });
+    expect(within(panel).getByRole("tab", { name: "Settings" })).toHaveFocus();
+    await user.tab({ shift: true });
     expect(close).toHaveFocus();
+    await user.tab();
     await user.tab();
     await user.keyboard("Goal");
     expect(within(panel).getByLabelText("Guidelines")).toHaveValue("Goal");

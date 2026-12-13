@@ -1,0 +1,270 @@
+// Package work lists the items waiting for a builder or one inspector.
+package work
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"strings"
+
+	"github.com/Izmno/assemble/services/board/internal/artifacts" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/items"     // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/messages"  // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/stations"  // pragma: allowlist secret
+)
+
+const (
+	// RoleBuilder lists items a builder can pick up.
+	RoleBuilder = "builder"
+	// RoleInspector lists items one inspector has not yet inspected.
+	RoleInspector = "inspector"
+	maxWork       = 200
+	maxFeedback   = 50
+)
+
+// Invalid is a parameter check the handler returns as 400.
+type Invalid struct{ Message string }
+
+func (e *Invalid) Error() string { return e.Message }
+
+// Station is the station shown on a work entry.
+type Station struct{ ID, Name, Artifact string }
+
+// Instructions is the station text for the requested role.
+type Instructions struct{ Guidelines, Role string }
+
+// Entry is one waiting item and the context that role needs.
+type Entry struct {
+	Item         items.Item
+	Station      Station
+	Instructions Instructions
+	Current      *artifacts.Artifact
+	Feedback     []messages.Message
+}
+
+// Store reads waiting items, the current artifact, its inspections, and the conversation.
+type Store interface {
+	ListBuilder(ctx context.Context, stationID string) ([]items.Record, error)
+	ListInspector(ctx context.Context, stationID string) ([]items.Record, error)
+	Current(ctx context.Context, itemID, stationID string) (artifacts.Record, bool, error)
+	Inspections(ctx context.Context, itemID, stationID string, version int) ([]artifacts.InspectionRecord, error)
+	Messages(ctx context.Context, itemID, stationID string) ([]messages.Record, error)
+}
+
+// Stations reads the line and one station's configuration.
+type Stations interface {
+	Stations(ctx context.Context) ([]stations.Station, error)
+	Config(ctx context.Context, id string) (stations.Config, error)
+}
+
+// Users resolves accounts user ids to display names. An unknown id is absent.
+type Users interface {
+	DisplayNames(ctx context.Context, ids []string) (map[string]string, error)
+}
+
+// Service lists waiting work. A nil stations client fails the list.
+type Service struct {
+	store Store
+	line  Stations
+	users Users
+}
+
+// New returns a work list. line may be nil when no stations client is configured.
+func New(store Store, line Stations, users Users) *Service {
+	return &Service{store: store, line: line, users: users}
+}
+
+type candidate struct {
+	row     items.Record
+	station stations.Station
+	cfg     stations.Config
+	art     *artifacts.Record
+	insps   []artifacts.InspectionRecord
+	fb      []messages.Record
+}
+
+// List returns waiting items. An empty stationID means every station. Parameter errors are *Invalid.
+func (s *Service) List(ctx context.Context, role, stationID, userID string) ([]Entry, error) {
+	stationID, err := prepare(role, stationID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if s.line == nil {
+		return nil, errors.New("stations client is not configured")
+	}
+	picked, err := s.pick(ctx, role, stationID, userID)
+	if err != nil {
+		return nil, err
+	}
+	return s.assemble(ctx, role, picked)
+}
+
+func prepare(role, stationID, userID string) (string, error) {
+	if role != RoleBuilder && role != RoleInspector {
+		return "", &Invalid{Message: "role must be builder or inspector"}
+	}
+	if stationID != "" && !canonicalUUID(stationID) {
+		return "", &Invalid{Message: "stationId must be a station id"}
+	}
+	if role == RoleInspector && userID == "" {
+		return "", &Invalid{Message: "userId is required for inspector"}
+	}
+	return strings.ToLower(stationID), nil
+}
+
+func (s *Service) pick(ctx context.Context, role, stationID, userID string) ([]candidate, error) {
+	line, err := s.line.Stations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	known := make(map[string]stations.Station, len(line))
+	for _, st := range line {
+		known[st.ID] = st
+	}
+	var rows []items.Record
+	if role == RoleBuilder {
+		rows, err = s.store.ListBuilder(ctx, stationID)
+	} else {
+		rows, err = s.store.ListInspector(ctx, stationID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	cfgs := map[string]stations.Config{}
+	out := make([]candidate, 0)
+	for _, row := range rows {
+		if len(out) == maxWork {
+			break
+		}
+		if row.StationID == nil {
+			continue
+		}
+		st, ok := known[*row.StationID]
+		if !ok {
+			continue
+		}
+		cfg, ok := cfgs[*row.StationID]
+		if !ok {
+			cfg, err = s.line.Config(ctx, *row.StationID)
+			if err != nil {
+				return nil, err
+			}
+			cfgs[*row.StationID] = cfg
+		}
+		if role == RoleInspector && !cfg.InspectorEnabled {
+			continue
+		}
+		art, found, err := s.store.Current(ctx, row.ID, *row.StationID)
+		if err != nil {
+			return nil, err
+		}
+		var insps []artifacts.InspectionRecord
+		if found {
+			insps, err = s.store.Inspections(ctx, row.ID, *row.StationID, art.Version)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if role == RoleInspector && (!found || inspected(insps, userID)) {
+			continue
+		}
+		got := candidate{row: row, station: st, cfg: cfg, insps: insps}
+		if found {
+			got.art = &art
+		}
+		out = append(out, got)
+	}
+	return out, nil
+}
+
+func inspected(rows []artifacts.InspectionRecord, userID string) bool {
+	for _, row := range rows {
+		if row.UserID == userID {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) assemble(ctx context.Context, role string, picked []candidate) ([]Entry, error) {
+	var ids []string
+	for i, c := range picked {
+		ids = append(ids, c.row.UserID)
+		if c.art != nil {
+			ids = append(ids, c.art.UserID)
+		}
+		for _, ins := range c.insps {
+			ids = append(ids, ins.UserID)
+		}
+		msgs, err := s.store.Messages(ctx, c.row.ID, *c.row.StationID)
+		if err != nil {
+			return nil, err
+		}
+		picked[i].fb = openFeedback(msgs, c.art)
+		for _, msg := range picked[i].fb {
+			ids = append(ids, msg.CreatedBy)
+		}
+	}
+	names, err := s.users.DisplayNames(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Entry, 0, len(picked))
+	for _, c := range picked {
+		out = append(out, build(role, c, names))
+	}
+	return out, nil
+}
+
+func build(role string, c candidate, names map[string]string) Entry {
+	text := c.cfg.BuilderInstructions
+	if role == RoleInspector {
+		text = c.cfg.InspectorInstructions
+	}
+	return Entry{
+		Item:    items.Item{ID: c.row.ID, Title: c.row.Title, Description: c.row.Description, Source: c.row.Source, CreatedBy: names[c.row.UserID], CreatedAt: c.row.CreatedAt, StationID: c.row.StationID, Status: c.row.Status, StatusChangedAt: c.row.StatusChangedAt},
+		Station: Station{ID: c.station.ID, Name: c.station.Name, Artifact: c.station.Artifact}, Instructions: Instructions{Guidelines: c.cfg.Guidelines, Role: text},
+		Current: currentOf(c.art, c.insps, names), Feedback: messagesOf(c.fb, names),
+	}
+}
+
+func currentOf(rec *artifacts.Record, insps []artifacts.InspectionRecord, names map[string]string) *artifacts.Artifact {
+	if rec == nil {
+		return nil
+	}
+	rows := make([]artifacts.Inspection, 0, len(insps))
+	for _, ins := range insps {
+		if ins.Findings == nil {
+			ins.Findings = []artifacts.Finding{}
+		}
+		rows = append(rows, artifacts.Inspection{By: names[ins.UserID], UserID: ins.UserID, Kind: ins.Kind, Verdict: ins.Verdict, Findings: ins.Findings, Summary: ins.Summary, At: ins.At})
+	}
+	return &artifacts.Artifact{Version: rec.Version, StationID: rec.StationID, Type: rec.Type, Status: rec.Status, Content: rec.Content, Note: rec.Note, CreatedBy: names[rec.UserID], CreatedAt: rec.CreatedAt, Inspections: rows}
+}
+
+func messagesOf(recs []messages.Record, names map[string]string) []messages.Message {
+	out := make([]messages.Message, 0, len(recs))
+	for _, rec := range recs {
+		out = append(out, messages.Message{ID: rec.ID, ItemID: rec.ItemID, StationID: rec.StationID, Kind: rec.Kind, Role: rec.Role, CreatedBy: rec.CreatedBy, Author: names[rec.CreatedBy], Body: rec.Body, ReplyTo: rec.ReplyTo, Resolved: rec.HasReply, CreatedAt: rec.CreatedAt})
+	}
+	return out
+}
+
+func openFeedback(msgs []messages.Record, art *artifacts.Record) []messages.Record {
+	out := make([]messages.Record, 0)
+	for _, msg := range msgs {
+		question := msg.Kind == messages.KindQuestion && !msg.HasReply
+		comment := msg.Kind == messages.KindComment && (art == nil || !msg.CreatedAt.Before(art.CreatedAt))
+		if question || comment {
+			out = append(out, msg)
+		}
+	}
+	if len(out) > maxFeedback {
+		return out[len(out)-maxFeedback:]
+	}
+	return out
+}
+
+var uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+func canonicalUUID(s string) bool { return uuidPattern.MatchString(s) }

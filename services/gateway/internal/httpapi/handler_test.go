@@ -297,12 +297,31 @@ func (f *fakeOIDC) Complete(_ context.Context, code string, txn auth.Txn) (auth.
 }
 
 type fakeAccounts struct {
-	user      accounts.User
-	session   accounts.Session
-	created   accounts.Identity
-	deleted   string
-	renamed   string
-	bySession map[string]accounts.User
+	user         accounts.User
+	session      accounts.Session
+	created      accounts.Identity
+	deleted      string
+	renamed      string
+	bySession    map[string]accounts.User
+	byID         map[string]accounts.User
+	lookups      [][]string
+	usersErr     error
+	sessions     int
+	keys         map[string]accounts.User
+	keyID        string
+	keyErr       error
+	keyHits      int
+	lastKey      string
+	ownedKeys    map[string][]accounts.CreatedAPIKey
+	keyListErr   error
+	keyCreateErr error
+	keyDeleteErr error
+	keyLists     int
+	keyCreates   int
+	keyDeletes   int
+	keyUserID    string
+	keyName      string
+	keyTarget    string
 }
 
 func (f *fakeAccounts) CreateSession(_ context.Context, in accounts.Identity) (accounts.User, accounts.Session, error) {
@@ -311,6 +330,7 @@ func (f *fakeAccounts) CreateSession(_ context.Context, in accounts.Identity) (a
 }
 
 func (f *fakeAccounts) Session(_ context.Context, id string) (accounts.User, error) {
+	f.sessions++
 	if id == "" {
 		return accounts.User{}, &accounts.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated", Message: "authentication required"}
 	}
@@ -335,12 +355,117 @@ func (f *fakeAccounts) UpdateDisplayName(_ context.Context, _, name string) (acc
 	return f.user, nil
 }
 
+func (f *fakeAccounts) Users(_ context.Context, ids []string) ([]accounts.User, error) {
+	f.lookups = append(f.lookups, append([]string(nil), ids...))
+	if f.usersErr != nil {
+		return nil, f.usersErr
+	}
+	out := make([]accounts.User, 0, len(ids))
+	for _, id := range ids {
+		if u, ok := f.byID[id]; ok {
+			out = append(out, u)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeAccounts) VerifyAPIKey(_ context.Context, key string) (accounts.VerifiedKey, error) {
+	f.keyHits++
+	f.lastKey = key
+	if f.keyErr != nil {
+		return accounts.VerifiedKey{}, f.keyErr
+	}
+	user, ok := f.keys[key]
+	if !ok {
+		return accounts.VerifiedKey{}, &accounts.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated", Message: "authentication required"}
+	}
+	return accounts.VerifiedKey{KeyID: f.keyID, User: user}, nil
+}
+
+func (f *fakeAccounts) ListAPIKeys(_ context.Context, userID string) ([]accounts.APIKey, error) {
+	f.keyLists++
+	f.keyUserID = userID
+	if f.keyListErr != nil {
+		return nil, f.keyListErr
+	}
+	rows := f.ownedKeys[userID]
+	out := make([]accounts.APIKey, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.APIKey)
+	}
+	return out, nil
+}
+
+func (f *fakeAccounts) CreateAPIKey(_ context.Context, userID, name string) (accounts.CreatedAPIKey, error) {
+	f.keyCreates++
+	f.keyUserID = userID
+	f.keyName = name
+	if f.keyCreateErr != nil {
+		return accounts.CreatedAPIKey{}, f.keyCreateErr
+	}
+	secret := "asm_" + strings.Repeat("z", 43)
+	id := "6b1e2a44-1c0a-4e3b-9f77-0c1d2e3f4a5b"
+	if f.keyCreates > 1 {
+		id = "7c2f3b55-2d1b-4f4c-8a88-1d2e3f4a5b6c"
+	}
+	created := accounts.CreatedAPIKey{
+		APIKey: accounts.APIKey{
+			ID:        id,
+			Name:      name,
+			Prefix:    secret[:8],
+			CreatedAt: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC).Add(time.Duration(f.keyCreates) * time.Minute),
+			ExpiresAt: time.Date(2027, 3, 8, 12, 0, 0, 0, time.UTC),
+		},
+		Secret: secret,
+	}
+	if f.ownedKeys == nil {
+		f.ownedKeys = map[string][]accounts.CreatedAPIKey{}
+	}
+	f.ownedKeys[userID] = append([]accounts.CreatedAPIKey{created}, f.ownedKeys[userID]...)
+	return created, nil
+}
+
+func (f *fakeAccounts) DeleteAPIKey(_ context.Context, userID, keyID string) error {
+	f.keyDeletes++
+	f.keyUserID = userID
+	f.keyTarget = keyID
+	if f.keyDeleteErr != nil {
+		return f.keyDeleteErr
+	}
+	rows := f.ownedKeys[userID]
+	for i, row := range rows {
+		if row.ID == keyID {
+			f.ownedKeys[userID] = append(rows[:i], rows[i+1:]...)
+			return nil
+		}
+	}
+	return &accounts.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "not found"}
+}
+
 func (f *fakeAccounts) Ready(context.Context) error { return nil }
 
-type fakeStations struct{}
+type fakeStations struct {
+	historyFn func(id string) (json.RawMessage, error)
+	configFn  func(id string, revision int) (json.RawMessage, error)
+	historyN  int
+	configN   int
+	putUser   string
+	putBody   []byte
+	putN      int
+	rows      []gwstations.Station
+	listErr   error
+	listN     int
+}
 
 func (f *fakeStations) List(context.Context) ([]gwstations.Station, error) {
-	return []gwstations.Station{}, nil
+	f.listN++
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	if f.rows == nil {
+		return []gwstations.Station{}, nil
+	}
+	return f.rows, nil
 }
 
 func (f *fakeStations) Create(context.Context, []byte) (gwstations.Station, error) {
@@ -357,7 +482,26 @@ func (f *fakeStations) GetConfig(context.Context, string) (json.RawMessage, erro
 	return json.RawMessage(`{"guidelines":"","builder":{"instructions":""},"inspector":{"enabled":false,"instructions":"","blocksApproval":false},"sendBack":"any_earlier","revision":0,"updatedAt":null}`), nil
 }
 
-func (f *fakeStations) PutConfig(context.Context, string, []byte) (json.RawMessage, error) {
+func (f *fakeStations) History(_ context.Context, id string) (json.RawMessage, error) {
+	f.historyN++
+	if f.historyFn != nil {
+		return f.historyFn(id)
+	}
+	return json.RawMessage(`{"revisions":[]}`), nil
+}
+
+func (f *fakeStations) ConfigAt(_ context.Context, id string, revision int) (json.RawMessage, error) {
+	f.configN++
+	if f.configFn != nil {
+		return f.configFn(id, revision)
+	}
+	return nil, &gwstations.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "revision not found"}
+}
+
+func (f *fakeStations) PutConfig(_ context.Context, _ string, userID string, body []byte) (json.RawMessage, error) {
+	f.putN++
+	f.putUser = userID
+	f.putBody = append([]byte(nil), body...)
 	return json.RawMessage(`{"guidelines":"","builder":{"instructions":""},"inspector":{"enabled":false,"instructions":"","blocksApproval":false},"sendBack":"any_earlier","revision":1,"updatedAt":"2026-12-11T20:00:00Z"}`), nil
 }
 

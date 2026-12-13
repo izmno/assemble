@@ -73,6 +73,57 @@ export interface paths {
         patch: operations["updateMe"];
         trace?: never;
     };
+    "/api/me/api-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the signed-in user's API keys.
+         * @description Needs a browser session. An API key is refused with 403
+         *     `session_required`. Newest first. Expired keys stay listed until
+         *     they are deleted. None is `{"apiKeys":[]}`.
+         */
+        get: operations["listApiKeys"];
+        put?: never;
+        /**
+         * Create an API key for the signed-in user.
+         * @description Needs a browser session and `X-Requested-With: assemble`. An API key
+         *     is refused with 403 `session_required`. A cookie caller without that
+         *     header is 403 `forbidden`. The secret is returned only in this response.
+         */
+        post: operations["createApiKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/api-keys/{keyId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete one of the signed-in user's API keys.
+         * @description Needs a browser session and `X-Requested-With: assemble`. An API key
+         *     is refused with 403 `session_required`. A cookie caller without that
+         *     header is 403 `forbidden`. The user is always the session user. An
+         *     unknown key, or a key that belongs to someone else, is 404.
+         */
+        delete: operations["deleteApiKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stations": {
         parameters: {
             query?: never;
@@ -83,7 +134,10 @@ export interface paths {
         /** List the stations of the line, ordered by position. */
         get: operations["listStations"];
         put?: never;
-        /** Add a station to the line. */
+        /**
+         * Add a station to the line.
+         * @description The new station may carry a WIP limit. Omitted or null means no limit.
+         */
         post: operations["createStation"];
         delete?: never;
         options?: never;
@@ -111,9 +165,10 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Change a station's name, artifact, or position.
-         * @description Changes any subset of name, artifact, and position. Omitted fields
-         *     stay as they are. An empty object changes nothing.
+         * Change a station's name, artifact, position, or WIP limit.
+         * @description Changes any subset of name, artifact, position, and wipLimit. Omitted
+         *     fields stay as they are. Null wipLimit clears the limit. An empty
+         *     object changes nothing.
          */
         patch: operations["updateStation"];
         trace?: never;
@@ -147,6 +202,163 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stations/{stationId}/config/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List saved configuration revisions, newest first.
+         * @description At most 100 revisions. `savedBy` is the saver's display name, or
+         *     null when the saver is unknown. A station that has never been saved
+         *     returns an empty list. Returns 404 when the station is unknown or
+         *     has been removed.
+         */
+        get: operations["listStationConfigRevisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stations/{stationId}/config/history/{revision}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one saved configuration revision.
+         * @description Returns the configuration as it was saved at that revision.
+         *     Unknown stations, removed stations, revision 0, and a revision
+         *     that was never saved respond 404. A non-integer revision is 400.
+         */
+        get: operations["getStationConfigRevision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/line/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Summarize items per station and recent send-backs.
+         * @description Cookie session or API key. No CSRF header. days is optional, an
+         *     integer from 1 to 30, and defaults to 7. The window starts at now
+         *     minus that many 24-hour periods. stations follows the line and
+         *     includes every current station. counts is how many items sit at
+         *     that station in each status. A station with no items is included
+         *     with every count 0. Inbox items and items at stations that are not
+         *     on the line are omitted. A status other than the five known ones
+         *     counts as in_progress. sendBacks counts send-backs in the window
+         *     whose two stations are both on the line, ordered by the from
+         *     station's position, then the to station's position. Pairs with
+         *     count 0 are omitted.
+         */
+        get: operations["getLineSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/line/send-backs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List send-backs from one station to another.
+         * @description Cookie session or API key. No CSRF header. fromStationId is the
+         *     station where the send-back was decided. toStationId is the station
+         *     the item was sent back to. days is optional, an integer from 1 to
+         *     30, and defaults to 7. The window starts at now minus that many
+         *     24-hour periods. Each send-back in the window for that pair is one
+         *     entry, newest first. An item sent back twice is listed twice. title
+         *     and status are the item's current values. A missing item is omitted.
+         *     Unknown station ids yield an empty list.
+         */
+        get: operations["listLineSendBacks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List items waiting for a builder or one inspector.
+         * @description Cookie session or API key. role is builder or inspector. stationId
+         *     is optional. An unknown station id is an empty list. Oldest status
+         *     change first, at most 200. Claimed items stay listed with their claim.
+         */
+        get: operations["listWork"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/work/{itemId}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lease an item for one role.
+         * @description Cookie callers send `X-Requested-With: assemble`. role is builder or
+         *     inspector. The lease is 30 minutes. Claiming the same role again
+         *     renews it. An unknown item is 404. already_claimed and not_claimable
+         *     are 409.
+         */
+        post: operations["claimWork"];
+        /**
+         * Release a work claim.
+         * @description Cookie callers send `X-Requested-With: assemble`. Releases the
+         *     caller's claim. An unclaimed item, an expired claim, or the caller's
+         *     own claim is 204. Another user's active claim is 409 already_claimed.
+         *     An unknown item is 404.
+         */
+        delete: operations["releaseWork"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/items": {
         parameters: {
             query?: never;
@@ -163,6 +375,181 @@ export interface paths {
         put?: never;
         /** Add a board item. */
         post: operations["createItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/items/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one board item.
+         * @description An unknown item is 404.
+         */
+        get: operations["getItem"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/items/{itemId}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List one conversation of an item, oldest first.
+         * @description stationId is optional. Omit it to read the item's current station
+         *     (the Inbox when the item has none). inbox reads the Inbox
+         *     conversation. A station id reads that station. An unknown item is 404.
+         */
+        get: operations["listMessages"];
+        put?: never;
+        /**
+         * Append a message to the conversation.
+         * @description A comment or question joins the item's current station. An answer
+         *     joins the station of the question it replies to. Cookie callers send
+         *     `X-Requested-With: assemble` and always post as human. API key
+         *     callers may send role builder or inspector. The author is the
+         *     signed-in user or the key owner.
+         */
+        post: operations["createMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/items/{itemId}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve an item, request changes, or send it back.
+         * @description Needs a browser session and `X-Requested-With: assemble`. An API key
+         *     is refused with 403 `session_required`. approve moves the item to the
+         *     next station, or sets done at the last station. request_changes needs
+         *     a comment and keeps the station with status changes_requested.
+         *     send_back needs targetStationId and a comment, moves the item to that
+         *     earlier station with status changes_requested, and marks current
+         *     artifacts at later stations outdated. A target that is missing or not
+         *     an earlier station on the line is 400. A target the station's rule
+         *     rejects is 409 send_back_not_allowed. An unknown item is 404. An item
+         *     that is not awaiting review is 409 not_reviewable. approve with an
+         *     unanswered question is 409 open_questions. approve blocked by a major
+         *     inspection finding is 409 inspection_blocking.
+         */
+        post: operations["reviewItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/items/{itemId}/artifacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List artifact versions for an item, newest first, at most 500.
+         * @description Versions from every station, newest first, without content. An
+         *     unknown item is 404. An item with no versions returns an empty list.
+         */
+        get: operations["listArtifacts"];
+        put?: never;
+        /**
+         * Submit the next artifact version for an item.
+         * @description Stores the next version on the item's current station. Cookie callers
+         *     send `X-Requested-With: assemble`. API key callers do not. An unknown
+         *     item is 404. An item in the Inbox, or whose status is not in_progress
+         *     or changes_requested, is 409 not_accepting_artifact.
+         */
+        post: operations["submitArtifact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/items/{itemId}/artifacts/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+                /** @description Version number at the station, starting at 1. */
+                version: components["parameters"]["Version"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read one artifact version, including its content.
+         * @description stationId is required and names the station whose version this is.
+         *     Any status is returned, including superseded and outdated. An unknown
+         *     item is 404. A missing version at that station is 404.
+         */
+        get: operations["getArtifact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/items/{itemId}/artifacts/{version}/inspection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+                /** @description Version number at the station, starting at 1. */
+                version: components["parameters"]["Version"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record an inspection of the current artifact version.
+         * @description Cookie callers send `X-Requested-With: assemble`. API key callers do
+         *     not. A browser session records kind human. An API key records kind
+         *     agent unless the body sets kind to human or agent. Recording again
+         *     supersedes that inspector's earlier inspection of this version. The
+         *     first inspection moves the item from inspecting to awaiting_review.
+         *     An unknown item is 404 item not found. An unknown version is 404
+         *     artifact not found. An item that is not open for inspection, or a
+         *     version that is not current, is 409 not_inspectable. Another user's
+         *     active claim is 409 already_claimed.
+         */
+        post: operations["recordInspection"];
         delete?: never;
         options?: never;
         head?: never;
@@ -199,6 +586,86 @@ export interface components {
         UpdateMeRequest: {
             displayName: string;
         };
+        ApiKey: {
+            /**
+             * @description Key id (UUID).
+             * @example 6b1e2a44-1c0a-4e3b-9f77-0c1d2e3f4a5b
+             */
+            id: string;
+            /** @example ci-bot */
+            name: string;
+            /**
+             * @description The first eight characters of the secret.
+             * @example asm_aaaa
+             */
+            prefix: string;
+            /**
+             * Format: date-time
+             * @description RFC3339 timestamp.
+             * @example 2026-12-08T12:00:00Z
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the key expires. Expired keys stay listed until deleted.
+             * @example 2027-03-08T12:00:00Z
+             */
+            expiresAt: string;
+            /**
+             * Format: date-time
+             * @description Updated at most once a minute and null until first use.
+             * @example 2026-12-09T15:04:00Z
+             * @example null
+             */
+            lastUsedAt: string | null;
+        };
+        CreatedApiKey: {
+            /**
+             * @description Key id (UUID).
+             * @example 6b1e2a44-1c0a-4e3b-9f77-0c1d2e3f4a5b
+             */
+            id: string;
+            /** @example ci-bot */
+            name: string;
+            /**
+             * @description The first eight characters of the secret.
+             * @example asm_aaaa
+             */
+            prefix: string;
+            /**
+             * Format: date-time
+             * @description RFC3339 timestamp.
+             * @example 2026-12-08T12:00:00Z
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the key expires. Expired keys stay listed until deleted.
+             * @example 2027-03-08T12:00:00Z
+             */
+            expiresAt: string;
+            /**
+             * Format: date-time
+             * @description Updated at most once a minute and null until first use.
+             * @example null
+             */
+            lastUsedAt: string | null;
+            /**
+             * @description Returned only when the key is created.
+             * @example asm_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+             */
+            secret: string;
+        };
+        ApiKeyList: {
+            apiKeys: components["schemas"]["ApiKey"][];
+        };
+        CreateApiKeyRequest: {
+            /**
+             * @description Trimmed. 1 to 64 characters.
+             * @example ci-bot
+             */
+            name: string;
+        };
         Station: {
             /** @description Station id (UUID), stable for the life of the station. */
             id: string;
@@ -206,6 +673,8 @@ export interface components {
             artifact: string;
             /** @description 1-based position on the line. */
             position: number;
+            /** @description Soft cap of 1 to 99 on the items at this station. Null means no limit. Always present in responses; a client should treat a missing value as null. */
+            wipLimit?: number | null;
             /**
              * Format: date-time
              * @description RFC 3339 timestamp in UTC.
@@ -220,12 +689,16 @@ export interface components {
             artifact: string;
             /** @description 1-based. Omitted means the end of the line. */
             position?: number;
+            /** @description Soft cap of 1 to 99. Omitted or null means no limit. */
+            wipLimit?: number | null;
         };
         UpdateStationRequest: {
             name?: string;
             artifact?: string;
             /** @description 1-based position on the line. */
             position?: number;
+            /** @description Soft cap of 1 to 99. Omitted leaves it unchanged. Null clears the limit. */
+            wipLimit?: number | null;
         };
         /**
          * @example {
@@ -274,6 +747,23 @@ export interface components {
              */
             updatedAt?: string | null;
         };
+        ConfigRevision: {
+            /** @description Saved revision number. The first save is 1. */
+            revision: number;
+            /** @description Display name of the user who saved this revision, or null when that user is unknown. */
+            savedBy: string | null;
+            /**
+             * Format: date-time
+             * @description RFC3339 time of the save.
+             */
+            savedAt: string;
+            /** @description Names of fields that changed in this revision. Empty when none are reported. */
+            changed: string[];
+        };
+        ConfigRevisionList: {
+            /** @description Newest first. */
+            revisions: components["schemas"]["ConfigRevision"][];
+        };
         BuilderConfig: {
             /** @description Builder instruction text. The limit counts Unicode code points. */
             instructions: string;
@@ -297,6 +787,11 @@ export interface components {
             /** Format: uri */
             source?: string | null;
         };
+        /**
+         * @description Current status of the item.
+         * @enum {string}
+         */
+        ItemStatus: "in_progress" | "awaiting_review" | "changes_requested" | "done";
         Item: {
             /** @description Item id (UUID). */
             id: string;
@@ -315,32 +810,288 @@ export interface components {
              *     in the Inbox.
              */
             stationId?: string | null;
-            /**
-             * @description Current status of the item.
-             * @enum {string}
-             */
-            status?: "in_progress" | "awaiting_review" | "changes_requested" | "done";
+            status?: components["schemas"]["ItemStatus"];
             /**
              * Format: date-time
              * @description When the status last changed. RFC3339 timestamp.
              */
             statusChangedAt?: string;
+            /** @description Active claim, or null when the item is not claimed. */
+            claim?: components["schemas"]["Claim"] | null;
         };
         ItemList: {
             items: components["schemas"]["Item"][];
+        };
+        Claim: {
+            /** @description Display name of the claimer, or an empty string when accounts no longer knows that user. */
+            by: string;
+            /** @enum {string} */
+            role: "builder" | "inspector";
+            /**
+             * Format: date-time
+             * @description When the lease ends. RFC3339 UTC.
+             */
+            expiresAt: string;
+        };
+        WorkClaimRequest: {
+            /** @enum {string} */
+            role: "builder" | "inspector";
+        };
+        ClaimResponse: {
+            claim: components["schemas"]["Claim"];
+        };
+        WorkStation: {
+            id: string;
+            name: string;
+            artifact: string;
+        };
+        WorkInstructions: {
+            guidelines: string;
+            /** @description Instructions for the requested role. */
+            role: string;
+        };
+        WorkEntry: {
+            item: components["schemas"]["Item"];
+            station: components["schemas"]["WorkStation"];
+            instructions: components["schemas"]["WorkInstructions"];
+            /** @description Current version at the item's station, or null when that station holds none. */
+            currentArtifact: components["schemas"]["Artifact"] | null;
+            /** @description Open feedback, oldest first. Empty when there is none. */
+            feedback: components["schemas"]["Message"][];
+            /** @description Active claim, or null when the item is not claimed. */
+            claim: components["schemas"]["Claim"] | null;
+        };
+        WorkList: {
+            work: components["schemas"]["WorkEntry"][];
+        };
+        ReviewRequest: {
+            /**
+             * @description approve, request_changes, or send_back.
+             * @enum {string}
+             */
+            decision: "approve" | "request_changes" | "send_back";
+            /**
+             * @description Station the item returns to. Required for send_back. Rejected
+             *     for approve and request_changes. Null and omitted are the same
+             *     as absent.
+             */
+            targetStationId?: string | null;
+            /**
+             * @description Optional for approve. Required for request_changes and for
+             *     send_back. The board trims it and rejects a blank comment on
+             *     request_changes or send_back.
+             */
+            comment?: string | null;
+        };
+        CreateMessageRequest: {
+            /**
+             * @description comment, question, or answer.
+             * @enum {string}
+             */
+            kind: "comment" | "question" | "answer";
+            /**
+             * @description human, builder, or inspector. Omitted means human. A browser
+             *     session may only send human.
+             * @enum {string}
+             */
+            role?: "human" | "builder" | "inspector";
+            body: string;
+            /**
+             * @description Required when kind is answer, and the id of a question on this
+             *     item. Omit it for a comment or a question.
+             */
+            replyTo?: string | null;
+        };
+        Message: {
+            /** @description Message id (UUID). */
+            id: string;
+            /**
+             * @description Station whose conversation holds the message. Null means the
+             *     Inbox conversation.
+             */
+            stationId: string | null;
+            /**
+             * @description comment, question, or answer.
+             * @enum {string}
+             */
+            kind: "comment" | "question" | "answer";
+            /**
+             * @description human, builder, or inspector.
+             * @enum {string}
+             */
+            role: "human" | "builder" | "inspector";
+            /**
+             * @description Display name of the author, or an empty string when accounts
+             *     no longer knows that user.
+             */
+            author: string;
+            body: string;
+            /** @description Question this answer replies to. Null otherwise. */
+            replyTo: string | null;
+            /**
+             * @description True when this message is a question with at least one answer.
+             *     False for every other message.
+             */
+            resolved: boolean;
+            /**
+             * Format: date-time
+             * @description RFC3339 timestamp.
+             */
+            createdAt: string;
+        };
+        MessageList: {
+            /** @description The conversation, oldest first. Empty when there are none. */
+            messages: components["schemas"]["Message"][];
+        };
+        SubmitArtifactRequest: {
+            /** @description Markdown text, 1 to 100000 characters. */
+            content: string;
+            /** @description Optional. Omitted means text. Any other value is a 400. */
+            type?: string;
+            /** @description Optional note, at most 2000 characters. Null and whitespace are stored as absent. */
+            note?: string | null;
+        };
+        Artifact: {
+            /** @description Version number at this station, starting at 1. */
+            version: number;
+            /** @description Station that holds this version. Never null. */
+            stationId: string;
+            /** @description Kind of artifact. text is the only type the board accepts. */
+            type: string;
+            /**
+             * @description current while this is the latest version at its station, then
+             *     superseded or outdated. Unknown status values should be treated
+             *     as superseded.
+             */
+            status: string;
+            content: string;
+            /** @description Optional note. Always present; null when the version has none. */
+            note: string | null;
+            /**
+             * @description Display name of the user who submitted the version, read from
+             *     accounts.
+             */
+            createdBy: string;
+            /**
+             * Format: date-time
+             * @description RFC3339 timestamp.
+             */
+            createdAt: string;
+            /** @description Active inspections of this version, oldest first. Empty when there are none. */
+            inspections: components["schemas"]["Inspection"][];
+        };
+        ArtifactSummary: {
+            /** @description Version number at this station, starting at 1. */
+            version: number;
+            /** @description Station that holds this version. Never null. */
+            stationId: string;
+            /** @description Kind of artifact. text is the only type the board accepts. */
+            type: string;
+            /**
+             * @description current while this is the latest version at its station, then
+             *     superseded or outdated. Unknown status values should be treated
+             *     as superseded.
+             */
+            status: string;
+            /** @description Optional note. Always present; null when the version has none. */
+            note: string | null;
+            /**
+             * @description Display name of the user who submitted the version, read from
+             *     accounts.
+             */
+            createdBy: string;
+            /**
+             * Format: date-time
+             * @description RFC3339 timestamp.
+             */
+            createdAt: string;
+        };
+        ArtifactSummaryList: {
+            artifacts: components["schemas"]["ArtifactSummary"][];
+        };
+        Finding: {
+            text: string;
+            /** @enum {string} */
+            severity: "minor" | "major";
+        };
+        Inspection: {
+            /** @description Display name of the inspector, or an empty string when unknown. */
+            by: string;
+            userId: string;
+            /** @enum {string} */
+            kind: "human" | "agent";
+            /** @enum {string} */
+            verdict: "pass" | "findings";
+            findings: components["schemas"]["Finding"][];
+            summary: string | null;
+            /** Format: date-time */
+            at: string;
+        };
+        RecordInspectionRequest: {
+            verdict: string;
+            kind?: string | null;
+            findings?: components["schemas"]["Finding"][] | null;
+            summary?: string | null;
+        };
+        LineSummary: {
+            stations: components["schemas"]["LineStationSummary"][];
+            sendBacks: components["schemas"]["SendBackCount"][];
+        };
+        LineStationSummary: {
+            stationId: string;
+            counts: components["schemas"]["LineCounts"];
+        };
+        LineCounts: {
+            in_progress: number;
+            changes_requested: number;
+            inspecting: number;
+            awaiting_review: number;
+            done: number;
+        };
+        SendBackCount: {
+            fromStationId: string;
+            toStationId: string;
+            count: number;
+        };
+        SendBackList: {
+            sendBacks: components["schemas"]["SendBackEntry"][];
+        };
+        SendBackEntry: {
+            itemId: string;
+            title: string;
+            status: components["schemas"]["ItemStatus"];
+            /** Format: date-time */
+            at: string;
         };
         ErrorResponse: {
             error: components["schemas"]["ErrorBody"];
         };
         ErrorBody: {
             /**
-             * @description Stable machine-readable code. `unauthenticated` is used for 401,
-             *     `forbidden` for a failed CSRF check, `invalid_request` for a bad
-             *     body or stationId, `not_found` when a station does not exist, `name_taken`
+             * @description Stable machine-readable code. `unauthenticated` is used for 401
+             *     and also covers a refused API key, `forbidden` for a failed CSRF
+             *     check, `session_required` when the action needs a browser session
+             *     (403), `invalid_request` for a bad
+             *     body, message, stationId, version, or revision, `not_found` when a station,
+             *     configuration revision, or item does not exist, or when an
+             *     artifact version is missing, `name_taken`
              *     when a station name already exists, `revision_conflict` when a
              *     configuration save uses a stale revision, `station_not_empty`
              *     when a station still has items (409, message "the station still
-             *     has items"), and `internal` for an unexpected failure.
+             *     has items"), `limit_reached` when the user already holds ten
+             *     active API keys (409), `not_accepting_artifact` when the item is
+             *     in the Inbox or its status is not in_progress or changes_requested
+             *     (409), `not_reviewable` when the item is not awaiting review or is
+             *     not at a station on the line (409), `open_questions` when approve
+             *     is blocked by an unanswered question (409), `inspection_blocking`
+             *     when a major inspection finding blocks approval (409),
+             *     `send_back_not_allowed` when the station's send-back rule rejects
+             *     the target (409), `not_inspectable` when the item is not open for
+             *     inspection or the version is not current (409), `already_claimed`
+             *     when another user holds an active claim on the item (409), and
+             *     `internal` for an unexpected failure.
+             *     `session_required` is also returned by the API key routes and
+             *     POST /api/items/{itemId}/review when called with an API key.
              * @example unauthenticated
              */
             code: string;
@@ -362,8 +1113,18 @@ export interface components {
     parameters: {
         /** @description Must be the value `assemble`. */
         CSRF: "assemble";
+        /** @description Required for cookie callers. Ignored for API key callers. */
+        SessionCSRF: "assemble";
         /** @description Station id from the stations list. */
         StationId: string;
+        /** @description Item id. */
+        ItemId: string;
+        /** @description Key id from the list. */
+        KeyId: string;
+        /** @description Saved configuration revision. The first save is revision 1. */
+        Revision: number;
+        /** @description Version number at the station, starting at 1. */
+        Version: number;
     };
     requestBodies: never;
     headers: never;
@@ -470,9 +1231,9 @@ export interface operations {
     updateMe: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Must be the value `assemble`. */
-                "X-Requested-With": components["parameters"]["CSRF"];
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
             };
             path?: never;
             cookie?: never;
@@ -495,6 +1256,88 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+        };
+    };
+    listApiKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The signed-in user's API keys, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiKeyList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    createApiKey: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateApiKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description The created key. The secret is only in this response. */
+            201: {
+                headers: {
+                    /** @description no-store */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedApiKey"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    deleteApiKey: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Key id from the list. */
+                keyId: components["parameters"]["KeyId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The key was deleted. The response has no body. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     listStations: {
@@ -521,9 +1364,9 @@ export interface operations {
     createStation: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Must be the value `assemble`. */
-                "X-Requested-With": components["parameters"]["CSRF"];
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
             };
             path?: never;
             cookie?: never;
@@ -552,9 +1395,9 @@ export interface operations {
     deleteStation: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Must be the value `assemble`. */
-                "X-Requested-With": components["parameters"]["CSRF"];
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
             };
             path: {
                 /** @description Station id from the stations list. */
@@ -588,9 +1431,9 @@ export interface operations {
     updateStation: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Must be the value `assemble`. */
-                "X-Requested-With": components["parameters"]["CSRF"];
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
             };
             path: {
                 /** @description Station id from the stations list. */
@@ -648,9 +1491,9 @@ export interface operations {
     updateStationConfig: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Must be the value `assemble`. */
-                "X-Requested-With": components["parameters"]["CSRF"];
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
             };
             path: {
                 /** @description Station id from the stations list. */
@@ -678,6 +1521,208 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    listStationConfigRevisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Station id from the stations list. */
+                stationId: components["parameters"]["StationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The revisions, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigRevisionList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    getStationConfigRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Station id from the stations list. */
+                stationId: components["parameters"]["StationId"];
+                /** @description Saved configuration revision. The first save is revision 1. */
+                revision: components["parameters"]["Revision"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The configuration at that revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StationConfig"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    getLineSummary: {
+        parameters: {
+            query?: {
+                /** @description Window length in days, from 1 to 30. Defaults to 7. */
+                days?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Item counts per station and recent send-backs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LineSummary"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    listLineSendBacks: {
+        parameters: {
+            query?: {
+                /** @description Station where the send-back was decided. */
+                fromStationId?: string;
+                /** @description Station the item was sent back to. */
+                toStationId?: string;
+                /** @description Window length in days, from 1 to 30. Defaults to 7. */
+                days?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Send-backs along that arc, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SendBackList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    listWork: {
+        parameters: {
+            query?: {
+                /** @description builder or inspector. */
+                role?: string;
+                /** @description Station id. Omit it to list every station. */
+                stationId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Waiting items, oldest status change first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    claimWork: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkClaimRequest"];
+            };
+        };
+        responses: {
+            /** @description The active claim. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    releaseWork: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The claim was released, or there was nothing to release. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
         };
     };
     listItems: {
@@ -708,9 +1753,9 @@ export interface operations {
     createItem: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Must be the value `assemble`. */
-                "X-Requested-With": components["parameters"]["CSRF"];
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
             };
             path?: never;
             cookie?: never;
@@ -733,6 +1778,261 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+        };
+    };
+    getItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The item. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Item"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    listMessages: {
+        parameters: {
+            query?: {
+                /**
+                 * @description A station id, or inbox. Omit the parameter to use the item's
+                 *     current station, which is the Inbox when the item has none.
+                 */
+                stationId?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The conversation, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createMessage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMessageRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored message. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    reviewItem: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The item after the decision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Item"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    listArtifacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions, newest first, without content. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactSummaryList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    submitArtifact: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitArtifactRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored version. inspections is []. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Artifact"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    getArtifact: {
+        parameters: {
+            query: {
+                /** @description Station that holds this version. */
+                stationId: string;
+            };
+            header?: never;
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+                /** @description Version number at the station, starting at 1. */
+                version: components["parameters"]["Version"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The version, with its content and inspections. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Artifact"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    recordInspection: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+                /** @description Version number at the station, starting at 1. */
+                version: components["parameters"]["Version"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordInspectionRequest"];
+            };
+        };
+        responses: {
+            /** @description The version, including its active inspections, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Artifact"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
         };
     };
 }

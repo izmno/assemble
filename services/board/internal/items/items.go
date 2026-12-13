@@ -23,6 +23,9 @@ const StatusInProgress = "in_progress"
 // ErrNotFound means the creator does not exist.
 var ErrNotFound = errors.New("not found")
 
+// ErrItemNotFound means the item does not exist.
+var ErrItemNotFound = errors.New("item not found")
+
 // Item is a board entry with the creator's display name at read time.
 // CreatedBy is empty when the creator no longer exists in accounts.
 // StationID is nil while the item is in the Inbox.
@@ -101,6 +104,8 @@ func hexDigit(c byte) bool {
 // Store is the persistence used by Service.
 type Store interface {
 	Insert(ctx context.Context, rec Record) error
+	// Get returns the item. A missing id is ErrItemNotFound.
+	Get(ctx context.Context, id string) (Record, error)
 	// List returns records matching f, at most MaxList, newest first.
 	// Records that share CreatedAt are in reverse insertion order.
 	List(ctx context.Context, f Filter) ([]Record, error)
@@ -113,7 +118,7 @@ type Users interface {
 	DisplayNames(ctx context.Context, ids []string) (map[string]string, error)
 }
 
-// Service creates and lists items.
+// Service creates, lists, and reads items.
 type Service struct {
 	store Store
 	users Users
@@ -173,6 +178,21 @@ func (s *Service) Create(ctx context.Context, userID string, in item.Input) (Ite
 		return Item{}, err
 	}
 	return toItem(rec, name), nil
+}
+
+// Get returns one item. CreatedBy is the creator's display name at read
+// time, or empty when accounts no longer knows the user. A missing item is
+// ErrItemNotFound.
+func (s *Service) Get(ctx context.Context, id string) (Item, error) {
+	rec, err := s.store.Get(ctx, id)
+	if err != nil {
+		return Item{}, err
+	}
+	names, err := s.users.DisplayNames(ctx, []string{rec.UserID})
+	if err != nil {
+		return Item{}, err
+	}
+	return toItem(rec, names[rec.UserID]), nil
 }
 
 // List returns the newest items matching f, at most MaxList, newest first.

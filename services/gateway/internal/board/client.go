@@ -9,9 +9,17 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
+
+// Claim is an active work lease. By is the claimer's display name, or empty when unknown.
+type Claim struct {
+	By        string    `json:"by"`
+	Role      string    `json:"role"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
 
 // Item is a board entry returned by the board service.
 type Item struct {
@@ -24,6 +32,30 @@ type Item struct {
 	StationID       *string   `json:"stationId"`
 	Status          string    `json:"status"`
 	StatusChangedAt time.Time `json:"statusChangedAt"`
+	Claim           *Claim    `json:"claim"`
+}
+
+// WorkStation is the station shown on a work entry.
+type WorkStation struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Artifact string `json:"artifact"`
+}
+
+// WorkInstructions is the station text for the requested role.
+type WorkInstructions struct {
+	Guidelines string `json:"guidelines"`
+	Role       string `json:"role"`
+}
+
+// WorkEntry is one waiting item and the context that role needs.
+type WorkEntry struct {
+	Item            Item             `json:"item"`
+	Station         WorkStation      `json:"station"`
+	Instructions    WorkInstructions `json:"instructions"`
+	CurrentArtifact *Artifact        `json:"currentArtifact"`
+	Feedback        []Message        `json:"feedback"`
+	Claim           *Claim           `json:"claim"`
 }
 
 // NewItem is the create body. UserID is the accounts user id.
@@ -32,6 +64,123 @@ type NewItem struct {
 	Title       string
 	Description *string
 	Source      *string
+}
+
+// NewArtifact is the submission forwarded to the board.
+// UserID is the authenticated caller and is not taken from the request body.
+// Type and Note are omitted from the board body when nil.
+type NewArtifact struct {
+	UserID  string
+	Content string
+	Type    *string
+	Note    *string
+}
+
+// ArtifactSummary is one version of an item without its content.
+type ArtifactSummary struct {
+	Version   int       `json:"version"`
+	StationID string    `json:"stationId"`
+	Type      string    `json:"type"`
+	Status    string    `json:"status"`
+	Note      *string   `json:"note"`
+	CreatedBy string    `json:"createdBy"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// Artifact is one stored version of an item.
+type Artifact struct {
+	Version     int          `json:"version"`
+	StationID   string       `json:"stationId"`
+	Type        string       `json:"type"`
+	Status      string       `json:"status"`
+	Content     string       `json:"content"`
+	Note        *string      `json:"note"`
+	CreatedBy   string       `json:"createdBy"`
+	CreatedAt   time.Time    `json:"createdAt"`
+	Inspections []Inspection `json:"inspections"`
+}
+
+// Inspection is one review of an artifact version.
+type Inspection struct {
+	By       string    `json:"by"`
+	UserID   string    `json:"userId"`
+	Kind     string    `json:"kind"`
+	Verdict  string    `json:"verdict"`
+	Findings []Finding `json:"findings"`
+	Summary  *string   `json:"summary"`
+	At       time.Time `json:"at"`
+}
+
+// Finding is one point recorded by an inspection.
+type Finding struct {
+	Text     string `json:"text"`
+	Severity string `json:"severity"`
+}
+
+// FindingInput is one finding forwarded to the board.
+type FindingInput struct {
+	Text     string `json:"text"`
+	Severity string `json:"severity"`
+}
+
+// NewInspection is an inspection forwarded to the board.
+// UserID is the authenticated caller. Nil Findings and Summary are omitted.
+type NewInspection struct {
+	UserID   string
+	Kind     string
+	Verdict  string
+	Findings *[]FindingInput
+	Summary  *string
+}
+
+// Message is one conversation entry. The board's item id and author id are
+// not decoded.
+type Message struct {
+	ID        string    `json:"id"`
+	StationID *string   `json:"stationId"`
+	Kind      string    `json:"kind"`
+	Role      string    `json:"role"`
+	Author    string    `json:"author"`
+	Body      string    `json:"body"`
+	ReplyTo   *string   `json:"replyTo"`
+	Resolved  bool      `json:"resolved"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// NewMessage is the append body. CreatedBy is the authenticated caller.
+// A nil ReplyTo is left out of the board body.
+type NewMessage struct {
+	Kind      string
+	Role      string
+	CreatedBy string
+	Body      string
+	ReplyTo   *string
+}
+
+// ReviewDecision is the decision forwarded to the board.
+// UserID is the signed-in user. A nil Comment is left out of the board body.
+// A nil TargetStationID is left out of the board body.
+type ReviewDecision struct {
+	UserID          string
+	Decision        string
+	Comment         *string
+	TargetStationID *string
+}
+
+// Decision is one recorded review decision.
+// TargetStationID is set for a send-back and nil otherwise.
+type Decision struct {
+	ItemID          string    `json:"itemId"`
+	Decision        string    `json:"decision"`
+	StationID       string    `json:"stationId"`
+	TargetStationID *string   `json:"targetStationId"`
+	At              time.Time `json:"at"`
+}
+
+// DecisionPage is one page of recorded decisions. NextCursor is nil on the last page.
+type DecisionPage struct {
+	Decisions  []Decision `json:"decisions"`
+	NextCursor *string    `json:"nextCursor"`
 }
 
 // APIError is an error response from the board service.
@@ -86,6 +235,163 @@ func (c *Client) Create(ctx context.Context, in NewItem) (Item, error) {
 	return out, nil
 }
 
+// SubmitArtifact posts the next version of itemID and returns the stored artifact.
+func (c *Client) SubmitArtifact(ctx context.Context, itemID string, in NewArtifact) (Artifact, error) {
+	body := map[string]any{
+		"userId":  in.UserID,
+		"content": in.Content,
+	}
+	if in.Type != nil {
+		body["type"] = *in.Type
+	}
+	if in.Note != nil {
+		body["note"] = *in.Note
+	}
+	var out Artifact
+	path := "/v1/items/" + url.PathEscape(itemID) + "/artifacts"
+	if err := c.do(ctx, http.MethodPost, path, body, http.StatusCreated, &out); err != nil {
+		return Artifact{}, err
+	}
+	if out.Inspections == nil {
+		out.Inspections = []Inspection{}
+	}
+	return out, nil
+}
+
+// GetItem returns one item.
+func (c *Client) GetItem(ctx context.Context, itemID string) (Item, error) {
+	var out Item
+	path := "/v1/items/" + url.PathEscape(itemID)
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return Item{}, err
+	}
+	return out, nil
+}
+
+// ListArtifacts returns every version of itemID, newest first, without content.
+func (c *Client) ListArtifacts(ctx context.Context, itemID string) ([]ArtifactSummary, error) {
+	var out struct {
+		Artifacts []ArtifactSummary `json:"artifacts"`
+	}
+	path := "/v1/items/" + url.PathEscape(itemID) + "/artifacts"
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	if out.Artifacts == nil {
+		out.Artifacts = []ArtifactSummary{}
+	}
+	return out.Artifacts, nil
+}
+
+// GetArtifact returns one version, including its content and inspections.
+func (c *Client) GetArtifact(ctx context.Context, itemID string, version int, stationID string) (Artifact, error) {
+	q := url.Values{}
+	q.Set("stationId", stationID)
+	path := "/v1/items/" + url.PathEscape(itemID) + "/artifacts/" + strconv.Itoa(version) + "?" + q.Encode()
+	var out Artifact
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return Artifact{}, err
+	}
+	if out.Inspections == nil {
+		out.Inspections = []Inspection{}
+	}
+	for i := range out.Inspections {
+		if out.Inspections[i].Findings == nil {
+			out.Inspections[i].Findings = []Finding{}
+		}
+	}
+	return out, nil
+}
+
+// RecordInspection posts an inspection of version and returns the artifact.
+func (c *Client) RecordInspection(ctx context.Context, itemID string, version int, in NewInspection) (Artifact, error) {
+	body := map[string]any{
+		"userId":  in.UserID,
+		"kind":    in.Kind,
+		"verdict": in.Verdict,
+	}
+	if in.Findings != nil {
+		body["findings"] = *in.Findings
+	}
+	if in.Summary != nil {
+		body["summary"] = *in.Summary
+	}
+	var out Artifact
+	path := "/v1/items/" + url.PathEscape(itemID) + "/artifacts/" + strconv.Itoa(version) + "/inspection"
+	if err := c.do(ctx, http.MethodPost, path, body, http.StatusOK, &out); err != nil {
+		return Artifact{}, err
+	}
+	if out.Inspections == nil {
+		out.Inspections = []Inspection{}
+	}
+	for i := range out.Inspections {
+		if out.Inspections[i].Findings == nil {
+			out.Inspections[i].Findings = []Finding{}
+		}
+	}
+	return out, nil
+}
+
+// ListMessages returns one conversation, oldest first.
+// A nil stationID omits the query so the board uses the item's current station.
+func (c *Client) ListMessages(ctx context.Context, itemID string, stationID *string) ([]Message, error) {
+	path := "/v1/items/" + url.PathEscape(itemID) + "/messages"
+	if stationID != nil {
+		q := url.Values{}
+		q.Set("stationId", *stationID)
+		path += "?" + q.Encode()
+	}
+	var out struct {
+		Messages []Message `json:"messages"`
+	}
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	if out.Messages == nil {
+		out.Messages = []Message{}
+	}
+	return out.Messages, nil
+}
+
+// CreateMessage appends a message and returns the stored entry.
+func (c *Client) CreateMessage(ctx context.Context, itemID string, in NewMessage) (Message, error) {
+	body := map[string]any{
+		"kind":      in.Kind,
+		"role":      in.Role,
+		"createdBy": in.CreatedBy,
+		"body":      in.Body,
+	}
+	if in.ReplyTo != nil {
+		body["replyTo"] = *in.ReplyTo
+	}
+	var out Message
+	path := "/v1/items/" + url.PathEscape(itemID) + "/messages"
+	if err := c.do(ctx, http.MethodPost, path, body, http.StatusCreated, &out); err != nil {
+		return Message{}, err
+	}
+	return out, nil
+}
+
+// ReviewItem records an approve, request_changes, or send_back decision and returns the item.
+func (c *Client) ReviewItem(ctx context.Context, itemID string, in ReviewDecision) (Item, error) {
+	body := map[string]any{
+		"userId":   in.UserID,
+		"decision": in.Decision,
+	}
+	if in.Comment != nil {
+		body["comment"] = *in.Comment
+	}
+	if in.TargetStationID != nil {
+		body["targetStationId"] = *in.TargetStationID
+	}
+	var out Item
+	path := "/v1/items/" + url.PathEscape(itemID) + "/review"
+	if err := c.do(ctx, http.MethodPost, path, body, http.StatusOK, &out); err != nil {
+		return Item{}, err
+	}
+	return out, nil
+}
+
 // ListAtStation returns the items at one station, including every status.
 // The value may also be inbox for items with no station.
 func (c *Client) ListAtStation(ctx context.Context, stationID string) ([]Item, error) {
@@ -103,6 +409,73 @@ func (c *Client) ListAtStation(ctx context.Context, stationID string) ([]Item, e
 	return out.Items, nil
 }
 
+// ListWork returns waiting items for role, oldest status change first.
+// stationID is omitted from the query when it is empty.
+func (c *Client) ListWork(ctx context.Context, role, stationID, userID string) ([]WorkEntry, error) {
+	q := url.Values{}
+	q.Set("role", role)
+	q.Set("userId", userID)
+	if stationID != "" {
+		q.Set("stationId", stationID)
+	}
+	var out struct {
+		Work []WorkEntry `json:"work"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/work?"+q.Encode(), nil, http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	return readyWork(out.Work), nil
+}
+
+// ClaimWork leases itemID to userID for role and returns the claim.
+func (c *Client) ClaimWork(ctx context.Context, itemID, role, userID string) (Claim, error) {
+	body := struct {
+		Role   string `json:"role"`
+		UserID string `json:"userId"`
+	}{Role: role, UserID: userID}
+	var out struct {
+		Claim Claim `json:"claim"`
+	}
+	path := "/v1/work/" + url.PathEscape(itemID) + "/claim"
+	if err := c.do(ctx, http.MethodPost, path, body, http.StatusOK, &out); err != nil {
+		return Claim{}, err
+	}
+	return out.Claim, nil
+}
+
+// ReleaseWork deletes userID's claim on itemID. The board answers 204 when
+// the claim was deleted or there was nothing to delete.
+func (c *Client) ReleaseWork(ctx context.Context, itemID, userID string) error {
+	q := url.Values{}
+	q.Set("userId", userID)
+	path := "/v1/work/" + url.PathEscape(itemID) + "/claim?" + q.Encode()
+	return c.do(ctx, http.MethodDelete, path, nil, http.StatusNoContent, nil)
+}
+
+func readyWork(list []WorkEntry) []WorkEntry {
+	if list == nil {
+		list = []WorkEntry{}
+	}
+	for i := range list {
+		if list[i].Feedback == nil {
+			list[i].Feedback = []Message{}
+		}
+		art := list[i].CurrentArtifact
+		if art == nil {
+			continue
+		}
+		if art.Inspections == nil {
+			art.Inspections = []Inspection{}
+		}
+		for j := range art.Inspections {
+			if art.Inspections[j].Findings == nil {
+				art.Inspections[j].Findings = []Finding{}
+			}
+		}
+	}
+	return list
+}
+
 // List returns the newest items, at most 200.
 func (c *Client) List(ctx context.Context) ([]Item, error) {
 	var out struct {
@@ -115,6 +488,25 @@ func (c *Client) List(ctx context.Context) ([]Item, error) {
 		out.Items = []Item{}
 	}
 	return out.Items, nil
+}
+
+// ListDecisions returns one page of recorded decisions, newest first.
+// since is sent as RFC 3339 UTC. A nil cursor requests the first page.
+func (c *Client) ListDecisions(ctx context.Context, decision string, since time.Time, cursor *string) (DecisionPage, error) {
+	q := url.Values{}
+	q.Set("decision", decision)
+	q.Set("since", since.UTC().Format(time.RFC3339))
+	if cursor != nil {
+		q.Set("cursor", *cursor)
+	}
+	var out DecisionPage
+	if err := c.do(ctx, http.MethodGet, "/v1/decisions?"+q.Encode(), nil, http.StatusOK, &out); err != nil {
+		return DecisionPage{}, err
+	}
+	if out.Decisions == nil {
+		out.Decisions = []Decision{}
+	}
+	return out, nil
 }
 
 // Ready reports whether the board service is ready.

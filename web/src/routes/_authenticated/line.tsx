@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { AddStationDialog } from "@/components/add-station-dialog";
 import {
   type ConfigureHandle,
@@ -7,8 +8,26 @@ import {
 } from "@/components/configure-station-panel";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
+import {
+  BuilderCounts,
+  CountsAlert,
+  GateCounts,
+  type LineCountRow,
+  useLineCounts,
+  WorkOnTheLine,
+} from "@/components/line-counts";
+import {
+  LineSendBackArcs,
+  LineSendBackDialog,
+  LineWindowPicker,
+  type SendBackSelection,
+  visibleSendBacks,
+} from "@/components/line-send-backs";
+import { RemoveStationDialog } from "@/components/remove-station-dialog";
+import { StationCardMenu } from "@/components/station-card-menu";
 import { Button } from "@/components/ui/button";
-import { useStations } from "@/lib/api/stations";
+import { ApiError } from "@/lib/api/errors";
+import { useStations, useUpdateStation } from "@/lib/api/stations";
 import type { Station } from "@/lib/api/types";
 
 export const Route = createFileRoute("/_authenticated/line")({
@@ -18,13 +37,23 @@ export const Route = createFileRoute("/_authenticated/line")({
 
 function LinePage() {
   const stations = useStations();
+  const update = useUpdateStation();
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState(1);
   const [focusId, setFocusId] = useState<string | null>(null);
-  const [configuring, setConfiguring] = useState<Station | null>(null);
+  const [focusEmpty, setFocusEmpty] = useState(false);
+  const [configuringId, setConfiguringId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Station | null>(null);
+  const [removing, setRemoving] = useState<Station | null>(null);
   const panelRef = useRef<ConfigureHandle>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
+  const actionsId = useRef<string | null>(null);
   const rows = stations.data?.stations ?? [];
+  const [days, setDays] = useState(7);
+  const [sendBack, setSendBack] = useState<SendBackSelection | null>(null);
+  const line = useLineCounts(rows, days);
+  const configured =
+    rows.find((station) => station.id === configuringId) ?? null;
 
   useEffect(() => {
     if (!focusId) return;
@@ -35,6 +64,30 @@ function LinePage() {
     setFocusId(null);
   }, [focusId, rows]);
 
+  useEffect(() => {
+    if (!focusEmpty || rows.length > 0) return;
+    const button = document.getElementById("add-first-station");
+    if (!button) return;
+    button.focus();
+    setFocusEmpty(false);
+  }, [focusEmpty, rows.length]);
+
+  useEffect(() => {
+    if (!configuringId || !stations.data) return;
+    if (rows.some((station) => station.id === configuringId)) return;
+    setConfiguringId(null);
+  }, [configuringId, rows, stations.data]);
+
+  useEffect(() => {
+    if (!sendBack || !line.summaryCurrent) return;
+    const still = visibleSendBacks(rows, line.sendBacks).some(
+      (entry) =>
+        entry.fromStationId === sendBack.fromStationId &&
+        entry.toStationId === sendBack.toStationId,
+    );
+    if (!still) setSendBack(null);
+  }, [sendBack, line.summaryCurrent, line.sendBacks, rows]);
+
   function openAt(next: number) {
     setPosition(next);
     setFocusId(null);
@@ -43,17 +96,45 @@ function LinePage() {
 
   function closePanel() {
     const el = returnFocus.current;
-    setConfiguring(null);
+    setConfiguringId(null);
     requestAnimationFrame(() => el?.focus());
   }
 
   function openConfigure(station: Station, button: HTMLElement) {
     const openPanel = () => {
       returnFocus.current = button;
-      setConfiguring(station);
+      setConfiguringId(station.id);
     };
     if (panelRef.current?.confirmIfDirty(openPanel)) return;
     openPanel();
+  }
+
+  function restoreActions() {
+    const id = actionsId.current;
+    if (!id) return;
+    document.getElementById(`station-actions-${id}`)?.focus();
+  }
+
+  function moveTo(station: Station, next: number) {
+    actionsId.current = station.id;
+    update.mutate(
+      { id: station.id, input: { position: next } },
+      {
+        onSuccess: () => setFocusId(station.id),
+        onError: (error) => {
+          toast.error(
+            error instanceof ApiError && error.status === 404
+              ? "That station no longer exists."
+              : "Could not move the station.",
+          );
+          restoreActions();
+        },
+      },
+    );
+  }
+
+  function remember(station: Station) {
+    actionsId.current = station.id;
   }
 
   if (stations.isPending) {
@@ -85,7 +166,11 @@ function LinePage() {
           description="No stations yet. The assembly line will appear here once a pipeline is configured."
         >
           <div className="self-end">
-            <Button type="button" onClick={() => openAt(1)}>
+            <Button
+              type="button"
+              id="add-first-station"
+              onClick={() => openAt(1)}
+            >
               Add your first station
             </Button>
           </div>
@@ -104,36 +189,75 @@ function LinePage() {
               Add station
             </Button>
           </div>
+          {line.failed ? <CountsAlert onRetry={line.retry} /> : null}
+          {line.ready ? <WorkOnTheLine rows={line.rows} /> : null}
           <section aria-label="Assembly line" className="overflow-x-auto pb-2">
-            <ol className="flex w-max min-w-full flex-nowrap items-center gap-3">
-              {rows.map((station, index) => (
-                <li key={station.id} className="flex items-center gap-3">
-                  {index > 0 ? (
-                    <>
-                      <span
-                        aria-hidden="true"
-                        className="text-muted-foreground"
-                      >
-                        →
-                      </span>
-                      <InsertButton
-                        position={station.position}
-                        onAdd={openAt}
+            <div className="relative w-max min-w-full">
+              <ol className="relative z-10 flex w-max min-w-full flex-nowrap items-center gap-3">
+                {rows.map((station, index) => {
+                  const work = line.ready ? line.rows[index] : undefined;
+                  return (
+                    <li key={station.id} className="flex items-center gap-3">
+                      {index > 0 ? (
+                        <>
+                          <span
+                            aria-hidden="true"
+                            className="text-muted-foreground"
+                          >
+                            →
+                          </span>
+                          <InsertButton
+                            position={station.position}
+                            onAdd={openAt}
+                          />
+                        </>
+                      ) : null}
+                      <StationCard
+                        station={station}
+                        work={work}
+                        isFirst={index === 0}
+                        isLast={index === rows.length - 1}
+                        selected={configuringId === station.id}
+                        onConfigure={(button) => openConfigure(station, button)}
+                        onEdit={() => {
+                          remember(station);
+                          setEditing(station);
+                        }}
+                        onMoveLeft={() => moveTo(station, station.position - 1)}
+                        onMoveRight={() =>
+                          moveTo(station, station.position + 1)
+                        }
+                        onRemove={() => {
+                          remember(station);
+                          setRemoving(station);
+                        }}
                       />
-                    </>
-                  ) : null}
-                  <StationCard
-                    station={station}
-                    selected={configuring?.id === station.id}
-                    onConfigure={(button) => openConfigure(station, button)}
-                  />
+                      {work ? <GateCounts row={work} /> : null}
+                    </li>
+                  );
+                })}
+                <li>
+                  <InsertButton position={count + 1} onAdd={openAt} />
                 </li>
-              ))}
-              <li>
-                <InsertButton position={count + 1} onAdd={openAt} />
-              </li>
-            </ol>
+              </ol>
+              {line.ready ? (
+                <LineSendBackArcs
+                  stations={rows}
+                  sendBacks={line.sendBacks}
+                  days={days}
+                  openArc={sendBack}
+                  onOpen={setSendBack}
+                />
+              ) : null}
+            </div>
           </section>
+          <LineWindowPicker days={days} onChange={setDays} />
+          <LineSendBackDialog
+            arc={sendBack}
+            stations={rows}
+            days={days}
+            onClose={() => setSendBack(null)}
+          />
         </div>
       )}
       <AddStationDialog
@@ -144,11 +268,38 @@ function LinePage() {
         onOpenChange={setOpen}
         onCreated={(station) => setFocusId(station.id)}
       />
-      {configuring ? (
+      <AddStationDialog
+        open={editing !== null}
+        station={editing ?? undefined}
+        position={editing?.position ?? 1}
+        stationCount={count}
+        restoreFocus={focusId === null}
+        onOpenChange={(next) => {
+          if (!next) setEditing(null);
+        }}
+        onUpdated={(station) => setFocusId(station.id)}
+        onRestoreFocus={restoreActions}
+      />
+      <RemoveStationDialog
+        station={removing}
+        onOpenChange={(next) => {
+          if (!next) setRemoving(null);
+        }}
+        onRemoved={() => {
+          const id = removing?.id;
+          if (!id) return;
+          const remaining = rows.filter((station) => station.id !== id);
+          const first = remaining[0];
+          if (first) setFocusId(first.id);
+          else setFocusEmpty(true);
+        }}
+        onRestoreFocus={restoreActions}
+      />
+      {configured ? (
         <ConfigureStationPanel
-          key={configuring.id}
+          key={configured.id}
           ref={panelRef}
-          station={configuring}
+          station={configured}
           onClose={closePanel}
         />
       ) : null}
@@ -178,12 +329,26 @@ function InsertButton({
 
 function StationCard({
   station,
+  work,
+  isFirst,
+  isLast,
   selected,
   onConfigure,
+  onEdit,
+  onMoveLeft,
+  onMoveRight,
+  onRemove,
 }: {
   station: Station;
+  work?: LineCountRow;
+  isFirst: boolean;
+  isLast: boolean;
   selected: boolean;
   onConfigure: (button: HTMLElement) => void;
+  onEdit: () => void;
+  onMoveLeft: () => void;
+  onMoveRight: () => void;
+  onRemove: () => void;
 }) {
   const titleId = `station-${station.id}-name`;
   return (
@@ -193,13 +358,26 @@ function StationCard({
       aria-labelledby={titleId}
       className={`flex w-56 shrink-0 flex-col gap-1 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10 focus:ring-2 focus:ring-ring focus:outline-none ${selected ? "ring-2 ring-ring" : ""}`}
     >
-      <p className="font-mono text-xs text-muted-foreground">
-        {station.position}
-      </p>
+      <div className="flex items-start justify-between gap-2">
+        <p className="font-mono text-xs text-muted-foreground">
+          {station.position}
+        </p>
+        <StationCardMenu
+          name={station.name}
+          actionsId={`station-actions-${station.id}`}
+          isFirst={isFirst}
+          isLast={isLast}
+          onEdit={onEdit}
+          onMoveLeft={onMoveLeft}
+          onMoveRight={onMoveRight}
+          onRemove={onRemove}
+        />
+      </div>
       <h2 id={titleId} className="text-base font-medium">
         {station.name}
       </h2>
       <p className="text-sm text-muted-foreground">{station.artifact}</p>
+      {work ? <BuilderCounts row={work} /> : null}
       <Button
         type="button"
         variant="outline"

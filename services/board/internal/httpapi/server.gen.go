@@ -13,6 +13,60 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for ChangeKind.
+const (
+	ItemChanged    ChangeKind = "item.changed"
+	MessageCreated ChangeKind = "message.created"
+)
+
+// Valid indicates whether the value is a known member of the ChangeKind enum.
+func (e ChangeKind) Valid() bool {
+	switch e {
+	case ItemChanged:
+		return true
+	case MessageCreated:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ClaimRole.
+const (
+	ClaimRoleBuilder   ClaimRole = "builder"
+	ClaimRoleInspector ClaimRole = "inspector"
+)
+
+// Valid indicates whether the value is a known member of the ClaimRole enum.
+func (e ClaimRole) Valid() bool {
+	switch e {
+	case ClaimRoleBuilder:
+		return true
+	case ClaimRoleInspector:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ClaimRequestRole.
+const (
+	ClaimRequestRoleBuilder   ClaimRequestRole = "builder"
+	ClaimRequestRoleInspector ClaimRequestRole = "inspector"
+)
+
+// Valid indicates whether the value is a known member of the ClaimRequestRole enum.
+func (e ClaimRequestRole) Valid() bool {
+	switch e {
+	case ClaimRequestRoleBuilder:
+		return true
+	case ClaimRequestRoleInspector:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateMessageRequestKind.
 const (
 	CreateMessageRequestKindAnswer   CreateMessageRequestKind = "answer"
@@ -55,12 +109,88 @@ func (e CreateMessageRequestRole) Valid() bool {
 	}
 }
 
+// Defines values for DecisionRecordDecision.
+const (
+	DecisionRecordDecisionApprove        DecisionRecordDecision = "approve"
+	DecisionRecordDecisionRequestChanges DecisionRecordDecision = "request_changes"
+	DecisionRecordDecisionSendBack       DecisionRecordDecision = "send_back"
+)
+
+// Valid indicates whether the value is a known member of the DecisionRecordDecision enum.
+func (e DecisionRecordDecision) Valid() bool {
+	switch e {
+	case DecisionRecordDecisionApprove:
+		return true
+	case DecisionRecordDecisionRequestChanges:
+		return true
+	case DecisionRecordDecisionSendBack:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FindingSeverity.
+const (
+	Major FindingSeverity = "major"
+	Minor FindingSeverity = "minor"
+)
+
+// Valid indicates whether the value is a known member of the FindingSeverity enum.
+func (e FindingSeverity) Valid() bool {
+	switch e {
+	case Major:
+		return true
+	case Minor:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InspectionKind.
+const (
+	InspectionKindAgent InspectionKind = "agent"
+	InspectionKindHuman InspectionKind = "human"
+)
+
+// Valid indicates whether the value is a known member of the InspectionKind enum.
+func (e InspectionKind) Valid() bool {
+	switch e {
+	case InspectionKindAgent:
+		return true
+	case InspectionKindHuman:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InspectionVerdict.
+const (
+	InspectionVerdictFindings InspectionVerdict = "findings"
+	InspectionVerdictPass     InspectionVerdict = "pass"
+)
+
+// Valid indicates whether the value is a known member of the InspectionVerdict enum.
+func (e InspectionVerdict) Valid() bool {
+	switch e {
+	case InspectionVerdictFindings:
+		return true
+	case InspectionVerdictPass:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ItemStatus.
 const (
 	AwaitingReview   ItemStatus = "awaiting_review"
 	ChangesRequested ItemStatus = "changes_requested"
 	Done             ItemStatus = "done"
 	InProgress       ItemStatus = "in_progress"
+	Inspecting       ItemStatus = "inspecting"
 )
 
 // Valid indicates whether the value is a known member of the ItemStatus enum.
@@ -73,6 +203,8 @@ func (e ItemStatus) Valid() bool {
 	case Done:
 		return true
 	case InProgress:
+		return true
+	case Inspecting:
 		return true
 	default:
 		return false
@@ -121,18 +253,57 @@ func (e MessageRole) Valid() bool {
 	}
 }
 
+// Defines values for RecordInspectionRequestKind.
+const (
+	RecordInspectionRequestKindAgent RecordInspectionRequestKind = "agent"
+	RecordInspectionRequestKindHuman RecordInspectionRequestKind = "human"
+)
+
+// Valid indicates whether the value is a known member of the RecordInspectionRequestKind enum.
+func (e RecordInspectionRequestKind) Valid() bool {
+	switch e {
+	case RecordInspectionRequestKindAgent:
+		return true
+	case RecordInspectionRequestKindHuman:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RecordInspectionRequestVerdict.
+const (
+	RecordInspectionRequestVerdictFindings RecordInspectionRequestVerdict = "findings"
+	RecordInspectionRequestVerdictPass     RecordInspectionRequestVerdict = "pass"
+)
+
+// Valid indicates whether the value is a known member of the RecordInspectionRequestVerdict enum.
+func (e RecordInspectionRequestVerdict) Valid() bool {
+	switch e {
+	case RecordInspectionRequestVerdictFindings:
+		return true
+	case RecordInspectionRequestVerdictPass:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ReviewRequestDecision.
 const (
-	Approve        ReviewRequestDecision = "approve"
-	RequestChanges ReviewRequestDecision = "request_changes"
+	ReviewRequestDecisionApprove        ReviewRequestDecision = "approve"
+	ReviewRequestDecisionRequestChanges ReviewRequestDecision = "request_changes"
+	ReviewRequestDecisionSendBack       ReviewRequestDecision = "send_back"
 )
 
 // Valid indicates whether the value is a known member of the ReviewRequestDecision enum.
 func (e ReviewRequestDecision) Valid() bool {
 	switch e {
-	case Approve:
+	case ReviewRequestDecisionApprove:
 		return true
-	case RequestChanges:
+	case ReviewRequestDecisionRequestChanges:
+		return true
+	case ReviewRequestDecisionSendBack:
 		return true
 	default:
 		return false
@@ -150,6 +321,9 @@ type Artifact struct {
 	// accounts.
 	CreatedBy string `json:"createdBy"`
 
+	// Inspections Active inspections of this version, oldest first. Empty when there are none.
+	Inspections []Inspection `json:"inspections"`
+
 	// Note Optional note. Always present; null when the version has none.
 	Note *string `json:"note"`
 
@@ -157,7 +331,8 @@ type Artifact struct {
 	StationId string `json:"stationId"`
 
 	// Status current while this is the latest version at its station, then
-	// superseded. Unknown status values should be treated as superseded.
+	// superseded or outdated. Unknown status values should be treated
+	// as superseded.
 	Status string `json:"status"`
 
 	// Type Kind of artifact. text is the only type the board accepts.
@@ -165,6 +340,85 @@ type Artifact struct {
 
 	// Version Version number at this station, starting at 1.
 	Version int `json:"version"`
+}
+
+// ArtifactSummary defines model for ArtifactSummary.
+type ArtifactSummary struct {
+	// CreatedAt RFC3339 timestamp.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// CreatedBy Display name of the user who submitted the version, read from
+	// accounts.
+	CreatedBy string `json:"createdBy"`
+
+	// Note Optional note. Always present; null when the version has none.
+	Note *string `json:"note"`
+
+	// StationId Station that holds this version. Never null.
+	StationId string `json:"stationId"`
+
+	// Status current while this is the latest version at its station, then
+	// superseded or outdated. Unknown status values should be treated
+	// as superseded.
+	Status string `json:"status"`
+
+	// Type Kind of artifact. text is the only type the board accepts.
+	Type string `json:"type"`
+
+	// Version Version number at this station, starting at 1.
+	Version int `json:"version"`
+}
+
+// ArtifactSummaryList defines model for ArtifactSummaryList.
+type ArtifactSummaryList struct {
+	Artifacts []ArtifactSummary `json:"artifacts"`
+}
+
+// Change defines model for Change.
+type Change struct {
+	At        time.Time  `json:"at"`
+	ItemId    string     `json:"itemId"`
+	Kind      ChangeKind `json:"kind"`
+	Seq       int64      `json:"seq"`
+	StationId *string    `json:"stationId"`
+}
+
+// ChangeKind defines model for Change.Kind.
+type ChangeKind string
+
+// ChangeList defines model for ChangeList.
+type ChangeList struct {
+	Changes []Change `json:"changes"`
+	Next    int64    `json:"next"`
+}
+
+// Claim defines model for Claim.
+type Claim struct {
+	// By Display name of the claimer, or an empty string when accounts no longer knows that user.
+	By string `json:"by"`
+
+	// ExpiresAt When the lease ends. RFC3339 UTC.
+	ExpiresAt time.Time `json:"expiresAt"`
+	Role      ClaimRole `json:"role"`
+}
+
+// ClaimRole defines model for Claim.Role.
+type ClaimRole string
+
+// ClaimRequest defines model for ClaimRequest.
+type ClaimRequest struct {
+	Role ClaimRequestRole `json:"role"`
+
+	// UserId Accounts user id of the claimer.
+	UserId string `json:"userId"`
+}
+
+// ClaimRequestRole defines model for ClaimRequest.Role.
+type ClaimRequestRole string
+
+// ClaimResponse defines model for ClaimResponse.
+type ClaimResponse struct {
+	Claim Claim `json:"claim"`
 }
 
 // CreateArtifactRequest defines model for CreateArtifactRequest.
@@ -215,6 +469,33 @@ type CreateMessageRequestKind string
 // CreateMessageRequestRole defines model for CreateMessageRequest.Role.
 type CreateMessageRequestRole string
 
+// DecisionList defines model for DecisionList.
+type DecisionList struct {
+	Decisions []DecisionRecord `json:"decisions"`
+
+	// NextCursor Null on the last page.
+	NextCursor *string `json:"nextCursor"`
+}
+
+// DecisionRecord defines model for DecisionRecord.
+type DecisionRecord struct {
+	// At RFC 3339 UTC, microsecond precision.
+	At       time.Time              `json:"at"`
+	Decision DecisionRecordDecision `json:"decision"`
+
+	// ItemId Item id (UUID).
+	ItemId string `json:"itemId"`
+
+	// StationId Station that recorded the decision. Never null.
+	StationId string `json:"stationId"`
+
+	// TargetStationId Station the item was sent back to. Null unless send_back.
+	TargetStationId *string `json:"targetStationId"`
+}
+
+// DecisionRecordDecision defines model for DecisionRecord.Decision.
+type DecisionRecordDecision string
+
 // ErrorBody defines model for ErrorBody.
 type ErrorBody struct {
 	Code    string `json:"code"`
@@ -226,8 +507,39 @@ type ErrorResponse struct {
 	Error ErrorBody `json:"error"`
 }
 
+// Finding defines model for Finding.
+type Finding struct {
+	Severity FindingSeverity `json:"severity"`
+	Text     string          `json:"text"`
+}
+
+// FindingSeverity defines model for Finding.Severity.
+type FindingSeverity string
+
+// Inspection defines model for Inspection.
+type Inspection struct {
+	At time.Time `json:"at"`
+
+	// By Display name of the inspector, or an empty string when unknown.
+	By       string            `json:"by"`
+	Findings []Finding         `json:"findings"`
+	Kind     InspectionKind    `json:"kind"`
+	Summary  *string           `json:"summary"`
+	UserId   string            `json:"userId"`
+	Verdict  InspectionVerdict `json:"verdict"`
+}
+
+// InspectionKind defines model for Inspection.Kind.
+type InspectionKind string
+
+// InspectionVerdict defines model for Inspection.Verdict.
+type InspectionVerdict string
+
 // Item defines model for Item.
 type Item struct {
+	// Claim Active claim, or null when the item is not claimed.
+	Claim *Claim `json:"claim"`
+
 	// CreatedAt RFC3339 timestamp.
 	CreatedAt time.Time `json:"createdAt"`
 
@@ -303,15 +615,70 @@ type MessageList struct {
 	Messages []Message `json:"messages"`
 }
 
+// RecordInspectionRequest defines model for RecordInspectionRequest.
+type RecordInspectionRequest struct {
+	Findings *[]Finding                     `json:"findings"`
+	Kind     RecordInspectionRequestKind    `json:"kind"`
+	Summary  *string                        `json:"summary"`
+	UserId   string                         `json:"userId"`
+	Verdict  RecordInspectionRequestVerdict `json:"verdict"`
+}
+
+// RecordInspectionRequestKind defines model for RecordInspectionRequest.Kind.
+type RecordInspectionRequestKind string
+
+// RecordInspectionRequestVerdict defines model for RecordInspectionRequest.Verdict.
+type RecordInspectionRequestVerdict string
+
 // ReviewRequest defines model for ReviewRequest.
 type ReviewRequest struct {
 	Comment  *string               `json:"comment"`
 	Decision ReviewRequestDecision `json:"decision"`
-	UserId   string                `json:"userId"`
+
+	// TargetStationId Station the item returns to. Required for send_back. Rejected
+	// when the decision is approve or request_changes. Null and
+	// omitted are the same as absent.
+	TargetStationId *string `json:"targetStationId"`
+	UserId          string  `json:"userId"`
 }
 
 // ReviewRequestDecision defines model for ReviewRequest.Decision.
 type ReviewRequestDecision string
+
+// WorkEntry defines model for WorkEntry.
+type WorkEntry struct {
+	// Claim Active claim, or null when the item is not claimed.
+	Claim *Claim `json:"claim"`
+
+	// CurrentArtifact Current version at the item's station, or null when that station holds none.
+	CurrentArtifact *Artifact `json:"currentArtifact"`
+
+	// Feedback Open feedback, oldest first. Empty when there is none.
+	Feedback     []Message        `json:"feedback"`
+	Instructions WorkInstructions `json:"instructions"`
+	Item         Item             `json:"item"`
+	Station      WorkStation      `json:"station"`
+}
+
+// WorkInstructions defines model for WorkInstructions.
+type WorkInstructions struct {
+	Guidelines string `json:"guidelines"`
+
+	// Role Instructions for the requested role.
+	Role string `json:"role"`
+}
+
+// WorkList defines model for WorkList.
+type WorkList struct {
+	Work []WorkEntry `json:"work"`
+}
+
+// WorkStation defines model for WorkStation.
+type WorkStation struct {
+	Artifact string `json:"artifact"`
+	Id       string `json:"id"`
+	Name     string `json:"name"`
+}
 
 // Conflict defines model for Conflict.
 type Conflict = ErrorResponse
@@ -322,11 +689,30 @@ type Error = ErrorResponse
 // NotFound defines model for NotFound.
 type NotFound = ErrorResponse
 
+// ListChangesParams defines parameters for ListChanges.
+type ListChangesParams struct {
+	After *string `form:"after,omitempty" json:"after,omitempty"`
+	Limit *string `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListDecisionsParams defines parameters for ListDecisions.
+type ListDecisionsParams struct {
+	Decision *string `form:"decision,omitempty" json:"decision,omitempty"`
+	Since    *string `form:"since,omitempty" json:"since,omitempty"`
+	Cursor   *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // ListItemsParams defines parameters for ListItems.
 type ListItemsParams struct {
 	// StationId A station id, or inbox for items with no station. Omit the
 	// parameter to list every item.
 	StationId *string `form:"stationId,omitempty" json:"stationId,omitempty"`
+}
+
+// GetArtifactParams defines parameters for GetArtifact.
+type GetArtifactParams struct {
+	// StationId Station that holds this version.
+	StationId string `form:"stationId" json:"stationId"`
 }
 
 // ListMessagesParams defines parameters for ListMessages.
@@ -336,17 +722,41 @@ type ListMessagesParams struct {
 	StationId *string `form:"stationId,omitempty" json:"stationId,omitempty"`
 }
 
+// ListWorkParams defines parameters for ListWork.
+type ListWorkParams struct {
+	// Role Required. builder or inspector.
+	Role *string `form:"role,omitempty" json:"role,omitempty"`
+
+	// StationId Station id. Omit it to list every station.
+	StationId *string `form:"stationId,omitempty" json:"stationId,omitempty"`
+
+	// UserId Inspector's accounts user id. Required when role is inspector.
+	UserId *string `form:"userId,omitempty" json:"userId,omitempty"`
+}
+
+// ReleaseWorkParams defines parameters for ReleaseWork.
+type ReleaseWorkParams struct {
+	// UserId Required. Accounts user id of the user releasing the claim.
+	UserId *string `form:"userId,omitempty" json:"userId,omitempty"`
+}
+
 // CreateItemJSONRequestBody defines body for CreateItem for application/json ContentType.
 type CreateItemJSONRequestBody = CreateItemRequest
 
 // CreateArtifactJSONRequestBody defines body for CreateArtifact for application/json ContentType.
 type CreateArtifactJSONRequestBody = CreateArtifactRequest
 
+// RecordInspectionJSONRequestBody defines body for RecordInspection for application/json ContentType.
+type RecordInspectionJSONRequestBody = RecordInspectionRequest
+
 // CreateMessageJSONRequestBody defines body for CreateMessage for application/json ContentType.
 type CreateMessageJSONRequestBody = CreateMessageRequest
 
 // ReviewItemJSONRequestBody defines body for ReviewItem for application/json ContentType.
 type ReviewItemJSONRequestBody = ReviewRequest
+
+// ClaimWorkJSONRequestBody defines body for ClaimWork for application/json ContentType.
+type ClaimWorkJSONRequestBody = ClaimRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -356,24 +766,51 @@ type ServerInterface interface {
 	// Readyz Readiness.
 	// (GET /readyz)
 	Readyz(w http.ResponseWriter, r *http.Request)
+	// ListChanges List board changes after a cursor.
+	// (GET /v1/changes)
+	ListChanges(w http.ResponseWriter, r *http.Request, params ListChangesParams)
+	// ListDecisions List recorded decisions, newest first, 100 per page.
+	// (GET /v1/decisions)
+	ListDecisions(w http.ResponseWriter, r *http.Request, params ListDecisionsParams)
 	// ListItems List board items, newest first, at most 200.
 	// (GET /v1/items)
 	ListItems(w http.ResponseWriter, r *http.Request, params ListItemsParams)
 	// CreateItem Store a board item for a user.
 	// (POST /v1/items)
 	CreateItem(w http.ResponseWriter, r *http.Request)
+	// GetItem Read one board item.
+	// (GET /v1/items/{itemId})
+	GetItem(w http.ResponseWriter, r *http.Request, itemId string)
+	// ListArtifacts List artifact versions for an item, newest first, at most 500.
+	// (GET /v1/items/{itemId}/artifacts)
+	ListArtifacts(w http.ResponseWriter, r *http.Request, itemId string)
 	// CreateArtifact Submit the next artifact version for an item.
 	// (POST /v1/items/{itemId}/artifacts)
 	CreateArtifact(w http.ResponseWriter, r *http.Request, itemId string)
+	// GetArtifact Read one artifact version, including its content.
+	// (GET /v1/items/{itemId}/artifacts/{version})
+	GetArtifact(w http.ResponseWriter, r *http.Request, itemId string, version int, params GetArtifactParams)
+	// RecordInspection Record an inspection of the current artifact version.
+	// (POST /v1/items/{itemId}/artifacts/{version}/inspection)
+	RecordInspection(w http.ResponseWriter, r *http.Request, itemId string, version int)
 	// ListMessages List one conversation, oldest first.
 	// (GET /v1/items/{itemId}/messages)
 	ListMessages(w http.ResponseWriter, r *http.Request, itemId string, params ListMessagesParams)
 	// CreateMessage Append a message to the conversation.
 	// (POST /v1/items/{itemId}/messages)
 	CreateMessage(w http.ResponseWriter, r *http.Request, itemId string)
-	// ReviewItem Approve an item or request changes.
+	// ReviewItem Approve an item, request changes, or send it back.
 	// (POST /v1/items/{itemId}/review)
 	ReviewItem(w http.ResponseWriter, r *http.Request, itemId string)
+	// ListWork List items waiting for a builder or one inspector.
+	// (GET /v1/work)
+	ListWork(w http.ResponseWriter, r *http.Request, params ListWorkParams)
+	// ReleaseWork Release a work claim.
+	// (DELETE /v1/work/{itemId}/claim)
+	ReleaseWork(w http.ResponseWriter, r *http.Request, itemId string, params ReleaseWorkParams)
+	// ClaimWork Lease an item to one user for one role.
+	// (POST /v1/work/{itemId}/claim)
+	ClaimWork(w http.ResponseWriter, r *http.Request, itemId string)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -391,6 +828,18 @@ func (_ Unimplemented) Readyz(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListChanges List board changes after a cursor.
+// (GET /v1/changes)
+func (_ Unimplemented) ListChanges(w http.ResponseWriter, r *http.Request, params ListChangesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListDecisions List recorded decisions, newest first, 100 per page.
+// (GET /v1/decisions)
+func (_ Unimplemented) ListDecisions(w http.ResponseWriter, r *http.Request, params ListDecisionsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListItems List board items, newest first, at most 200.
 // (GET /v1/items)
 func (_ Unimplemented) ListItems(w http.ResponseWriter, r *http.Request, params ListItemsParams) {
@@ -403,9 +852,33 @@ func (_ Unimplemented) CreateItem(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetItem Read one board item.
+// (GET /v1/items/{itemId})
+func (_ Unimplemented) GetItem(w http.ResponseWriter, r *http.Request, itemId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListArtifacts List artifact versions for an item, newest first, at most 500.
+// (GET /v1/items/{itemId}/artifacts)
+func (_ Unimplemented) ListArtifacts(w http.ResponseWriter, r *http.Request, itemId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // CreateArtifact Submit the next artifact version for an item.
 // (POST /v1/items/{itemId}/artifacts)
 func (_ Unimplemented) CreateArtifact(w http.ResponseWriter, r *http.Request, itemId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetArtifact Read one artifact version, including its content.
+// (GET /v1/items/{itemId}/artifacts/{version})
+func (_ Unimplemented) GetArtifact(w http.ResponseWriter, r *http.Request, itemId string, version int, params GetArtifactParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RecordInspection Record an inspection of the current artifact version.
+// (POST /v1/items/{itemId}/artifacts/{version}/inspection)
+func (_ Unimplemented) RecordInspection(w http.ResponseWriter, r *http.Request, itemId string, version int) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -421,9 +894,27 @@ func (_ Unimplemented) CreateMessage(w http.ResponseWriter, r *http.Request, ite
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ReviewItem Approve an item or request changes.
+// ReviewItem Approve an item, request changes, or send it back.
 // (POST /v1/items/{itemId}/review)
 func (_ Unimplemented) ReviewItem(w http.ResponseWriter, r *http.Request, itemId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListWork List items waiting for a builder or one inspector.
+// (GET /v1/work)
+func (_ Unimplemented) ListWork(w http.ResponseWriter, r *http.Request, params ListWorkParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReleaseWork Release a work claim.
+// (DELETE /v1/work/{itemId}/claim)
+func (_ Unimplemented) ReleaseWork(w http.ResponseWriter, r *http.Request, itemId string, params ReleaseWorkParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ClaimWork Lease an item to one user for one role.
+// (POST /v1/work/{itemId}/claim)
+func (_ Unimplemented) ClaimWork(w http.ResponseWriter, r *http.Request, itemId string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -455,6 +946,111 @@ func (siw *ServerInterfaceWrapper) Readyz(w http.ResponseWriter, r *http.Request
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.Readyz(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListChanges operation middleware
+func (siw *ServerInterfaceWrapper) ListChanges(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListChangesParams
+
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", r.URL.Query(), &params.After, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListChanges(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListDecisions operation middleware
+func (siw *ServerInterfaceWrapper) ListDecisions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListDecisionsParams
+
+	// ------------- Optional query parameter "decision" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "decision", r.URL.Query(), &params.Decision, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "decision"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "decision", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "since" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "since", r.URL.Query(), &params.Since, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "since"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "since", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDecisions(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -511,6 +1107,58 @@ func (siw *ServerInterfaceWrapper) CreateItem(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// GetItem operation middleware
+func (siw *ServerInterfaceWrapper) GetItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetItem(w, r, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListArtifacts operation middleware
+func (siw *ServerInterfaceWrapper) ListArtifacts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListArtifacts(w, r, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreateArtifact operation middleware
 func (siw *ServerInterfaceWrapper) CreateArtifact(w http.ResponseWriter, r *http.Request) {
 
@@ -528,6 +1176,92 @@ func (siw *ServerInterfaceWrapper) CreateArtifact(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateArtifact(w, r, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetArtifact operation middleware
+func (siw *ServerInterfaceWrapper) GetArtifact(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "version" -------------
+	var version int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "version", chi.URLParam(r, "version"), &version, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetArtifactParams
+
+	// ------------- Required query parameter "stationId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "stationId", r.URL.Query(), &params.StationId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stationId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetArtifact(w, r, itemId, version, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RecordInspection operation middleware
+func (siw *ServerInterfaceWrapper) RecordInspection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "version" -------------
+	var version int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "version", chi.URLParam(r, "version"), &version, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RecordInspection(w, r, itemId, version)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -622,6 +1356,133 @@ func (siw *ServerInterfaceWrapper) ReviewItem(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReviewItem(w, r, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListWork operation middleware
+func (siw *ServerInterfaceWrapper) ListWork(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkParams
+
+	// ------------- Optional query parameter "role" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "role", r.URL.Query(), &params.Role, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "role"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "role", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "stationId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "stationId", r.URL.Query(), &params.StationId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stationId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "userId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "userId", r.URL.Query(), &params.UserId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "userId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWork(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReleaseWork operation middleware
+func (siw *ServerInterfaceWrapper) ReleaseWork(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReleaseWorkParams
+
+	// ------------- Optional query parameter "userId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "userId", r.URL.Query(), &params.UserId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "userId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReleaseWork(w, r, itemId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClaimWork operation middleware
+func (siw *ServerInterfaceWrapper) ClaimWork(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClaimWork(w, r, itemId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -758,16 +1619,43 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/v1/items", wrapper.CreateItem)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/items/{itemId}", wrapper.GetItem)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/items/{itemId}/messages", wrapper.ListMessages)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/items/{itemId}/messages", wrapper.CreateMessage)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/items/{itemId}/artifacts", wrapper.ListArtifacts)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/items/{itemId}/artifacts", wrapper.CreateArtifact)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/items/{itemId}/artifacts/{version}", wrapper.GetArtifact)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/items/{itemId}/artifacts/{version}/inspection", wrapper.RecordInspection)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/items/{itemId}/review", wrapper.ReviewItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/decisions", wrapper.ListDecisions)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/changes", wrapper.ListChanges)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/work", wrapper.ListWork)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/work/{itemId}/claim", wrapper.ReleaseWork)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/work/{itemId}/claim", wrapper.ClaimWork)
 	})
 
 	return r

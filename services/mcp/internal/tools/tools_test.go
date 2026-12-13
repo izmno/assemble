@@ -23,13 +23,12 @@ import (
 var update = flag.Bool("update", false, "rewrite testdata/tools_list.golden.json")
 
 // maxDescription is the budget for one rendered description, examples
-// included, in characters (ADR 0002, rule 10). Every description is sent
-// in every tools/list.
+// included, in characters. Every description is sent in every tools/list.
 const maxDescription = 2000
 
 var toolName = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)+$`)
 
-// TestConformance checks every registered tool against ADR 0002's rules.
+// TestConformance checks the documentation of every tool in all.
 func TestConformance(t *testing.T) {
 	if err := conformance(all(Deps{}), os.DirFS(".")); err != nil {
 		t.Fatal(err)
@@ -38,7 +37,7 @@ func TestConformance(t *testing.T) {
 
 // TestGolden records the tools/list result a client receives.
 func TestGolden(t *testing.T) {
-	got := listTools(t, all(Deps{}))
+	got := listTools(t, all(Deps{}), true)
 	path := filepath.Join("testdata", "tools_list.golden.json")
 	if *update {
 		if err := os.WriteFile(path, got, 0o644); err != nil {
@@ -158,9 +157,9 @@ func undescribed(s *jsonschema.Schema, path string) []string {
 
 // listTools serves list through an in-memory SDK client and returns the
 // tools/list result as indented JSON.
-func listTools(t *testing.T, list []Tool) []byte {
+func listTools(t *testing.T, list []Tool, withWhoami bool) []byte {
 	t.Helper()
-	cs := connect(t, list)
+	cs := connect(t, list, withWhoami)
 	res, err := cs.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -175,10 +174,10 @@ func listTools(t *testing.T, list []Tool) []byte {
 	return append(out, '\n')
 }
 
-func connect(t *testing.T, list []Tool) *mcp.ClientSession {
+func connect(t *testing.T, list []Tool, withWhoami bool) *mcp.ClientSession {
 	t.Helper()
 	ctx := context.Background()
-	srv, err := newServer(list, "test", nil)
+	srv, err := newServer(list, "test", nil, withWhoami)
 	if err != nil {
 		t.Fatal(err)
 	}

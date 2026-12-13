@@ -4,23 +4,42 @@ info:
   version: 0.1.0
   description: |
     Public HTTP API for the Assemble dashboard. The browser talks only to the
-    gateway. Session authentication is an HttpOnly cookie set by the login
-    flow; the browser never sees OIDC tokens.
+    gateway. Callers authenticate with a session cookie or an API key.
 
-    State-changing requests (POST /auth/logout, PATCH /api/me, POST /api/stations,
+    Session authentication is an HttpOnly cookie set by the login flow; the
+    browser never sees OIDC tokens. An API key is sent as
+    `Authorization: Bearer asm_...` and is accepted on `/api/*` only.
+
+    The API key routes under `/api/me/api-keys`, and
+    `POST /api/items/{itemId}/review`, need the browser session and
+    refuse API keys with `403 session_required`.
+
+    Cookie callers send `X-Requested-With: assemble` on state-changing requests
+    (POST /auth/logout, PATCH /api/me, POST /api/me/api-keys,
+    DELETE /api/me/api-keys/{keyId}, POST /api/stations,
     PATCH /api/stations/{stationId}, DELETE /api/stations/{stationId},
-    PUT /api/stations/{stationId}/config, and POST /api/items) must send the
-    header `X-Requested-With: assemble`.
+    PUT /api/stations/{stationId}/config, POST /api/items,
+    POST /api/items/{itemId}/artifacts,
+    POST /api/items/{itemId}/artifacts/{version}/inspection,
+    POST /api/items/{itemId}/messages,
+    POST /api/items/{itemId}/review,
+    POST /api/work/{itemId}/claim, and
+    DELETE /api/work/{itemId}/claim).
+    API key callers do not.
     The session cookie is SameSite=Lax, and the gateway does not enable CORS,
     so a cross-site page cannot attach that header.
 
     Errors use `{ "error": { "code": string, "message": string } }`.
 servers:
   - url: /
+security:
+  - cookieSession: []
+  - apiKey: []
 paths:
   /auth/login:
     get:
       operationId: login
+      security: []
       summary: Start the OIDC authorization code flow.
       parameters:
         - name: redirect
@@ -44,6 +63,7 @@ paths:
   /auth/callback:
     get:
       operationId: callback
+      security: []
       summary: Finish login, set the session cookie, and redirect.
       parameters:
         - name: code
@@ -75,6 +95,8 @@ paths:
   /auth/logout:
     post:
       operationId: logout
+      security:
+        - cookieSession: []
       summary: Clear the session.
       parameters:
         - $ref: "#/components/parameters/CSRF"
@@ -100,7 +122,7 @@ paths:
       operationId: updateMe
       summary: Update the signed-in user's display name.
       parameters:
-        - $ref: "#/components/parameters/CSRF"
+        - $ref: "#/components/parameters/SessionCSRF"
       requestBody:
         required: true
         content:
@@ -120,6 +142,87 @@ paths:
           $ref: "#/components/responses/Error"
         "403":
           $ref: "#/components/responses/Error"
+  /api/me/api-keys:
+    get:
+      operationId: listApiKeys
+      security:
+        - cookieSession: []
+      summary: List the signed-in user's API keys.
+      description: |
+        Needs a browser session. An API key is refused with 403
+        `session_required`. Newest first. Expired keys stay listed until
+        they are deleted. None is `{"apiKeys":[]}`.
+      responses:
+        "200":
+          description: The signed-in user's API keys, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiKeyList"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createApiKey
+      security:
+        - cookieSession: []
+      summary: Create an API key for the signed-in user.
+      description: |
+        Needs a browser session and `X-Requested-With: assemble`. An API key
+        is refused with 403 `session_required`. A cookie caller without that
+        header is 403 `forbidden`. The secret is returned only in this response.
+      parameters:
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateApiKeyRequest"
+      responses:
+        "201":
+          description: The created key. The secret is only in this response.
+          headers:
+            Cache-Control:
+              description: no-store
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedApiKey"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/me/api-keys/{keyId}:
+    delete:
+      operationId: deleteApiKey
+      security:
+        - cookieSession: []
+      summary: Delete one of the signed-in user's API keys.
+      description: |
+        Needs a browser session and `X-Requested-With: assemble`. An API key
+        is refused with 403 `session_required`. A cookie caller without that
+        header is 403 `forbidden`. The user is always the session user. An
+        unknown key, or a key that belongs to someone else, is 404.
+      parameters:
+        - $ref: "#/components/parameters/KeyId"
+        - $ref: "#/components/parameters/SessionCSRF"
+      responses:
+        "204":
+          description: The key was deleted. The response has no body.
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
   /api/stations:
     get:
       operationId: listStations
@@ -136,8 +239,9 @@ paths:
     post:
       operationId: createStation
       summary: Add a station to the line.
+      description: The new station may carry a WIP limit. Omitted or null means no limit.
       parameters:
-        - $ref: "#/components/parameters/CSRF"
+        - $ref: "#/components/parameters/SessionCSRF"
       requestBody:
         required: true
         content:
@@ -162,13 +266,14 @@ paths:
   /api/stations/{stationId}:
     patch:
       operationId: updateStation
-      summary: Change a station's name, artifact, or position.
+      summary: Change a station's name, artifact, position, or WIP limit.
       description: |
-        Changes any subset of name, artifact, and position. Omitted fields
-        stay as they are. An empty object changes nothing.
+        Changes any subset of name, artifact, position, and wipLimit. Omitted
+        fields stay as they are. Null wipLimit clears the limit. An empty
+        object changes nothing.
       parameters:
         - $ref: "#/components/parameters/StationId"
-        - $ref: "#/components/parameters/CSRF"
+        - $ref: "#/components/parameters/SessionCSRF"
       requestBody:
         required: true
         content:
@@ -201,7 +306,7 @@ paths:
         "the station still has items".
       parameters:
         - $ref: "#/components/parameters/StationId"
-        - $ref: "#/components/parameters/CSRF"
+        - $ref: "#/components/parameters/SessionCSRF"
       responses:
         "204":
           description: The station was removed. The response has no body.
@@ -248,7 +353,7 @@ paths:
         revision responds 409 and changes nothing.
       parameters:
         - $ref: "#/components/parameters/StationId"
-        - $ref: "#/components/parameters/CSRF"
+        - $ref: "#/components/parameters/SessionCSRF"
       requestBody:
         required: true
         content:
@@ -271,6 +376,228 @@ paths:
         "404":
           $ref: "#/components/responses/Error"
         "409":
+          $ref: "#/components/responses/Error"
+  /api/stations/{stationId}/config/history:
+    get:
+      operationId: listStationConfigRevisions
+      summary: List saved configuration revisions, newest first.
+      description: |
+        At most 100 revisions. `savedBy` is the saver's display name, or
+        null when the saver is unknown. A station that has never been saved
+        returns an empty list. Returns 404 when the station is unknown or
+        has been removed.
+      parameters:
+        - $ref: "#/components/parameters/StationId"
+      responses:
+        "200":
+          description: The revisions, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfigRevisionList"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/stations/{stationId}/config/history/{revision}:
+    get:
+      operationId: getStationConfigRevision
+      summary: Read one saved configuration revision.
+      description: |
+        Returns the configuration as it was saved at that revision.
+        Unknown stations, removed stations, revision 0, and a revision
+        that was never saved respond 404. A non-integer revision is 400.
+      parameters:
+        - $ref: "#/components/parameters/StationId"
+        - $ref: "#/components/parameters/Revision"
+      responses:
+        "200":
+          description: The configuration at that revision.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StationConfig"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/line/summary:
+    get:
+      operationId: getLineSummary
+      summary: Summarize items per station and recent send-backs.
+      description: |
+        Cookie session or API key. No CSRF header. days is optional, an
+        integer from 1 to 30, and defaults to 7. The window starts at now
+        minus that many 24-hour periods. stations follows the line and
+        includes every current station. counts is how many items sit at
+        that station in each status. A station with no items is included
+        with every count 0. Inbox items and items at stations that are not
+        on the line are omitted. A status other than the five known ones
+        counts as in_progress. sendBacks counts send-backs in the window
+        whose two stations are both on the line, ordered by the from
+        station's position, then the to station's position. Pairs with
+        count 0 are omitted.
+      parameters:
+        - name: days
+          in: query
+          required: false
+          description: Window length in days, from 1 to 30. Defaults to 7.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Item counts per station and recent send-backs.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LineSummary"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/line/send-backs:
+    get:
+      operationId: listLineSendBacks
+      summary: List send-backs from one station to another.
+      description: |
+        Cookie session or API key. No CSRF header. fromStationId is the
+        station where the send-back was decided. toStationId is the station
+        the item was sent back to. days is optional, an integer from 1 to
+        30, and defaults to 7. The window starts at now minus that many
+        24-hour periods. Each send-back in the window for that pair is one
+        entry, newest first. An item sent back twice is listed twice. title
+        and status are the item's current values. A missing item is omitted.
+        Unknown station ids yield an empty list.
+      parameters:
+        - name: fromStationId
+          in: query
+          required: false
+          description: Station where the send-back was decided.
+          schema:
+            type: string
+        - name: toStationId
+          in: query
+          required: false
+          description: Station the item was sent back to.
+          schema:
+            type: string
+        - name: days
+          in: query
+          required: false
+          description: Window length in days, from 1 to 30. Defaults to 7.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Send-backs along that arc, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SendBackList"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/work:
+    get:
+      operationId: listWork
+      summary: List items waiting for a builder or one inspector.
+      description: |
+        Cookie session or API key. role is builder or inspector. stationId
+        is optional. An unknown station id is an empty list. Oldest status
+        change first, at most 200. Claimed items stay listed with their claim.
+      parameters:
+        - name: role
+          in: query
+          required: false
+          description: builder or inspector.
+          schema:
+            type: string
+        - name: stationId
+          in: query
+          required: false
+          description: Station id. Omit it to list every station.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Waiting items, oldest status change first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkList"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/work/{itemId}/claim:
+    parameters:
+      - $ref: "#/components/parameters/ItemId"
+    post:
+      operationId: claimWork
+      summary: Lease an item for one role.
+      description: |
+        Cookie callers send `X-Requested-With: assemble`. role is builder or
+        inspector. The lease is 30 minutes. Claiming the same role again
+        renews it. An unknown item is 404. already_claimed and not_claimable
+        are 409.
+      parameters:
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkClaimRequest"
+      responses:
+        "200":
+          description: The active claim.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClaimResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: releaseWork
+      summary: Release a work claim.
+      description: |
+        Cookie callers send `X-Requested-With: assemble`. Releases the
+        caller's claim. An unclaimed item, an expired claim, or the caller's
+        own claim is 204. Another user's active claim is 409 already_claimed.
+        An unknown item is 404.
+      parameters:
+        - $ref: "#/components/parameters/SessionCSRF"
+      responses:
+        "204":
+          description: The claim was released, or there was nothing to release.
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
           $ref: "#/components/responses/Error"
   /api/items:
     get:
@@ -301,7 +628,7 @@ paths:
       operationId: createItem
       summary: Add a board item.
       parameters:
-        - $ref: "#/components/parameters/CSRF"
+        - $ref: "#/components/parameters/SessionCSRF"
       requestBody:
         required: true
         content:
@@ -321,13 +648,288 @@ paths:
           $ref: "#/components/responses/Error"
         "403":
           $ref: "#/components/responses/Error"
+  /api/items/{itemId}:
+    get:
+      operationId: getItem
+      summary: Read one board item.
+      description: |
+        An unknown item is 404.
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+      responses:
+        "200":
+          description: The item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/items/{itemId}/messages:
+    parameters:
+      - $ref: "#/components/parameters/ItemId"
+    get:
+      operationId: listMessages
+      summary: List one conversation of an item, oldest first.
+      description: |
+        stationId is optional. Omit it to read the item's current station
+        (the Inbox when the item has none). inbox reads the Inbox
+        conversation. A station id reads that station. An unknown item is 404.
+      parameters:
+        - name: stationId
+          in: query
+          required: false
+          description: |
+            A station id, or inbox. Omit the parameter to use the item's
+            current station, which is the Inbox when the item has none.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The conversation, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageList"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createMessage
+      summary: Append a message to the conversation.
+      description: |
+        A comment or question joins the item's current station. An answer
+        joins the station of the question it replies to. Cookie callers send
+        `X-Requested-With: assemble` and always post as human. API key
+        callers may send role builder or inspector. The author is the
+        signed-in user or the key owner.
+      parameters:
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMessageRequest"
+      responses:
+        "201":
+          description: The stored message.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/items/{itemId}/review:
+    post:
+      operationId: reviewItem
+      security:
+        - cookieSession: []
+      summary: Approve an item, request changes, or send it back.
+      description: |
+        Needs a browser session and `X-Requested-With: assemble`. An API key
+        is refused with 403 `session_required`. approve moves the item to the
+        next station, or sets done at the last station. request_changes needs
+        a comment and keeps the station with status changes_requested.
+        send_back needs targetStationId and a comment, moves the item to that
+        earlier station with status changes_requested, and marks current
+        artifacts at later stations outdated. A target that is missing or not
+        an earlier station on the line is 400. A target the station's rule
+        rejects is 409 send_back_not_allowed. An unknown item is 404. An item
+        that is not awaiting review is 409 not_reviewable. approve with an
+        unanswered question is 409 open_questions. approve blocked by a major
+        inspection finding is 409 inspection_blocking.
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewRequest"
+      responses:
+        "200":
+          description: The item after the decision.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/items/{itemId}/artifacts:
+    parameters:
+      - $ref: "#/components/parameters/ItemId"
+    get:
+      operationId: listArtifacts
+      summary: List artifact versions for an item, newest first, at most 500.
+      description: |
+        Versions from every station, newest first, without content. An
+        unknown item is 404. An item with no versions returns an empty list.
+      responses:
+        "200":
+          description: The versions, newest first, without content.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactSummaryList"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: submitArtifact
+      summary: Submit the next artifact version for an item.
+      description: |
+        Stores the next version on the item's current station. Cookie callers
+        send `X-Requested-With: assemble`. API key callers do not. An unknown
+        item is 404. An item in the Inbox, or whose status is not in_progress
+        or changes_requested, is 409 not_accepting_artifact.
+      parameters:
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitArtifactRequest"
+      responses:
+        "201":
+          description: The stored version. inspections is [].
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Artifact"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/items/{itemId}/artifacts/{version}:
+    parameters:
+      - $ref: "#/components/parameters/ItemId"
+      - $ref: "#/components/parameters/Version"
+    get:
+      operationId: getArtifact
+      summary: Read one artifact version, including its content.
+      description: |
+        stationId is required and names the station whose version this is.
+        Any status is returned, including superseded and outdated. An unknown
+        item is 404. A missing version at that station is 404.
+      parameters:
+        - name: stationId
+          in: query
+          required: true
+          description: Station that holds this version.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The version, with its content and inspections.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Artifact"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/items/{itemId}/artifacts/{version}/inspection:
+    parameters:
+      - $ref: "#/components/parameters/ItemId"
+      - $ref: "#/components/parameters/Version"
+    post:
+      operationId: recordInspection
+      summary: Record an inspection of the current artifact version.
+      description: |
+        Cookie callers send `X-Requested-With: assemble`. API key callers do
+        not. A browser session records kind human. An API key records kind
+        agent unless the body sets kind to human or agent. Recording again
+        supersedes that inspector's earlier inspection of this version. The
+        first inspection moves the item from inspecting to awaiting_review.
+        An unknown item is 404 item not found. An unknown version is 404
+        artifact not found. An item that is not open for inspection, or a
+        version that is not current, is 409 not_inspectable. Another user's
+        active claim is 409 already_claimed.
+      parameters:
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecordInspectionRequest"
+      responses:
+        "200":
+          description: The version, including its active inspections, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Artifact"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
 components:
+  securitySchemes:
+    cookieSession:
+      type: apiKey
+      in: cookie
+      name: assemble_session
+      description: Browser session cookie. The cookie name is configurable.
+    apiKey:
+      type: http
+      scheme: bearer
+      description: "`Authorization: Bearer asm_...`. Accepted on `/api/*` only."
   parameters:
     CSRF:
       name: X-Requested-With
       in: header
       required: true
       description: Must be the value `assemble`.
+      schema:
+        type: string
+        enum:
+          - assemble
+    SessionCSRF:
+      name: X-Requested-With
+      in: header
+      required: false
+      description: Required for cookie callers. Ignored for API key callers.
       schema:
         type: string
         enum:
@@ -339,6 +941,36 @@ components:
       description: Station id from the stations list.
       schema:
         type: string
+    ItemId:
+      name: itemId
+      in: path
+      required: true
+      description: Item id.
+      schema:
+        type: string
+    KeyId:
+      name: keyId
+      in: path
+      required: true
+      description: Key id from the list.
+      schema:
+        type: string
+    Revision:
+      name: revision
+      in: path
+      required: true
+      description: Saved configuration revision. The first save is revision 1.
+      schema:
+        type: integer
+        minimum: 1
+    Version:
+      name: version
+      in: path
+      required: true
+      description: Version number at the station, starting at 1.
+      schema:
+        type: integer
+        minimum: 1
   responses:
     Error:
       description: Request failed.
@@ -394,6 +1026,128 @@ components:
           type: string
           minLength: 1
           maxLength: 255
+    ApiKey:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - prefix
+        - createdAt
+        - expiresAt
+        - lastUsedAt
+      properties:
+        id:
+          type: string
+          description: Key id (UUID).
+          examples:
+            - 6b1e2a44-1c0a-4e3b-9f77-0c1d2e3f4a5b
+        name:
+          type: string
+          examples:
+            - ci-bot
+        prefix:
+          type: string
+          description: The first eight characters of the secret.
+          examples:
+            - asm_aaaa
+        createdAt:
+          type: string
+          format: date-time
+          description: RFC3339 timestamp.
+          examples:
+            - "2026-12-08T12:00:00Z"
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the key expires. Expired keys stay listed until deleted.
+          examples:
+            - "2027-03-08T12:00:00Z"
+        lastUsedAt:
+          description: Updated at most once a minute and null until first use.
+          type:
+            - string
+            - "null"
+          format: date-time
+          x-omitempty: false
+          examples:
+            - "2026-12-09T15:04:00Z"
+            - null
+    CreatedApiKey:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - prefix
+        - createdAt
+        - expiresAt
+        - lastUsedAt
+        - secret
+      properties:
+        id:
+          type: string
+          description: Key id (UUID).
+          examples:
+            - 6b1e2a44-1c0a-4e3b-9f77-0c1d2e3f4a5b
+        name:
+          type: string
+          examples:
+            - ci-bot
+        prefix:
+          type: string
+          description: The first eight characters of the secret.
+          examples:
+            - asm_aaaa
+        createdAt:
+          type: string
+          format: date-time
+          description: RFC3339 timestamp.
+          examples:
+            - "2026-12-08T12:00:00Z"
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the key expires. Expired keys stay listed until deleted.
+          examples:
+            - "2027-03-08T12:00:00Z"
+        lastUsedAt:
+          description: Updated at most once a minute and null until first use.
+          type:
+            - string
+            - "null"
+          format: date-time
+          x-omitempty: false
+          examples:
+            - null
+        secret:
+          type: string
+          description: Returned only when the key is created.
+          examples:
+            - asm_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    ApiKeyList:
+      type: object
+      additionalProperties: false
+      required:
+        - apiKeys
+      properties:
+        apiKeys:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApiKey"
+    CreateApiKeyRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Trimmed. 1 to 64 characters.
+          examples:
+            - ci-bot
     Station:
       type: object
       additionalProperties: false
@@ -419,6 +1173,14 @@ components:
           type: integer
           minimum: 1
           description: 1-based position on the line.
+        wipLimit:
+          description: Soft cap of 1 to 99 on the items at this station. Null means no limit. Always present in responses; a client should treat a missing value as null.
+          type:
+            - integer
+            - "null"
+          minimum: 1
+          maximum: 99
+          x-omitempty: false
         createdAt:
           type: string
           format: date-time
@@ -449,6 +1211,13 @@ components:
           type: integer
           minimum: 1
           description: 1-based. Omitted means the end of the line.
+        wipLimit:
+          description: Soft cap of 1 to 99. Omitted or null means no limit.
+          type:
+            - integer
+            - "null"
+          minimum: 1
+          maximum: 99
     UpdateStationRequest:
       type: object
       additionalProperties: false
@@ -461,6 +1230,13 @@ components:
           type: integer
           minimum: 1
           description: 1-based position on the line.
+        wipLimit:
+          description: Soft cap of 1 to 99. Omitted leaves it unchanged. Null clears the limit.
+          type:
+            - integer
+            - "null"
+          minimum: 1
+          maximum: 99
     StationConfig:
       type: object
       additionalProperties: false
@@ -535,6 +1311,45 @@ components:
             - string
             - "null"
           format: date-time
+    ConfigRevision:
+      type: object
+      additionalProperties: false
+      required:
+        - revision
+        - savedBy
+        - savedAt
+        - changed
+      properties:
+        revision:
+          type: integer
+          minimum: 1
+          description: Saved revision number. The first save is 1.
+        savedBy:
+          description: Display name of the user who saved this revision, or null when that user is unknown.
+          type:
+            - string
+            - "null"
+        savedAt:
+          type: string
+          format: date-time
+          description: RFC3339 time of the save.
+        changed:
+          type: array
+          description: Names of fields that changed in this revision. Empty when none are reported.
+          items:
+            type: string
+    ConfigRevisionList:
+      type: object
+      additionalProperties: false
+      required:
+        - revisions
+      properties:
+        revisions:
+          type: array
+          maxItems: 100
+          description: Newest first.
+          items:
+            $ref: "#/components/schemas/ConfigRevision"
     BuilderConfig:
       type: object
       additionalProperties: false
@@ -590,6 +1405,14 @@ components:
             - string
             - "null"
           format: uri
+    ItemStatus:
+      type: string
+      description: Current status of the item.
+      enum:
+        - in_progress
+        - awaiting_review
+        - changes_requested
+        - done
     Item:
       type: object
       additionalProperties: false
@@ -629,17 +1452,17 @@ components:
             Station that currently holds the item. Null means the item is
             in the Inbox.
         status:
-          type: string
-          description: Current status of the item.
-          enum:
-            - in_progress
-            - awaiting_review
-            - changes_requested
-            - done
+          $ref: "#/components/schemas/ItemStatus"
         statusChangedAt:
           type: string
           format: date-time
           description: When the status last changed. RFC3339 timestamp.
+        claim:
+          description: Active claim, or null when the item is not claimed.
+          x-omitempty: false
+          anyOf:
+            - $ref: "#/components/schemas/Claim"
+            - type: "null"
     ItemList:
       type: object
       additionalProperties: false
@@ -651,6 +1474,539 @@ components:
           maxItems: 200
           items:
             $ref: "#/components/schemas/Item"
+    Claim:
+      type: object
+      additionalProperties: false
+      required:
+        - by
+        - role
+        - expiresAt
+      properties:
+        by:
+          type: string
+          description: Display name of the claimer, or an empty string when accounts no longer knows that user.
+        role:
+          type: string
+          enum:
+            - builder
+            - inspector
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the lease ends. RFC3339 UTC.
+    WorkClaimRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - role
+      properties:
+        role:
+          type: string
+          enum:
+            - builder
+            - inspector
+    ClaimResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - claim
+      properties:
+        claim:
+          $ref: "#/components/schemas/Claim"
+    WorkStation:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - artifact
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        artifact:
+          type: string
+    WorkInstructions:
+      type: object
+      additionalProperties: false
+      required:
+        - guidelines
+        - role
+      properties:
+        guidelines:
+          type: string
+        role:
+          type: string
+          description: Instructions for the requested role.
+    WorkEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - item
+        - station
+        - instructions
+        - currentArtifact
+        - feedback
+        - claim
+      properties:
+        item:
+          $ref: "#/components/schemas/Item"
+        station:
+          $ref: "#/components/schemas/WorkStation"
+        instructions:
+          $ref: "#/components/schemas/WorkInstructions"
+        currentArtifact:
+          description: Current version at the item's station, or null when that station holds none.
+          anyOf:
+            - $ref: "#/components/schemas/Artifact"
+            - type: "null"
+        feedback:
+          type: array
+          maxItems: 50
+          description: Open feedback, oldest first. Empty when there is none.
+          items:
+            $ref: "#/components/schemas/Message"
+        claim:
+          description: Active claim, or null when the item is not claimed.
+          anyOf:
+            - $ref: "#/components/schemas/Claim"
+            - type: "null"
+    WorkList:
+      type: object
+      additionalProperties: false
+      required:
+        - work
+      properties:
+        work:
+          type: array
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/WorkEntry"
+    ReviewRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - decision
+      properties:
+        decision:
+          type: string
+          description: approve, request_changes, or send_back.
+          enum:
+            - approve
+            - request_changes
+            - send_back
+          # The value send_back would generate a Go constant named SendBack,
+          # which is already the station send-back rule type.
+          x-enum-varnames:
+            - approve
+            - request_changes
+            - decisionSendBack
+        targetStationId:
+          type:
+            - string
+            - "null"
+          description: |
+            Station the item returns to. Required for send_back. Rejected
+            for approve and request_changes. Null and omitted are the same
+            as absent.
+        comment:
+          type:
+            - string
+            - "null"
+          maxLength: 2000
+          description: |
+            Optional for approve. Required for request_changes and for
+            send_back. The board trims it and rejects a blank comment on
+            request_changes or send_back.
+    CreateMessageRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+        - body
+      properties:
+        kind:
+          type: string
+          description: comment, question, or answer.
+          enum:
+            - comment
+            - question
+            - answer
+        role:
+          type: string
+          description: |
+            human, builder, or inspector. Omitted means human. A browser
+            session may only send human.
+          enum:
+            - human
+            - builder
+            - inspector
+        body:
+          type: string
+        replyTo:
+          type:
+            - string
+            - "null"
+          description: |
+            Required when kind is answer, and the id of a question on this
+            item. Omit it for a comment or a question.
+    Message:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - stationId
+        - kind
+        - role
+        - author
+        - body
+        - replyTo
+        - resolved
+        - createdAt
+      properties:
+        id:
+          type: string
+          description: Message id (UUID).
+        stationId:
+          type:
+            - string
+            - "null"
+          description: |
+            Station whose conversation holds the message. Null means the
+            Inbox conversation.
+        kind:
+          type: string
+          description: comment, question, or answer.
+          enum:
+            - comment
+            - question
+            - answer
+        role:
+          type: string
+          description: human, builder, or inspector.
+          enum:
+            - human
+            - builder
+            - inspector
+        author:
+          type: string
+          description: |
+            Display name of the author, or an empty string when accounts
+            no longer knows that user.
+        body:
+          type: string
+        replyTo:
+          type:
+            - string
+            - "null"
+          description: Question this answer replies to. Null otherwise.
+        resolved:
+          type: boolean
+          description: |
+            True when this message is a question with at least one answer.
+            False for every other message.
+        createdAt:
+          type: string
+          format: date-time
+          description: RFC3339 timestamp.
+    MessageList:
+      type: object
+      additionalProperties: false
+      required:
+        - messages
+      properties:
+        messages:
+          type: array
+          description: The conversation, oldest first. Empty when there are none.
+          items:
+            $ref: "#/components/schemas/Message"
+    SubmitArtifactRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - content
+      properties:
+        content:
+          type: string
+          description: Markdown text, 1 to 100000 characters.
+        type:
+          type: string
+          description: Optional. Omitted means text. Any other value is a 400.
+        note:
+          type:
+            - string
+            - "null"
+          description: Optional note, at most 2000 characters. Null and whitespace are stored as absent.
+    Artifact:
+      type: object
+      additionalProperties: false
+      required:
+        - version
+        - stationId
+        - type
+        - status
+        - content
+        - note
+        - createdBy
+        - createdAt
+        - inspections
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: Version number at this station, starting at 1.
+        stationId:
+          type: string
+          description: Station that holds this version. Never null.
+        type:
+          type: string
+          description: Kind of artifact. text is the only type the board accepts.
+        status:
+          type: string
+          description: |
+            current while this is the latest version at its station, then
+            superseded or outdated. Unknown status values should be treated
+            as superseded.
+        content:
+          type: string
+        note:
+          type:
+            - string
+            - "null"
+          description: Optional note. Always present; null when the version has none.
+          x-omitempty: false
+        createdBy:
+          type: string
+          description: |
+            Display name of the user who submitted the version, read from
+            accounts.
+        createdAt:
+          type: string
+          format: date-time
+          description: RFC3339 timestamp.
+        inspections:
+          type: array
+          description: Active inspections of this version, oldest first. Empty when there are none.
+          items:
+            $ref: "#/components/schemas/Inspection"
+    ArtifactSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - version
+        - stationId
+        - type
+        - status
+        - note
+        - createdBy
+        - createdAt
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: Version number at this station, starting at 1.
+        stationId:
+          type: string
+          description: Station that holds this version. Never null.
+        type:
+          type: string
+          description: Kind of artifact. text is the only type the board accepts.
+        status:
+          type: string
+          description: |
+            current while this is the latest version at its station, then
+            superseded or outdated. Unknown status values should be treated
+            as superseded.
+        note:
+          type:
+            - string
+            - "null"
+          description: Optional note. Always present; null when the version has none.
+          x-omitempty: false
+        createdBy:
+          type: string
+          description: |
+            Display name of the user who submitted the version, read from
+            accounts.
+        createdAt:
+          type: string
+          format: date-time
+          description: RFC3339 timestamp.
+    ArtifactSummaryList:
+      type: object
+      additionalProperties: false
+      required:
+        - artifacts
+      properties:
+        artifacts:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/ArtifactSummary"
+    Finding:
+      type: object
+      additionalProperties: false
+      required:
+        - text
+        - severity
+      properties:
+        text:
+          type: string
+        severity:
+          type: string
+          enum:
+            - minor
+            - major
+    Inspection:
+      type: object
+      additionalProperties: false
+      required:
+        - by
+        - userId
+        - kind
+        - verdict
+        - findings
+        - summary
+        - at
+      properties:
+        by:
+          type: string
+          description: Display name of the inspector, or an empty string when unknown.
+        userId:
+          type: string
+        kind:
+          type: string
+          enum:
+            - human
+            - agent
+        verdict:
+          type: string
+          enum:
+            - pass
+            - findings
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/Finding"
+        summary:
+          type:
+            - string
+            - "null"
+        at:
+          type: string
+          format: date-time
+    RecordInspectionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - verdict
+      properties:
+        verdict:
+          type: string
+        kind:
+          type:
+            - string
+            - "null"
+        findings:
+          type:
+            - array
+            - "null"
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/Finding"
+        summary:
+          type:
+            - string
+            - "null"
+    LineSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - stations
+        - sendBacks
+      properties:
+        stations:
+          type: array
+          items:
+            $ref: "#/components/schemas/LineStationSummary"
+        sendBacks:
+          type: array
+          items:
+            $ref: "#/components/schemas/SendBackCount"
+    LineStationSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - stationId
+        - counts
+      properties:
+        stationId:
+          type: string
+        counts:
+          $ref: "#/components/schemas/LineCounts"
+    LineCounts:
+      type: object
+      additionalProperties: false
+      required:
+        - in_progress
+        - changes_requested
+        - inspecting
+        - awaiting_review
+        - done
+      properties:
+        in_progress:
+          type: integer
+        changes_requested:
+          type: integer
+        inspecting:
+          type: integer
+        awaiting_review:
+          type: integer
+        done:
+          type: integer
+    SendBackCount:
+      type: object
+      additionalProperties: false
+      required:
+        - fromStationId
+        - toStationId
+        - count
+      properties:
+        fromStationId:
+          type: string
+        toStationId:
+          type: string
+        count:
+          type: integer
+    SendBackList:
+      type: object
+      additionalProperties: false
+      required:
+        - sendBacks
+      properties:
+        sendBacks:
+          type: array
+          items:
+            $ref: "#/components/schemas/SendBackEntry"
+    SendBackEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - itemId
+        - title
+        - status
+        - at
+      properties:
+        itemId:
+          type: string
+        title:
+          type: string
+        status:
+          $ref: "#/components/schemas/ItemStatus"
+        at:
+          type: string
+          format: date-time
     ErrorResponse:
       type: object
       additionalProperties: false
@@ -669,13 +2025,30 @@ components:
         code:
           type: string
           description: |
-            Stable machine-readable code. `unauthenticated` is used for 401,
-            `forbidden` for a failed CSRF check, `invalid_request` for a bad
-            body or stationId, `not_found` when a station does not exist, `name_taken`
+            Stable machine-readable code. `unauthenticated` is used for 401
+            and also covers a refused API key, `forbidden` for a failed CSRF
+            check, `session_required` when the action needs a browser session
+            (403), `invalid_request` for a bad
+            body, message, stationId, version, or revision, `not_found` when a station,
+            configuration revision, or item does not exist, or when an
+            artifact version is missing, `name_taken`
             when a station name already exists, `revision_conflict` when a
             configuration save uses a stale revision, `station_not_empty`
             when a station still has items (409, message "the station still
-            has items"), and `internal` for an unexpected failure.
+            has items"), `limit_reached` when the user already holds ten
+            active API keys (409), `not_accepting_artifact` when the item is
+            in the Inbox or its status is not in_progress or changes_requested
+            (409), `not_reviewable` when the item is not awaiting review or is
+            not at a station on the line (409), `open_questions` when approve
+            is blocked by an unanswered question (409), `inspection_blocking`
+            when a major inspection finding blocks approval (409),
+            `send_back_not_allowed` when the station's send-back rule rejects
+            the target (409), `not_inspectable` when the item is not open for
+            inspection or the version is not current (409), `already_claimed`
+            when another user holds an active claim on the item (409), and
+            `internal` for an unexpected failure.
+            `session_required` is also returned by the API key routes and
+            POST /api/items/{itemId}/review when called with an API key.
           examples:
             - unauthenticated
         message:

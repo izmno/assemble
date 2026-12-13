@@ -21,7 +21,7 @@ func TestMigrateMessagesFromVersion4(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -3); err != nil {
+	if err := store.Steps(testDSN, -8); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 4 || dirty {
@@ -36,7 +36,7 @@ func TestMigrateMessagesFromVersion4(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 7 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 12 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
 	if _, err := db.ExecContext(ctx, `
@@ -50,7 +50,7 @@ func TestMigrateMessagesFromVersion4(t *testing.T) {
 	if got := messageForeignKeys(ctx, t, db); got != 2 {
 		t.Fatalf("foreign keys %d", got)
 	}
-	if err := store.Steps(testDSN, -3); err != nil {
+	if err := store.Steps(testDSN, -8); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 4 || dirty {

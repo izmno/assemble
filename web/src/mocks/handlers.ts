@@ -1,10 +1,17 @@
 import { HttpResponse, http } from "msw/http";
 import { CSRF_HEADER, CSRF_VALUE } from "@/lib/api/csrf";
-import type { Station, StationConfig } from "@/lib/api/types";
+import { moveStation, removeStation } from "@/lib/api/stations";
+import type {
+  ApiKey,
+  LineCounts,
+  Station,
+  StationConfig,
+} from "@/lib/api/types";
 import { sanitizeRedirect } from "@/lib/redirect";
 import { db, type MockItem } from "./db";
 
 const maxStations = 20;
+const maxApiKeys = 10;
 
 function error(status: number, code: string, message: string) {
   return HttpResponse.json({ error: { code, message } }, { status });
@@ -12,6 +19,57 @@ function error(status: number, code: string, message: string) {
 
 function hasCsrf(request: Request): boolean {
   return request.headers.get(CSRF_HEADER) === CSRF_VALUE;
+}
+
+function session(request: Request | null) {
+  if (!db.authenticated) {
+    return error(401, "unauthenticated", "Sign in required");
+  }
+  if (request && !hasCsrf(request)) {
+    return error(403, "forbidden", "X-Requested-With: assemble is required");
+  }
+  return null;
+}
+
+function byNewest(a: ApiKey, b: ApiKey) {
+  if (a.createdAt === b.createdAt) return 0;
+  return a.createdAt < b.createdAt ? 1 : -1;
+}
+
+async function readKeyName(request: Request) {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return null;
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const name = (body as { name?: unknown }).name;
+  if (typeof name !== "string") return null;
+  const trimmed = name.trim();
+  if ([...trimmed].length < 1 || [...trimmed].length > 64) return null;
+  return trimmed;
+}
+
+function makeSecret() {
+  const alphabet =
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  let rest = "";
+  for (const byte of bytes) {
+    rest += alphabet[byte % alphabet.length] ?? "a";
+  }
+  return `asm_${rest}`;
+}
+
+function gate(request: Request) {
+  if (!db.authenticated) {
+    return error(401, "unauthenticated", "Sign in required");
+  }
+  if (!hasCsrf(request)) {
+    return error(403, "forbidden", "X-Requested-With: assemble is required");
+  }
+  return null;
 }
 
 export const handlers = [
@@ -63,6 +121,45 @@ export const handlers = [
     }
     db.user = { ...db.user, displayName };
     return HttpResponse.json(db.user);
+  }),
+
+  http.get("/api/me/api-keys", () => {
+    const denied = session(null);
+    if (denied) return denied;
+    const apiKeys = [...db.apiKeys].sort(byNewest);
+    return HttpResponse.json({ apiKeys });
+  }),
+
+  http.post("/api/me/api-keys", async ({ request }) => {
+    const denied = session(request);
+    if (denied) return denied;
+    const name = await readKeyName(request);
+    if (!name) return error(400, "invalid_request", "invalid request");
+    if (db.apiKeys.length >= maxApiKeys) {
+      return error(409, "limit_reached", "you have 10 of 10 keys");
+    }
+    const secret = makeSecret();
+    const created: ApiKey = {
+      id: crypto.randomUUID(),
+      name,
+      prefix: secret.slice(0, 8),
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString(),
+      lastUsedAt: null,
+    };
+    db.apiKeys = [created, ...db.apiKeys];
+    return HttpResponse.json({ ...created, secret }, { status: 201 });
+  }),
+
+  http.delete("/api/me/api-keys/:keyId", ({ params, request }) => {
+    const denied = session(request);
+    if (denied) return denied;
+    const keyId = String(params.keyId);
+    if (!db.apiKeys.some((key) => key.id === keyId)) {
+      return error(404, "not_found", "API key not found");
+    }
+    db.apiKeys = db.apiKeys.filter((key) => key.id !== keyId);
+    return new HttpResponse(null, { status: 204 });
   }),
 
   http.get("/api/stations", () => {
@@ -143,6 +240,75 @@ export const handlers = [
     return HttpResponse.json(created, { status: 201 });
   }),
 
+  http.patch("/api/stations/:stationId", async ({ params, request }) => {
+    const denied = gate(request);
+    if (denied) return denied;
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return error(400, "invalid_request", "invalid request");
+    }
+    const parsed = parseUpdate(body);
+    if (!parsed.ok) return error(400, "invalid_request", parsed.message);
+    const name = parsed.name === undefined ? undefined : parsed.name.trim();
+    const artifact =
+      parsed.artifact === undefined ? undefined : parsed.artifact.trim();
+    const stationId = String(params.stationId);
+    const stations = [...db.stations].sort((a, b) => a.position - b.position);
+    const current = stations.find((station) => station.id === stationId);
+    if (!current) return error(404, "not_found", "station not found");
+    if (
+      name !== undefined &&
+      stations.some(
+        (station) =>
+          station.id !== stationId &&
+          station.name.toLowerCase() === name.toLowerCase(),
+      )
+    ) {
+      return error(
+        409,
+        "name_taken",
+        "a station with this name already exists",
+      );
+    }
+    const position = parsed.position ?? current.position;
+    if (position < 1 || position > stations.length) {
+      return error(400, "invalid_request", "position is out of range");
+    }
+    const moved = moveStation({ stations }, stationId, position).stations.map(
+      (station) =>
+        station.id === stationId
+          ? {
+              ...station,
+              name: name ?? station.name,
+              artifact: artifact ?? station.artifact,
+            }
+          : station,
+    );
+    db.stations = moved;
+    const saved = moved.find((station) => station.id === stationId);
+    if (!saved) return error(404, "not_found", "station not found");
+    return HttpResponse.json(saved);
+  }),
+
+  http.delete("/api/stations/:stationId", ({ params, request }) => {
+    const denied = gate(request);
+    if (denied) return denied;
+    const stationId = String(params.stationId);
+    if (!db.stations.some((station) => station.id === stationId)) {
+      return error(404, "not_found", "station not found");
+    }
+    db.stations = removeStation({ stations: db.stations }, stationId).stations;
+    const configs = db.configs;
+    delete configs[stationId];
+    db.configs = configs;
+    const history = db.history;
+    delete history[stationId];
+    db.history = history;
+    return new HttpResponse(null, { status: 204 });
+  }),
+
   http.get("/api/stations/:stationId/config", ({ params }) => {
     if (!db.authenticated) {
       return error(401, "unauthenticated", "Sign in required");
@@ -183,8 +349,51 @@ export const handlers = [
       updatedAt: new Date().toISOString(),
     };
     db.configs = { ...db.configs, [stationId]: saved };
+    recordRevision(stationId, current, saved);
     return HttpResponse.json(saved);
   }),
+
+  http.get("/api/stations/:stationId/config/history", ({ params }) => {
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    const stationId = String(params.stationId);
+    if (!db.stations.some((station) => station.id === stationId)) {
+      return error(404, "not_found", "station not found");
+    }
+    const revisions = [...(db.history[stationId] ?? [])]
+      .reverse()
+      .slice(0, 100)
+      .map((row) => ({
+        revision: row.config.revision,
+        savedBy: row.savedBy,
+        savedAt: row.savedAt,
+        changed: row.changed,
+      }));
+    return HttpResponse.json({ revisions });
+  }),
+
+  http.get(
+    "/api/stations/:stationId/config/history/:revision",
+    ({ params }) => {
+      if (!db.authenticated) {
+        return error(401, "unauthenticated", "Sign in required");
+      }
+      const stationId = String(params.stationId);
+      if (!db.stations.some((station) => station.id === stationId)) {
+        return error(404, "not_found", "station not found");
+      }
+      const revision = Number(params.revision);
+      if (!Number.isInteger(revision)) {
+        return error(400, "invalid_request", "invalid request");
+      }
+      const row = (db.history[stationId] ?? []).find(
+        (item) => item.config.revision === revision,
+      );
+      if (!row) return error(404, "not_found", "revision not found");
+      return HttpResponse.json(row.config);
+    },
+  ),
 
   http.get("/api/items", () => {
     if (!db.authenticated) {
@@ -258,12 +467,16 @@ export const handlers = [
     } else if (record.source != null && record.source !== "") {
       return error(400, "invalid_request", "invalid request");
     }
+    const createdAt = new Date().toISOString();
     const item: MockItem = {
       id: crypto.randomUUID(),
       title,
       description,
       source,
-      createdAt: new Date().toISOString(),
+      createdAt,
+      stationId: null,
+      status: "in_progress",
+      statusChangedAt: createdAt,
     };
     db.items = [item, ...db.items].slice(0, 200);
     return HttpResponse.json(
@@ -271,7 +484,168 @@ export const handlers = [
       { status: 201 },
     );
   }),
+
+  http.get("/api/line/summary", ({ request }) => {
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    const days = new URL(request.url).searchParams.get("days");
+    if (days !== null && !validDays(days)) {
+      return error(
+        400,
+        "invalid_request",
+        "days must be an integer from 1 to 30",
+      );
+    }
+    return HttpResponse.json(lineSummary(days === null ? 7 : Number(days)));
+  }),
+
+  http.get("/api/line/send-backs", ({ request }) => {
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    const params = new URL(request.url).searchParams;
+    const fromStationId = params.get("fromStationId");
+    const toStationId = params.get("toStationId");
+    if (!fromStationId || !toStationId) {
+      return error(
+        400,
+        "invalid_request",
+        "fromStationId and toStationId are required",
+      );
+    }
+    const days = params.get("days");
+    if (days !== null && !validDays(days)) {
+      return error(
+        400,
+        "invalid_request",
+        "days must be an integer from 1 to 30",
+      );
+    }
+    return HttpResponse.json({
+      sendBacks: listSendBacks(
+        fromStationId,
+        toStationId,
+        days === null ? 7 : Number(days),
+      ),
+    });
+  }),
 ];
+
+function emptyCounts(): LineCounts {
+  return {
+    in_progress: 0,
+    changes_requested: 0,
+    inspecting: 0,
+    awaiting_review: 0,
+    done: 0,
+  };
+}
+
+function countStatus(status: string | undefined): keyof LineCounts {
+  if (
+    status === "in_progress" ||
+    status === "changes_requested" ||
+    status === "inspecting" ||
+    status === "awaiting_review" ||
+    status === "done"
+  ) {
+    return status;
+  }
+  return "in_progress";
+}
+
+function validDays(days: string) {
+  return /^(?:[1-9]|[12]\d|30)$/.test(days);
+}
+
+function windowStart(days: number) {
+  return Date.now() - days * 24 * 60 * 60 * 1000;
+}
+
+function lineSummary(days: number) {
+  const stations = [...db.stations].sort((a, b) => a.position - b.position);
+  const counts = new Map(
+    stations.map((station) => [station.id, emptyCounts()]),
+  );
+  for (const item of db.items) {
+    const stationId = item.stationId;
+    if (!stationId) continue;
+    const row = counts.get(stationId);
+    if (!row) continue;
+    row[countStatus(item.status)] += 1;
+  }
+  return {
+    stations: stations.map((station) => ({
+      stationId: station.id,
+      counts: counts.get(station.id) ?? emptyCounts(),
+    })),
+    sendBacks: summarySendBacks(stations, days),
+  };
+}
+
+function summarySendBacks(stations: Station[], days: number) {
+  const since = windowStart(days);
+  const index = new Map(
+    stations.map((station, position) => [station.id, position]),
+  );
+  const counts = new Map<string, { from: string; to: string; count: number }>();
+  for (const row of db.sendBacks) {
+    if (!index.has(row.fromStationId) || !index.has(row.toStationId)) continue;
+    const at = Date.parse(row.at);
+    if (!Number.isFinite(at) || at < since) continue;
+    const key = `${row.fromStationId}\0${row.toStationId}`;
+    const existing = counts.get(key);
+    if (existing) existing.count += 1;
+    else {
+      counts.set(key, {
+        from: row.fromStationId,
+        to: row.toStationId,
+        count: 1,
+      });
+    }
+  }
+  return [...counts.values()]
+    .sort((a, b) => {
+      const from = (index.get(a.from) ?? 0) - (index.get(b.from) ?? 0);
+      if (from !== 0) return from;
+      return (index.get(a.to) ?? 0) - (index.get(b.to) ?? 0);
+    })
+    .map((row) => ({
+      fromStationId: row.from,
+      toStationId: row.to,
+      count: row.count,
+    }));
+}
+
+function listSendBacks(
+  fromStationId: string,
+  toStationId: string,
+  days: number,
+) {
+  const since = windowStart(days);
+  return db.sendBacks
+    .filter((row) => {
+      if (
+        row.fromStationId !== fromStationId ||
+        row.toStationId !== toStationId
+      ) {
+        return false;
+      }
+      const at = Date.parse(row.at);
+      return Number.isFinite(at) && at >= since;
+    })
+    .sort((a, b) => {
+      if (a.at === b.at) return 0;
+      return a.at < b.at ? 1 : -1;
+    })
+    .map((row) => ({
+      itemId: row.itemId,
+      title: row.title,
+      status: row.status,
+      at: row.at,
+    }));
+}
 
 function validSource(value: string): boolean {
   try {
@@ -282,6 +656,43 @@ function validSource(value: string): boolean {
   } catch {
     return false;
   }
+}
+
+function recordRevision(
+  stationId: string,
+  previous: StationConfig,
+  saved: StationConfig,
+) {
+  const history = db.history;
+  const rows = history[stationId] ?? [];
+  rows.push({
+    savedBy: db.user.displayName,
+    savedAt: saved.updatedAt ?? new Date().toISOString(),
+    changed: changedSections(previous, saved),
+    config: saved,
+  });
+  history[stationId] = rows;
+  db.history = history;
+}
+
+function changedSections(
+  previous: StationConfig,
+  next: StationConfig,
+): string[] {
+  const changed: string[] = [];
+  if (previous.guidelines !== next.guidelines) changed.push("guidelines");
+  if (previous.builder.instructions !== next.builder.instructions) {
+    changed.push("builder");
+  }
+  if (
+    previous.inspector.enabled !== next.inspector.enabled ||
+    previous.inspector.instructions !== next.inspector.instructions ||
+    previous.inspector.blocksApproval !== next.inspector.blocksApproval
+  ) {
+    changed.push("inspector");
+  }
+  if (previous.sendBack !== next.sendBack) changed.push("sendBack");
+  return changed;
 }
 
 function defaultConfig(): StationConfig {
@@ -388,6 +799,32 @@ function objectField(
     if (!keys.includes(key)) return null;
   }
   return record;
+}
+
+function parseUpdate(
+  body: unknown,
+):
+  | { ok: true; name?: string; artifact?: string; position?: number }
+  | { ok: false; message: string } {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { ok: false, message: "invalid request" };
+  }
+  const record = body as Record<string, unknown>;
+  const parsed: {
+    ok: true;
+    name?: string;
+    artifact?: string;
+    position?: number;
+  } = { ok: true };
+  for (const key of Object.keys(record)) {
+    const value = record[key];
+    if ((key === "name" || key === "artifact") && typeof value === "string") {
+      parsed[key] = value;
+    } else if (key === "position" && Number.isInteger(value)) {
+      parsed.position = value as number;
+    } else return { ok: false, message: "invalid request" };
+  }
+  return parsed;
 }
 
 function parseCreate(

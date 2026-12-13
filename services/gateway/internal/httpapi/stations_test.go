@@ -295,7 +295,7 @@ func TestUpdateAndDeleteStation(t *testing.T) {
 
 	writes, calls := env.stations.mutations(), env.board.called()
 	over := strings.Repeat("x", 1<<20+1)
-	for _, body := range []string{`{"wipLimit":1}`, `{"nope":true}`, `[]`, `not json`, `null`, over} {
+	for _, body := range []string{`{"nope":true}`, `[]`, `not json`, `null`, over} {
 		resp := callStationID(t, srv, http.MethodPatch, idA, body, true, "assemble")
 		if resp.StatusCode != http.StatusBadRequest {
 			resp.Body.Close()
@@ -543,7 +543,7 @@ func patchStationAPI(t *testing.T, srv *httptest.Server, id, body string) map[st
 			t.Fatalf("missing %s in %#v", key, out)
 		}
 	}
-	if _, ok := out["wipLimit"]; ok || len(out) != 5 {
+	if _, ok := out["wipLimit"]; !ok || len(out) != 6 {
 		t.Fatalf("shape %#v", out)
 	}
 	return out
@@ -633,6 +633,32 @@ func (b *lineBoard) Create(context.Context, board.NewItem) (board.Item, error) {
 func (b *lineBoard) List(context.Context) ([]board.Item, error) { return []board.Item{}, nil }
 
 func (b *lineBoard) Ready(context.Context) error { return nil }
+
+func (b *lineBoard) SubmitArtifact(context.Context, string, board.NewArtifact) (board.Artifact, error) {
+	return board.Artifact{}, nil
+}
+
+func (b *lineBoard) GetItem(context.Context, string) (board.Item, error) {
+	return board.Item{}, nil
+}
+
+func (b *lineBoard) ListArtifacts(context.Context, string) ([]board.ArtifactSummary, error) {
+	return []board.ArtifactSummary{}, nil
+}
+
+func (b *lineBoard) GetArtifact(context.Context, string, int, string) (board.Artifact, error) {
+	return board.Artifact{}, nil
+}
+
+func (*lineBoard) ListWork(context.Context, string, string, string) ([]board.WorkEntry, error) {
+	return []board.WorkEntry{}, nil
+}
+
+func (*lineBoard) ClaimWork(context.Context, string, string, string) (board.Claim, error) {
+	return board.Claim{}, nil
+}
+
+func (*lineBoard) ReleaseWork(context.Context, string, string) error { return nil }
 
 type stationTap struct {
 	next   http.Handler

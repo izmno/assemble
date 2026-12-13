@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -520,14 +521,84 @@ func doItemQuery(t *testing.T, base, method, session, rawQuery string, csrf bool
 }
 
 type fakeBoard struct {
-	mu      sync.Mutex
-	names   map[string]string
-	userIDs []string
-	items   []board.Item
-	creates int
-	lists   int
-	filters []string
-	fail    error
+	mu           sync.Mutex
+	names        map[string]string
+	userIDs      []string
+	items        []board.Item
+	creates      int
+	lists        int
+	filters      []string
+	fail         error
+	submits      int
+	submitItem   string
+	submitIn     board.NewArtifact
+	submitErr    error
+	submitReply  *board.Artifact
+	gets         int
+	getItem      string
+	getIDs       []string
+	getByID      map[string]board.Item
+	getErrBy     map[string]error
+	getErr       error
+	getReply     *board.Item
+	artLists     int
+	artListID    string
+	artListErr   error
+	artList      []board.ArtifactSummary
+	artGets      int
+	artGetID     string
+	artVersion   int
+	artStation   string
+	artGetErr    error
+	artReply     *board.Artifact
+	msgLists     int
+	msgListID    string
+	msgStation   *string
+	msgListErr   error
+	msgList      []board.Message
+	msgCreates   int
+	msgItem      string
+	msgIn        board.NewMessage
+	msgErr       error
+	msgReply     *board.Message
+	reviews      int
+	reviewID     string
+	reviewIn     board.ReviewDecision
+	reviewErr    error
+	reviewReply  *board.Item
+	inspects     int
+	inspectItem  string
+	inspectVer   int
+	inspectIn    board.NewInspection
+	inspectErr   error
+	inspectReply *board.Artifact
+	decPages     []board.DecisionPage
+	decErr       error
+	decFail      int
+	decAt        int
+	decIn        []decisionCall
+	workN        int
+	workRole     string
+	workStation  string
+	workUser     string
+	workEntries  []board.WorkEntry
+	workErr      error
+	claimN       int
+	claimItem    string
+	claimRole    string
+	claimUser    string
+	claimReply   board.Claim
+	claimErr     error
+	releaseN     int
+	releaseItem  string
+	releaseUser  string
+	releaseErr   error
+}
+
+type decisionCall struct {
+	Decision string
+	Since    time.Time
+	Cursor   *string
 }
 
 func (f *fakeBoard) Create(_ context.Context, in board.NewItem) (board.Item, error) {
@@ -634,3 +705,242 @@ func (f *fakeBoard) lookup(id string) string {
 }
 
 func (f *fakeBoard) Ready(context.Context) error { return nil }
+
+func (f *fakeBoard) SubmitArtifact(_ context.Context, itemID string, in board.NewArtifact) (board.Artifact, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.submits++
+	f.submitItem = itemID
+	f.submitIn = in
+	if f.submitErr != nil {
+		return board.Artifact{}, f.submitErr
+	}
+	if f.submitReply != nil {
+		return *f.submitReply, nil
+	}
+	typ := "text"
+	if in.Type != nil {
+		typ = *in.Type
+	}
+	return board.Artifact{
+		Version:     1,
+		StationID:   "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+		Type:        typ,
+		Status:      "current",
+		Content:     in.Content,
+		Note:        in.Note,
+		CreatedBy:   f.lookup(in.UserID),
+		CreatedAt:   time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC),
+		Inspections: []board.Inspection{},
+	}, nil
+}
+
+func (f *fakeBoard) GetItem(_ context.Context, itemID string) (board.Item, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gets++
+	f.getItem = itemID
+	f.getIDs = append(f.getIDs, itemID)
+	if f.getErr != nil {
+		return board.Item{}, f.getErr
+	}
+	if err, ok := f.getErrBy[itemID]; ok {
+		return board.Item{}, err
+	}
+	if item, ok := f.getByID[itemID]; ok {
+		return item, nil
+	}
+	if f.getReply != nil {
+		return *f.getReply, nil
+	}
+	return board.Item{ID: itemID, Title: "Item", CreatedBy: "Ada Lovelace", Status: "in_progress"}, nil
+}
+
+func (f *fakeBoard) ListArtifacts(_ context.Context, itemID string) ([]board.ArtifactSummary, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.artLists++
+	f.artListID = itemID
+	if f.artListErr != nil {
+		return nil, f.artListErr
+	}
+	if f.artList == nil {
+		return []board.ArtifactSummary{}, nil
+	}
+	out := make([]board.ArtifactSummary, len(f.artList))
+	copy(out, f.artList)
+	return out, nil
+}
+
+func (f *fakeBoard) GetArtifact(_ context.Context, itemID string, version int, stationID string) (board.Artifact, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.artGets++
+	f.artGetID = itemID
+	f.artVersion = version
+	f.artStation = stationID
+	if f.artGetErr != nil {
+		return board.Artifact{}, f.artGetErr
+	}
+	if f.artReply != nil {
+		return *f.artReply, nil
+	}
+	return board.Artifact{
+		Version: version, StationID: stationID, Type: "text", Status: "current",
+		Content: "body", CreatedBy: "Ada Lovelace",
+		CreatedAt:   time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC),
+		Inspections: []board.Inspection{},
+	}, nil
+}
+
+func (f *fakeBoard) ListMessages(_ context.Context, itemID string, stationID *string) ([]board.Message, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.msgLists++
+	f.msgListID = itemID
+	f.msgStation = nil
+	if stationID != nil {
+		copied := *stationID
+		f.msgStation = &copied
+	}
+	if f.msgListErr != nil {
+		return nil, f.msgListErr
+	}
+	if f.msgList == nil {
+		return []board.Message{}, nil
+	}
+	out := make([]board.Message, len(f.msgList))
+	copy(out, f.msgList)
+	return out, nil
+}
+
+func (f *fakeBoard) CreateMessage(_ context.Context, itemID string, in board.NewMessage) (board.Message, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.msgCreates++
+	f.msgItem = itemID
+	f.msgIn = in
+	if f.msgErr != nil {
+		return board.Message{}, f.msgErr
+	}
+	if f.msgReply != nil {
+		return *f.msgReply, nil
+	}
+	station := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	return board.Message{
+		ID: "44444444-4444-4444-8444-444444444444", StationID: &station,
+		Kind: in.Kind, Role: in.Role, Author: f.lookup(in.CreatedBy), Body: in.Body,
+		ReplyTo: in.ReplyTo, CreatedAt: time.Date(2026, 12, 13, 8, 0, 0, 0, time.UTC),
+	}, nil
+}
+
+func (f *fakeBoard) ReviewItem(_ context.Context, itemID string, in board.ReviewDecision) (board.Item, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reviews++
+	f.reviewID = itemID
+	f.reviewIn = in
+	if in.Comment != nil {
+		copied := *in.Comment
+		f.reviewIn.Comment = &copied
+	}
+	if f.reviewErr != nil {
+		return board.Item{}, f.reviewErr
+	}
+	if f.reviewReply != nil {
+		return *f.reviewReply, nil
+	}
+	status := "in_progress"
+	if in.Decision == "request_changes" {
+		status = "changes_requested"
+	}
+	station := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	when := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
+	return board.Item{
+		ID: itemID, Title: "Rate limit", CreatedBy: f.lookup(in.UserID),
+		CreatedAt: when, StationID: &station, Status: status, StatusChangedAt: when,
+	}, nil
+}
+
+func (f *fakeBoard) RecordInspection(_ context.Context, itemID string, version int, in board.NewInspection) (board.Artifact, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.inspects++
+	f.inspectItem = itemID
+	f.inspectVer = version
+	f.inspectIn = in
+	if f.inspectErr != nil {
+		return board.Artifact{}, f.inspectErr
+	}
+	if f.inspectReply != nil {
+		return *f.inspectReply, nil
+	}
+	return board.Artifact{
+		Version: version, StationID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+		Type: "text", Status: "current", Content: "body", CreatedBy: "Ada Lovelace",
+		CreatedAt:   time.Date(2026, 12, 13, 8, 0, 0, 0, time.UTC),
+		Inspections: []board.Inspection{},
+	}, nil
+}
+
+func (f *fakeBoard) ListDecisions(_ context.Context, decision string, since time.Time, cursor *string) (board.DecisionPage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	call := decisionCall{Decision: decision, Since: since}
+	if cursor != nil {
+		copied := *cursor
+		call.Cursor = &copied
+	}
+	f.decIn = append(f.decIn, call)
+	n := len(f.decIn)
+	if n > 8 {
+		return board.DecisionPage{}, errors.New("too many decision pages")
+	}
+	if f.decErr != nil && (f.decFail == 0 || f.decFail == n) {
+		return board.DecisionPage{}, f.decErr
+	}
+	if f.decAt >= len(f.decPages) {
+		return board.DecisionPage{Decisions: []board.Decision{}}, nil
+	}
+	page := f.decPages[f.decAt]
+	f.decAt++
+	if page.Decisions == nil {
+		page.Decisions = []board.Decision{}
+	}
+	return page, nil
+}
+
+func (f *fakeBoard) ListWork(_ context.Context, role, stationID, userID string) ([]board.WorkEntry, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.workN++
+	f.workRole, f.workStation, f.workUser = role, stationID, userID
+	if f.workErr != nil {
+		return nil, f.workErr
+	}
+	if f.workEntries == nil {
+		return []board.WorkEntry{}, nil
+	}
+	out := make([]board.WorkEntry, len(f.workEntries))
+	copy(out, f.workEntries)
+	return out, nil
+}
+
+func (f *fakeBoard) ClaimWork(_ context.Context, itemID, role, userID string) (board.Claim, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.claimN++
+	f.claimItem, f.claimRole, f.claimUser = itemID, role, userID
+	if f.claimErr != nil {
+		return board.Claim{}, f.claimErr
+	}
+	return f.claimReply, nil
+}
+
+func (f *fakeBoard) ReleaseWork(_ context.Context, itemID, userID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.releaseN++
+	f.releaseItem, f.releaseUser = itemID, userID
+	return f.releaseErr
+}

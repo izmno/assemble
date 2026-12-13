@@ -146,6 +146,18 @@ UPDATE board_artifacts
 SET status = 'superseded'
 WHERE item_id = ? AND station_id = ? AND status = 'current';
 
+-- name: ListItemArtifacts :many
+SELECT version, station_id, type, status, note, created_by, created_at
+FROM board_artifacts
+WHERE item_id = ?
+ORDER BY created_at DESC, seq DESC
+LIMIT 500;
+
+-- name: GetItemArtifact :one
+SELECT version, station_id, type, status, note, created_by, created_at, content
+FROM board_artifacts
+WHERE item_id = ? AND station_id = ? AND version = ?;
+
 -- name: InsertArtifact :exec
 INSERT INTO board_artifacts (
     id,
@@ -161,6 +173,45 @@ INSERT INTO board_artifacts (
 ) VALUES (
     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 );
+
+-- name: GetArtifactAt :one
+SELECT version, station_id, type, status, note, created_by, created_at, content
+FROM board_artifacts
+WHERE item_id = ? AND station_id = ? AND version = ?;
+
+-- name: SupersedeInspection :exec
+UPDATE board_inspections
+SET superseded_at = ?
+WHERE item_id = ? AND station_id = ? AND artifact_version = ?
+    AND created_by = ? AND superseded_at IS NULL;
+
+-- name: InsertInspection :exec
+INSERT INTO board_inspections (
+    id,
+    item_id,
+    station_id,
+    artifact_version,
+    created_by,
+    kind,
+    verdict,
+    findings,
+    major_findings,
+    summary,
+    created_at
+) VALUES (
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+);
+
+-- name: ListActiveInspections :many
+SELECT created_by, kind, verdict, findings, summary, created_at
+FROM board_inspections
+WHERE item_id = ? AND station_id = ? AND artifact_version = ? AND superseded_at IS NULL
+ORDER BY created_at ASC, seq ASC;
+
+-- name: CountBlockingInspections :one
+SELECT COUNT(*) FROM board_inspections
+WHERE item_id = ? AND station_id = ? AND artifact_version = ?
+    AND superseded_at IS NULL AND major_findings > 0;
 
 -- name: SetItemStatus :exec
 UPDATE board_items
@@ -181,8 +232,101 @@ WHERE q.item_id = ? AND q.station_id = ? AND q.kind = 'question'
 
 -- name: InsertDecision :exec
 INSERT INTO board_decisions (
-    id, item_id, station_id, artifact_version, decision, comment, decided_by, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+    id, item_id, station_id, artifact_version, decision, target_station_id, comment, decided_by, created_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: OutdateArtifact :exec
+UPDATE board_artifacts SET status = 'outdated' WHERE item_id = ? AND station_id = ? AND status = 'current';
 
 -- name: MoveItem :exec
 UPDATE board_items SET station_id = ?, status = ?, status_changed_at = ? WHERE id = ?;
+
+-- name: ListDecisions :many
+SELECT item_id, station_id, decision, target_station_id, created_at, seq
+FROM board_decisions
+WHERE created_at >= sqlc.arg(since)
+    AND (created_at < sqlc.arg(before_at) OR (created_at = sqlc.arg(before_at) AND seq < sqlc.arg(before_seq)))
+ORDER BY created_at DESC, seq DESC
+LIMIT 101;
+
+-- name: ListDecisionsByType :many
+SELECT item_id, station_id, decision, target_station_id, created_at, seq
+FROM board_decisions
+WHERE decision = sqlc.arg(decision)
+    AND created_at >= sqlc.arg(since)
+    AND (created_at < sqlc.arg(before_at) OR (created_at = sqlc.arg(before_at) AND seq < sqlc.arg(before_seq)))
+ORDER BY created_at DESC, seq DESC
+LIMIT 101;
+
+-- name: ListBuilderWork :many
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at
+FROM board_items
+WHERE station_id IS NOT NULL
+    AND status IN ('in_progress', 'changes_requested')
+ORDER BY status_changed_at ASC, seq ASC;
+
+-- name: ListInspectorWork :many
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at
+FROM board_items
+WHERE station_id IS NOT NULL
+    AND status IN ('inspecting', 'awaiting_review')
+ORDER BY status_changed_at ASC, seq ASC;
+
+-- name: GetCurrentStationArtifact :one
+SELECT version, station_id, type, status, note, created_by, created_at, content
+FROM board_artifacts
+WHERE item_id = ? AND station_id = ? AND status = 'current';
+
+-- name: GetClaim :one
+SELECT item_id, station_id, role, claimed_by, claimed_at, expires_at
+FROM board_claims
+WHERE item_id = ?;
+
+-- name: ListClaims :many
+SELECT item_id, station_id, role, claimed_by, claimed_at, expires_at
+FROM board_claims
+WHERE item_id IN (sqlc.slice('item_ids'));
+
+-- name: UpsertClaim :exec
+INSERT INTO board_claims (
+    item_id, station_id, role, claimed_by, claimed_at, expires_at
+) VALUES (
+    ?, ?, ?, ?, ?, ?
+)
+ON DUPLICATE KEY UPDATE
+    station_id = VALUES(station_id),
+    role = VALUES(role),
+    claimed_by = VALUES(claimed_by),
+    claimed_at = VALUES(claimed_at),
+    expires_at = VALUES(expires_at);
+
+-- name: DeleteClaim :exec
+DELETE FROM board_claims WHERE item_id = ?;
+
+-- name: LockChangeLog :one
+SELECT CAST(expired_seq AS SIGNED) AS expired_seq
+FROM board_change_log
+WHERE id = 1
+FOR UPDATE;
+
+-- name: InsertChange :exec
+INSERT INTO board_changes (kind, item_id, station_id, created_at)
+VALUES (?, ?, ?, ?);
+
+-- name: MaxExpiredChangeSeq :one
+SELECT CAST(COALESCE(MAX(seq), 0) AS SIGNED) AS seq
+FROM board_changes
+WHERE created_at < ?;
+
+-- name: DeleteExpiredChanges :exec
+DELETE FROM board_changes WHERE created_at < ?;
+
+-- name: SetChangeWatermark :exec
+UPDATE board_change_log SET expired_seq = ? WHERE id = 1;
+
+-- name: ListChangesAfter :many
+SELECT CAST(seq AS SIGNED) AS seq, kind, item_id, station_id, created_at
+FROM board_changes
+WHERE seq > ?
+ORDER BY seq ASC
+LIMIT ?;

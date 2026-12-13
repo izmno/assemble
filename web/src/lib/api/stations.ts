@@ -7,6 +7,7 @@ import {
 import { api, csrfHeader } from "./client";
 import { toApiError } from "./errors";
 import type {
+  ConfigRevisionList,
   Station,
   StationConfig,
   StationConfigUpdate,
@@ -87,6 +88,55 @@ export function useStationConfig(id: string) {
   });
 }
 
+export function stationConfigHistoryKey(id: string) {
+  return ["stations", id, "config", "history"] as const;
+}
+
+export function stationConfigRevisionKey(id: string, revision: number) {
+  return ["stations", id, "config", "revision", revision] as const;
+}
+
+export async function listConfigRevisions(
+  id: string,
+): Promise<ConfigRevisionList> {
+  const { data, error, response } = await api.GET(
+    "/api/stations/{stationId}/config/history",
+    { params: { path: { stationId: id } } },
+  );
+  if (!response.ok || !data) throw toApiError(response.status, error);
+  return data;
+}
+
+export function useConfigHistory(id: string) {
+  return useQuery({
+    queryKey: stationConfigHistoryKey(id),
+    queryFn: () => listConfigRevisions(id),
+    retry: false,
+    staleTime: 0,
+  });
+}
+
+export async function getConfigRevision(
+  id: string,
+  revision: number,
+): Promise<StationConfig> {
+  const { data, error, response } = await api.GET(
+    "/api/stations/{stationId}/config/history/{revision}",
+    { params: { path: { stationId: id, revision } } },
+  );
+  if (!response.ok || !data) throw toApiError(response.status, error);
+  return data;
+}
+
+export function useConfigRevision(id: string, revision: number) {
+  return useQuery({
+    queryKey: stationConfigRevisionKey(id, revision),
+    queryFn: () => getConfigRevision(id, revision),
+    retry: false,
+    staleTime: Infinity,
+  });
+}
+
 export async function updateStationConfig(
   id: string,
   input: StationConfigUpdate,
@@ -110,6 +160,119 @@ export function useCreateStation() {
       queryClient.setQueryData<StationList>(stationsQueryKey, (current) =>
         placeStation(current, created),
       );
+    },
+  });
+}
+
+export type UpdateStationInput = {
+  name?: string;
+  artifact?: string;
+  position?: number;
+};
+
+export async function updateStation(
+  id: string,
+  input: UpdateStationInput,
+): Promise<Station> {
+  const { data, error, response } = await api.PATCH(
+    "/api/stations/{stationId}",
+    {
+      params: { path: { stationId: id }, header: csrfHeader },
+      body: input,
+    },
+  );
+  if (!response.ok || !data) throw toApiError(response.status, error);
+  return data;
+}
+
+export async function deleteStation(id: string): Promise<void> {
+  const { error, response } = await api.DELETE("/api/stations/{stationId}", {
+    params: { path: { stationId: id }, header: csrfHeader },
+  });
+  if (!response.ok) throw toApiError(response.status, error);
+}
+
+// moveStation places one station at position and renumbers the line 1..N.
+export function moveStation(
+  current: StationList | undefined,
+  id: string,
+  position: number,
+): StationList {
+  const stations = (current?.stations ?? []).map((station) => ({ ...station }));
+  const moving = stations.find((station) => station.id === id);
+  if (
+    !moving ||
+    position < 1 ||
+    position > stations.length ||
+    moving.position === position
+  ) {
+    stations.sort((a, b) => a.position - b.position);
+    return { stations };
+  }
+  const from = moving.position;
+  for (const station of stations) {
+    if (station.id === id) continue;
+    const place = station.position;
+    if (position > from && place > from && place <= position) {
+      station.position = place - 1;
+    } else if (position < from && place >= position && place < from) {
+      station.position = place + 1;
+    }
+  }
+  moving.position = position;
+  stations.sort((a, b) => a.position - b.position);
+  return { stations };
+}
+
+// removeStation drops one station and renumbers the rest 1..N-1.
+export function removeStation(
+  current: StationList | undefined,
+  id: string,
+): StationList {
+  return {
+    stations: (current?.stations ?? [])
+      .filter((station) => station.id !== id)
+      .sort((a, b) => a.position - b.position)
+      .map((station, index) => ({ ...station, position: index + 1 })),
+  };
+}
+
+export function useUpdateStation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: UpdateStationInput }) =>
+      updateStation(id, input),
+    onMutate: async ({ id, input }) => {
+      const position = input.position;
+      if (position === undefined) return;
+      await queryClient.cancelQueries({ queryKey: stationsQueryKey });
+      const previous = queryClient.getQueryData<StationList>(stationsQueryKey);
+      queryClient.setQueryData<StationList>(stationsQueryKey, (current) =>
+        moveStation(current, id, position),
+      );
+      return { previous };
+    },
+    onError: (_error, _variables, context) => {
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData(stationsQueryKey, context.previous);
+      }
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: stationsQueryKey });
+    },
+  });
+}
+
+export function useDeleteStation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: deleteStation,
+    onSuccess: (_result, id) => {
+      queryClient.setQueryData<StationList>(stationsQueryKey, (current) =>
+        removeStation(current, id),
+      );
+      queryClient.removeQueries({ queryKey: stationConfigKey(id) });
+      void queryClient.invalidateQueries({ queryKey: stationsQueryKey });
     },
   });
 }

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -67,7 +68,12 @@ func Wait(ctx context.Context, db *sql.DB, timeout time.Duration) error {
 
 // Insert implements items.Store.
 func (m *MySQL) Insert(ctx context.Context, rec items.Record) error {
-	return m.q.InsertItem(ctx, InsertItemParams{
+	tx, q, err := beginTx(ctx, m.q)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := q.InsertItem(ctx, InsertItemParams{
 		ID:              rec.ID,
 		Title:           rec.Title,
 		Description:     nullString(rec.Description),
@@ -77,7 +83,26 @@ func (m *MySQL) Insert(ctx context.Context, rec items.Record) error {
 		StationID:       nullString(rec.StationID),
 		Status:          rec.Status,
 		StatusChangedAt: rec.StatusChangedAt,
-	})
+	}); err != nil {
+		return err
+	}
+	if err := recordChanges(ctx, q, itemChanged(rec.ID, nil, rec.CreatedAt)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Get implements items.Store. A missing id is items.ErrItemNotFound.
+func (m *MySQL) Get(ctx context.Context, id string) (items.Record, error) {
+	row, err := m.q.GetItem(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return items.Record{}, items.ErrItemNotFound
+	}
+	if err != nil {
+		return items.Record{}, err
+	}
+	return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
+		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt), nil
 }
 
 // List implements items.Store. Inbox wins when both Inbox and StationID are

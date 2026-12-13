@@ -6,6 +6,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"time"
 )
 
@@ -23,6 +24,28 @@ type Artifact struct {
 	Seq       uint64
 }
 
+type BoardChange struct {
+	Seq       uint64
+	Kind      string
+	ItemID    string
+	StationID sql.NullString
+	CreatedAt time.Time
+}
+
+type BoardChangeLog struct {
+	ID         int8
+	ExpiredSeq uint64
+}
+
+type BoardClaim struct {
+	ItemID    string
+	StationID string
+	Role      string
+	ClaimedBy string
+	ClaimedAt time.Time
+	ExpiresAt time.Time
+}
+
 type Decision struct {
 	ID              string
 	ItemID          string
@@ -32,6 +55,23 @@ type Decision struct {
 	Comment         sql.NullString
 	DecidedBy       string
 	CreatedAt       time.Time
+	Seq             uint64
+	TargetStationID sql.NullString
+}
+
+type Inspection struct {
+	ID              string
+	ItemID          string
+	StationID       string
+	ArtifactVersion uint32
+	CreatedBy       string
+	Kind            string
+	Verdict         string
+	Findings        json.RawMessage
+	MajorFindings   uint16
+	Summary         sql.NullString
+	CreatedAt       time.Time
+	SupersededAt    sql.NullTime
 	Seq             uint64
 }
 

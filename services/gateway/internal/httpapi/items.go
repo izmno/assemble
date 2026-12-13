@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/Izmno/assemble/pkg/item"                        // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway/internal/board" // pragma: allowlist secret
@@ -12,8 +13,20 @@ import (
 type itemAPI interface {
 	Create(ctx context.Context, in board.NewItem) (board.Item, error)
 	List(ctx context.Context) ([]board.Item, error)
+	ListDecisions(ctx context.Context, decision string, since time.Time, cursor *string) (board.DecisionPage, error)
 	ListAtStation(ctx context.Context, stationID string) ([]board.Item, error)
 	Ready(ctx context.Context) error
+	SubmitArtifact(ctx context.Context, itemID string, in board.NewArtifact) (board.Artifact, error)
+	GetItem(ctx context.Context, itemID string) (board.Item, error)
+	ListArtifacts(ctx context.Context, itemID string) ([]board.ArtifactSummary, error)
+	GetArtifact(ctx context.Context, itemID string, version int, stationID string) (board.Artifact, error)
+	RecordInspection(ctx context.Context, itemID string, version int, in board.NewInspection) (board.Artifact, error)
+	ListMessages(ctx context.Context, itemID string, stationID *string) ([]board.Message, error)
+	CreateMessage(ctx context.Context, itemID string, in board.NewMessage) (board.Message, error)
+	ReviewItem(ctx context.Context, itemID string, in board.ReviewDecision) (board.Item, error)
+	ListWork(ctx context.Context, role, stationID, userID string) ([]board.WorkEntry, error)
+	ClaimWork(ctx context.Context, itemID, role, userID string) (board.Claim, error)
+	ReleaseWork(ctx context.Context, itemID, userID string) error
 }
 
 // ListItems implements ServerInterface.
@@ -42,8 +55,8 @@ func (h *Server) ListItems(w http.ResponseWriter, r *http.Request, params ListIt
 
 // CreateItem implements ServerInterface.
 // The CSRF header is checked before the session, then the body.
-func (h *Server) CreateItem(w http.ResponseWriter, r *http.Request, params CreateItemParams) {
-	if !params.XRequestedWith.Valid() {
+func (h *Server) CreateItem(w http.ResponseWriter, r *http.Request, _ CreateItemParams) {
+	if h.csrfRejected(r) {
 		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
 		return
 	}
@@ -118,5 +131,6 @@ func toItem(it board.Item) Item {
 		StationId:       it.StationID,
 		Status:          &status,
 		StatusChangedAt: &changed,
+		Claim:           toClaimPtr(it.Claim),
 	}
 }

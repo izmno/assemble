@@ -28,6 +28,28 @@ type Session struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
+// VerifiedKey is an API key the accounts service accepted, together with its owner.
+type VerifiedKey struct {
+	KeyID string
+	User  User
+}
+
+// APIKey is one key without its secret.
+type APIKey struct {
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	Prefix     string     `json:"prefix"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	ExpiresAt  time.Time  `json:"expiresAt"`
+	LastUsedAt *time.Time `json:"lastUsedAt"`
+}
+
+// CreatedAPIKey is a new key. Secret is set only here.
+type CreatedAPIKey struct {
+	APIKey
+	Secret string `json:"secret"`
+}
+
 // Identity is the verified OIDC identity sent to accounts.
 type Identity struct {
 	Issuer      string
@@ -107,6 +129,79 @@ func (c *Client) Session(ctx context.Context, id string) (User, error) {
 // DeleteSession deletes a session. An unknown id is success.
 func (c *Client) DeleteSession(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/v1/sessions/"+url.PathEscape(id), nil, http.StatusNoContent, nil)
+}
+
+// Users returns the accounts records for ids. An empty ids slice returns an
+// empty slice and does not call accounts. Ids that accounts does not know
+// are omitted.
+func (c *Client) Users(ctx context.Context, ids []string) ([]User, error) {
+	if len(ids) == 0 {
+		return []User{}, nil
+	}
+	q := url.Values{}
+	for _, id := range ids {
+		q.Add("id", id)
+	}
+	var out struct {
+		Users []User `json:"users"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/users?"+q.Encode(), nil, http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	if out.Users == nil {
+		out.Users = []User{}
+	}
+	return out.Users, nil
+}
+
+// VerifyAPIKey checks key with POST /v1/api-keys/verify.
+// An empty owner id is an error. Error text does not include key.
+func (c *Client) VerifyAPIKey(ctx context.Context, key string) (VerifiedKey, error) {
+	var out struct {
+		APIKey struct {
+			ID string `json:"id"`
+		} `json:"apiKey"`
+		User User `json:"user"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/v1/api-keys/verify", map[string]string{"key": key}, http.StatusOK, &out); err != nil {
+		return VerifiedKey{}, err
+	}
+	if out.User.ID == "" {
+		return VerifiedKey{}, errors.New("accounts verify: empty user id")
+	}
+	return VerifiedKey{KeyID: out.APIKey.ID, User: out.User}, nil
+}
+
+// ListAPIKeys returns the user's keys. Accounts orders them newest first.
+// None is an empty slice.
+func (c *Client) ListAPIKeys(ctx context.Context, userID string) ([]APIKey, error) {
+	var out struct {
+		Items []APIKey `json:"items"`
+	}
+	path := "/v1/users/" + url.PathEscape(userID) + "/api-keys"
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	if out.Items == nil {
+		return []APIKey{}, nil
+	}
+	return out.Items, nil
+}
+
+// CreateAPIKey creates a key. name is sent unchanged. Secret is only in the result.
+func (c *Client) CreateAPIKey(ctx context.Context, userID, name string) (CreatedAPIKey, error) {
+	var out CreatedAPIKey
+	path := "/v1/users/" + url.PathEscape(userID) + "/api-keys"
+	if err := c.do(ctx, http.MethodPost, path, map[string]string{"name": name}, http.StatusCreated, &out); err != nil {
+		return CreatedAPIKey{}, err
+	}
+	return out, nil
+}
+
+// DeleteAPIKey deletes one of the user's keys.
+func (c *Client) DeleteAPIKey(ctx context.Context, userID, keyID string) error {
+	path := "/v1/users/" + url.PathEscape(userID) + "/api-keys/" + url.PathEscape(keyID)
+	return c.do(ctx, http.MethodDelete, path, nil, http.StatusNoContent, nil)
 }
 
 // UpdateDisplayName sets the user's display name.

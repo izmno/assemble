@@ -41,6 +41,11 @@ type accountAPI interface {
 	Session(ctx context.Context, id string) (accounts.User, error)
 	DeleteSession(ctx context.Context, id string) error
 	UpdateDisplayName(ctx context.Context, userID, name string) (accounts.User, error)
+	Users(ctx context.Context, ids []string) ([]accounts.User, error)
+	VerifyAPIKey(ctx context.Context, key string) (accounts.VerifiedKey, error)
+	ListAPIKeys(ctx context.Context, userID string) ([]accounts.APIKey, error)
+	CreateAPIKey(ctx context.Context, userID, name string) (accounts.CreatedAPIKey, error)
+	DeleteAPIKey(ctx context.Context, userID, keyID string) error
 	Ready(ctx context.Context) error
 }
 
@@ -50,7 +55,9 @@ type stationAPI interface {
 	Update(ctx context.Context, id string, body []byte) (stations.Station, error)
 	Delete(ctx context.Context, id string) error
 	GetConfig(ctx context.Context, id string) (json.RawMessage, error)
-	PutConfig(ctx context.Context, id string, body []byte) (json.RawMessage, error)
+	History(ctx context.Context, id string) (json.RawMessage, error)
+	ConfigAt(ctx context.Context, id string, revision int) (json.RawMessage, error)
+	PutConfig(ctx context.Context, id, userID string, body []byte) (json.RawMessage, error)
 	Ready(ctx context.Context) error
 }
 
@@ -81,8 +88,25 @@ func Router(h *Server) http.Handler {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 	})
 	return HandlerWithOptions(h, ChiServerOptions{
-		BaseRouter:       r,
-		ErrorHandlerFunc: paramError,
+		BaseRouter: r,
+		// Repeated query keys are rejected by the generated binder before the
+		// handler. Send those line requests through the handler so
+		// authentication still runs before the parameter checks.
+		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			if lineSendBacksRejected(r, err) {
+				h.ListLineSendBacks(w, r, ListLineSendBacksParams{})
+				return
+			}
+			if lineDaysRejected(r, err) {
+				h.GetLineSummary(w, r, GetLineSummaryParams{})
+				return
+			}
+			if workQueryRejected(r, err) {
+				h.ListWork(w, r, ListWorkParams{})
+				return
+			}
+			paramError(w, r, err)
+		},
 	})
 }
 
@@ -223,8 +247,8 @@ func (h *Server) GetMe(w http.ResponseWriter, r *http.Request) {
 }
 
 // UpdateMe implements ServerInterface.
-func (h *Server) UpdateMe(w http.ResponseWriter, r *http.Request, params UpdateMeParams) {
-	if !params.XRequestedWith.Valid() {
+func (h *Server) UpdateMe(w http.ResponseWriter, r *http.Request, _ UpdateMeParams) {
+	if h.csrfRejected(r) {
 		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
 		return
 	}
@@ -264,12 +288,12 @@ func (h *Server) ListStations(w http.ResponseWriter, r *http.Request) {
 }
 
 // CreateStation implements ServerInterface.
-func (h *Server) CreateStation(w http.ResponseWriter, r *http.Request, params CreateStationParams) {
+func (h *Server) CreateStation(w http.ResponseWriter, r *http.Request, _ CreateStationParams) {
 	if _, ok := userFrom(r.Context()); !ok {
 		writeError(w, http.StatusUnauthorized, "unauthenticated", "authentication required")
 		return
 	}
-	if !params.XRequestedWith.Valid() {
+	if h.csrfRejected(r) {
 		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
 		return
 	}
@@ -301,12 +325,13 @@ func (h *Server) GetStationConfig(w http.ResponseWriter, r *http.Request, statio
 
 // UpdateStationConfig implements ServerInterface.
 // The CSRF header is checked before the session, matching PATCH /api/me.
-func (h *Server) UpdateStationConfig(w http.ResponseWriter, r *http.Request, stationID string, params UpdateStationConfigParams) {
-	if !params.XRequestedWith.Valid() {
+func (h *Server) UpdateStationConfig(w http.ResponseWriter, r *http.Request, stationID string, _ UpdateStationConfigParams) {
+	if h.csrfRejected(r) {
 		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
 		return
 	}
-	if _, ok := h.currentUser(w, r); !ok {
+	user, ok := h.currentUser(w, r)
+	if !ok {
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
@@ -314,7 +339,8 @@ func (h *Server) UpdateStationConfig(w http.ResponseWriter, r *http.Request, sta
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
-	raw, err := h.stations.PutConfig(r.Context(), stationID, body)
+	// user.ID is the session user. The public X-User-Id header is not forwarded.
+	raw, err := h.stations.PutConfig(r.Context(), stationID, user.ID, body)
 	if err != nil {
 		h.writeStationError(w, err)
 		return
@@ -360,6 +386,9 @@ func userFrom(ctx context.Context) (accounts.User, bool) {
 }
 
 func (h *Server) currentUser(w http.ResponseWriter, r *http.Request) (accounts.User, bool) {
+	if token, ok := bearerToken(r); ok {
+		return h.keyUser(w, r, token)
+	}
 	id := h.cookies.SessionID(r)
 	if id == "" {
 		writeError(w, http.StatusUnauthorized, "unauthenticated", "authentication required")
@@ -391,6 +420,15 @@ func (h *Server) writeAccountError(w http.ResponseWriter, err error) {
 		case http.StatusUnauthorized:
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "authentication required")
 			return
+		case http.StatusConflict:
+			if api.Code == "limit_reached" {
+				msg := api.Message
+				if msg == "" {
+					msg = "active API key limit reached"
+				}
+				writeError(w, http.StatusConflict, "limit_reached", msg)
+				return
+			}
 		}
 	}
 	h.log.Error("accounts", "err", err)
@@ -440,6 +478,7 @@ func toStation(s stations.Station) Station {
 		Name:      s.Name,
 		Artifact:  s.Artifact,
 		Position:  s.Position,
+		WipLimit:  s.WipLimit,
 		CreatedAt: s.CreatedAt,
 	}
 }
@@ -527,18 +566,24 @@ func (h *Server) recover(next http.Handler) http.Handler {
 func (h *Server) logRequest(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		info := &requestInfo{}
+		r = r.WithContext(context.WithValue(r.Context(), requestInfoKey{}, info))
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(sw, r)
 		level := slog.LevelInfo
 		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || strings.HasPrefix(r.URL.Path, "/assets/") {
 			level = slog.LevelDebug
 		}
-		h.log.Log(r.Context(), level, "request",
+		attrs := []any{
 			"method", r.Method,
 			"path", r.URL.Path,
 			"status", sw.status,
 			"duration", time.Since(start).String(),
-		)
+		}
+		if info.keyID != "" {
+			attrs = append(attrs, "key", info.keyID)
+		}
+		h.log.Log(r.Context(), level, "request", attrs...)
 	})
 }
 

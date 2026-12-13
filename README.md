@@ -179,9 +179,23 @@ The gateway is an OIDC **client**. It is not an identity provider. The issuer UR
 
 The session cookie is `HttpOnly`, `Secure` (on by default), and `SameSite=Lax`. Accounts stores the session in MySQL. The first login copies the display name from the IdP. Later logins refresh email, avatar, and last login, and leave the display name alone so `PATCH /api/me` sticks.
 
+### API keys
+
+`/api/*` also accepts `Authorization: Bearer asm_...` in place of the session cookie. The gateway checks the key with the accounts service and treats the owner as the signed-in user. A Bearer request is judged by that key alone: a cookie on the same request is not read, and a rejected key is not retried as a session. Any other `Authorization` scheme is ignored and the request is handled as a cookie call.
+
+A blank, oversized, or rejected key is `401` with `{"error":{"code":"unauthenticated","message":"invalid API key"}}` and `WWW-Authenticate: Bearer`. The body does not say why, and no cookie is set or cleared. If accounts cannot be reached, or it returns anything other than success or a refusal, the gateway responds `500` with `{"error":{"code":"internal","message":"internal error"}}`.
+
+Proxies in front of the gateway must forward `Authorization`. Keys are not accepted on `/auth/login`, `/auth/callback`, or `/auth/logout`.
+
+The key-management routes under `/api/me/api-keys` need the browser session. An API key there gets `403` with `{"error":{"code":"session_required","message":"this action requires a browser session"}}`. A leaked key cannot list, create, or delete keys.
+
+```bash
+curl -H "Authorization: Bearer asm_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" https://example.com/api/me
+```
+
 ### CSRF
 
-`POST /auth/logout`, `PATCH /api/me`, `POST /api/stations`, `PUT /api/stations/{stationId}/config`, and `POST /api/items` require the header `X-Requested-With: assemble`. Combined with `SameSite=Lax`, a cross-site form cannot send the cookie on POST, and a cross-site `fetch` cannot set that header without a CORS preflight. The gateway does not send CORS headers. A missing or wrong header is `403` with `{ "error": { "code": "forbidden", "message": "..." } }`.
+Cookie callers send `X-Requested-With: assemble` on `POST /auth/logout`, `PATCH /api/me`, `POST /api/me/api-keys`, `DELETE /api/me/api-keys/{keyId}`, `POST /api/stations`, `PUT /api/stations/{stationId}/config`, `POST /api/items`, `POST /api/items/{itemId}/artifacts`, `POST /api/items/{itemId}/artifacts/{version}/inspection`, `POST /api/items/{itemId}/messages`, and `POST /api/items/{itemId}/review`. API key callers are exempt: they may omit the header, and a wrong value is ignored. Combined with `SameSite=Lax`, a cross-site form cannot send the cookie on POST, and a cross-site `fetch` cannot set that header without a CORS preflight. The gateway does not send CORS headers. A missing or wrong header on a cookie call is `403` with `{ "error": { "code": "forbidden", "message": "..." } }`.
 
 Do not add a permissive CORS policy later without keeping this header check, and never reflect an arbitrary `Origin` with credentials.
 
@@ -226,7 +240,7 @@ In `assemble all`, each service still reads its own prefix. Log levels stay inde
 
 The gateway does not serve `/mcp`. The operator's reverse proxy routes `/mcp` to the mcp listener. Helm `mode: all` does not expose it: `MCP_PUBLIC_URL` stays unset, so `assemble all` adds no mcp server. Set `MCP_PUBLIC_URL` to turn the listener on. `assemble all` then also binds `MCP_HTTP_ADDR`.
 
-The mcp service runs on the official [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk), statelessly ([ADR 0002](docs/adr/0002-mcp-server-on-the-official-go-sdk.md)). It accepts protocol `2026-07-28` and the older versions the SDK supports. It issues no session id and answers `GET` and `DELETE` on `/mcp` with 405, so any replica serves any request. Tools are defined in `services/mcp/internal/tools`. `testdata/tools_list.golden.json` there is exactly what a client sees; regenerate it with `go test ./services/mcp/... -update`. No tools are exposed yet.
+The mcp service runs on the official [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk), statelessly. It accepts protocol `2026-07-28` and the older versions the SDK supports. It issues no session id and answers `GET` and `DELETE` on `/mcp` with 405, so any replica serves any request. OAuth bearer checks and Assemble API keys run before the SDK handler. Tools, including `whoami`, are defined in `services/mcp/internal/tools`. `testdata/tools_list.golden.json` there is exactly what a client sees; regenerate it with `go test ./services/mcp/... -update`.
 
 The SDK rejects a request with 403 when it reaches the listener on a loopback address with a Host header that is not localhost, to prevent DNS rebinding. A reverse proxy on the same host that forwards to `127.0.0.1` must send the upstream address as Host, not the public name.
 
@@ -329,13 +343,30 @@ The binary and the image pick services up from `cmd/assemble/registry.go`. No Do
 - `GET /auth/callback` → sets the session cookie and `302`s to that path. Failures `302` to `/?error=login_failed`.
 - `POST /auth/logout` → `204`. Requires `X-Requested-With: assemble`.
 - `GET /api/me` → `200` user or `401`.
+- A refused API key is `401` with message `invalid API key`.
 - `PATCH /api/me` with `{ "displayName": "..." }` → `200` user. Same header.
+- `GET /api/me/api-keys` → `200` `{ "apiKeys": [...] }`, newest first, or `401`. Needs a browser session.
+- `POST /api/me/api-keys` with `{ "name": "ci-bot" }` → `201`. The secret is returned once and the response sends `Cache-Control: no-store`. Requires `X-Requested-With: assemble`. `400` `invalid_request`, `401`, `403`, `409` `limit_reached`.
+- `DELETE /api/me/api-keys/{keyId}` → `204`. Same header. `401`, `403`, `404` `not_found`. An API key on these three routes, and on `POST /api/items/{itemId}/review`, is `403` `session_required`.
 - `GET /api/stations` → `200` `{ "stations": [...] }` ordered by position, or `401`.
+- `GET /api/line/summary?days=<1 to 30>` → `200` `{ "stations": [...], "sendBacks": [...] }`. `days` defaults to 7. Cookie session or API key. `stations` follows the line and includes stations with no items, with a count for each status. `sendBacks` counts work sent back between stations in that window. `400` `invalid_request` when days is not an integer from 1 to 30. `401` when unauthenticated.
+- `GET /api/line/send-backs?fromStationId=<id>&toStationId=<id>&days=<1 to 30>` → `200` `{ "sendBacks": [...] }`. `days` defaults to 7. Cookie session or API key. One entry per send-back in that window from `fromStationId` to `toStationId`, newest first, with the item's current title and status. An item sent back twice is listed twice. An empty arc or unknown station ids return an empty list. `400` `invalid_request` when a station id is missing or `days` is not an integer from 1 to 30. `401` when unauthenticated.
 - `POST /api/stations` with `{ "name", "artifact", "position"? }` → `201` station. Same CSRF header. `400` `invalid_request`, `409` `name_taken`.
 - `GET /api/stations/{stationId}/config` → `200` configuration, or the default (`revision` 0, `updatedAt` null) when that station has never been saved. `401` or `404` `not_found`.
 - `PUT /api/stations/{stationId}/config` replaces the whole configuration when `revision` matches. Same CSRF header. `200` with `revision` increased by one. `400` `invalid_request`, `404` `not_found`, `409` `revision_conflict` (nothing is changed). `updatedAt` in the body is ignored.
-- `GET /api/items` → `200` `{ "items": [...] }`, newest first, at most 200, or `401`.
-- `POST /api/items` with `{ "title", "description", "source" }` → `201` item. `description` and `source` may be omitted. Requires `X-Requested-With: assemble`.
+- `GET /api/work?role=<builder|inspector>&stationId=<station id>` → `200` `{ "work": [...] }`, oldest status change first, at most 200. `stationId` is optional. Cookie session or API key. Each entry has the item, station, instructions, current artifact or null, feedback, and `claim`. `work` and `feedback` are arrays. `400` `invalid_request`, `401`, `500`.
+- `POST /api/work/{itemId}/claim` with `{ "role": "builder" | "inspector" }` → `200` `{ "claim": { "by", "role", "expiresAt" } }`. The lease is 30 minutes. Claiming the same role again renews it. Cookie callers send `X-Requested-With: assemble`. `400` `invalid_request`, `401`, `403`, `404` `not_found`, `409` `already_claimed`, `409` `not_claimable`, `500`.
+- `DELETE /api/work/{itemId}/claim` → `204` when the claim was released or there was nothing to release. Cookie callers send `X-Requested-With: assemble`. `401`, `403`, `404` `not_found`, `409` `already_claimed`, `500`.
+- `GET /api/items` → `200` `{ "items": [...] }`, newest first, at most 200, or `401`. Every item includes `claim`, an active claim or null.
+- `POST /api/items` with `{ "title", "description", "source" }` → `201` item, including `claim`. `description` and `source` may be omitted. Requires `X-Requested-With: assemble`.
+- `GET /api/items/{itemId}` → `200` item, the same fields as one entry of `GET /api/items`, including `claim`. `401`. An unknown item is `404` `not_found`.
+- `GET /api/items/{itemId}/artifacts` → `200` `{ "artifacts": [...] }`, newest first, at most 500, from every station, without content. `401`. An unknown item is `404` `not_found`. An item with no versions returns an empty list.
+- `GET /api/items/{itemId}/artifacts/{version}?stationId=<station id>` → `200` artifact with content and inspections. Any status is returned. `400` `invalid_request` for a bad version or stationId. `401`. `404` `not_found` with message `item not found` or `artifact not found`.
+- `POST /api/items/{itemId}/artifacts` with `{ "content", "type"?, "note"? }` → `201` artifact. `type` and `note` may be omitted. Cookie callers send `X-Requested-With: assemble`. `400` `invalid_request`, `401`, `403`, `404` `not_found`, `409` `not_accepting_artifact`.
+- `POST /api/items/{itemId}/artifacts/{version}/inspection` with `{ "verdict", "kind"?, "findings"?, "summary"? }` → `200` artifact. Cookie callers send `X-Requested-With: assemble` and record kind `human`. An API key records kind `agent` unless `kind` is `human` or `agent`. `400` `invalid_request`, `401`, `403`, `404` `not_found`, `409` `not_inspectable`, `409` `already_claimed`.
+- `GET /api/items/{itemId}/messages` → `200` `{ "messages": [...] }`, oldest first. `stationId` is optional: omitted reads the item's current station (the Inbox when it has none), `inbox` reads the Inbox, and a station id reads that station. `400` `invalid_request`, `401`, `404` `not_found` with message `item not found`.
+- `POST /api/items/{itemId}/messages` with `{ "kind", "role"?, "body", "replyTo"? }` → `201` message. Cookie callers send `X-Requested-With: assemble` and post as human. API key callers may send role `builder` or `inspector`. `400` `invalid_request`, `401`, `403`, `404` `not_found`.
+- `POST /api/items/{itemId}/review` with `{ "decision", "targetStationId"?, "comment"? }` → `200` item. `decision` is `approve`, `request_changes`, or `send_back`. Cookie callers send `X-Requested-With: assemble`. An API key is `403` `session_required`. `400` `invalid_request`, `401`, `403`, `404` `not_found`, `409` `not_reviewable`, `409` `open_questions`, `409` `inspection_blocking`, `409` `send_back_not_allowed`.
 
 ```json
 {

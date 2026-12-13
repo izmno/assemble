@@ -8,5 +8,35 @@
   },
   "ttlMs": 0,
   "cacheScope": "public",
-  "tools": []
+  "tools": [
+    {
+      "description": "Show the signed-in Assemble user.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "name": "whoami",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "displayName"
+        ],
+        "type": "object"
+      }
+    }
+  ]
 }

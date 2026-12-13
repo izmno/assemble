@@ -37,7 +37,12 @@ func TestReviewItemHTTP(t *testing.T) {
 		{review.ErrUnknownUser, 400, "unknown user"},
 		{review.ErrNotReviewable, 409, `"not_reviewable"`},
 		{review.ErrOpenQuestions, 409, `"open_questions"`},
+		{review.ErrSendBackNotAllowed, 409, `"send_back_not_allowed"`},
+		{review.ErrInspectionBlocking, 409, `"inspection_blocking"`},
 		{&item.Invalid{Message: "comment is required"}, 400, "comment is required"},
+		{&item.Invalid{Message: "decision must be approve, request_changes or send_back"}, 400, "decision must be approve, request_changes or send_back"},
+		{&item.Invalid{Message: "targetStationId is required for send_back"}, 400, "targetStationId is required for send_back"},
+		{&item.Invalid{Message: "targetStationId is only allowed with send_back"}, 400, "targetStationId is only allowed with send_back"},
 		{errors.New("accounts down"), 500, `"internal"`},
 		{nil, 200, `"createdBy":"Grace"`},
 	} {
@@ -46,6 +51,25 @@ func TestReviewItemHTTP(t *testing.T) {
 		if status != tc.status || !strings.Contains(raw, tc.want) || (tc.status == 500 && strings.Contains(raw, "accounts")) || (tc.status == 200 && strings.Contains(raw, `"comment"`)) {
 			t.Fatalf("%v %d %s", tc.err, status, raw)
 		}
+	}
+	stub.err = review.ErrInspectionBlocking
+	status, raw = call(http.MethodPost, body)
+	if status != http.StatusConflict || !strings.Contains(raw, `"inspection_blocking"`) || !strings.Contains(raw, "a major inspection finding blocks approval") {
+		t.Fatalf("%d %s", status, raw)
+	}
+	stub.err = review.ErrSendBackNotAllowed
+	status, raw = call(http.MethodPost, body)
+	if status != http.StatusConflict || !strings.Contains(raw, `"send_back_not_allowed"`) || !strings.Contains(raw, "this station does not allow sending back to that station") {
+		t.Fatalf("%d %s", status, raw)
+	}
+	stub.err = nil
+	status, raw = call(http.MethodPost, `{"userId":"user-ada","decision":"send_back","comment":"fix","targetStationId":"station-a"}`)
+	if status != http.StatusOK || stub.in.Decision != review.DecisionSendBack || stub.in.TargetStationID == nil || *stub.in.TargetStationID != "station-a" || stub.in.Comment == nil || *stub.in.Comment != "fix" {
+		t.Fatalf("%d %s %+v", status, raw, stub.in)
+	}
+	status, raw = call(http.MethodPost, `{"userId":"user-ada","decision":"approve","targetStationId":null}`)
+	if status != http.StatusOK || stub.in.Decision != review.DecisionApprove || stub.in.TargetStationID != nil {
+		t.Fatalf("%d %s %+v", status, raw, stub.in)
 	}
 	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete} {
 		status, raw = call(method, "")
@@ -58,8 +82,10 @@ func TestReviewItemHTTP(t *testing.T) {
 type revStub struct {
 	err  error
 	item items.Item
+	in   review.Input
 }
 
-func (s *revStub) Decide(context.Context, string, review.Input) (items.Item, error) {
+func (s *revStub) Decide(_ context.Context, _ string, in review.Input) (items.Item, error) {
+	s.in = in
 	return s.item, s.err
 }
