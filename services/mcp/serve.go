@@ -28,7 +28,7 @@
 // "Authorization: Bearer asm_...". The key is checked with the accounts
 // API key verify call. No extra configuration is required.
 //
-// MCP_BOARD_BASE_URL is the board base URL for list_work and get_item.
+// MCP_BOARD_BASE_URL is the board base URL for the work tools.
 // Run and Mount use an in-process board handler when one is registered
 // and otherwise this URL. They return "missing MCP_BOARD_BASE_URL" only
 // when the listener and sign-in are both configured and neither source is

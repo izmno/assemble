@@ -28,18 +28,29 @@ func TestToolOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	want := map[string]struct{ readOnly, destructive, idempotent bool }{
+		"get_item":     {readOnly: true, destructive: false, idempotent: true},
+		"list_work":    {readOnly: true, destructive: false, idempotent: true},
+		"claim_work":   {readOnly: false, destructive: false, idempotent: false},
+		"release_work": {readOnly: false, destructive: true, idempotent: true},
+	}
 	var names []string
 	for _, tool := range res.Tools {
 		names = append(names, tool.Name)
-		if tool.Name != "whoami" {
-			a := tool.Annotations
-			if a == nil || !a.ReadOnlyHint || !a.IdempotentHint || a.DestructiveHint == nil || *a.DestructiveHint || a.OpenWorldHint == nil || *a.OpenWorldHint {
-				t.Fatalf("%s annotations %+v", tool.Name, a)
-			}
+		if tool.Name == "whoami" {
+			continue
+		}
+		hints, ok := want[tool.Name]
+		if !ok {
+			t.Fatalf("unexpected tool %s", tool.Name)
+		}
+		a := tool.Annotations
+		if a == nil || a.ReadOnlyHint != hints.readOnly || a.DestructiveHint == nil || *a.DestructiveHint != hints.destructive || a.IdempotentHint != hints.idempotent || a.OpenWorldHint == nil || *a.OpenWorldHint {
+			t.Fatalf("%s annotations %+v", tool.Name, a)
 		}
 	}
-	// The SDK lists tools by name. all registers list_work, then get_item, and whoami is added after that.
-	if strings.Join(names, ",") != "get_item,list_work,whoami" {
+	// The SDK lists tools by name. whoami is registered after all.
+	if strings.Join(names, ",") != "claim_work,get_item,list_work,release_work,whoami" {
 		t.Fatal(names)
 	}
 }
@@ -282,6 +293,154 @@ func fmtDecode() error {
 	return errors.New("decode board response: bad json")
 }
 
+func TestClaimWork(t *testing.T) {
+	fake := &fakeBoard{}
+	cs := connectBoard(t, fake, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"})
+	for _, role := range []string{"builder", "inspector"} {
+		body := structured(t, callTool(t, cs, "claim_work", map[string]any{"itemId": itemAtStation, "role": role}))
+		claim, _ := body["claim"].(map[string]any)
+		if len(body) != 1 || len(claim) != 3 || claim["by"] != "Ada" || claim["role"] != role || claim["expiresAt"] != "2026-12-13T14:30:00Z" {
+			t.Fatalf("%s", mustJSON(body))
+		}
+	}
+	if len(fake.claims) != 2 || fake.claims[0] != (claimCall{itemID: itemAtStation, role: "builder", userID: userID}) || fake.claims[1] != (claimCall{itemID: itemAtStation, role: "inspector", userID: userID}) {
+		t.Fatalf("%+v", fake.claims)
+	}
+}
+
+func TestClaimWorkValidation(t *testing.T) {
+	user := User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"}
+	fake := &fakeBoard{}
+	cs := connectBoard(t, fake, user)
+	for _, args := range []any{
+		map[string]any{},
+		map[string]any{"role": "builder"},
+		map[string]any{"itemId": ""},
+		map[string]any{"itemId": "", "role": "builder"},
+		map[string]any{"itemId": itemAtStation},
+		map[string]any{"itemId": itemAtStation, "role": "human"},
+		map[string]any{"itemId": itemAtStation, "role": "Builder"},
+	} {
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "claim_work", Arguments: args})
+		if err != nil || res == nil || !res.IsError || len(res.Content) != 1 {
+			t.Fatalf("%#v protocol %v text %q", args, err, toolText(res))
+		}
+	}
+	assertToolText(t, callToolOK(t, cs, "claim_work", map[string]any{"itemId": " ", "role": "builder"}), "invalid_request: itemId is required")
+	if len(fake.claims) != 0 {
+		t.Fatalf("board calls %+v", fake.claims)
+	}
+
+	h := claimWorkHandler(Deps{Board: fake})
+	ctx := WithUser(context.Background(), user)
+	for _, role := range []string{"human", "Builder", ""} {
+		_, _, err := h(ctx, nil, claimWorkInput{ItemID: itemAtStation, Role: role})
+		if err == nil || err.Error() != "invalid_request: role must be builder or inspector" {
+			t.Fatalf("%q %v", role, err)
+		}
+	}
+	if len(fake.claims) != 0 {
+		t.Fatalf("board calls %+v", fake.claims)
+	}
+}
+
+func TestClaimWorkErrors(t *testing.T) {
+	user := User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"}
+	fake := &fakeBoard{}
+	cs := connectBoard(t, fake, user)
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{&board.APIError{Status: http.StatusConflict, Code: "already_claimed", Message: "held by Grace"}, "already_claimed: held by Grace"},
+		{&board.APIError{Status: http.StatusConflict, Code: "already_claimed"}, "already_claimed: item is claimed by someone else"},
+		{&board.APIError{Status: http.StatusConflict, Code: "not_claimable", Message: "item has no work for that role"}, "not_claimable: item has no work for that role"},
+		{&board.APIError{Status: http.StatusConflict, Code: "not_claimable"}, "not_claimable: item has no work for that role"},
+		{&board.APIError{Status: http.StatusConflict, Code: "conflict", Message: "nope"}, "unavailable: nope"},
+		{&board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "item not found"}, "not_found: item not found"},
+		{&board.APIError{Status: http.StatusNotFound, Code: "not_found"}, "not_found: item not found"},
+		{&board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "unknown user"}, "invalid_request: unknown user"},
+		{&board.APIError{Status: http.StatusInternalServerError, Code: "internal", Message: "board request failed"}, "unavailable: board request failed"},
+		{errors.New("connection refused"), "unavailable: connection refused"},
+		{context.DeadlineExceeded, "unavailable: board request timed out"},
+		{fmtDecode(), "unavailable: decode board response: bad json"},
+	} {
+		fake.err = tc.err
+		res := callToolOK(t, cs, "claim_work", map[string]any{"itemId": itemAtStation, "role": "builder"})
+		assertToolText(t, res, tc.want)
+		if len(res.Content) != 1 {
+			t.Fatalf("content %d", len(res.Content))
+		}
+	}
+	if len(fake.claims) != 12 {
+		t.Fatalf("calls %d", len(fake.claims))
+	}
+
+	cs = connectBoard(t, nil, user)
+	assertToolText(t, callToolOK(t, cs, "claim_work", map[string]any{"itemId": itemAtStation, "role": "inspector"}), "unavailable: board is not configured")
+
+	cs = connectBoard(t, &fakeBoard{}, User{})
+	assertToolText(t, callToolOK(t, cs, "claim_work", map[string]any{"itemId": itemAtStation, "role": "builder"}), "unavailable: no signed-in user")
+}
+
+func TestReleaseWork(t *testing.T) {
+	fake := &fakeBoard{}
+	cs := connectBoard(t, fake, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"})
+	body := structured(t, callTool(t, cs, "release_work", map[string]any{"itemId": itemAtStation}))
+	if len(body) != 1 || body["released"] != true {
+		t.Fatalf("%s", mustJSON(body))
+	}
+	if len(fake.releases) != 1 || fake.releases[0] != (releaseCall{itemID: itemAtStation, userID: userID}) {
+		t.Fatalf("%+v", fake.releases)
+	}
+}
+
+func TestReleaseWorkValidation(t *testing.T) {
+	fake := &fakeBoard{}
+	cs := connectBoard(t, fake, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"})
+	for _, args := range []any{map[string]any{}, map[string]any{"itemId": ""}} {
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "release_work", Arguments: args})
+		if err != nil || res == nil || !res.IsError || len(res.Content) != 1 {
+			t.Fatalf("%#v protocol %v text %q", args, err, toolText(res))
+		}
+	}
+	assertToolText(t, callToolOK(t, cs, "release_work", map[string]any{"itemId": " "}), "invalid_request: itemId is required")
+	if len(fake.releases) != 0 {
+		t.Fatalf("board calls %+v", fake.releases)
+	}
+}
+
+func TestReleaseWorkErrors(t *testing.T) {
+	user := User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"}
+	fake := &fakeBoard{}
+	cs := connectBoard(t, fake, user)
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{&board.APIError{Status: http.StatusConflict, Code: "already_claimed", Message: "item is claimed by someone else"}, "already_claimed: item is claimed by someone else"},
+		{&board.APIError{Status: http.StatusConflict, Code: "already_claimed"}, "already_claimed: item is claimed by someone else"},
+		{&board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "item not found"}, "not_found: item not found"},
+		{&board.APIError{Status: http.StatusInternalServerError, Code: "internal", Message: "board request failed"}, "unavailable: board request failed"},
+	} {
+		fake.err = tc.err
+		assertToolText(t, callToolOK(t, cs, "release_work", map[string]any{"itemId": itemAtStation}), tc.want)
+	}
+	if len(fake.releases) != 4 {
+		t.Fatalf("calls %d", len(fake.releases))
+	}
+
+	cs = connectBoard(t, nil, user)
+	assertToolText(t, callToolOK(t, cs, "release_work", map[string]any{"itemId": itemAtStation}), "unavailable: board is not configured")
+
+	before := len(fake.releases)
+	cs = connectBoard(t, fake, User{})
+	assertToolText(t, callToolOK(t, cs, "release_work", map[string]any{"itemId": itemAtStation}), "unavailable: no signed-in user")
+	if len(fake.releases) != before {
+		t.Fatalf("board calls %+v", fake.releases)
+	}
+}
+
 func builderEntry() board.WorkEntry {
 	station := stationID
 	desc := "Limit requests."
@@ -324,6 +483,14 @@ type workCall struct {
 	role, stationID, userID string
 }
 
+type claimCall struct {
+	itemID, role, userID string
+}
+
+type releaseCall struct {
+	itemID, userID string
+}
+
 type fakeBoard struct {
 	entries   map[string][]board.WorkEntry
 	items     map[string]board.Item
@@ -333,6 +500,8 @@ type fakeBoard struct {
 	errOn     string
 	work      []workCall
 	order     []string
+	claims    []claimCall
+	releases  []releaseCall
 }
 
 func (f *fakeBoard) ListWork(_ context.Context, role, stationID, userID string) ([]board.WorkEntry, error) {
@@ -372,6 +541,22 @@ func (f *fakeBoard) ListMessages(_ context.Context, itemID string) ([]board.Mess
 		return nil, f.err
 	}
 	return f.messages[itemID], nil
+}
+
+func (f *fakeBoard) ClaimWork(_ context.Context, itemID, role, userID string) (board.Claim, error) {
+	f.claims = append(f.claims, claimCall{itemID: itemID, role: role, userID: userID})
+	if f.err != nil && (f.errOn == "" || f.errOn == "claim") {
+		return board.Claim{}, f.err
+	}
+	return board.Claim{By: "Ada", Role: role, ExpiresAt: "2026-12-13T14:30:00Z"}, nil
+}
+
+func (f *fakeBoard) ReleaseWork(_ context.Context, itemID, userID string) error {
+	f.releases = append(f.releases, releaseCall{itemID: itemID, userID: userID})
+	if f.err != nil && (f.errOn == "" || f.errOn == "release") {
+		return f.err
+	}
+	return nil
 }
 
 func connectBoard(t *testing.T, b Board, user User) *mcp.ClientSession {

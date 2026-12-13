@@ -26,8 +26,8 @@ import (
 
 // Deps holds what tool handlers need to reach the services that own the
 // data. Handlers call those services' APIs, never their stores.
-// Board may be nil when the board is not configured. list_work and get_item
-// then report that it is unavailable.
+// Board may be nil when the board is not configured. list_work, get_item,
+// claim_work, and release_work then report that it is unavailable.
 type Deps struct {
 	Board Board
 }
@@ -35,7 +35,7 @@ type Deps struct {
 // all lists every tool defined with def, in registration order.
 // whoami is registered after this list.
 func all(d Deps) []Tool {
-	return []Tool{listWork(d), getItem(d)}
+	return []Tool{listWork(d), getItem(d), claimWork(d), releaseWork(d)}
 }
 
 // NewServer builds the MCP server with every tool registered.

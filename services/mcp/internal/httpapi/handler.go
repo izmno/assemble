@@ -37,7 +37,7 @@ func WithConnections(svc *connections.Service) Option {
 	return func(h *handler) { h.conns = svc }
 }
 
-// WithBoard supplies the board client for list_work and get_item.
+// WithBoard supplies the board client for the work tools.
 // A nil client leaves those tools unavailable.
 func WithBoard(c *board.Client) Option {
 	return func(h *handler) {

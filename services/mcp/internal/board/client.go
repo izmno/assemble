@@ -170,7 +170,7 @@ func (c *Client) ListWork(ctx context.Context, role, stationID, userID string) (
 	var out struct {
 		Work []WorkEntry `json:"work"`
 	}
-	if err := c.do(ctx, "/v1/work?"+q.Encode(), &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/v1/work?"+q.Encode(), nil, http.StatusOK, &out); err != nil {
 		return nil, err
 	}
 	return readyWork(out.Work), nil
@@ -180,7 +180,7 @@ func (c *Client) ListWork(ctx context.Context, role, stationID, userID string) (
 func (c *Client) GetItem(ctx context.Context, itemID string) (Item, error) {
 	var out Item
 	path := "/v1/items/" + url.PathEscape(itemID)
-	if err := c.do(ctx, path, &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
 		return Item{}, err
 	}
 	return out, nil
@@ -192,7 +192,7 @@ func (c *Client) ListArtifacts(ctx context.Context, itemID string) ([]ArtifactSu
 		Artifacts []ArtifactSummary `json:"artifacts"`
 	}
 	path := "/v1/items/" + url.PathEscape(itemID) + "/artifacts"
-	if err := c.do(ctx, path, &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
 		return nil, err
 	}
 	if out.Artifacts == nil {
@@ -209,13 +209,38 @@ func (c *Client) ListMessages(ctx context.Context, itemID string) ([]Message, er
 		Messages []Message `json:"messages"`
 	}
 	path := "/v1/items/" + url.PathEscape(itemID) + "/messages"
-	if err := c.do(ctx, path, &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
 		return nil, err
 	}
 	if out.Messages == nil {
 		out.Messages = []Message{}
 	}
 	return out.Messages, nil
+}
+
+// ClaimWork leases itemID to userID for role and returns the claim.
+func (c *Client) ClaimWork(ctx context.Context, itemID, role, userID string) (Claim, error) {
+	body := struct {
+		Role   string `json:"role"`
+		UserID string `json:"userId"`
+	}{Role: role, UserID: userID}
+	var out struct {
+		Claim Claim `json:"claim"`
+	}
+	path := "/v1/work/" + url.PathEscape(itemID) + "/claim"
+	if err := c.do(ctx, http.MethodPost, path, body, http.StatusOK, &out); err != nil {
+		return Claim{}, err
+	}
+	return out.Claim, nil
+}
+
+// ReleaseWork deletes userID's claim on itemID. The board answers 204 when
+// the claim was deleted or there was nothing to delete.
+func (c *Client) ReleaseWork(ctx context.Context, itemID, userID string) error {
+	q := url.Values{}
+	q.Set("userId", userID)
+	path := "/v1/work/" + url.PathEscape(itemID) + "/claim?" + q.Encode()
+	return c.do(ctx, http.MethodDelete, path, nil, http.StatusNoContent, nil)
 }
 
 func readyWork(list []WorkEntry) []WorkEntry {
@@ -245,10 +270,23 @@ func normalizeArtifact(art *Artifact) {
 	}
 }
 
-func (c *Client) do(ctx context.Context, path string, dst any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
+// do performs one board call. A non-nil body is sent as JSON. want is the
+// success status. A non-empty success body is decoded into dst.
+func (c *Client) do(ctx context.Context, method, path string, body any, want int, dst any) error {
+	var r io.Reader
+	if body != nil {
+		buf, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		r = bytes.NewReader(buf)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, r)
 	if err != nil {
 		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -259,7 +297,7 @@ func (c *Client) do(ctx context.Context, path string, dst any) error {
 	if err != nil {
 		return err
 	}
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != want {
 		return apiError(resp.StatusCode, payload)
 	}
 	if dst == nil || len(bytes.TrimSpace(payload)) == 0 {

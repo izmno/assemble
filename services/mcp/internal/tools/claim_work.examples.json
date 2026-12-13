@@ -1,0 +1,11 @@
+[
+  {
+    "title": "Claim an item as builder",
+    "input": {"itemId": "33333333-3333-4333-8333-333333333333", "role": "builder"}
+  },
+  {
+    "title": "Claim an item as inspector",
+    "input": {"itemId": "33333333-3333-4333-8333-333333333333", "role": "inspector"},
+    "note": "Claiming the same role again renews the 30 minute lease."
+  }
+]
