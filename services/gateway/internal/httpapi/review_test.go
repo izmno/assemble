@@ -76,38 +76,68 @@ func TestReviewDecisions(t *testing.T) {
 	}
 }
 
-func TestReviewSessionOnly(t *testing.T) {
+func TestReviewAuth(t *testing.T) {
 	items := &fakeBoard{}
 	users := keyAccounts()
+	users.bySession = map[string]accounts.User{"sess": {ID: "user-ada"}}
 	srv := keyGateway(t, users, nil, items, nil)
-	for _, token := range []string{apiKeySecret, "asm_" + strings.Repeat("b", 43)} {
-		for _, header := range []string{"", "assemble", "nope"} {
-			for _, cookie := range []string{"", "sess"} {
-				resp := keyCall(t, srv, http.MethodPost, reviewPath(artifactID), `{"decision":"approve"}`, bearer(token), header, cookie)
-				raw := readBody(t, resp)
-				if resp.StatusCode != http.StatusForbidden || resp.Header.Get("WWW-Authenticate") != "" || resp.Header.Get("Set-Cookie") != "" {
-					t.Fatalf("key %d %s", resp.StatusCode, raw)
-				}
-				if !strings.Contains(raw, `"session_required"`) || !strings.Contains(raw, "this action requires a browser session") || strings.Contains(raw, token) {
-					t.Fatalf("%s", raw)
-				}
-			}
+	for _, header := range []string{"", "assemble", "nope"} {
+		resp := keyCall(t, srv, http.MethodPost, reviewPath(artifactID), `{"decision":"approve"}`, bearer(apiKeySecret), header, "")
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || items.reviewIn.UserID != apiOwner || items.reviewIn.Decision != "approve" {
+			t.Fatalf("header %q %d %+v", header, resp.StatusCode, items.reviewIn)
 		}
 	}
+	if users.keyHits != 3 || users.sessions != 0 || users.lastKey != apiKeySecret {
+		t.Fatalf("hits %d sessions %d", users.keyHits, users.sessions)
+	}
+	note := "Count per account, not per IP."
+	changes := keyCall(t, srv, http.MethodPost, reviewPath(artifactID), `{"decision":"request_changes","comment":"`+note+`"}`, bearer(apiKeySecret), "", "")
+	changes.Body.Close()
+	if changes.StatusCode != http.StatusOK || items.reviewIn.UserID != apiOwner || items.reviewIn.Decision != "request_changes" || items.reviewIn.Comment == nil || *items.reviewIn.Comment != note || items.reviewIn.TargetStationID != nil {
+		t.Fatalf("changes %d %+v", changes.StatusCode, items.reviewIn)
+	}
+	target := "7a20c1d4-0000-4000-8000-000000000001"
+	back := "The proposal must cover per-account limits first."
+	sent := keyCall(t, srv, http.MethodPost, reviewPath(artifactID), `{"decision":"send_back","targetStationId":"`+target+`","comment":"`+back+`"}`, bearer(apiKeySecret), "nope", "")
+	sent.Body.Close()
+	in := items.reviewIn
+	if sent.StatusCode != http.StatusOK || in.UserID != apiOwner || in.Decision != "send_back" || in.TargetStationID == nil || *in.TargetStationID != target || in.Comment == nil || *in.Comment != back {
+		t.Fatalf("send %d %+v", sent.StatusCode, in)
+	}
+	both := keyCall(t, srv, http.MethodPost, reviewPath(artifactID), `{"decision":"approve"}`, bearer(apiKeySecret), "", "sess")
+	both.Body.Close()
+	if both.StatusCode != http.StatusOK || items.reviewIn.UserID != apiOwner || users.sessions != 0 {
+		t.Fatalf("both %d user %s sessions %d", both.StatusCode, items.reviewIn.UserID, users.sessions)
+	}
+	hits, sessions, reviews := users.keyHits, users.sessions, items.reviews
+	// A blank token is trimmed on the wire, so the header is set on the request the handler sees.
 	h := keyHandler(t, users, nil, items, nil)
-	req := httptest.NewRequest(http.MethodPost, reviewPath(artifactID), strings.NewReader(`{"decision":"approve","comment":"secret note"}`))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer ")
-	req.AddCookie(&http.Cookie{Name: "assemble_session", Value: "sess"})
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusForbidden || rec.Header().Get("WWW-Authenticate") != "" || !strings.Contains(rec.Body.String(), `"session_required"`) || strings.Contains(rec.Body.String(), "secret note") {
-		t.Fatalf("blank %d %s", rec.Code, rec.Body.String())
+	for _, token := range []string{"", "   "} {
+		req := httptest.NewRequest(http.MethodPost, reviewPath(artifactID), strings.NewReader(`{"decision":"approve","comment":"secret note"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-Requested-With", "nope")
+		req.AddCookie(&http.Cookie{Name: "assemble_session", Value: "sess"})
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		raw := rec.Body.String()
+		if rec.Code != http.StatusUnauthorized || rec.Header().Get("WWW-Authenticate") != "Bearer" || rec.Header().Get("Set-Cookie") != "" || !strings.Contains(raw, `"unauthenticated"`) || !strings.Contains(raw, "invalid API key") || strings.Contains(raw, "secret note") {
+			t.Fatalf("blank %d %s", rec.Code, raw)
+		}
 	}
-	if items.reviews != 0 || users.keyHits != 0 || users.sessions != 0 {
-		t.Fatalf("reviews %d hits %d sessions %d", items.reviews, users.keyHits, users.sessions)
+	for _, token := range []string{strings.Repeat("k", 513), "asm_" + strings.Repeat("b", 43)} {
+		resp := keyCall(t, srv, http.MethodPost, reviewPath(artifactID), `{"decision":"approve","comment":"secret note"}`, bearer(token), "nope", "sess")
+		if resp.StatusCode != http.StatusUnauthorized || resp.Header.Get("WWW-Authenticate") != "Bearer" || resp.Header.Get("Set-Cookie") != "" {
+			t.Fatalf("rejected %d %q", resp.StatusCode, resp.Header.Get("WWW-Authenticate"))
+		}
+		assertExactError(t, resp, "unauthenticated", "invalid API key")
 	}
-	cookieSrv := artifactServer(t, adaUser(), items, nil)
+	if items.reviews != reviews || users.sessions != sessions || users.keyHits != hits+1 {
+		t.Fatalf("reviews %d sessions %d hits %d", items.reviews, users.sessions, users.keyHits)
+	}
+	cookieUsers := adaUser()
+	cookieSrv := artifactServer(t, cookieUsers, items, nil)
 	for _, tc := range []struct {
 		cookie, header, code, message string
 		status                        int
@@ -121,19 +151,50 @@ func TestReviewSessionOnly(t *testing.T) {
 	}
 	staleUsers := adaUser()
 	staleUsers.bySession = map[string]accounts.User{}
-	staleSrv := artifactServer(t, staleUsers, items, nil)
-	stale := keyCall(t, staleSrv, http.MethodPost, reviewPath(artifactID), `{"decision":"approve"}`, "", "assemble", "stale")
+	stale := keyCall(t, artifactServer(t, staleUsers, items, nil), http.MethodPost, reviewPath(artifactID), `{"decision":"approve"}`, "", "assemble", "stale")
 	if stale.StatusCode != http.StatusUnauthorized || !strings.Contains(stale.Header.Get("Set-Cookie"), "assemble_session=;") {
 		t.Fatalf("stale %d %q", stale.StatusCode, stale.Header.Get("Set-Cookie"))
 	}
 	assertExactError(t, stale, "unauthenticated", "authentication required")
 	basic := keyCall(t, cookieSrv, http.MethodPost, reviewPath(artifactID), `{"decision":"approve"}`, "Basic "+apiKeySecret, "assemble", "sess")
 	basic.Body.Close()
-	if basic.StatusCode != http.StatusOK || items.reviewIn.UserID != "user-ada" || users.keyHits != 0 {
-		t.Fatalf("basic %d user %s hits %d", basic.StatusCode, items.reviewIn.UserID, users.keyHits)
+	if basic.StatusCode != http.StatusOK || items.reviewIn.UserID != "user-ada" || cookieUsers.keyHits != 0 || cookieUsers.sessions != 1 || items.reviews != reviews+1 {
+		t.Fatalf("basic %d user %s reviews %d", basic.StatusCode, items.reviewIn.UserID, items.reviews)
 	}
-	if items.reviews != 1 {
-		t.Fatalf("reviews %d", items.reviews)
+	for _, tc := range []struct {
+		status        int
+		code, message string
+	}{
+		{http.StatusBadRequest, "invalid_request", "comment is required"},
+		{http.StatusConflict, "not_reviewable", "item is not awaiting review"},
+		{http.StatusConflict, "open_questions", "a question at this station is unanswered"},
+		{http.StatusConflict, "inspection_blocking", "a major inspection finding blocks approval"},
+		{http.StatusConflict, "send_back_not_allowed", "this station does not allow sending back to that station"},
+	} {
+		items.reviewErr = &board.APIError{Status: tc.status, Code: tc.code, Message: tc.message}
+		before := items.reviews
+		reviewErr(t, srv, http.MethodPost, reviewPath(artifactID), `{"decision":"approve"}`, bearer(apiKeySecret), "nope", "", tc.status, tc.code, tc.message)
+		if items.reviewIn.UserID != apiOwner || items.reviews != before+1 {
+			t.Fatalf("key %s %s reviews %d", tc.code, items.reviewIn.UserID, items.reviews)
+		}
+		reviewErr(t, cookieSrv, http.MethodPost, reviewPath(artifactID), `{"decision":"approve"}`, "", "assemble", "sess", tc.status, tc.code, tc.message)
+		if items.reviewIn.UserID != "user-ada" || items.reviews != before+2 {
+			t.Fatalf("session %s %s reviews %d", tc.code, items.reviewIn.UserID, items.reviews)
+		}
+	}
+}
+
+func TestReviewKeyLog(t *testing.T) {
+	const sentinel = "SENTINEL-review-comment"
+	var logs bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&logs, nil))
+	srv := keyGateway(t, keyAccounts(), nil, &fakeBoard{reviewErr: errors.New("connection refused")}, log)
+	body := `{"decision":"approve","comment":"` + sentinel + `"}`
+	bad := keyCall(t, srv, http.MethodPost, reviewPath(artifactID), body, bearer(apiKeySecret), "", "")
+	bad.Body.Close()
+	text := logs.String()
+	if bad.StatusCode != http.StatusInternalServerError || !strings.Contains(text, `"key":"`+apiKeyID+`"`) || strings.Contains(text, apiKeySecret) || strings.Contains(text, sentinel) {
+		t.Fatalf("status %d log %s", bad.StatusCode, text)
 	}
 }
 
@@ -250,7 +311,6 @@ func TestReviewSendBack(t *testing.T) {
 	}
 	before := items.reviews
 	body := `{"decision":"send_back","targetStationId":"` + target + `","comment":"back"}`
-	reviewErr(t, keyGateway(t, keyAccounts(), nil, items, nil), http.MethodPost, reviewPath(artifactID), body, bearer(apiKeySecret), "assemble", "sess", http.StatusForbidden, "session_required", "this action requires a browser session")
 	reviewErr(t, srv, http.MethodPost, reviewPath(artifactID), body, "", "", "sess", http.StatusForbidden, "forbidden", "missing X-Requested-With header")
 	if items.reviews != before {
 		t.Fatalf("reviews %d", items.reviews)

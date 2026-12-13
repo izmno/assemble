@@ -796,8 +796,8 @@ type ErrorBody struct {
 	// inspection or the version is not current (409), `already_claimed`
 	// when another user holds an active claim on the item (409), and
 	// `internal` for an unexpected failure.
-	// `session_required` is also returned by the API key routes and
-	// POST /api/items/{itemId}/review when called with an API key.
+	// `session_required` is also returned by the API key routes when
+	// called with an API key.
 	//
 	//
 	// Examples: unauthenticated
