@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -568,6 +569,17 @@ type fakeBoard struct {
 	inspectIn    board.NewInspection
 	inspectErr   error
 	inspectReply *board.Artifact
+	decPages     []board.DecisionPage
+	decErr       error
+	decFail      int
+	decAt        int
+	decIn        []decisionCall
+}
+
+type decisionCall struct {
+	Decision string
+	Since    time.Time
+	Cursor   *string
 }
 
 func (f *fakeBoard) Create(_ context.Context, in board.NewItem) (board.Item, error) {
@@ -843,4 +855,31 @@ func (f *fakeBoard) RecordInspection(_ context.Context, itemID string, version i
 		CreatedAt:   time.Date(2026, 12, 13, 8, 0, 0, 0, time.UTC),
 		Inspections: []board.Inspection{},
 	}, nil
+}
+
+func (f *fakeBoard) ListDecisions(_ context.Context, decision string, since time.Time, cursor *string) (board.DecisionPage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	call := decisionCall{Decision: decision, Since: since}
+	if cursor != nil {
+		copied := *cursor
+		call.Cursor = &copied
+	}
+	f.decIn = append(f.decIn, call)
+	n := len(f.decIn)
+	if n > 8 {
+		return board.DecisionPage{}, errors.New("too many decision pages")
+	}
+	if f.decErr != nil && (f.decFail == 0 || f.decFail == n) {
+		return board.DecisionPage{}, f.decErr
+	}
+	if f.decAt >= len(f.decPages) {
+		return board.DecisionPage{Decisions: []board.Decision{}}, nil
+	}
+	page := f.decPages[f.decAt]
+	f.decAt++
+	if page.Decisions == nil {
+		page.Decisions = []board.Decision{}
+	}
+	return page, nil
 }

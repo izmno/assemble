@@ -136,6 +136,22 @@ type ReviewDecision struct {
 	TargetStationID *string
 }
 
+// Decision is one recorded review decision.
+// TargetStationID is set for a send-back and nil otherwise.
+type Decision struct {
+	ItemID          string    `json:"itemId"`
+	Decision        string    `json:"decision"`
+	StationID       string    `json:"stationId"`
+	TargetStationID *string   `json:"targetStationId"`
+	At              time.Time `json:"at"`
+}
+
+// DecisionPage is one page of recorded decisions. NextCursor is nil on the last page.
+type DecisionPage struct {
+	Decisions  []Decision `json:"decisions"`
+	NextCursor *string    `json:"nextCursor"`
+}
+
 // APIError is an error response from the board service.
 type APIError struct {
 	Status  int
@@ -374,6 +390,25 @@ func (c *Client) List(ctx context.Context) ([]Item, error) {
 		out.Items = []Item{}
 	}
 	return out.Items, nil
+}
+
+// ListDecisions returns one page of recorded decisions, newest first.
+// since is sent as RFC 3339 UTC. A nil cursor requests the first page.
+func (c *Client) ListDecisions(ctx context.Context, decision string, since time.Time, cursor *string) (DecisionPage, error) {
+	q := url.Values{}
+	q.Set("decision", decision)
+	q.Set("since", since.UTC().Format(time.RFC3339))
+	if cursor != nil {
+		q.Set("cursor", *cursor)
+	}
+	var out DecisionPage
+	if err := c.do(ctx, http.MethodGet, "/v1/decisions?"+q.Encode(), nil, http.StatusOK, &out); err != nil {
+		return DecisionPage{}, err
+	}
+	if out.Decisions == nil {
+		out.Decisions = []Decision{}
+	}
+	return out, nil
 }
 
 // Ready reports whether the board service is ready.

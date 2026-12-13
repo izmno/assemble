@@ -243,3 +243,7 @@ func inspectionPath(id, version string) string {
 func (*lineBoard) RecordInspection(context.Context, string, int, board.NewInspection) (board.Artifact, error) {
 	return board.Artifact{}, nil
 }
+
+func (*lineBoard) ListDecisions(context.Context, string, time.Time, *string) (board.DecisionPage, error) {
+	return board.DecisionPage{Decisions: []board.Decision{}}, nil
+}

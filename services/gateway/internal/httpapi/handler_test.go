@@ -452,10 +452,18 @@ type fakeStations struct {
 	putUser   string
 	putBody   []byte
 	putN      int
+	rows      []gwstations.Station
+	listErr   error
 }
 
 func (f *fakeStations) List(context.Context) ([]gwstations.Station, error) {
-	return []gwstations.Station{}, nil
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	if f.rows == nil {
+		return []gwstations.Station{}, nil
+	}
+	return f.rows, nil
 }
 
 func (f *fakeStations) Create(context.Context, []byte) (gwstations.Station, error) {
