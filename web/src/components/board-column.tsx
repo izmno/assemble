@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { ClaimBadge } from "@/components/claim-badge";
 import { StatusChip } from "@/components/status-chip";
 import { WipMarker } from "@/components/wip-marker";
 import type { Item } from "@/lib/api/types";
@@ -53,6 +54,7 @@ export function BoardColumn({
               >
                 <span className="font-medium break-words">{item.title}</span>
                 <StatusChip status={item.status} />
+                <ClaimBadge claim={item.claim} />
                 <span className="text-sm text-muted-foreground">
                   {item.createdBy} -{" "}
                   {formatRelativeTime(item.statusChangedAt ?? item.createdAt)}
