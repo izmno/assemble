@@ -1,0 +1,15 @@
+[
+  {
+    "title": "Approve an item",
+    "input": {"itemId": "33333333-3333-4333-8333-333333333333", "decision": "approve", "comment": "Looks good"}
+  },
+  {
+    "title": "Request changes",
+    "input": {"itemId": "33333333-3333-4333-8333-333333333333", "decision": "request_changes", "comment": "Cover the retry case"}
+  },
+  {
+    "title": "Send an item back",
+    "input": {"itemId": "33333333-3333-4333-8333-333333333333", "decision": "send_back", "comment": "Cover the retry case", "targetStationId": "4f1c4f1c-4f1c-4f1c-8f1c-4f1c4f1c4f1c"},
+    "note": "targetStationId is an earlier station the station's send-back rule allows. Omit it except for send_back."
+  }
+]

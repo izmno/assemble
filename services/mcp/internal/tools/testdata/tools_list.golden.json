@@ -926,6 +926,172 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
+      "description": "Decide on an item that is awaiting review, the way a reviewer does in the browser.\n\napprove moves the item to the next station, or finishes it at the last station. request_changes asks the builder to change the artifact and needs a comment. send_back returns the item to an earlier station and needs a comment and targetStationId. The target is an earlier station allowed by the station's send-back rule. list_work and get_item show the stations and the rule.\n\nThe decision is made as the signed-in user.\n\nErrors are invalid_request, not_found, not_reviewable, open_questions, inspection_blocking, and send_back_not_allowed, and unavailable when the board is down.\n\n## Examples\n\nApprove an item:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"decision\":\"approve\",\"comment\":\"Looks good\"}\n```\n\nRequest changes:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"decision\":\"request_changes\",\"comment\":\"Cover the retry case\"}\n```\n\nSend an item back:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"decision\":\"send_back\",\"comment\":\"Cover the retry case\",\"targetStationId\":\"4f1c4f1c-4f1c-4f1c-8f1c-4f1c4f1c4f1c\"}\n```\n\ntargetStationId is an earlier station the station's send-back rule allows. Omit it except for send_back.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "comment": "Looks good",
+            "decision": "approve",
+            "itemId": "33333333-3333-4333-8333-333333333333"
+          },
+          {
+            "comment": "Cover the retry case",
+            "decision": "request_changes",
+            "itemId": "33333333-3333-4333-8333-333333333333"
+          },
+          {
+            "comment": "Cover the retry case",
+            "decision": "send_back",
+            "itemId": "33333333-3333-4333-8333-333333333333",
+            "targetStationId": "4f1c4f1c-4f1c-4f1c-8f1c-4f1c4f1c4f1c"
+          }
+        ],
+        "properties": {
+          "comment": {
+            "description": "Why. Required for request_changes and send_back, optional for approve. At most 2000 characters.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decision": {
+            "description": "approve, request_changes, or send_back.",
+            "enum": [
+              "approve",
+              "request_changes",
+              "send_back"
+            ],
+            "type": "string"
+          },
+          "itemId": {
+            "description": "Item to decide on.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "targetStationId": {
+            "description": "For send_back: the earlier station the item returns to. Not allowed for the other decisions.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "itemId",
+          "decision"
+        ],
+        "type": "object"
+      },
+      "name": "review_item",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "additionalProperties": false,
+            "description": "The item after the decision, with its new station and status.",
+            "properties": {
+              "claim": {
+                "additionalProperties": false,
+                "description": "Active claim, or null when the item is not claimed.",
+                "properties": {
+                  "by": {
+                    "description": "Display name of the person who holds the claim, or an empty string when that account is gone.",
+                    "type": "string"
+                  },
+                  "expiresAt": {
+                    "description": "When the claim ends, as an RFC3339 timestamp.",
+                    "type": "string"
+                  },
+                  "role": {
+                    "description": "builder or inspector.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "by",
+                  "role",
+                  "expiresAt"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "createdAt": {
+                "description": "When the item was added, as an RFC3339 timestamp.",
+                "type": "string"
+              },
+              "createdBy": {
+                "description": "Display name of the person who added the item, or an empty string when that account is gone.",
+                "type": "string"
+              },
+              "description": {
+                "description": "Item description. Null when the item has none.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "id": {
+                "description": "Item id.",
+                "type": "string"
+              },
+              "source": {
+                "description": "Source link. Null when the item has none.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "stationId": {
+                "description": "Station that holds the item. Null means the Inbox.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "status": {
+                "description": "Current status, such as in_progress, inspecting, awaiting_review, changes_requested, or done.",
+                "type": "string"
+              },
+              "statusChangedAt": {
+                "description": "When the status last changed, as an RFC3339 timestamp.",
+                "type": "string"
+              },
+              "title": {
+                "description": "Item title.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "description",
+              "source",
+              "createdBy",
+              "createdAt",
+              "stationId",
+              "status",
+              "statusChangedAt",
+              "claim"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
       "description": "Submit the next version of the result for an item at its current station.\n\nThe item then goes to inspection or review. Only type text exists. Omit type, or set it to text.\n\nAn item in the Inbox, or whose status is not in progress or changes requested, is not_accepting_artifact. Another user's active builder claim is already_claimed.\n\n## Examples\n\nSubmit the next text version:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"content\":\"The rate limit is 100 requests a minute.\"}\n```\n\nSubmit a text version with a note:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"content\":\"The rate limit is 100 requests a minute.\",\"type\":\"text\",\"note\":\"Second draft.\"}\n```\n\nOmit type, or set it to text. No other type exists.",
       "inputSchema": {
         "additionalProperties": false,

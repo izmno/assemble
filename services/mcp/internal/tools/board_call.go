@@ -37,6 +37,8 @@ type Board interface {
 	RecordInspection(ctx context.Context, itemID string, version int, in board.NewInspection) (board.Artifact, error)
 	// CreateMessage posts a message to itemID's conversation for in.UserID.
 	CreateMessage(ctx context.Context, itemID string, in board.NewMessage) (board.Message, error)
+	// ReviewItem records in.Decision on itemID for in.UserID and returns the item.
+	ReviewItem(ctx context.Context, itemID string, in board.ReviewDecision) (board.Item, error)
 }
 
 var errBoardUnconfigured = errors.New("unavailable: board is not configured")
@@ -91,6 +93,26 @@ func submitFailure(err error) error {
 			return fmt.Errorf("already_claimed: %s", textOr(api.Message, "item is claimed by someone else"))
 		case "not_inspectable":
 			return fmt.Errorf("not_inspectable: %s", textOr(api.Message, "item is not open for inspection"))
+		}
+	}
+	return boardFailure(err)
+}
+
+// reviewFailure maps review_item errors. A 409 uses the board's code when
+// the item cannot take that decision. Every other failure uses the same
+// mapping as list_work and get_item.
+func reviewFailure(err error) error {
+	var api *board.APIError
+	if errors.As(err, &api) && api.Status == http.StatusConflict {
+		switch api.Code {
+		case "not_reviewable":
+			return fmt.Errorf("not_reviewable: %s", textOr(api.Message, "item is not awaiting review"))
+		case "open_questions":
+			return fmt.Errorf("open_questions: %s", textOr(api.Message, "item has an unanswered question"))
+		case "inspection_blocking":
+			return fmt.Errorf("inspection_blocking: %s", textOr(api.Message, "a blocking inspection finding remains"))
+		case "send_back_not_allowed":
+			return fmt.Errorf("send_back_not_allowed: %s", textOr(api.Message, "target station is not allowed"))
 		}
 	}
 	return boardFailure(err)

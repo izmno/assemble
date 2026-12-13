@@ -140,6 +140,15 @@ type NewMessage struct {
 	ReplyTo *string
 }
 
+// ReviewDecision is a decision on an item that is awaiting review.
+// UserID is the signed-in user. Nil Comment and TargetStationID are omitted from the board body.
+type ReviewDecision struct {
+	UserID          string
+	Decision        string
+	Comment         *string
+	TargetStationID *string
+}
+
 // Message is one conversation entry. The board's item id and author id are not decoded.
 type Message struct {
 	ID        string  `json:"id" jsonschema:"Message id."`
@@ -328,6 +337,22 @@ func (c *Client) CreateMessage(ctx context.Context, itemID string, in NewMessage
 	path := "/v1/items/" + url.PathEscape(itemID) + "/messages"
 	if err := c.do(ctx, http.MethodPost, path, body, http.StatusCreated, &out); err != nil {
 		return Message{}, err
+	}
+	return out, nil
+}
+
+// ReviewItem records in on itemID and returns the item after the decision.
+func (c *Client) ReviewItem(ctx context.Context, itemID string, in ReviewDecision) (Item, error) {
+	body := struct {
+		UserID          string  `json:"userId"`
+		Decision        string  `json:"decision"`
+		Comment         *string `json:"comment,omitempty"`
+		TargetStationID *string `json:"targetStationId,omitempty"`
+	}{UserID: in.UserID, Decision: in.Decision, Comment: in.Comment, TargetStationID: in.TargetStationID}
+	var out Item
+	path := "/v1/items/" + url.PathEscape(itemID) + "/review"
+	if err := c.do(ctx, http.MethodPost, path, body, http.StatusOK, &out); err != nil {
+		return Item{}, err
 	}
 	return out, nil
 }
