@@ -332,15 +332,19 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Approve an item or request changes.
+         * Approve an item, request changes, or send it back.
          * @description Needs a browser session and `X-Requested-With: assemble`. An API key
          *     is refused with 403 `session_required`. approve moves the item to the
          *     next station, or sets done at the last station. request_changes needs
-         *     a comment and keeps the station with status changes_requested. An
-         *     unknown item is 404. An item that is not awaiting review is 409
-         *     not_reviewable. approve with an unanswered question is 409
-         *     open_questions. approve blocked by a major inspection finding is 409
-         *     inspection_blocking.
+         *     a comment and keeps the station with status changes_requested.
+         *     send_back needs targetStationId and a comment, moves the item to that
+         *     earlier station with status changes_requested, and marks current
+         *     artifacts at later stations outdated. A target that is missing or not
+         *     an earlier station on the line is 400. A target the station's rule
+         *     rejects is 409 send_back_not_allowed. An unknown item is 404. An item
+         *     that is not awaiting review is 409 not_reviewable. approve with an
+         *     unanswered question is 409 open_questions. approve blocked by a major
+         *     inspection finding is 409 inspection_blocking.
          */
         post: operations["reviewItem"];
         delete?: never;
@@ -672,13 +676,20 @@ export interface components {
         };
         ReviewRequest: {
             /**
-             * @description approve or request_changes.
+             * @description approve, request_changes, or send_back.
              * @enum {string}
              */
-            decision: "approve" | "request_changes";
+            decision: "approve" | "request_changes" | "send_back";
             /**
-             * @description Optional for approve. Required for request_changes. The board
-             *     trims it and rejects a blank comment on request_changes.
+             * @description Station the item returns to. Required for send_back. Rejected
+             *     for approve and request_changes. Null and omitted are the same
+             *     as absent.
+             */
+            targetStationId?: string | null;
+            /**
+             * @description Optional for approve. Required for request_changes and for
+             *     send_back. The board trims it and rejects a blank comment on
+             *     request_changes or send_back.
              */
             comment?: string | null;
         };
@@ -847,8 +858,9 @@ export interface components {
              *     (409), `not_reviewable` when the item is not awaiting review or is
              *     not at a station on the line (409), `open_questions` when approve
              *     is blocked by an unanswered question (409), `inspection_blocking`
-             *     when a major inspection finding blocks approval (409), and
-             *     `internal` for an unexpected failure.
+             *     when a major inspection finding blocks approval (409),
+             *     `send_back_not_allowed` when the station's send-back rule rejects
+             *     the target (409), and `internal` for an unexpected failure.
              *     `session_required` is also returned by the API key routes and
              *     POST /api/items/{itemId}/review when called with an API key.
              * @example unauthenticated

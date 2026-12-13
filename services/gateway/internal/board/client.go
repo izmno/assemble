@@ -112,10 +112,12 @@ type NewMessage struct {
 
 // ReviewDecision is the decision forwarded to the board.
 // UserID is the signed-in user. A nil Comment is left out of the board body.
+// A nil TargetStationID is left out of the board body.
 type ReviewDecision struct {
-	UserID   string
-	Decision string
-	Comment  *string
+	UserID          string
+	Decision        string
+	Comment         *string
+	TargetStationID *string
 }
 
 // APIError is an error response from the board service.
@@ -278,7 +280,7 @@ func (c *Client) CreateMessage(ctx context.Context, itemID string, in NewMessage
 	return out, nil
 }
 
-// ReviewItem records an approve or request_changes decision and returns the item.
+// ReviewItem records an approve, request_changes, or send_back decision and returns the item.
 func (c *Client) ReviewItem(ctx context.Context, itemID string, in ReviewDecision) (Item, error) {
 	body := map[string]any{
 		"userId":   in.UserID,
@@ -286,6 +288,9 @@ func (c *Client) ReviewItem(ctx context.Context, itemID string, in ReviewDecisio
 	}
 	if in.Comment != nil {
 		body["comment"] = *in.Comment
+	}
+	if in.TargetStationID != nil {
+		body["targetStationId"] = *in.TargetStationID
 	}
 	var out Item
 	path := "/v1/items/" + url.PathEscape(itemID) + "/review"

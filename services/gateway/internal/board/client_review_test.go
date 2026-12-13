@@ -73,6 +73,25 @@ func TestReviewItemClient(t *testing.T) {
 	if err = json.Unmarshal([]byte(raw), &sent); err != nil || sent["comment"] != note {
 		t.Fatalf("comment %s %v", raw, err)
 	}
+	back := "7a20c1d4-0000-4000-8000-000000000001"
+	if _, err = c.ReviewItem(context.Background(), "item-1", board.ReviewDecision{UserID: "user-ada", Decision: "send_back", Comment: &note, TargetStationID: &back}); err != nil {
+		t.Fatal(err)
+	}
+	sent = map[string]any{}
+	if err = json.Unmarshal([]byte(raw), &sent); err != nil || sent["userId"] != "user-ada" || sent["decision"] != "send_back" || sent["comment"] != note || sent["targetStationId"] != back || len(sent) != 4 {
+		t.Fatalf("target %s %v", raw, err)
+	}
+	emptyTarget := ""
+	if _, err = c.ReviewItem(context.Background(), "item-1", board.ReviewDecision{UserID: "user-ada", Decision: "send_back", TargetStationID: &emptyTarget}); err != nil {
+		t.Fatal(err)
+	}
+	sent = map[string]any{}
+	if err = json.Unmarshal([]byte(raw), &sent); err != nil || sent["targetStationId"] != "" || sent["decision"] != "send_back" {
+		t.Fatalf("empty target %s %v", raw, err)
+	}
+	if _, ok := sent["comment"]; ok {
+		t.Fatalf("comment sent %s", raw)
+	}
 	slash := board.NewWithClient(inproc.BaseURL+"/", inproc.Client(h))
 	if _, err = slash.ReviewItem(context.Background(), "item 1%", board.ReviewDecision{UserID: "user-ada", Decision: "approve"}); err != nil || path != "/v1/items/item%201%25/review" {
 		t.Fatalf("slash %s err %v", path, err)

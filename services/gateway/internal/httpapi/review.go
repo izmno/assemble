@@ -26,14 +26,15 @@ func (h *Server) ReviewItem(w http.ResponseWriter, r *http.Request, itemID strin
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
 		return
 	}
-	if body.Decision != "approve" && body.Decision != "request_changes" {
-		writeError(w, http.StatusBadRequest, "invalid_request", "decision must be approve or request_changes")
+	if body.Decision != "approve" && body.Decision != "request_changes" && body.Decision != "send_back" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "decision must be approve, request_changes or send_back")
 		return
 	}
 	updated, err := h.items.ReviewItem(r.Context(), itemID, board.ReviewDecision{
-		UserID:   user.ID,
-		Decision: string(body.Decision),
-		Comment:  body.Comment,
+		UserID:          user.ID,
+		Decision:        string(body.Decision),
+		Comment:         body.Comment,
+		TargetStationID: body.TargetStationId,
 	})
 	if err != nil {
 		h.writeReviewError(w, err)
@@ -57,7 +58,7 @@ func (h *Server) writeReviewError(w http.ResponseWriter, err error) {
 			writeError(w, http.StatusNotFound, "not_found", "item not found")
 			return
 		case http.StatusConflict:
-			if api.Code == "not_reviewable" || api.Code == "open_questions" || api.Code == "inspection_blocking" {
+			if api.Code == "not_reviewable" || api.Code == "open_questions" || api.Code == "inspection_blocking" || api.Code == "send_back_not_allowed" {
 				writeError(w, http.StatusConflict, api.Code, api.Message)
 				return
 			}
