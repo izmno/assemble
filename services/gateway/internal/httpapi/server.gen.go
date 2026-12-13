@@ -175,6 +175,24 @@ func (e MessageRole) Valid() bool {
 	}
 }
 
+// Defines values for ReviewRequestDecision.
+const (
+	Approve        ReviewRequestDecision = "approve"
+	RequestChanges ReviewRequestDecision = "request_changes"
+)
+
+// Valid indicates whether the value is a known member of the ReviewRequestDecision enum.
+func (e ReviewRequestDecision) Valid() bool {
+	switch e {
+	case Approve:
+		return true
+	case RequestChanges:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SendBack.
 const (
 	AnyEarlier   SendBack = "any_earlier"
@@ -265,6 +283,21 @@ const (
 func (e CreateMessageParamsXRequestedWith) Valid() bool {
 	switch e {
 	case CreateMessageParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReviewItemParamsXRequestedWith.
+const (
+	ReviewItemParamsXRequestedWithAssemble ReviewItemParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the ReviewItemParamsXRequestedWith enum.
+func (e ReviewItemParamsXRequestedWith) Valid() bool {
+	switch e {
+	case ReviewItemParamsXRequestedWithAssemble:
 		return true
 	default:
 		return false
@@ -619,9 +652,13 @@ type ErrorBody struct {
 	// has items"), `limit_reached` when the user already holds ten
 	// active API keys (409), `not_accepting_artifact` when the item is
 	// in the Inbox or its status is not in_progress or changes_requested
-	// (409), and `internal` for an unexpected failure.
-	// `session_required` is also returned by the API key routes when
-	// called with an API key.
+	// (409), `not_reviewable` when the item is not awaiting review or is
+	// not at a station on the line (409), `open_questions` when approve
+	// is blocked by an unanswered question (409), `inspection_blocking`
+	// when a major inspection finding blocks approval (409), and
+	// `internal` for an unexpected failure.
+	// `session_required` is also returned by the API key routes and
+	// POST /api/items/{itemId}/review when called with an API key.
 	//
 	//
 	// Examples: unauthenticated
@@ -751,6 +788,19 @@ type MessageList struct {
 	// Messages The conversation, oldest first. Empty when there are none.
 	Messages []Message `json:"messages"`
 }
+
+// ReviewRequest defines model for ReviewRequest.
+type ReviewRequest struct {
+	// Comment Optional for approve. Required for request_changes. The board
+	// trims it and rejects a blank comment on request_changes.
+	Comment *string `json:"comment"`
+
+	// Decision approve or request_changes.
+	Decision ReviewRequestDecision `json:"decision"`
+}
+
+// ReviewRequestDecision approve or request_changes.
+type ReviewRequestDecision string
 
 // SendBack Where a human may send work back from this station.
 type SendBack string
@@ -936,6 +986,15 @@ type CreateMessageParams struct {
 // CreateMessageParamsXRequestedWith defines parameters for CreateMessage.
 type CreateMessageParamsXRequestedWith string
 
+// ReviewItemParams defines parameters for ReviewItem.
+type ReviewItemParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *ReviewItemParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// ReviewItemParamsXRequestedWith defines parameters for ReviewItem.
+type ReviewItemParamsXRequestedWith string
+
 // UpdateMeParams defines parameters for UpdateMe.
 type UpdateMeParams struct {
 	// XRequestedWith Required for cookie callers. Ignored for API key callers.
@@ -1031,6 +1090,9 @@ type SubmitArtifactJSONRequestBody = SubmitArtifactRequest
 // CreateMessageJSONRequestBody defines body for CreateMessage for application/json ContentType.
 type CreateMessageJSONRequestBody = CreateMessageRequest
 
+// ReviewItemJSONRequestBody defines body for ReviewItem for application/json ContentType.
+type ReviewItemJSONRequestBody = ReviewRequest
+
 // UpdateMeJSONRequestBody defines body for UpdateMe for application/json ContentType.
 type UpdateMeJSONRequestBody = UpdateMeRequest
 
@@ -1072,6 +1134,9 @@ type ServerInterface interface {
 	// CreateMessage Append a message to the conversation.
 	// (POST /api/items/{itemId}/messages)
 	CreateMessage(w http.ResponseWriter, r *http.Request, itemId ItemId, params CreateMessageParams)
+	// ReviewItem Approve an item or request changes.
+	// (POST /api/items/{itemId}/review)
+	ReviewItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params ReviewItemParams)
 	// GetMe Return the signed-in user.
 	// (GET /api/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
@@ -1170,6 +1235,12 @@ func (_ Unimplemented) ListMessages(w http.ResponseWriter, r *http.Request, item
 // CreateMessage Append a message to the conversation.
 // (POST /api/items/{itemId}/messages)
 func (_ Unimplemented) CreateMessage(w http.ResponseWriter, r *http.Request, itemId ItemId, params CreateMessageParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReviewItem Approve an item or request changes.
+// (POST /api/items/{itemId}/review)
+func (_ Unimplemented) ReviewItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params ReviewItemParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1588,6 +1659,56 @@ func (siw *ServerInterfaceWrapper) CreateMessage(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateMessage(w, r, itemId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReviewItem operation middleware
+func (siw *ServerInterfaceWrapper) ReviewItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReviewItemParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith ReviewItemParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReviewItem(w, r, itemId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2362,6 +2483,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/items/{itemId}/messages", wrapper.CreateMessage)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/items/{itemId}/review", wrapper.ReviewItem)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/items/{itemId}/artifacts", wrapper.ListArtifacts)

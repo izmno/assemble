@@ -291,3 +291,7 @@ func (*lineBoard) ListMessages(context.Context, string, *string) ([]board.Messag
 func (*lineBoard) CreateMessage(context.Context, string, board.NewMessage) (board.Message, error) {
 	return board.Message{}, nil
 }
+
+func (*lineBoard) ReviewItem(context.Context, string, board.ReviewDecision) (board.Item, error) {
+	return board.Item{}, nil
+}

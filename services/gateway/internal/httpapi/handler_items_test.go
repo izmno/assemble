@@ -557,6 +557,11 @@ type fakeBoard struct {
 	msgIn       board.NewMessage
 	msgErr      error
 	msgReply    *board.Message
+	reviews     int
+	reviewID    string
+	reviewIn    board.ReviewDecision
+	reviewErr   error
+	reviewReply *board.Item
 }
 
 func (f *fakeBoard) Create(_ context.Context, in board.NewItem) (board.Item, error) {
@@ -782,5 +787,33 @@ func (f *fakeBoard) CreateMessage(_ context.Context, itemID string, in board.New
 		ID: "44444444-4444-4444-8444-444444444444", StationID: &station,
 		Kind: in.Kind, Role: in.Role, Author: f.lookup(in.CreatedBy), Body: in.Body,
 		ReplyTo: in.ReplyTo, CreatedAt: time.Date(2026, 12, 13, 8, 0, 0, 0, time.UTC),
+	}, nil
+}
+
+func (f *fakeBoard) ReviewItem(_ context.Context, itemID string, in board.ReviewDecision) (board.Item, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reviews++
+	f.reviewID = itemID
+	f.reviewIn = in
+	if in.Comment != nil {
+		copied := *in.Comment
+		f.reviewIn.Comment = &copied
+	}
+	if f.reviewErr != nil {
+		return board.Item{}, f.reviewErr
+	}
+	if f.reviewReply != nil {
+		return *f.reviewReply, nil
+	}
+	status := "in_progress"
+	if in.Decision == "request_changes" {
+		status = "changes_requested"
+	}
+	station := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	when := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
+	return board.Item{
+		ID: itemID, Title: "Rate limit", CreatedBy: f.lookup(in.UserID),
+		CreatedAt: when, StationID: &station, Status: status, StatusChangedAt: when,
 	}, nil
 }

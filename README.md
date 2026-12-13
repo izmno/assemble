@@ -195,7 +195,7 @@ curl -H "Authorization: Bearer asm_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 
 
 ### CSRF
 
-Cookie callers send `X-Requested-With: assemble` on `POST /auth/logout`, `PATCH /api/me`, `POST /api/me/api-keys`, `DELETE /api/me/api-keys/{keyId}`, `POST /api/stations`, `PUT /api/stations/{stationId}/config`, `POST /api/items`, `POST /api/items/{itemId}/artifacts`, and `POST /api/items/{itemId}/messages`. API key callers are exempt: they may omit the header, and a wrong value is ignored. Combined with `SameSite=Lax`, a cross-site form cannot send the cookie on POST, and a cross-site `fetch` cannot set that header without a CORS preflight. The gateway does not send CORS headers. A missing or wrong header on a cookie call is `403` with `{ "error": { "code": "forbidden", "message": "..." } }`.
+Cookie callers send `X-Requested-With: assemble` on `POST /auth/logout`, `PATCH /api/me`, `POST /api/me/api-keys`, `DELETE /api/me/api-keys/{keyId}`, `POST /api/stations`, `PUT /api/stations/{stationId}/config`, `POST /api/items`, `POST /api/items/{itemId}/artifacts`, `POST /api/items/{itemId}/messages`, and `POST /api/items/{itemId}/review`. API key callers are exempt: they may omit the header, and a wrong value is ignored. Combined with `SameSite=Lax`, a cross-site form cannot send the cookie on POST, and a cross-site `fetch` cannot set that header without a CORS preflight. The gateway does not send CORS headers. A missing or wrong header on a cookie call is `403` with `{ "error": { "code": "forbidden", "message": "..." } }`.
 
 Do not add a permissive CORS policy later without keeping this header check, and never reflect an arbitrary `Origin` with credentials.
 
@@ -343,7 +343,7 @@ The binary and the image pick services up from `cmd/assemble/registry.go`. No Do
 - `PATCH /api/me` with `{ "displayName": "..." }` → `200` user. Same header.
 - `GET /api/me/api-keys` → `200` `{ "apiKeys": [...] }`, newest first, or `401`. Needs a browser session.
 - `POST /api/me/api-keys` with `{ "name": "ci-bot" }` → `201`. The secret is returned once and the response sends `Cache-Control: no-store`. Requires `X-Requested-With: assemble`. `400` `invalid_request`, `401`, `403`, `409` `limit_reached`.
-- `DELETE /api/me/api-keys/{keyId}` → `204`. Same header. `401`, `403`, `404` `not_found`. An API key on these three routes is `403` `session_required`.
+- `DELETE /api/me/api-keys/{keyId}` → `204`. Same header. `401`, `403`, `404` `not_found`. An API key on these three routes, and on `POST /api/items/{itemId}/review`, is `403` `session_required`.
 - `GET /api/stations` → `200` `{ "stations": [...] }` ordered by position, or `401`.
 - `POST /api/stations` with `{ "name", "artifact", "position"? }` → `201` station. Same CSRF header. `400` `invalid_request`, `409` `name_taken`.
 - `GET /api/stations/{stationId}/config` → `200` configuration, or the default (`revision` 0, `updatedAt` null) when that station has never been saved. `401` or `404` `not_found`.
@@ -356,6 +356,7 @@ The binary and the image pick services up from `cmd/assemble/registry.go`. No Do
 - `POST /api/items/{itemId}/artifacts` with `{ "content", "type"?, "note"? }` → `201` artifact. `type` and `note` may be omitted. Cookie callers send `X-Requested-With: assemble`. `400` `invalid_request`, `401`, `403`, `404` `not_found`, `409` `not_accepting_artifact`.
 - `GET /api/items/{itemId}/messages` → `200` `{ "messages": [...] }`, oldest first. `stationId` is optional: omitted reads the item's current station (the Inbox when it has none), `inbox` reads the Inbox, and a station id reads that station. `400` `invalid_request`, `401`, `404` `not_found` with message `item not found`.
 - `POST /api/items/{itemId}/messages` with `{ "kind", "role"?, "body", "replyTo"? }` → `201` message. Cookie callers send `X-Requested-With: assemble` and post as human. API key callers may send role `builder` or `inspector`. `400` `invalid_request`, `401`, `403`, `404` `not_found`.
+- `POST /api/items/{itemId}/review` with `{ "decision", "comment"? }` → `200` item. `decision` is `approve` or `request_changes`. Cookie callers send `X-Requested-With: assemble`. An API key is `403` `session_required`. `400` `invalid_request`, `401`, `403`, `404` `not_found`, `409` `not_reviewable`, `409` `open_questions`, `409` `inspection_blocking`.
 
 ```json
 {
