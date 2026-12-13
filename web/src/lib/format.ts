@@ -25,6 +25,13 @@ export function formatLastSaved(value: string): string {
   return `${day} ${month} ${hours}:${minutes}`;
 }
 
+// formatDayMonth renders a timestamp in the viewer's local time as "11 Dec".
+export function formatDayMonth(value: string): string | null {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return `${date.getDate()} ${savedMonths[date.getMonth()]}`;
+}
+
 export function formatDate(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;

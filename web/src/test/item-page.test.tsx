@@ -304,7 +304,9 @@ describe("item page", () => {
     expect(submit).toBeEnabled();
     await user.click(submit);
 
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
     expect(
       await screen.findByRole("heading", { name: "Artifact v1 (current)" }),
     ).toBeInTheDocument();

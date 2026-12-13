@@ -336,7 +336,7 @@ describe("decision bar", () => {
     expect((await post({ decision: "nope" })).status).toBe(400);
     expect(
       (await detail({ decision: "send_back", comment: "back" })).message,
-    ).toBe("send_back is not available in the mock");
+    ).toBe("targetStationId is required for send_back");
     const missing = "99999999-9999-4999-8999-999999999999";
     expect((await post({ decision: "approve" }, missing)).status).toBe(404);
     const item = db.items[0];

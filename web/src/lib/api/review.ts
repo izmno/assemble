@@ -3,12 +3,13 @@ import { itemQueryKey } from "./artifacts";
 import { api, csrfHeader } from "./client";
 import { ApiError, toApiError } from "./errors";
 import { itemsQueryKey } from "./items";
+import { itemSendBacksQueryKey } from "./send-backs";
 import type { Item } from "./types";
 
-export type ReviewInput = {
-  decision: "approve" | "request_changes";
-  comment?: string;
-};
+export type ReviewInput =
+  | { decision: "approve"; comment?: string }
+  | { decision: "request_changes"; comment: string }
+  | { decision: "send_back"; targetStationId: string; comment: string };
 
 export async function reviewItem(
   itemId: string,
@@ -43,6 +44,9 @@ export function useReviewItem(itemId: string) {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: itemsQueryKey }),
         queryClient.invalidateQueries({ queryKey: ["line"] }),
+        queryClient.invalidateQueries({
+          queryKey: itemSendBacksQueryKey(itemId),
+        }),
       ]);
     },
     onError: (error) => {

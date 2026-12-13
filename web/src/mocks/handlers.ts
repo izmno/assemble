@@ -543,6 +543,28 @@ export const handlers = [
     return HttpResponse.json({ ...item, createdBy: db.user.displayName });
   }),
 
+  http.get("/api/items/:itemId/send-backs", ({ params }) => {
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    const itemId = String(params.itemId);
+    if (!db.items.some((row) => row.id === itemId)) {
+      return error(404, "not_found", "item not found");
+    }
+    const sendBacks = db.sendBacks
+      .filter((row) => row.itemId === itemId)
+      .sort((a, b) => {
+        if (a.at === b.at) return 0;
+        return a.at < b.at ? 1 : -1;
+      })
+      .map((row) => ({
+        fromStationId: row.fromStationId,
+        targetStationId: row.toStationId,
+        at: row.at,
+      }));
+    return HttpResponse.json({ sendBacks });
+  }),
+
   http.get("/api/items/:itemId/artifacts", ({ params }) => {
     if (!db.authenticated) {
       return error(401, "unauthenticated", "Sign in required");
@@ -741,11 +763,47 @@ export const handlers = [
     ) {
       return error(409, "open_questions", "answer the open question first");
     }
+    const line = [...db.stations].sort((a, b) => a.position - b.position);
+    if (parsed.decision === "send_back") {
+      const targetId = parsed.targetStationId ?? "";
+      const fromIndex = line.findIndex((station) => station.id === stationId);
+      if (fromIndex < 0) {
+        return error(409, "not_reviewable", "item is not awaiting review");
+      }
+      const targetIndex = line.findIndex((station) => station.id === targetId);
+      if (targetIndex < 0 || targetIndex >= fromIndex) {
+        return error(
+          400,
+          "invalid_request",
+          "target must be an earlier station on the line",
+        );
+      }
+      const rule = (db.configs[stationId] ?? defaultConfig()).sendBack;
+      const allowed =
+        rule === "any_earlier" ||
+        (rule === "previous_only" && targetIndex === fromIndex - 1);
+      if (!allowed) {
+        return error(
+          409,
+          "send_back_not_allowed",
+          "this station does not allow sending back to that station",
+        );
+      }
+      if (reviewGate) await reviewGate;
+      return applySendBack(
+        item,
+        itemId,
+        stationId,
+        targetId,
+        parsed.comment ?? "",
+        line,
+        targetIndex,
+      );
+    }
     if (reviewGate) await reviewGate;
     const version = (db.artifacts[itemId] ?? [])
       .filter((row) => row.stationId === stationId)
       .reduce((max, row) => Math.max(max, row.version), 0);
-    const line = [...db.stations].sort((a, b) => a.position - b.position);
     const index = line.findIndex((station) => station.id === stationId);
     const next =
       parsed.decision === "approve" && index >= 0 ? line[index + 1] : undefined;
@@ -1021,11 +1079,75 @@ function parseMessage(body: unknown):
   return { ok: true, kind: record.kind, body: record.body, replyTo: null };
 }
 
+function applySendBack(
+  item: MockItem,
+  itemId: string,
+  fromStationId: string,
+  targetStationId: string,
+  comment: string,
+  line: { id: string }[],
+  targetIndex: number,
+) {
+  const version = (db.artifacts[itemId] ?? [])
+    .filter((row) => row.stationId === fromStationId)
+    .reduce((max, row) => Math.max(max, row.version), 0);
+  const later = new Set(
+    line.slice(targetIndex + 1).map((station) => station.id),
+  );
+  const rows = db.artifacts[itemId];
+  if (rows) {
+    db.artifacts = {
+      ...db.artifacts,
+      [itemId]: rows.map((row) =>
+        row.status === "current" && later.has(row.stationId)
+          ? { ...row, status: "outdated" }
+          : row,
+      ),
+    };
+  }
+  const now = new Date().toISOString();
+  const updated: MockItem = {
+    ...item,
+    stationId: targetStationId,
+    status: "changes_requested",
+    statusChangedAt: now,
+  };
+  db.items = db.items.map((row) => (row.id === itemId ? updated : row));
+  const note: MockMessage = {
+    id: crypto.randomUUID(),
+    stationId: targetStationId,
+    kind: "comment",
+    role: "human",
+    author: db.user.displayName,
+    body: `Sent back from station ${fromStationId} after v${version}.\n\n${comment}`,
+    replyTo: null,
+    resolved: false,
+    createdAt: now,
+  };
+  db.messages = {
+    ...db.messages,
+    [itemId]: [...(db.messages[itemId] ?? []), note],
+  };
+  db.sendBacks = [
+    {
+      itemId,
+      title: item.title,
+      status: "changes_requested",
+      fromStationId,
+      toStationId: targetStationId,
+      at: now,
+    },
+    ...db.sendBacks,
+  ];
+  return HttpResponse.json({ ...updated, createdBy: db.user.displayName });
+}
+
 function parseReview(body: unknown):
   | {
       ok: true;
-      decision: "approve" | "request_changes";
+      decision: "approve" | "request_changes" | "send_back";
       comment: string | null;
+      targetStationId: string | null;
     }
   | { ok: false; message: string } {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -1048,15 +1170,6 @@ function parseReview(body: unknown):
       message: "decision must be approve, request_changes or send_back",
     };
   }
-  if (decision === "send_back") {
-    return { ok: false, message: "send_back is not available in the mock" };
-  }
-  if ("targetStationId" in record && record.targetStationId != null) {
-    return {
-      ok: false,
-      message: "targetStationId is only allowed with send_back",
-    };
-  }
   let comment: string | null = null;
   if ("comment" in record && record.comment != null) {
     if (typeof record.comment !== "string") {
@@ -1073,10 +1186,34 @@ function parseReview(body: unknown):
       comment = trimmed;
     }
   }
+  if (decision === "send_back") {
+    if (comment == null) return { ok: false, message: "comment is required" };
+    if (
+      typeof record.targetStationId !== "string" ||
+      record.targetStationId === ""
+    ) {
+      return {
+        ok: false,
+        message: "targetStationId is required for send_back",
+      };
+    }
+    return {
+      ok: true,
+      decision,
+      comment,
+      targetStationId: record.targetStationId,
+    };
+  }
+  if ("targetStationId" in record && record.targetStationId != null) {
+    return {
+      ok: false,
+      message: "targetStationId is only allowed with send_back",
+    };
+  }
   if (decision === "request_changes" && comment == null) {
     return { ok: false, message: "comment is required" };
   }
-  return { ok: true, decision, comment };
+  return { ok: true, decision, comment, targetStationId: null };
 }
 
 function byNewestArtifact(a: MockArtifact, b: MockArtifact) {

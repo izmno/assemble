@@ -2,6 +2,8 @@ import { Link } from "@tanstack/react-router";
 import { ClaimBadge } from "@/components/claim-badge";
 import { StatusChip } from "@/components/status-chip";
 import { WipMarker } from "@/components/wip-marker";
+import { useItemSendBacks } from "@/lib/api/send-backs";
+import { useStations } from "@/lib/api/stations";
 import type { Item } from "@/lib/api/types";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { wipCount, wipState } from "@/lib/wip";
@@ -54,6 +56,9 @@ export function BoardColumn({
               >
                 <span className="font-medium break-words">{item.title}</span>
                 <StatusChip status={item.status} />
+                {item.status === "changes_requested" ? (
+                  <SentBackLine item={item} />
+                ) : null}
                 <ClaimBadge claim={item.claim} />
                 <span className="text-sm text-muted-foreground">
                   {item.createdBy} -{" "}
@@ -65,5 +70,24 @@ export function BoardColumn({
         </ul>
       )}
     </section>
+  );
+}
+
+function SentBackLine({ item }: { item: Item }) {
+  const history = useItemSendBacks(item.id);
+  const stations = useStations();
+  if (!history.isSuccess || !stations.isSuccess) return null;
+  const newest = history.data.sendBacks[0];
+  if (!newest || newest.targetStationId !== item.stationId) return null;
+  const name = stations.data.stations.find(
+    (station) => station.id === newest.targetStationId,
+  )?.name;
+  if (!name) return null;
+  return (
+    <span className="text-sm text-muted-foreground">
+      <span aria-hidden="true">↩ </span>
+      <span className="sr-only">Sent back to </span>
+      {name}
+    </span>
   );
 }
