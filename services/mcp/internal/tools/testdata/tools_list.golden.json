@@ -12,6 +12,82 @@
     {
       "annotations": {
         "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Reserve an item for 30 minutes so nobody else works on it.\n\nYou choose the role: builder or inspector. How the user signed in does not choose the role.\n\nClaiming the same role again renews the 30 minute lease. The result is the claim the board recorded: who holds it, the role, and when it ends.\n\nAnother user's active claim, or your own claim in the other role, is already_claimed. An item with no work for that role is not_claimable.\n\n## Examples\n\nClaim an item as builder:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"role\":\"builder\"}\n```\n\nClaim an item as inspector:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"role\":\"inspector\"}\n```\n\nClaiming the same role again renews the 30 minute lease.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "itemId": "33333333-3333-4333-8333-333333333333",
+            "role": "builder"
+          },
+          {
+            "itemId": "33333333-3333-4333-8333-333333333333",
+            "role": "inspector"
+          }
+        ],
+        "properties": {
+          "itemId": {
+            "description": "Item to reserve.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "role": {
+            "description": "builder or inspector. The caller chooses this; how they signed in does not.",
+            "enum": [
+              "builder",
+              "inspector"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "itemId",
+          "role"
+        ],
+        "type": "object"
+      },
+      "name": "claim_work",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "claim": {
+            "additionalProperties": false,
+            "description": "Lease recorded for this item: who holds it, the role, and when the 30 minutes end.",
+            "properties": {
+              "by": {
+                "description": "Display name of the person who holds the claim, or an empty string when that account is gone.",
+                "type": "string"
+              },
+              "expiresAt": {
+                "description": "When the claim ends, as an RFC3339 timestamp.",
+                "type": "string"
+              },
+              "role": {
+                "description": "builder or inspector.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "by",
+              "role",
+              "expiresAt"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "claim"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
@@ -664,6 +740,48 @@
         },
         "required": [
           "work"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Give an item back so someone else can work on it.\n\nThis releases the signed-in user's claim. Releasing an item you do not hold, or that is not claimed, succeeds. Another user's active claim is already_claimed.\n\n## Examples\n\nRelease a claim:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\"}\n```\n\nReleasing an item you do not hold, or that is not claimed, also succeeds.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "itemId": "33333333-3333-4333-8333-333333333333"
+          }
+        ],
+        "properties": {
+          "itemId": {
+            "description": "Item to give back.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "itemId"
+        ],
+        "type": "object"
+      },
+      "name": "release_work",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "released": {
+            "description": "True when the call finishes, including when there was no claim to release.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "released"
         ],
         "type": "object"
       }

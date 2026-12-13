@@ -192,6 +192,76 @@ func TestClientErrors(t *testing.T) {
 	}
 }
 
+func TestClientClaimAndRelease(t *testing.T) {
+	var method, path, rawQuery, raw, contentType string
+	var status int
+	var reply string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, path, rawQuery, contentType = r.Method, r.URL.EscapedPath(), r.URL.RawQuery, r.Header.Get("Content-Type")
+		raw = ""
+		if r.Body != nil {
+			buf, _ := io.ReadAll(r.Body)
+			raw = string(buf)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, reply)
+	}))
+	defer srv.Close()
+	c := New(srv.URL)
+
+	status = http.StatusOK
+	reply = `{"claim":{"by":"Ada","role":"inspector","expiresAt":"2026-12-13T14:30:00Z"}}`
+	got, err := c.ClaimWork(context.Background(), "a/b", "inspector", "user/ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent map[string]any
+	if json.Unmarshal([]byte(raw), &sent) != nil || len(sent) != 2 || method != http.MethodPost || path != "/v1/work/a%2Fb/claim" || rawQuery != "" || contentType != "application/json" || sent["role"] != "inspector" || sent["userId"] != "user/ada" || got.By != "Ada" || got.Role != "inspector" || got.ExpiresAt != "2026-12-13T14:30:00Z" {
+		t.Fatalf("%s %s %q type %q body %s claim %+v err %v", method, path, rawQuery, contentType, raw, got, err)
+	}
+
+	status = http.StatusNoContent
+	reply = ""
+	if err = c.ReleaseWork(context.Background(), "a/b", "user/ada"); err != nil || method != http.MethodDelete || path != "/v1/work/a%2Fb/claim" || rawQuery != "userId=user%2Fada" || raw != "" || contentType != "" {
+		t.Fatalf("release %v %s %s %q type %q body %q", err, method, path, rawQuery, contentType, raw)
+	}
+
+	cases := []struct {
+		status int
+		body   string
+		code   string
+		msg    string
+	}{
+		{http.StatusBadRequest, `{"error":{"code":"invalid_request","message":"role must be builder or inspector"}}`, "invalid_request", "role must be builder or inspector"},
+		{http.StatusNotFound, `{"error":{"code":"not_found","message":"item not found"}}`, "not_found", "item not found"},
+		{http.StatusConflict, `{"error":{"code":"already_claimed","message":"item is claimed by someone else"}}`, "already_claimed", "item is claimed by someone else"},
+		{http.StatusConflict, `{"error":{"code":"not_claimable","message":"item has no work for that role"}}`, "not_claimable", "item has no work for that role"},
+		{http.StatusInternalServerError, `{"error":{"code":"internal","message":"board request failed"}}`, "internal", "board request failed"},
+	}
+	for _, tc := range cases {
+		status, reply = tc.status, tc.body
+		_, err = c.ClaimWork(context.Background(), "item-1", "builder", "11111111-1111-4111-8111-111111111111")
+		var api *APIError
+		if !errors.As(err, &api) || api.Status != tc.status || api.Code != tc.code || api.Message != tc.msg {
+			t.Fatalf("claim %d %v", tc.status, err)
+		}
+		err = c.ReleaseWork(context.Background(), "item-1", "11111111-1111-4111-8111-111111111111")
+		if !errors.As(err, &api) || api.Status != tc.status || api.Code != tc.code || api.Message != tc.msg {
+			t.Fatalf("release %d %v", tc.status, err)
+		}
+	}
+
+	down := NewWithClient(srv.URL, &http.Client{Transport: errTrip{errors.New("connection refused")}})
+	_, err = down.ClaimWork(context.Background(), "item-1", "builder", "user-ada")
+	if err == nil || !strings.Contains(err.Error(), "connection refused") || strings.Contains(err.Error(), srv.URL) {
+		t.Fatal(err)
+	}
+	if err = down.ReleaseWork(context.Background(), "item-1", "user-ada"); err == nil || !strings.Contains(err.Error(), "connection refused") || strings.Contains(err.Error(), srv.URL) {
+		t.Fatal(err)
+	}
+}
+
 func TestClientBodyLimit(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

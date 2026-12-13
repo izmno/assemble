@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -61,6 +62,65 @@ func TestListWorkSameForTokenAndKey(t *testing.T) {
 	}
 	if len(hits) != 2 || hits[0] != hits[1] || !strings.Contains(hits[0], "role=builder") || !strings.Contains(hits[0], "userId="+userID) {
 		t.Fatal(hits)
+	}
+}
+
+func TestClaimWorkSameForTokenAndKey(t *testing.T) {
+	const itemID = "33333333-3333-4333-8333-333333333333"
+	const userID = "11111111-1111-4111-8111-111111111111"
+	var mu sync.Mutex
+	var hits []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		buf, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		hits = append(hits, r.Method+" "+r.URL.EscapedPath()+" "+r.Header.Get("Content-Type")+" "+string(buf))
+		mu.Unlock()
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/work/"+itemID+"/claim" || r.Header.Get("Content-Type") != "application/json" {
+			http.Error(w, "bad claim request", http.StatusBadRequest)
+			return
+		}
+		var body struct {
+			Role   string `json:"role"`
+			UserID string `json:"userId"`
+		}
+		if json.Unmarshal(buf, &body) != nil || body.Role != "builder" || body.UserID != userID {
+			http.Error(w, "bad claim body", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"claim":{"by":"Ada","role":"builder","expiresAt":"2026-12-13T14:30:00Z"}}`)
+	}))
+	defer srv.Close()
+
+	rg := newRig(t, nil)
+	cfg := config.Config{PublicURL: "https://assemble.example.com/mcp"}
+	cfg.OIDC.Issuer = rg.idp.URL
+	h, err := httpapi.New(cfg, rg.users, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), httpapi.WithBoard(board.New(srv.URL)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := rpcBody("tools/call", 1, map[string]any{
+		"name":      "claim_work",
+		"arguments": map[string]any{"itemId": itemID, "role": "builder"},
+		"_meta":     protocolMeta("", ""),
+	})
+	tokenHdr := authHdr(rg.token(t))
+	tokenHdr["Mcp-Method"] = "tools/call"
+	tokenHdr["Mcp-Name"] = "claim_work"
+	keyHdr := authHdr(fakeAPIKey)
+	keyHdr["Mcp-Method"] = "tools/call"
+	keyHdr["Mcp-Name"] = "claim_work"
+	token := call(h, http.MethodPost, "/mcp", tokenHdr, body)
+	key := call(h, http.MethodPost, "/mcp", keyHdr, body)
+	if token.Code != http.StatusOK || key.Code != http.StatusOK || token.Body.String() != key.Body.String() {
+		t.Fatalf("token %d %s\nkey %d %s", token.Code, token.Body.String(), key.Code, key.Body.String())
+	}
+	if !strings.Contains(token.Body.String(), `"expiresAt":"2026-12-13T14:30:00Z"`) || strings.Contains(token.Body.String(), `"isError":true`) {
+		t.Fatal(token.Body.String())
+	}
+	want := "POST /v1/work/" + itemID + "/claim application/json {\"role\":\"builder\",\"userId\":\"" + userID + "\"}"
+	if len(hits) != 2 || hits[0] != hits[1] || hits[0] != want {
+		t.Fatalf("%v\nwant %s", hits, want)
 	}
 }
 

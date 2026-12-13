@@ -12,7 +12,7 @@ import (
 	"github.com/Izmno/assemble/services/mcp/internal/board" // pragma: allowlist secret
 )
 
-// Board is the read-only board API list_work and get_item call.
+// Board is the board API the work tools call.
 // A nil Board makes those tools report that the board is unavailable.
 type Board interface {
 	// ListWork returns items waiting for role, oldest status change first.
@@ -25,6 +25,11 @@ type Board interface {
 	// ListMessages returns the current station's conversation, oldest first.
 	// An item in the Inbox yields the Inbox conversation.
 	ListMessages(ctx context.Context, itemID string) ([]board.Message, error)
+	// ClaimWork leases itemID to userID for role and returns the claim.
+	ClaimWork(ctx context.Context, itemID, role, userID string) (board.Claim, error)
+	// ReleaseWork deletes userID's claim on itemID.
+	// The board answers success when the claim was deleted or there was nothing to delete.
+	ReleaseWork(ctx context.Context, itemID, userID string) error
 }
 
 var errBoardUnconfigured = errors.New("unavailable: board is not configured")
@@ -45,6 +50,25 @@ func boardFailure(err error) error {
 		return errors.New("unavailable: board request timed out")
 	}
 	return fmt.Errorf("unavailable: %w", err)
+}
+
+// claimFailure maps claim_work and release_work errors. A 409 uses the
+// board's code. A 404 names the missing item. Every other failure uses the
+// same mapping as list_work and get_item.
+func claimFailure(err error) error {
+	var api *board.APIError
+	if errors.As(err, &api) && api.Status == http.StatusConflict {
+		switch api.Code {
+		case "already_claimed":
+			return fmt.Errorf("already_claimed: %s", textOr(api.Message, "item is claimed by someone else"))
+		case "not_claimable":
+			return fmt.Errorf("not_claimable: %s", textOr(api.Message, "item has no work for that role"))
+		}
+	}
+	if errors.As(err, &api) && api.Status == http.StatusNotFound {
+		return fmt.Errorf("not_found: %s", textOr(api.Message, "item not found"))
+	}
+	return boardFailure(err)
 }
 
 func textOr(message, fallback string) string {
