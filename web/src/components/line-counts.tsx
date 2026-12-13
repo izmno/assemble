@@ -42,8 +42,8 @@ function inspectorShown(query: ConfigState | undefined, inspecting: number) {
   return query?.status === "success" && query.data?.inspector.enabled === true;
 }
 
-export function useLineCounts(stations: Station[]) {
-  const summary = useLineSummary();
+export function useLineCounts(stations: Station[], days: number) {
+  const summary = useLineSummary(days);
   const configs = useQueries({
     queries: stations.map((station) => ({
       queryKey: stationConfigKey(station.id),
@@ -52,7 +52,9 @@ export function useLineCounts(stations: Station[]) {
       staleTime: 30_000,
     })),
   });
-  const ready = summary.isSuccess;
+  const ready =
+    summary.data !== undefined &&
+    (summary.isSuccess || summary.isPlaceholderData);
   const rows: LineCountRow[] = stations.map((station, index) => {
     const counts = countsFor(summary.data?.stations, station.id);
     return {
@@ -68,6 +70,8 @@ export function useLineCounts(stations: Station[]) {
     ready,
     failed,
     rows,
+    sendBacks: summary.data?.sendBacks ?? [],
+    summaryCurrent: summary.isSuccess && !summary.isPlaceholderData,
     retry: () => {
       void summary.refetch();
     },

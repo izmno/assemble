@@ -291,3 +291,35 @@ test("scrolls twenty stations sideways in a narrow window", async ({
     page.getByRole("article", { name: "Station 20" }),
   ).toBeInViewport();
 });
+
+test("picks a send-back window once the line has stations", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Line" }).click();
+  await expect(page.getByLabel("Window")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Add your first station" }).click();
+  const add = page.getByRole("dialog", { name: "Add station" });
+  await add.getByLabel("Name").fill("Input");
+  await add.getByLabel("Artifact").fill("Input entry");
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(add).toBeHidden();
+
+  const windowPicker = page.getByLabel("Window");
+  await expect(windowPicker).toBeVisible();
+  await expect(windowPicker).toHaveValue("7");
+  await expect(windowPicker.locator("option")).toHaveCount(30);
+  await expect(windowPicker.locator("option").first()).toHaveText("1 day");
+  await expect(windowPicker.locator("option").last()).toHaveText("30 days");
+  const summary = page.waitForRequest(
+    (request) =>
+      request.url().includes("/api/line/summary") &&
+      new URL(request.url()).searchParams.get("days") === "14",
+  );
+  await windowPicker.selectOption("14");
+  await summary;
+  await expect(windowPicker).toHaveValue("14");
+  await expect(page.getByRole("button", { name: /sent back/ })).toHaveCount(0);
+});

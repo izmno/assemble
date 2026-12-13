@@ -490,14 +490,45 @@ export const handlers = [
       return error(401, "unauthenticated", "Sign in required");
     }
     const days = new URL(request.url).searchParams.get("days");
-    if (days !== null && !/^(?:[1-9]|[12]\d|30)$/.test(days)) {
+    if (days !== null && !validDays(days)) {
       return error(
         400,
         "invalid_request",
         "days must be an integer from 1 to 30",
       );
     }
-    return HttpResponse.json(lineSummary());
+    return HttpResponse.json(lineSummary(days === null ? 7 : Number(days)));
+  }),
+
+  http.get("/api/line/send-backs", ({ request }) => {
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    const params = new URL(request.url).searchParams;
+    const fromStationId = params.get("fromStationId");
+    const toStationId = params.get("toStationId");
+    if (!fromStationId || !toStationId) {
+      return error(
+        400,
+        "invalid_request",
+        "fromStationId and toStationId are required",
+      );
+    }
+    const days = params.get("days");
+    if (days !== null && !validDays(days)) {
+      return error(
+        400,
+        "invalid_request",
+        "days must be an integer from 1 to 30",
+      );
+    }
+    return HttpResponse.json({
+      sendBacks: listSendBacks(
+        fromStationId,
+        toStationId,
+        days === null ? 7 : Number(days),
+      ),
+    });
   }),
 ];
 
@@ -524,7 +555,15 @@ function countStatus(status: string | undefined): keyof LineCounts {
   return "in_progress";
 }
 
-function lineSummary() {
+function validDays(days: string) {
+  return /^(?:[1-9]|[12]\d|30)$/.test(days);
+}
+
+function windowStart(days: number) {
+  return Date.now() - days * 24 * 60 * 60 * 1000;
+}
+
+function lineSummary(days: number) {
   const stations = [...db.stations].sort((a, b) => a.position - b.position);
   const counts = new Map(
     stations.map((station) => [station.id, emptyCounts()]),
@@ -541,8 +580,71 @@ function lineSummary() {
       stationId: station.id,
       counts: counts.get(station.id) ?? emptyCounts(),
     })),
-    sendBacks: [],
+    sendBacks: summarySendBacks(stations, days),
   };
+}
+
+function summarySendBacks(stations: Station[], days: number) {
+  const since = windowStart(days);
+  const index = new Map(
+    stations.map((station, position) => [station.id, position]),
+  );
+  const counts = new Map<string, { from: string; to: string; count: number }>();
+  for (const row of db.sendBacks) {
+    if (!index.has(row.fromStationId) || !index.has(row.toStationId)) continue;
+    const at = Date.parse(row.at);
+    if (!Number.isFinite(at) || at < since) continue;
+    const key = `${row.fromStationId}\0${row.toStationId}`;
+    const existing = counts.get(key);
+    if (existing) existing.count += 1;
+    else {
+      counts.set(key, {
+        from: row.fromStationId,
+        to: row.toStationId,
+        count: 1,
+      });
+    }
+  }
+  return [...counts.values()]
+    .sort((a, b) => {
+      const from = (index.get(a.from) ?? 0) - (index.get(b.from) ?? 0);
+      if (from !== 0) return from;
+      return (index.get(a.to) ?? 0) - (index.get(b.to) ?? 0);
+    })
+    .map((row) => ({
+      fromStationId: row.from,
+      toStationId: row.to,
+      count: row.count,
+    }));
+}
+
+function listSendBacks(
+  fromStationId: string,
+  toStationId: string,
+  days: number,
+) {
+  const since = windowStart(days);
+  return db.sendBacks
+    .filter((row) => {
+      if (
+        row.fromStationId !== fromStationId ||
+        row.toStationId !== toStationId
+      ) {
+        return false;
+      }
+      const at = Date.parse(row.at);
+      return Number.isFinite(at) && at >= since;
+    })
+    .sort((a, b) => {
+      if (a.at === b.at) return 0;
+      return a.at < b.at ? 1 : -1;
+    })
+    .map((row) => ({
+      itemId: row.itemId,
+      title: row.title,
+      status: row.status,
+      at: row.at,
+    }));
 }
 
 function validSource(value: string): boolean {

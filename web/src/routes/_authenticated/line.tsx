@@ -16,6 +16,13 @@ import {
   useLineCounts,
   WorkOnTheLine,
 } from "@/components/line-counts";
+import {
+  LineSendBackArcs,
+  LineSendBackDialog,
+  LineWindowPicker,
+  type SendBackSelection,
+  visibleSendBacks,
+} from "@/components/line-send-backs";
 import { RemoveStationDialog } from "@/components/remove-station-dialog";
 import { StationCardMenu } from "@/components/station-card-menu";
 import { Button } from "@/components/ui/button";
@@ -42,7 +49,9 @@ function LinePage() {
   const returnFocus = useRef<HTMLElement | null>(null);
   const actionsId = useRef<string | null>(null);
   const rows = stations.data?.stations ?? [];
-  const line = useLineCounts(rows);
+  const [days, setDays] = useState(7);
+  const [sendBack, setSendBack] = useState<SendBackSelection | null>(null);
+  const line = useLineCounts(rows, days);
   const configured =
     rows.find((station) => station.id === configuringId) ?? null;
 
@@ -68,6 +77,16 @@ function LinePage() {
     if (rows.some((station) => station.id === configuringId)) return;
     setConfiguringId(null);
   }, [configuringId, rows, stations.data]);
+
+  useEffect(() => {
+    if (!sendBack || !line.summaryCurrent) return;
+    const still = visibleSendBacks(rows, line.sendBacks).some(
+      (entry) =>
+        entry.fromStationId === sendBack.fromStationId &&
+        entry.toStationId === sendBack.toStationId,
+    );
+    if (!still) setSendBack(null);
+  }, [sendBack, line.summaryCurrent, line.sendBacks, rows]);
 
   function openAt(next: number) {
     setPosition(next);
@@ -173,52 +192,72 @@ function LinePage() {
           {line.failed ? <CountsAlert onRetry={line.retry} /> : null}
           {line.ready ? <WorkOnTheLine rows={line.rows} /> : null}
           <section aria-label="Assembly line" className="overflow-x-auto pb-2">
-            <ol className="flex w-max min-w-full flex-nowrap items-center gap-3">
-              {rows.map((station, index) => {
-                const work = line.ready ? line.rows[index] : undefined;
-                return (
-                  <li key={station.id} className="flex items-center gap-3">
-                    {index > 0 ? (
-                      <>
-                        <span
-                          aria-hidden="true"
-                          className="text-muted-foreground"
-                        >
-                          →
-                        </span>
-                        <InsertButton
-                          position={station.position}
-                          onAdd={openAt}
-                        />
-                      </>
-                    ) : null}
-                    <StationCard
-                      station={station}
-                      work={work}
-                      isFirst={index === 0}
-                      isLast={index === rows.length - 1}
-                      selected={configuringId === station.id}
-                      onConfigure={(button) => openConfigure(station, button)}
-                      onEdit={() => {
-                        remember(station);
-                        setEditing(station);
-                      }}
-                      onMoveLeft={() => moveTo(station, station.position - 1)}
-                      onMoveRight={() => moveTo(station, station.position + 1)}
-                      onRemove={() => {
-                        remember(station);
-                        setRemoving(station);
-                      }}
-                    />
-                    {work ? <GateCounts row={work} /> : null}
-                  </li>
-                );
-              })}
-              <li>
-                <InsertButton position={count + 1} onAdd={openAt} />
-              </li>
-            </ol>
+            <div className="relative w-max min-w-full">
+              <ol className="relative z-10 flex w-max min-w-full flex-nowrap items-center gap-3">
+                {rows.map((station, index) => {
+                  const work = line.ready ? line.rows[index] : undefined;
+                  return (
+                    <li key={station.id} className="flex items-center gap-3">
+                      {index > 0 ? (
+                        <>
+                          <span
+                            aria-hidden="true"
+                            className="text-muted-foreground"
+                          >
+                            →
+                          </span>
+                          <InsertButton
+                            position={station.position}
+                            onAdd={openAt}
+                          />
+                        </>
+                      ) : null}
+                      <StationCard
+                        station={station}
+                        work={work}
+                        isFirst={index === 0}
+                        isLast={index === rows.length - 1}
+                        selected={configuringId === station.id}
+                        onConfigure={(button) => openConfigure(station, button)}
+                        onEdit={() => {
+                          remember(station);
+                          setEditing(station);
+                        }}
+                        onMoveLeft={() => moveTo(station, station.position - 1)}
+                        onMoveRight={() =>
+                          moveTo(station, station.position + 1)
+                        }
+                        onRemove={() => {
+                          remember(station);
+                          setRemoving(station);
+                        }}
+                      />
+                      {work ? <GateCounts row={work} /> : null}
+                    </li>
+                  );
+                })}
+                <li>
+                  <InsertButton position={count + 1} onAdd={openAt} />
+                </li>
+              </ol>
+              {line.ready ? (
+                <LineSendBackArcs
+                  stations={rows}
+                  sendBacks={line.sendBacks}
+                  days={days}
+                  openArc={sendBack}
+                  onOpen={setSendBack}
+                />
+              ) : null}
+            </div>
           </section>
+          <LineWindowPicker days={days} onChange={setDays} />
+          <LineSendBackDialog
+            arc={sendBack}
+            stations={rows}
+            days={days}
+            onClose={() => setSendBack(null)}
+          />
         </div>
       )}
       <AddStationDialog

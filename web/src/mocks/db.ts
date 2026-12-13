@@ -1,6 +1,7 @@
 import type {
   ApiKey,
   Item,
+  SendBackEntry,
   Station,
   StationConfig,
   User,
@@ -15,6 +16,15 @@ export type MockRevision = {
   savedAt: string;
   changed: string[];
   config: StationConfig;
+};
+
+export type MockSendBack = {
+  itemId: string;
+  title: string;
+  status: SendBackEntry["status"];
+  fromStationId: string;
+  toStationId: string;
+  at: string;
 };
 
 const SESSION_KEY = "assemble.mock.authenticated";
@@ -40,6 +50,7 @@ let memoryConfigs: Record<string, StationConfig> = {};
 let memoryHistory: Record<string, MockRevision[]> = {};
 let memoryItems: MockItem[] = [];
 let memoryApiKeys: ApiKey[] = [];
+let memorySendBacks: MockSendBack[] = [];
 
 function storage(): Storage | undefined {
   return typeof sessionStorage === "undefined" ? undefined : sessionStorage;
@@ -126,6 +137,12 @@ export const db = {
   set apiKeys(value: ApiKey[]) {
     memoryApiKeys = value.map((key) => ({ ...key }));
   },
+  get sendBacks(): MockSendBack[] {
+    return memorySendBacks.map((row) => ({ ...row }));
+  },
+  set sendBacks(value: MockSendBack[]) {
+    memorySendBacks = value.map((row) => ({ ...row }));
+  },
 };
 
 export function resetMockDb() {
@@ -136,6 +153,7 @@ export function resetMockDb() {
   memoryHistory = {};
   memoryItems = [];
   memoryApiKeys = [];
+  memorySendBacks = [];
   const store = storage();
   store?.removeItem(SESSION_KEY);
   store?.removeItem(USER_KEY);
