@@ -20,6 +20,7 @@ type Station struct {
 	Name      string    `json:"name"`
 	Artifact  string    `json:"artifact"`
 	Position  int       `json:"position"`
+	WipLimit  *int      `json:"wipLimit"`
 	CreatedAt time.Time `json:"createdAt"`
 }
 

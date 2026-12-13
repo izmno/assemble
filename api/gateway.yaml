@@ -147,6 +147,7 @@ paths:
     post:
       operationId: createStation
       summary: Add a station to the line.
+      description: The new station may carry a WIP limit. Omitted or null means no limit.
       parameters:
         - $ref: "#/components/parameters/SessionCSRF"
       requestBody:
@@ -173,10 +174,11 @@ paths:
   /api/stations/{stationId}:
     patch:
       operationId: updateStation
-      summary: Change a station's name, artifact, or position.
+      summary: Change a station's name, artifact, position, or WIP limit.
       description: |
-        Changes any subset of name, artifact, and position. Omitted fields
-        stay as they are. An empty object changes nothing.
+        Changes any subset of name, artifact, position, and wipLimit. Omitted
+        fields stay as they are. Null wipLimit clears the limit. An empty
+        object changes nothing.
       parameters:
         - $ref: "#/components/parameters/StationId"
         - $ref: "#/components/parameters/SessionCSRF"
@@ -503,6 +505,14 @@ components:
           type: integer
           minimum: 1
           description: 1-based position on the line.
+        wipLimit:
+          description: Soft cap of 1 to 99 on the items at this station. Null means no limit. Always present in responses; a client should treat a missing value as null.
+          type:
+            - integer
+            - "null"
+          minimum: 1
+          maximum: 99
+          x-omitempty: false
         createdAt:
           type: string
           format: date-time
@@ -533,6 +543,13 @@ components:
           type: integer
           minimum: 1
           description: 1-based. Omitted means the end of the line.
+        wipLimit:
+          description: Soft cap of 1 to 99. Omitted or null means no limit.
+          type:
+            - integer
+            - "null"
+          minimum: 1
+          maximum: 99
     UpdateStationRequest:
       type: object
       additionalProperties: false
@@ -545,6 +562,13 @@ components:
           type: integer
           minimum: 1
           description: 1-based position on the line.
+        wipLimit:
+          description: Soft cap of 1 to 99. Omitted leaves it unchanged. Null clears the limit.
+          type:
+            - integer
+            - "null"
+          minimum: 1
+          maximum: 99
     StationConfig:
       type: object
       additionalProperties: false

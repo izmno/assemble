@@ -234,6 +234,9 @@ type CreateStationRequest struct {
 
 	// Position 1-based. Omitted means the end of the line.
 	Position *int `json:"position,omitempty"`
+
+	// WipLimit Soft cap of 1 to 99. Omitted or null means no limit.
+	WipLimit *int `json:"wipLimit"`
 }
 
 // ErrorBody defines model for ErrorBody.
@@ -323,6 +326,9 @@ type Station struct {
 
 	// Position 1-based position on the line.
 	Position int `json:"position"`
+
+	// WipLimit Soft cap of 1 to 99 on the items at this station. Null means no limit. Always present in responses; a client should treat a missing value as null.
+	WipLimit *int `json:"wipLimit"`
 }
 
 // StationConfig Example: {"builder":{"instructions":""},"guidelines":"","inspector":{"blocksApproval":false,"enabled":false,"instructions":""},"revision":0,"sendBack":"any_earlier","updatedAt":null}
@@ -377,6 +383,9 @@ type UpdateStationRequest struct {
 
 	// Position 1-based position on the line.
 	Position *int `json:"position,omitempty"`
+
+	// WipLimit Soft cap of 1 to 99. Omitted leaves it unchanged. Null clears the limit.
+	WipLimit *int `json:"wipLimit"`
 }
 
 // User defines model for User.
@@ -539,7 +548,7 @@ type ServerInterface interface {
 	// DeleteStation Remove a station from the line.
 	// (DELETE /api/stations/{stationId})
 	DeleteStation(w http.ResponseWriter, r *http.Request, stationId StationId, params DeleteStationParams)
-	// UpdateStation Change a station's name, artifact, or position.
+	// UpdateStation Change a station's name, artifact, position, or WIP limit.
 	// (PATCH /api/stations/{stationId})
 	UpdateStation(w http.ResponseWriter, r *http.Request, stationId StationId, params UpdateStationParams)
 	// GetStationConfig Read one station's configuration.
@@ -610,7 +619,7 @@ func (_ Unimplemented) DeleteStation(w http.ResponseWriter, r *http.Request, sta
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateStation Change a station's name, artifact, or position.
+// UpdateStation Change a station's name, artifact, position, or WIP limit.
 // (PATCH /api/stations/{stationId})
 func (_ Unimplemented) UpdateStation(w http.ResponseWriter, r *http.Request, stationId StationId, params UpdateStationParams) {
 	w.WriteHeader(http.StatusNotImplemented)

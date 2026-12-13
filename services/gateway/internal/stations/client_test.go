@@ -135,3 +135,44 @@ func TestConfigHistoryAndPutUser(t *testing.T) {
 		t.Fatalf("empty user %q err %v", user, err)
 	}
 }
+
+func TestClientDecodesAndForwardsWipLimit(t *testing.T) {
+	const (
+		withLimit = "8c2e1a7b-3d4f-4e5a-9b6c-7d8e9f0a1b2c"
+		withNull  = "9d3f2b8c-4e50-4f6b-8c7d-8e9f0a1b2c3d"
+		omitted   = "ae403c9d-5f61-407c-9d8e-9f0a1b2c3d4e"
+	)
+	var gotBody string
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/stations":
+			_, _ = io.WriteString(w, `{"stations":[`+
+				`{"id":"`+withLimit+`","name":"Review","artifact":"notes","position":1,"createdAt":"2026-12-11T21:00:00Z","wipLimit":3},`+
+				`{"id":"`+withNull+`","name":"Spec","artifact":"page","position":2,"createdAt":"2026-12-11T21:00:00Z","wipLimit":null},`+
+				`{"id":"`+omitted+`","name":"Input","artifact":"entry","position":3,"createdAt":"2026-12-11T21:00:00Z"}]}`)
+		case r.Method == http.MethodPatch:
+			body, _ := io.ReadAll(r.Body)
+			gotBody = string(body)
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, `{"id":"`+withLimit+`","name":"Review","artifact":"notes","position":1,"createdAt":"2026-12-11T21:00:00Z","wipLimit":null}`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	c := stations.NewWithClient(inproc.BaseURL, inproc.Client(h))
+	rows, err := c.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 || rows[0].ID != withLimit || rows[0].WipLimit == nil || *rows[0].WipLimit != 3 || rows[1].WipLimit != nil || rows[2].WipLimit != nil {
+		t.Fatalf("rows %+v", rows)
+	}
+	updated, err := c.Update(context.Background(), withLimit, []byte(`{"wipLimit":null}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotBody != `{"wipLimit":null}` || updated.WipLimit != nil || updated.ID != withLimit {
+		t.Fatalf("forward %q %+v", gotBody, updated)
+	}
+}

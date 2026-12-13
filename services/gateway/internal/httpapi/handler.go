@@ -449,6 +449,7 @@ func toStation(s stations.Station) Station {
 		Name:      s.Name,
 		Artifact:  s.Artifact,
 		Position:  s.Position,
+		WipLimit:  s.WipLimit,
 		CreatedAt: s.CreatedAt,
 	}
 }
