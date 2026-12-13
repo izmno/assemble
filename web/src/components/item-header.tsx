@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { ClaimBadge } from "@/components/claim-badge";
 import { StatusChip } from "@/components/status-chip";
 import { useStations } from "@/lib/api/stations";
 import type { Item } from "@/lib/api/types";
@@ -29,6 +30,7 @@ export function ItemHeader({ item }: { item: Item }) {
           <p className="text-sm text-muted-foreground">{stationName}</p>
         ) : null}
         <StatusChip status={item.status} />
+        <ClaimBadge claim={item.claim} />
       </div>
       {item.description ? (
         <p className="text-sm leading-6 break-words whitespace-pre-wrap">
