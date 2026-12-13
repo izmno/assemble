@@ -20,6 +20,7 @@ info:
     PATCH /api/stations/{stationId}, DELETE /api/stations/{stationId},
     PUT /api/stations/{stationId}/config, POST /api/items,
     POST /api/items/{itemId}/artifacts,
+    POST /api/items/{itemId}/artifacts/{version}/inspection,
     POST /api/items/{itemId}/messages, and
     POST /api/items/{itemId}/review).
     API key callers do not.
@@ -680,6 +681,50 @@ paths:
         "401":
           $ref: "#/components/responses/Error"
         "404":
+          $ref: "#/components/responses/Error"
+  /api/items/{itemId}/artifacts/{version}/inspection:
+    parameters:
+      - $ref: "#/components/parameters/ItemId"
+      - $ref: "#/components/parameters/Version"
+    post:
+      operationId: recordInspection
+      summary: Record an inspection of the current artifact version.
+      description: |
+        Cookie callers send `X-Requested-With: assemble`. API key callers do
+        not. A browser session records kind human. An API key records kind
+        agent unless the body sets kind to human or agent. Recording again
+        supersedes that inspector's earlier inspection of this version. The
+        first inspection moves the item from inspecting to awaiting_review.
+        An unknown item is 404 item not found. An unknown version is 404
+        artifact not found. An item that is not open for inspection, or a
+        version that is not current, is 409 not_inspectable. Another user's
+        active claim is 409 already_claimed.
+      parameters:
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecordInspectionRequest"
+      responses:
+        "200":
+          description: The version, including its active inspections, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Artifact"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
           $ref: "#/components/responses/Error"
 components:
   securitySchemes:
@@ -1556,6 +1601,29 @@ components:
         at:
           type: string
           format: date-time
+    RecordInspectionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - verdict
+      properties:
+        verdict:
+          type: string
+        kind:
+          type:
+            - string
+            - "null"
+        findings:
+          type:
+            - array
+            - "null"
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/Finding"
+        summary:
+          type:
+            - string
+            - "null"
     ErrorResponse:
       type: object
       additionalProperties: false
@@ -1592,7 +1660,10 @@ components:
             is blocked by an unanswered question (409), `inspection_blocking`
             when a major inspection finding blocks approval (409),
             `send_back_not_allowed` when the station's send-back rule rejects
-            the target (409), and `internal` for an unexpected failure.
+            the target (409), `not_inspectable` when the item is not open for
+            inspection or the version is not current (409), `already_claimed`
+            when another user holds an active claim on the item (409), and
+            `internal` for an unexpected failure.
             `session_required` is also returned by the API key routes and
             POST /api/items/{itemId}/review when called with an API key.
           examples:

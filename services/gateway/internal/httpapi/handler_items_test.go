@@ -520,48 +520,54 @@ func doItemQuery(t *testing.T, base, method, session, rawQuery string, csrf bool
 }
 
 type fakeBoard struct {
-	mu          sync.Mutex
-	names       map[string]string
-	userIDs     []string
-	items       []board.Item
-	creates     int
-	lists       int
-	filters     []string
-	fail        error
-	submits     int
-	submitItem  string
-	submitIn    board.NewArtifact
-	submitErr   error
-	submitReply *board.Artifact
-	gets        int
-	getItem     string
-	getErr      error
-	getReply    *board.Item
-	artLists    int
-	artListID   string
-	artListErr  error
-	artList     []board.ArtifactSummary
-	artGets     int
-	artGetID    string
-	artVersion  int
-	artStation  string
-	artGetErr   error
-	artReply    *board.Artifact
-	msgLists    int
-	msgListID   string
-	msgStation  *string
-	msgListErr  error
-	msgList     []board.Message
-	msgCreates  int
-	msgItem     string
-	msgIn       board.NewMessage
-	msgErr      error
-	msgReply    *board.Message
-	reviews     int
-	reviewID    string
-	reviewIn    board.ReviewDecision
-	reviewErr   error
-	reviewReply *board.Item
+	mu           sync.Mutex
+	names        map[string]string
+	userIDs      []string
+	items        []board.Item
+	creates      int
+	lists        int
+	filters      []string
+	fail         error
+	submits      int
+	submitItem   string
+	submitIn     board.NewArtifact
+	submitErr    error
+	submitReply  *board.Artifact
+	gets         int
+	getItem      string
+	getErr       error
+	getReply     *board.Item
+	artLists     int
+	artListID    string
+	artListErr   error
+	artList      []board.ArtifactSummary
+	artGets      int
+	artGetID     string
+	artVersion   int
+	artStation   string
+	artGetErr    error
+	artReply     *board.Artifact
+	msgLists     int
+	msgListID    string
+	msgStation   *string
+	msgListErr   error
+	msgList      []board.Message
+	msgCreates   int
+	msgItem      string
+	msgIn        board.NewMessage
+	msgErr       error
+	msgReply     *board.Message
+	reviews      int
+	reviewID     string
+	reviewIn     board.ReviewDecision
+	reviewErr    error
+	reviewReply  *board.Item
+	inspects     int
+	inspectItem  string
+	inspectVer   int
+	inspectIn    board.NewInspection
+	inspectErr   error
+	inspectReply *board.Artifact
 }
 
 func (f *fakeBoard) Create(_ context.Context, in board.NewItem) (board.Item, error) {
@@ -815,5 +821,26 @@ func (f *fakeBoard) ReviewItem(_ context.Context, itemID string, in board.Review
 	return board.Item{
 		ID: itemID, Title: "Rate limit", CreatedBy: f.lookup(in.UserID),
 		CreatedAt: when, StationID: &station, Status: status, StatusChangedAt: when,
+	}, nil
+}
+
+func (f *fakeBoard) RecordInspection(_ context.Context, itemID string, version int, in board.NewInspection) (board.Artifact, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.inspects++
+	f.inspectItem = itemID
+	f.inspectVer = version
+	f.inspectIn = in
+	if f.inspectErr != nil {
+		return board.Artifact{}, f.inspectErr
+	}
+	if f.inspectReply != nil {
+		return *f.inspectReply, nil
+	}
+	return board.Artifact{
+		Version: version, StationID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+		Type: "text", Status: "current", Content: "body", CreatedBy: "Ada Lovelace",
+		CreatedAt:   time.Date(2026, 12, 13, 8, 0, 0, 0, time.UTC),
+		Inspections: []board.Inspection{},
 	}, nil
 }

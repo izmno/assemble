@@ -277,6 +277,21 @@ func (e SubmitArtifactParamsXRequestedWith) Valid() bool {
 	}
 }
 
+// Defines values for RecordInspectionParamsXRequestedWith.
+const (
+	RecordInspectionParamsXRequestedWithAssemble RecordInspectionParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the RecordInspectionParamsXRequestedWith enum.
+func (e RecordInspectionParamsXRequestedWith) Valid() bool {
+	switch e {
+	case RecordInspectionParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateMessageParamsXRequestedWith.
 const (
 	CreateMessageParamsXRequestedWithAssemble CreateMessageParamsXRequestedWith = "assemble"
@@ -660,7 +675,10 @@ type ErrorBody struct {
 	// is blocked by an unanswered question (409), `inspection_blocking`
 	// when a major inspection finding blocks approval (409),
 	// `send_back_not_allowed` when the station's send-back rule rejects
-	// the target (409), and `internal` for an unexpected failure.
+	// the target (409), `not_inspectable` when the item is not open for
+	// inspection or the version is not current (409), `already_claimed`
+	// when another user holds an active claim on the item (409), and
+	// `internal` for an unexpected failure.
 	// `session_required` is also returned by the API key routes and
 	// POST /api/items/{itemId}/review when called with an API key.
 	//
@@ -791,6 +809,14 @@ type MessageRole string
 type MessageList struct {
 	// Messages The conversation, oldest first. Empty when there are none.
 	Messages []Message `json:"messages"`
+}
+
+// RecordInspectionRequest defines model for RecordInspectionRequest.
+type RecordInspectionRequest struct {
+	Findings *[]Finding `json:"findings"`
+	Kind     *string    `json:"kind"`
+	Summary  *string    `json:"summary"`
+	Verdict  string     `json:"verdict"`
 }
 
 // ReviewRequest defines model for ReviewRequest.
@@ -980,6 +1006,15 @@ type GetArtifactParams struct {
 	StationId string `form:"stationId" json:"stationId"`
 }
 
+// RecordInspectionParams defines parameters for RecordInspection.
+type RecordInspectionParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *RecordInspectionParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// RecordInspectionParamsXRequestedWith defines parameters for RecordInspection.
+type RecordInspectionParamsXRequestedWith string
+
 // ListMessagesParams defines parameters for ListMessages.
 type ListMessagesParams struct {
 	// StationId A station id, or inbox. Omit the parameter to use the item's
@@ -1097,6 +1132,9 @@ type CreateItemJSONRequestBody = CreateItemRequest
 // SubmitArtifactJSONRequestBody defines body for SubmitArtifact for application/json ContentType.
 type SubmitArtifactJSONRequestBody = SubmitArtifactRequest
 
+// RecordInspectionJSONRequestBody defines body for RecordInspection for application/json ContentType.
+type RecordInspectionJSONRequestBody = RecordInspectionRequest
+
 // CreateMessageJSONRequestBody defines body for CreateMessage for application/json ContentType.
 type CreateMessageJSONRequestBody = CreateMessageRequest
 
@@ -1138,6 +1176,9 @@ type ServerInterface interface {
 	// GetArtifact Read one artifact version, including its content.
 	// (GET /api/items/{itemId}/artifacts/{version})
 	GetArtifact(w http.ResponseWriter, r *http.Request, itemId ItemId, version Version, params GetArtifactParams)
+	// RecordInspection Record an inspection of the current artifact version.
+	// (POST /api/items/{itemId}/artifacts/{version}/inspection)
+	RecordInspection(w http.ResponseWriter, r *http.Request, itemId ItemId, version Version, params RecordInspectionParams)
 	// ListMessages List one conversation of an item, oldest first.
 	// (GET /api/items/{itemId}/messages)
 	ListMessages(w http.ResponseWriter, r *http.Request, itemId ItemId, params ListMessagesParams)
@@ -1233,6 +1274,12 @@ func (_ Unimplemented) SubmitArtifact(w http.ResponseWriter, r *http.Request, it
 // GetArtifact Read one artifact version, including its content.
 // (GET /api/items/{itemId}/artifacts/{version})
 func (_ Unimplemented) GetArtifact(w http.ResponseWriter, r *http.Request, itemId ItemId, version Version, params GetArtifactParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RecordInspection Record an inspection of the current artifact version.
+// (POST /api/items/{itemId}/artifacts/{version}/inspection)
+func (_ Unimplemented) RecordInspection(w http.ResponseWriter, r *http.Request, itemId ItemId, version Version, params RecordInspectionParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1577,6 +1624,65 @@ func (siw *ServerInterfaceWrapper) GetArtifact(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetArtifact(w, r, itemId, version, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RecordInspection operation middleware
+func (siw *ServerInterfaceWrapper) RecordInspection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "version" -------------
+	var version Version
+
+	err = runtime.BindStyledParameterWithOptions("simple", "version", chi.URLParam(r, "version"), &version, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RecordInspectionParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith RecordInspectionParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RecordInspection(w, r, itemId, version, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2505,6 +2611,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/items/{itemId}/artifacts/{version}", wrapper.GetArtifact)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/items/{itemId}/artifacts/{version}/inspection", wrapper.RecordInspection)
 	})
 
 	return r
