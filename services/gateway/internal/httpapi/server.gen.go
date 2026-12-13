@@ -151,6 +151,24 @@ func (e ItemStatus) Valid() bool {
 	}
 }
 
+// Defines values for McpSessionStatus.
+const (
+	Active McpSessionStatus = "active"
+	Idle   McpSessionStatus = "idle"
+)
+
+// Valid indicates whether the value is a known member of the McpSessionStatus enum.
+func (e McpSessionStatus) Valid() bool {
+	switch e {
+	case Active:
+		return true
+	case Idle:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MessageKind.
 const (
 	MessageKindAnswer   MessageKind = "answer"
@@ -397,6 +415,21 @@ const (
 func (e DeleteApiKeyParamsXRequestedWith) Valid() bool {
 	switch e {
 	case DeleteApiKeyParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EndMcpSessionParamsXRequestedWith.
+const (
+	EndMcpSessionParamsXRequestedWithAssemble EndMcpSessionParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the EndMcpSessionParamsXRequestedWith enum.
+func (e EndMcpSessionParamsXRequestedWith) Valid() bool {
+	switch e {
+	case EndMcpSessionParamsXRequestedWithAssemble:
 		return true
 	default:
 		return false
@@ -876,6 +909,46 @@ type LineSummary struct {
 	Stations  []LineStationSummary `json:"stations"`
 }
 
+// McpSession defines model for McpSession.
+type McpSession struct {
+	// ClientName Name reported by the assistant.
+	//
+	// Examples: Example Assistant
+	ClientName string `json:"clientName"`
+
+	// ClientVersion Client version, or null when unknown.
+	//
+	// Examples: 1.2.3, null
+	ClientVersion *string `json:"clientVersion"`
+
+	// ConnectedAt RFC3339 UTC timestamp.
+	//
+	// Examples: 2026-12-13T12:00:00Z
+	ConnectedAt time.Time `json:"connectedAt"`
+
+	// Id Session id (UUID).
+	//
+	// Examples: 7c1e5a52-3b0d-4c8e-9a41-0f2d6b7e8a13
+	Id string `json:"id"`
+
+	// LastActivityAt RFC3339 UTC timestamp of the latest activity.
+	//
+	// Examples: 2026-12-13T12:04:00Z
+	LastActivityAt time.Time `json:"lastActivityAt"`
+
+	// Status Active when last activity was 5 minutes ago or less, otherwise idle.
+	Status McpSessionStatus `json:"status"`
+}
+
+// McpSessionStatus Active when last activity was 5 minutes ago or less, otherwise idle.
+type McpSessionStatus string
+
+// McpSessionList defines model for McpSessionList.
+type McpSessionList struct {
+	// Sessions Newest activity first. Empty when none.
+	Sessions []McpSession `json:"sessions"`
+}
+
 // Message defines model for Message.
 type Message struct {
 	// Author Display name of the author, or an empty string when accounts
@@ -1140,6 +1213,9 @@ type Revision = int
 // SessionCSRF defines model for SessionCSRF.
 type SessionCSRF string
 
+// SessionId Examples: 7c1e5a52-3b0d-4c8e-9a41-0f2d6b7e8a13
+type SessionId = string
+
 // StationId defines model for StationId.
 type StationId = string
 
@@ -1257,6 +1333,15 @@ type DeleteApiKeyParams struct {
 
 // DeleteApiKeyParamsXRequestedWith defines parameters for DeleteApiKey.
 type DeleteApiKeyParamsXRequestedWith string
+
+// EndMcpSessionParams defines parameters for EndMcpSession.
+type EndMcpSessionParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *EndMcpSessionParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// EndMcpSessionParamsXRequestedWith defines parameters for EndMcpSession.
+type EndMcpSessionParamsXRequestedWith string
 
 // CreateStationParams defines parameters for CreateStation.
 type CreateStationParams struct {
@@ -1430,6 +1515,12 @@ type ServerInterface interface {
 	// DeleteApiKey Delete one of the signed-in user's API keys.
 	// (DELETE /api/me/api-keys/{keyId})
 	DeleteApiKey(w http.ResponseWriter, r *http.Request, keyId KeyId, params DeleteApiKeyParams)
+	// ListMcpSessions List AI assistants connected to this account.
+	// (GET /api/me/mcp-sessions)
+	ListMcpSessions(w http.ResponseWriter, r *http.Request)
+	// EndMcpSession End one AI assistant connected to this account.
+	// (DELETE /api/me/mcp-sessions/{sessionId})
+	EndMcpSession(w http.ResponseWriter, r *http.Request, sessionId SessionId, params EndMcpSessionParams)
 	// ListStations List the stations of the line, ordered by position.
 	// (GET /api/stations)
 	ListStations(w http.ResponseWriter, r *http.Request)
@@ -1576,6 +1667,18 @@ func (_ Unimplemented) CreateApiKey(w http.ResponseWriter, r *http.Request, para
 // DeleteApiKey Delete one of the signed-in user's API keys.
 // (DELETE /api/me/api-keys/{keyId})
 func (_ Unimplemented) DeleteApiKey(w http.ResponseWriter, r *http.Request, keyId KeyId, params DeleteApiKeyParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListMcpSessions List AI assistants connected to this account.
+// (GET /api/me/mcp-sessions)
+func (_ Unimplemented) ListMcpSessions(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// EndMcpSession End one AI assistant connected to this account.
+// (DELETE /api/me/mcp-sessions/{sessionId})
+func (_ Unimplemented) EndMcpSession(w http.ResponseWriter, r *http.Request, sessionId SessionId, params EndMcpSessionParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2352,6 +2455,70 @@ func (siw *ServerInterfaceWrapper) DeleteApiKey(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// ListMcpSessions operation middleware
+func (siw *ServerInterfaceWrapper) ListMcpSessions(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMcpSessions(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EndMcpSession operation middleware
+func (siw *ServerInterfaceWrapper) EndMcpSession(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", chi.URLParam(r, "sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params EndMcpSessionParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith EndMcpSessionParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EndMcpSession(w, r, sessionId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListStations operation middleware
 func (siw *ServerInterfaceWrapper) ListStations(w http.ResponseWriter, r *http.Request) {
 
@@ -3064,6 +3231,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/api/me/api-keys/{keyId}", wrapper.DeleteApiKey)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/me/mcp-sessions", wrapper.ListMcpSessions)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/me/mcp-sessions/{sessionId}", wrapper.EndMcpSession)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/stations", wrapper.ListStations)

@@ -24,6 +24,7 @@ const (
 	Accounts = "accounts"
 	Stations = "stations"
 	Board    = "board"
+	MCP      = "mcp"
 	Gateway  = "gateway"
 )
 

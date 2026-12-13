@@ -124,6 +124,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/mcp-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List AI assistants connected to this account.
+         * @description Cookie session or API key. Newest activity first. `status` is `active`
+         *     when last activity was 5 minutes ago or less, including a later
+         *     timestamp, and `idle` otherwise. A zero last activity uses the
+         *     connected time. None is `{"sessions":[]}`.
+         */
+        get: operations["listMcpSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/mcp-sessions/{sessionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * End one AI assistant connected to this account.
+         * @description Cookie session or API key. Cookie callers send
+         *     `X-Requested-With: assemble`. Ending a session makes that tool's next
+         *     request get 401 and it must be approved again. For a session made with
+         *     an API key, ending it stops that key working on `/mcp` for good (the
+         *     key still works on `/api`; create a new key to connect again).
+         */
+        delete: operations["endMcpSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stations": {
         parameters: {
             query?: never;
@@ -659,6 +706,45 @@ export interface components {
         ApiKeyList: {
             apiKeys: components["schemas"]["ApiKey"][];
         };
+        McpSession: {
+            /**
+             * @description Session id (UUID).
+             * @example 7c1e5a52-3b0d-4c8e-9a41-0f2d6b7e8a13
+             */
+            id: string;
+            /**
+             * @description Name reported by the assistant.
+             * @example Example Assistant
+             */
+            clientName: string;
+            /**
+             * @description Client version, or null when unknown.
+             * @example 1.2.3
+             * @example null
+             */
+            clientVersion: string | null;
+            /**
+             * Format: date-time
+             * @description RFC3339 UTC timestamp.
+             * @example 2026-12-13T12:00:00Z
+             */
+            connectedAt: string;
+            /**
+             * Format: date-time
+             * @description RFC3339 UTC timestamp of the latest activity.
+             * @example 2026-12-13T12:04:00Z
+             */
+            lastActivityAt: string;
+            /**
+             * @description Active when last activity was 5 minutes ago or less, otherwise idle.
+             * @enum {string}
+             */
+            status: "active" | "idle";
+        };
+        McpSessionList: {
+            /** @description Newest activity first. Empty when none. */
+            sessions: components["schemas"]["McpSession"][];
+        };
         CreateApiKeyRequest: {
             /**
              * @description Trimmed. 1 to 64 characters.
@@ -1121,6 +1207,8 @@ export interface components {
         ItemId: string;
         /** @description Key id from the list. */
         KeyId: string;
+        /** @description Session id from the list. */
+        SessionId: string;
         /** @description Saved configuration revision. The first save is revision 1. */
         Revision: number;
         /** @description Version number at the station, starting at 1. */
@@ -1338,6 +1426,56 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    listMcpSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connected assistants, newest activity first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpSessionList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    endMcpSession: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Session id from the list. */
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The session was ended. The response has no body. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
         };
     };
     listStations: {

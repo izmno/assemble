@@ -5,7 +5,25 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/Izmno/assemble/pkg/runtime" // pragma: allowlist secret
 )
+
+func TestServiceListOrder(t *testing.T) {
+	at := func(name string) int {
+		t.Helper()
+		for i, cmd := range serviceList {
+			if cmd.name == name {
+				return i
+			}
+		}
+		t.Fatalf("missing %s", name)
+		return -1
+	}
+	if at(runtime.Board) >= at(runtime.MCP) || at(runtime.MCP) >= at(runtime.Gateway) {
+		t.Fatal("mcp must follow board and precede gateway")
+	}
+}
 
 func TestUsage(t *testing.T) {
 	if code := dispatch(nil); code != 2 {

@@ -70,20 +70,20 @@ var serviceList = []command{
 		migrate: board.Migrate,
 	},
 	{
+		name:    runtime.MCP,
+		summary: "MCP endpoint for AI assistants",
+		subs:    []string{"serve", "healthcheck"},
+		run:     mcp.Run,
+		mount:   mcp.Mount,
+		health:  mcp.Healthcheck,
+	},
+	{
 		name:    runtime.Gateway,
 		summary: "Public API, login, and the web UI",
 		subs:    []string{"serve", "healthcheck"},
 		run:     start(gateway.Run),
 		mount:   gateway.Mount,
 		health:  gateway.Healthcheck,
-	},
-	{
-		name:    "mcp",
-		summary: "MCP endpoint for AI assistants",
-		subs:    []string{"serve", "healthcheck"},
-		run:     mcp.Run,
-		mount:   mcp.Mount,
-		health:  mcp.Healthcheck,
 	},
 }
 

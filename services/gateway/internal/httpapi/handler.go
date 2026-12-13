@@ -26,8 +26,10 @@ type Server struct {
 	users    accountAPI
 	stations stationAPI
 	items    itemAPI
+	sessions sessionAPI
 	cookies  auth.Cookies
 	ready    func() bool
+	now      func() time.Time
 	log      *slog.Logger
 }
 
@@ -69,7 +71,7 @@ func New(oidc oidcFlow, users accountAPI, line stationAPI, items itemAPI, cookie
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Server{oidc: oidc, users: users, stations: line, items: items, cookies: cookies, ready: ready, log: log}
+	return &Server{oidc: oidc, users: users, stations: line, items: items, cookies: cookies, ready: ready, now: time.Now, log: log}
 }
 
 // Router is the HTTP handler, including logging and panic recovery.

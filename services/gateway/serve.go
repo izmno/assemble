@@ -4,7 +4,9 @@
 // dashboard are the same origin. Run expects GATEWAY_ACCOUNTS_BASE_URL,
 // GATEWAY_STATIONS_BASE_URL, and GATEWAY_BOARD_BASE_URL and calls those
 // services over the network. Mount, used by assemble all, calls the
-// in-process handlers instead and does not read those URLs.
+// in-process handlers instead and does not read those URLs. MCP session
+// routes use the in-process mcp handler when it is registered, and otherwise
+// return an empty list or not found.
 package gateway
 
 import (
@@ -23,6 +25,7 @@ import (
 	"github.com/Izmno/assemble/services/gateway/internal/board"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway/internal/config"   // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway/internal/httpapi"  // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/gateway/internal/mcp"      // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway/internal/stations" // pragma: allowlist secret
 )
 
@@ -67,9 +70,16 @@ func Mount(_ context.Context, a *app.App, deps runtime.Deps) (http.Handler, erro
 		Secret:      []byte(cfg.Session.Secret),
 		Secure:      cfg.Session.Secure,
 	}
-	handler := httpapi.Router(httpapi.New(oidcSvc, users, line, items, cookies, func() bool {
+	srv := httpapi.New(oidcSvc, users, line, items, cookies, func() bool {
 		return a.State() == app.StateRunning
-	}, log))
+	}, log)
+	if mcpHandler := deps.Handler(runtime.MCP); mcpHandler != nil {
+		log.Info("mcp sessions client", "mode", "in-process")
+		srv = srv.WithSessions(mcp.NewWithClient(inproc.BaseURL, inproc.Client(mcpHandler)))
+	} else {
+		log.Info("mcp sessions client", "mode", "off")
+	}
+	handler := httpapi.Router(srv)
 	// Discovery runs before the listener opens, so /readyz is not served
 	// until the issuer metadata has been fetched.
 	a.Add(oidcSvc)
