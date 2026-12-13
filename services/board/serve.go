@@ -35,6 +35,7 @@ import (
 	"github.com/Izmno/assemble/services/board/internal/review"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/stations"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/store"     // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/work"      // pragma: allowlist secret
 )
 
 // Run serves the board HTTP API until the process is signaled.
@@ -116,9 +117,15 @@ func setup(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, co
 	}
 	revs := review.New(store.NewReviews(db), users, line)
 	decs := decisions.New(store.NewDecisions(db))
+	// A missing stations client is an untyped nil. A typed nil would panic.
+	var catalog work.Stations
+	if src, ok := line.(work.Stations); ok {
+		catalog = src
+	}
+	jobs := work.New(store.NewWork(db), catalog, users)
 	handler := httpapi.Router(httpapi.New(svc, msgs, arts, revs, db, func() bool {
 		return a.State() == app.StateRunning
-	}, log).WithDecisions(decs))
+	}, log).WithDecisions(decs).WithWork(jobs))
 	// The pool is registered before HTTP so it stops last, after requests drain.
 	a.Add(app.FromCloser("mysql-board", db))
 	return handler, cfg, nil

@@ -18,6 +18,7 @@ import (
 	"github.com/Izmno/assemble/services/board/internal/items"     // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/messages"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/review"    // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/work"      // pragma: allowlist secret
 )
 
 // Server serves the board API.
@@ -27,6 +28,7 @@ type Server struct {
 	artifacts artifactAPI
 	reviews   reviewAPI
 	decisions decisionAPI
+	work      workAPI
 	db        *sql.DB
 	ready     func() bool
 	log       *slog.Logger
@@ -58,6 +60,10 @@ type decisionAPI interface {
 	List(ctx context.Context, query decisions.Query) (decisions.Page, error)
 }
 
+type workAPI interface {
+	List(ctx context.Context, role, stationID, userID string) ([]work.Entry, error)
+}
+
 // New builds the handler. ready reports whether the process should take
 // traffic; a nil ready func is treated as ready. db is pinged by /readyz.
 func New(items itemAPI, msgs messageAPI, artifacts artifactAPI, reviews reviewAPI, db *sql.DB, ready func() bool, log *slog.Logger) *Server {
@@ -71,6 +77,12 @@ func New(items itemAPI, msgs messageAPI, artifacts artifactAPI, reviews reviewAP
 // answers 500 when it was never called.
 func (h *Server) WithDecisions(api decisionAPI) *Server {
 	h.decisions = api
+	return h
+}
+
+// WithWork sets the work list. ListWork answers 500 when it was never called.
+func (h *Server) WithWork(api workAPI) *Server {
+	h.work = api
 	return h
 }
 
@@ -153,6 +165,62 @@ func (h *Server) ListDecisions(w http.ResponseWriter, r *http.Request, params Li
 		Decisions:  toDecisionRecords(page.Decisions),
 		NextCursor: page.Next,
 	})
+}
+
+// ListWork implements ServerInterface.
+func (h *Server) ListWork(w http.ResponseWriter, r *http.Request, params ListWorkParams) {
+	q := r.URL.Query()
+	if len(q["role"]) > 1 || len(q["stationId"]) > 1 || len(q["userId"]) > 1 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	if h.work == nil {
+		h.log.Error("list work", "err", "work list is not configured")
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	list, err := h.work.List(r.Context(), queryString(params.Role), queryString(params.StationId), queryString(params.UserId))
+	if err != nil {
+		var invalid *work.Invalid
+		if errors.As(err, &invalid) {
+			message := "invalid request"
+			if invalid != nil && invalid.Message != "" {
+				message = invalid.Message
+			}
+			writeError(w, http.StatusBadRequest, "invalid_request", message)
+			return
+		}
+		h.log.Error("list work", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, toWorkList(list))
+}
+
+func queryString(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return *v
+}
+
+func toWorkList(list []work.Entry) WorkList {
+	out := make([]WorkEntry, 0, len(list))
+	for _, entry := range list {
+		var current *Artifact
+		if entry.Current != nil {
+			art := toArtifact(*entry.Current)
+			current = &art
+		}
+		out = append(out, WorkEntry{
+			Item:            toItem(entry.Item),
+			Station:         WorkStation{Id: entry.Station.ID, Name: entry.Station.Name, Artifact: entry.Station.Artifact},
+			Instructions:    WorkInstructions{Guidelines: entry.Instructions.Guidelines, Role: entry.Instructions.Role},
+			CurrentArtifact: current,
+			Feedback:        toMessages(entry.Feedback),
+		})
+	}
+	return WorkList{Work: out}
 }
 
 // CreateItem implements ServerInterface.

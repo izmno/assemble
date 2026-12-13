@@ -45,6 +45,63 @@ func NewWithClient(baseURL string, c *http.Client) *Client {
 	return &Client{base: strings.TrimRight(baseURL, "/"), http: c}
 }
 
+// Station is one station on the line.
+type Station struct {
+	ID       string
+	Name     string
+	Artifact string
+}
+
+// Config is the configuration text and inspector switch for one station.
+type Config struct {
+	Guidelines            string
+	BuilderInstructions   string
+	InspectorInstructions string
+	InspectorEnabled      bool
+}
+
+// Stations returns the stations on the line, in ascending position order.
+func (c *Client) Stations(ctx context.Context) ([]Station, error) {
+	payload, status, err := c.get(ctx, c.base+"/v1/stations")
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("stations %d", status)
+	}
+	var out struct {
+		Stations []struct {
+			ID       string `json:"id"`
+			Name     string `json:"name"`
+			Artifact string `json:"artifact"`
+			Position int    `json:"position"`
+		} `json:"stations"`
+	}
+	if err := json.Unmarshal(payload, &out); err != nil {
+		return nil, fmt.Errorf("decode stations response: %w", err)
+	}
+	sort.SliceStable(out.Stations, func(i, j int) bool { return out.Stations[i].Position < out.Stations[j].Position })
+	list := make([]Station, len(out.Stations))
+	for i, station := range out.Stations {
+		list[i] = Station{ID: station.ID, Name: station.Name, Artifact: station.Artifact}
+	}
+	return list, nil
+}
+
+// Config returns the station configuration. A missing station is ErrNotFound.
+func (c *Client) Config(ctx context.Context, stationID string) (Config, error) {
+	cfg, err := c.stationConfig(ctx, stationID)
+	if err != nil {
+		return Config{}, err
+	}
+	return Config{
+		Guidelines:            cfg.Guidelines,
+		BuilderInstructions:   cfg.Builder.Instructions,
+		InspectorInstructions: cfg.Inspector.Instructions,
+		InspectorEnabled:      cfg.Inspector.Enabled,
+	}, nil
+}
+
 // Line returns station ids in ascending position order.
 func (c *Client) Line(ctx context.Context) ([]string, error) {
 	payload, status, err := c.get(ctx, c.base+"/v1/stations")
@@ -89,12 +146,20 @@ func (c *Client) Inspector(ctx context.Context, stationID string) (Inspector, er
 	if err != nil {
 		return Inspector{}, err
 	}
-	return cfg.Inspector, nil
+	return Inspector{Enabled: cfg.Inspector.Enabled, BlocksApproval: cfg.Inspector.BlocksApproval}, nil
 }
 
 type stationConfig struct {
-	SendBack  string    `json:"sendBack"`
-	Inspector Inspector `json:"inspector"`
+	Guidelines string `json:"guidelines"`
+	SendBack   string `json:"sendBack"`
+	Builder    struct {
+		Instructions string `json:"instructions"`
+	} `json:"builder"`
+	Inspector struct {
+		Enabled        bool   `json:"enabled"`
+		BlocksApproval bool   `json:"blocksApproval"`
+		Instructions   string `json:"instructions"`
+	} `json:"inspector"`
 }
 
 func (c *Client) stationConfig(ctx context.Context, stationID string) (stationConfig, error) {

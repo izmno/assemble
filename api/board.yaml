@@ -58,6 +58,17 @@ info:
     per page. It is read-only and returns ids only. decision, since, and
     cursor are optional filters; cursor continues the previous page.
 
+    GET /v1/work lists items waiting for a builder or for one inspector.
+    role=builder returns items at a station with status in_progress or
+    changes_requested. role=inspector returns items at a station whose
+    inspector is enabled, with status inspecting or awaiting_review, that
+    have a current artifact this user has not inspected; a newer version
+    puts the item back. Each entry includes the station, that role's
+    instructions, the current artifact, and open feedback: unresolved
+    questions of any age, and comments since the current version, or every
+    comment when that station has no current version. Oldest status change
+    first, at most 200 entries, and feedback keeps the newest 50.
+
     Errors use `{ "error": { "code": string, "message": string } }`.
     invalid_request is 400. not_found is 404. not_accepting_artifact,
     not_reviewable, open_questions, send_back_not_allowed, not_inspectable,
@@ -396,6 +407,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DecisionList"
+        "400":
+          $ref: "#/components/responses/Error"
+  /v1/work:
+    get:
+      operationId: listWork
+      summary: List items waiting for a builder or one inspector.
+      description: role is builder or inspector. stationId is optional. userId is required for an inspector and ignored for a builder. An unknown station id is an empty list.
+      parameters:
+        - name: role
+          in: query
+          required: false
+          description: Required. builder or inspector.
+          schema: {type: string}
+        - name: stationId
+          in: query
+          required: false
+          description: Station id. Omit it to list every station.
+          schema: {type: string}
+        - name: userId
+          in: query
+          required: false
+          description: Inspector's accounts user id. Required when role is inspector.
+          schema: {type: string}
+      responses:
+        "200":
+          description: Waiting items, oldest status change first.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/WorkList"}
         "400":
           $ref: "#/components/responses/Error"
 components:
@@ -878,6 +918,50 @@ components:
             - string
             - "null"
           description: Null on the last page.
+    WorkList:
+      type: object
+      additionalProperties: false
+      required: [work]
+      properties:
+        work:
+          type: array
+          maxItems: 200
+          items: {$ref: "#/components/schemas/WorkEntry"}
+    WorkEntry:
+      type: object
+      additionalProperties: false
+      required: [item, station, instructions, currentArtifact, feedback]
+      properties:
+        item: {$ref: "#/components/schemas/Item"}
+        station: {$ref: "#/components/schemas/WorkStation"}
+        instructions: {$ref: "#/components/schemas/WorkInstructions"}
+        currentArtifact:
+          description: Current version at the item's station, or null when that station holds none.
+          anyOf:
+            - {$ref: "#/components/schemas/Artifact"}
+            - {type: "null"}
+        feedback:
+          type: array
+          maxItems: 50
+          description: Open feedback, oldest first. Empty when there is none.
+          items: {$ref: "#/components/schemas/Message"}
+    WorkStation:
+      type: object
+      additionalProperties: false
+      required: [id, name, artifact]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        artifact: {type: string}
+    WorkInstructions:
+      type: object
+      additionalProperties: false
+      required: [guidelines, role]
+      properties:
+        guidelines: {type: string}
+        role:
+          type: string
+          description: Instructions for the requested role.
     ErrorResponse:
       type: object
       additionalProperties: false

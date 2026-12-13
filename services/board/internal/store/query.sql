@@ -257,3 +257,22 @@ WHERE decision = sqlc.arg(decision)
     AND (created_at < sqlc.arg(before_at) OR (created_at = sqlc.arg(before_at) AND seq < sqlc.arg(before_seq)))
 ORDER BY created_at DESC, seq DESC
 LIMIT 101;
+
+-- name: ListBuilderWork :many
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at
+FROM board_items
+WHERE station_id IS NOT NULL
+    AND status IN ('in_progress', 'changes_requested')
+ORDER BY status_changed_at ASC, seq ASC;
+
+-- name: ListInspectorWork :many
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at
+FROM board_items
+WHERE station_id IS NOT NULL
+    AND status IN ('inspecting', 'awaiting_review')
+ORDER BY status_changed_at ASC, seq ASC;
+
+-- name: GetCurrentStationArtifact :one
+SELECT version, station_id, type, status, note, created_by, created_at, content
+FROM board_artifacts
+WHERE item_id = ? AND station_id = ? AND status = 'current';
