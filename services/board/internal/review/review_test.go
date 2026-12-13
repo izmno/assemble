@@ -239,6 +239,67 @@ func TestSendBack(t *testing.T) {
 	}
 }
 
+func TestInspectionGate(t *testing.T) {
+	note := "fix"
+	blocking := stations.Inspector{Enabled: true, BlocksApproval: true}
+	cases := []struct {
+		name            string
+		in              Input
+		open, majors    int
+		insp            stations.Inspector
+		inspErr         error
+		want            error
+		status, station string
+		at              string
+		called          bool
+	}{
+		{"major", Input{UserID: userAda, Decision: DecisionApprove}, 0, 2, blocking, nil, ErrInspectionBlocking, "", stationA, stationA, true},
+		{"minor", Input{UserID: userAda, Decision: DecisionApprove}, 0, 0, blocking, nil, nil, statusInProgress, stationB, stationA, true},
+		{"blocks off", Input{UserID: userAda, Decision: DecisionApprove}, 0, 4, stations.Inspector{Enabled: true}, nil, nil, statusInProgress, stationB, stationA, true},
+		{"disabled", Input{UserID: userAda, Decision: DecisionApprove}, 0, 4, stations.Inspector{}, nil, nil, statusInProgress, stationB, stationA, true},
+		{"404", Input{UserID: userAda, Decision: DecisionApprove}, 0, 4, blocking, stations.ErrNotFound, nil, statusInProgress, stationB, stationA, true},
+		{"down", Input{UserID: userAda, Decision: DecisionApprove}, 0, 4, blocking, errors.New("down"), nil, "", "", "", true},
+		{"questions", Input{UserID: userAda, Decision: DecisionApprove}, 3, 4, blocking, nil, ErrOpenQuestions, "", stationA, stationA, true},
+		{"request", Input{UserID: userAda, Decision: DecisionRequestChanges, Comment: &note}, 3, 4, blocking, nil, nil, statusChangesRequested, stationA, "", false},
+		{"send", Input{UserID: userAda, Decision: DecisionSendBack, Comment: &note, TargetStationID: &stationA}, 3, 4, blocking, nil, nil, statusChangesRequested, stationA, stationB, false},
+	}
+	m := newMem()
+	m.names[userAda] = "Ada"
+	m.line = []string{stationA, stationB}
+	svc := New(m, m, m)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st := ready(1)
+			st.OpenQuestions, st.BlockingInspections = tc.open, tc.majors
+			if tc.at != "" {
+				st.StationID = &tc.at
+			}
+			m.add(st)
+			m.inspector, m.inspectErr = tc.insp, tc.inspErr
+			before, decides := m.inspects, m.decides
+			got, err := svc.Decide(context.Background(), revItem, tc.in)
+			if tc.called != (m.inspects == before+1) {
+				t.Fatalf("calls %d", m.inspects-before)
+			}
+			if tc.inspErr != nil && !errors.Is(tc.inspErr, stations.ErrNotFound) {
+				if !errors.Is(err, tc.inspErr) || m.decides != decides {
+					t.Fatal(err)
+				}
+				return
+			}
+			if tc.want != nil {
+				if !errors.Is(err, tc.want) {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err != nil || got.Status != tc.status || got.StationID == nil || *got.StationID != tc.station {
+				t.Fatalf("%v %+v", err, got)
+			}
+		})
+	}
+}
+
 func invalidMessage(err error) string {
 	var inv *item.Invalid
 	if !errors.As(err, &inv) || inv == nil {
@@ -266,6 +327,9 @@ type mem struct {
 	decides, sends       int
 	plans                []Plan
 	looked               []string
+	inspector            stations.Inspector
+	inspectErr           error
+	inspects             int
 }
 
 func newMem() *mem { return &mem{names: map[string]string{}} }
@@ -321,6 +385,14 @@ func (m *mem) Line(context.Context) ([]string, error) {
 		return nil, m.lineErr
 	}
 	return append([]string{}, m.line...), nil
+}
+
+func (m *mem) Inspector(context.Context, string) (stations.Inspector, error) {
+	m.inspects++
+	if m.inspectErr != nil {
+		return stations.Inspector{}, m.inspectErr
+	}
+	return m.inspector, nil
 }
 
 func (m *mem) SendBack(_ context.Context, id string) (string, error) {

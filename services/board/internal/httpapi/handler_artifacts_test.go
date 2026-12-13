@@ -77,7 +77,7 @@ func TestCreateArtifactHTTP(t *testing.T) {
 	mem.userErr = nil
 
 	status, raw = postRaw(t, url, `{"userId":"user-ada","content":"Hello"}`)
-	if status != http.StatusCreated || !strings.Contains(raw, `"note":null`) || !strings.Contains(raw, `"type":"text"`) {
+	if status != http.StatusCreated || !strings.Contains(raw, `"note":null`) || !strings.Contains(raw, `"type":"text"`) || !strings.Contains(raw, `"inspections":[]`) {
 		t.Fatalf("create %d %s", status, raw)
 	}
 	var created apiArtifact
@@ -134,11 +134,12 @@ func callRaw(t *testing.T, method, url string) (int, string) {
 }
 
 type artMem struct {
-	items    map[string]artifacts.ItemState
-	names    map[string]string
-	userErr  error
-	storeErr error
-	rows     []artifacts.Record
+	items       map[string]artifacts.ItemState
+	names       map[string]string
+	userErr     error
+	storeErr    error
+	rows        []artifacts.Record
+	inspections []artifacts.InspectionRecord
 }
 
 func newArtMem() *artMem {
@@ -151,6 +152,17 @@ func (m *artMem) add(id string, stationID *string, status string) {
 
 func (m *artMem) set(id string, stationID *string, status string) {
 	m.add(id, stationID, status)
+}
+
+func (m *artMem) ItemStation(_ context.Context, id string) (bool, *string, error) {
+	if m.storeErr != nil {
+		return false, nil, m.storeErr
+	}
+	st, ok := m.items[id]
+	if !ok {
+		return false, nil, nil
+	}
+	return true, st.StationID, nil
 }
 
 func (m *artMem) ItemExists(_ context.Context, id string) (bool, error) {
@@ -187,10 +199,23 @@ func (m *artMem) Get(_ context.Context, itemID, stationID string, version int) (
 	return artifacts.Record{}, artifacts.ErrNotFound
 }
 
-func (m *artMem) Submit(_ context.Context, itemID string, build func(artifacts.ItemState, int) (artifacts.Record, error)) (artifacts.Record, error) {
+func (m *artMem) ListInspections(_ context.Context, _, _ string, _ int) ([]artifacts.InspectionRecord, error) {
+	if m.storeErr != nil {
+		return nil, m.storeErr
+	}
+	if m.inspections == nil {
+		return []artifacts.InspectionRecord{}, nil
+	}
+	return append([]artifacts.InspectionRecord{}, m.inspections...), nil
+}
+
+func (m *artMem) Submit(_ context.Context, itemID string, sub artifacts.Submission, build func(artifacts.ItemState, int) (artifacts.Record, error)) (artifacts.Record, error) {
 	state, ok := m.items[itemID]
 	if !ok {
 		return artifacts.Record{}, artifacts.ErrItemNotFound
+	}
+	if state.StationID == nil && sub.StationID != nil || state.StationID != nil && (sub.StationID == nil || *state.StationID != *sub.StationID) {
+		return artifacts.Record{}, artifacts.ErrNotAccepting
 	}
 	latest := 0
 	if state.StationID != nil {
@@ -210,9 +235,99 @@ func (m *artMem) Submit(_ context.Context, itemID string, build func(artifacts.I
 		}
 	}
 	m.rows = append(m.rows, rec)
-	state.Status = "awaiting_review"
+	state.Status = sub.Status
 	m.items[itemID] = state
 	return rec, nil
+}
+
+func (m *artMem) Inspect(_ context.Context, itemID string, version int, build func(artifacts.Locked) (artifacts.Plan, error)) (artifacts.Record, []artifacts.InspectionRecord, error) {
+	st, ok := m.items[itemID]
+	if !ok {
+		return artifacts.Record{}, nil, artifacts.ErrItemNotFound
+	}
+	locked := artifacts.Locked{ID: st.ID, StationID: st.StationID, Status: st.Status}
+	for i := range m.rows {
+		row := m.rows[i]
+		if st.StationID != nil && row.ItemID == itemID && row.StationID == *st.StationID && row.Version == version {
+			locked.Artifact = &row
+			break
+		}
+	}
+	plan, err := build(locked)
+	if err != nil {
+		return artifacts.Record{}, nil, err
+	}
+	if plan.NextStatus != "" {
+		st.Status = plan.NextStatus
+		m.items[itemID] = st
+	}
+	m.inspections = append(m.inspections, artifacts.InspectionRecord{
+		UserID: plan.UserID, Kind: plan.Kind, Verdict: plan.Verdict, Findings: plan.Findings, Summary: plan.Summary, At: plan.At,
+	})
+	return *locked.Artifact, append([]artifacts.InspectionRecord{}, m.inspections...), nil
+}
+
+func TestRecordInspectionHTTP(t *testing.T) {
+	mem := newArtMem()
+	mem.names[artUser] = "Ada"
+	mem.add(artItem, &artStation, "inspecting")
+	when := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
+	mem.rows = []artifacts.Record{{
+		ItemID: artItem, StationID: artStation, Version: 1, Type: "text", Status: "current",
+		Content: "v1", UserID: artUser, CreatedAt: when,
+	}}
+	doneItem := "33333333-3333-4333-8333-333333333333"
+	mem.add(doneItem, &artStation, "done")
+	mem.rows = append(mem.rows, artifacts.Record{
+		ItemID: doneItem, StationID: artStation, Version: 1, Type: "text", Status: "current", Content: "old", UserID: artUser,
+	})
+	old := "44444444-4444-4444-8444-444444444444"
+	mem.add(old, &artStation, "awaiting_review")
+	mem.rows = append(mem.rows, artifacts.Record{
+		ItemID: old, StationID: artStation, Version: 1, Type: "text", Status: "superseded", Content: "was", UserID: artUser,
+	})
+	svc := artifacts.New(mem, mem)
+	h := httpapi.Router(httpapi.New(nil, nil, svc, nil, nil, nil, nil))
+	call := func(method, url, body string) (int, string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		var reader io.Reader
+		if body != "" {
+			reader = strings.NewReader(body)
+		}
+		h.ServeHTTP(rec, httptest.NewRequest(method, url, reader))
+		return rec.Code, rec.Body.String()
+	}
+	base := "/v1/items/" + artItem + "/artifacts/1/inspection"
+	okBody := `{"userId":"user-ada","kind":"human","verdict":"findings","findings":[{"text":" leak ","severity":"major"}],"summary":" ship "}`
+	cases := []struct {
+		name, method, url, body string
+		status                  int
+		want                    string
+	}{
+		{"json", http.MethodPost, base, `not-json`, 400, "invalid JSON body"},
+		{"version", http.MethodPost, "/v1/items/" + artItem + "/artifacts/0/inspection", okBody, 400, "version must be a positive integer"},
+		{"missing item", http.MethodPost, "/v1/items/55555555-5555-4555-8555-555555555555/artifacts/1/inspection", okBody, 404, "item not found"},
+		{"missing artifact", http.MethodPost, "/v1/items/" + artItem + "/artifacts/9/inspection", okBody, 404, "artifact not found"},
+		{"not open", http.MethodPost, "/v1/items/" + doneItem + "/artifacts/1/inspection", okBody, 409, "item is not open for inspection"},
+		{"not current", http.MethodPost, "/v1/items/" + old + "/artifacts/1/inspection", okBody, 409, `"not_inspectable"`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			status, raw := call(tc.method, tc.url, tc.body)
+			if status != tc.status || !strings.Contains(raw, tc.want) {
+				t.Fatalf("%d %s", status, raw)
+			}
+		})
+	}
+	status, raw := call(http.MethodPost, "/v1/items/"+artItem+"/artifacts/nope/inspection", okBody)
+	if status != http.StatusBadRequest || !strings.Contains(raw, "invalid request") || len(mem.inspections) != 0 {
+		t.Fatalf("router %d %s", status, raw)
+	}
+	status, raw = call(http.MethodPost, base, okBody)
+	if status != http.StatusOK || !strings.Contains(raw, `"by":"Ada"`) || !strings.Contains(raw, `"text":"leak"`) || !strings.Contains(raw, `"summary":"ship"`) || mem.items[artItem].Status != "awaiting_review" {
+		t.Fatalf("%d %s status %s", status, raw, mem.items[artItem].Status)
+	}
 }
 
 func (m *artMem) DisplayNames(_ context.Context, ids []string) (map[string]string, error) {

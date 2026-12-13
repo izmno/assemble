@@ -47,6 +47,7 @@ type artifactAPI interface {
 	Create(ctx context.Context, itemID string, in artifacts.Input) (artifacts.Artifact, error)
 	List(ctx context.Context, itemID string) ([]artifacts.Artifact, error)
 	Get(ctx context.Context, itemID, stationID string, version int) (artifacts.Artifact, error)
+	Inspect(ctx context.Context, itemID string, version int, in artifacts.InspectionInput) (artifacts.Artifact, error)
 }
 
 type reviewAPI interface {
@@ -267,6 +268,27 @@ func (h *Server) GetArtifact(w http.ResponseWriter, r *http.Request, itemID stri
 	writeJSON(w, http.StatusOK, toArtifact(got))
 }
 
+// RecordInspection implements ServerInterface.
+func (h *Server) RecordInspection(w http.ResponseWriter, r *http.Request, itemID string, version int) {
+	var body RecordInspectionRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	got, err := h.artifacts.Inspect(r.Context(), itemID, version, artifacts.InspectionInput{
+		UserID:   body.UserId,
+		Kind:     string(body.Kind),
+		Verdict:  string(body.Verdict),
+		Findings: requestFindings(body.Findings),
+		Summary:  body.Summary,
+	})
+	if err != nil {
+		h.writeArtifactError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toArtifact(got))
+}
+
 // ReviewItem implements ServerInterface.
 func (h *Server) ReviewItem(w http.ResponseWriter, r *http.Request, itemID string) {
 	var body ReviewRequest
@@ -326,6 +348,8 @@ func (h *Server) writeReviewError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "not_reviewable", err.Error())
 	case errors.Is(err, review.ErrOpenQuestions):
 		writeError(w, http.StatusConflict, "open_questions", "a question at this station is unanswered")
+	case errors.Is(err, review.ErrInspectionBlocking):
+		writeError(w, http.StatusConflict, "inspection_blocking", err.Error())
 	case errors.Is(err, review.ErrSendBackNotAllowed):
 		writeError(w, http.StatusConflict, "send_back_not_allowed", "this station does not allow sending back to that station")
 	case errors.As(err, &invalid) && invalid.Message != "":
@@ -362,7 +386,11 @@ func (h *Server) writeArtifactError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "not_accepting_artifact", "item is not accepting an artifact")
 		return
 	}
-	h.log.Error("create artifact", "err", err)
+	if errors.Is(err, artifacts.ErrNotInspectable) {
+		writeError(w, http.StatusConflict, "not_inspectable", err.Error())
+		return
+	}
+	h.log.Error("artifact", "err", err)
 	writeError(w, http.StatusInternalServerError, "internal", "internal error")
 }
 
@@ -388,15 +416,42 @@ func toArtifactSummary(art artifacts.Artifact) ArtifactSummary {
 
 func toArtifact(art artifacts.Artifact) Artifact {
 	return Artifact{
-		Version:   art.Version,
-		StationId: art.StationID,
-		Type:      art.Type,
-		Status:    art.Status,
-		Content:   art.Content,
-		Note:      art.Note,
-		CreatedBy: art.CreatedBy,
-		CreatedAt: art.CreatedAt,
+		Version:     art.Version,
+		StationId:   art.StationID,
+		Type:        art.Type,
+		Status:      art.Status,
+		Content:     art.Content,
+		Note:        art.Note,
+		CreatedBy:   art.CreatedBy,
+		CreatedAt:   art.CreatedAt,
+		Inspections: toInspections(art.Inspections),
 	}
+}
+
+func toInspections(in []artifacts.Inspection) []Inspection {
+	out := make([]Inspection, 0, len(in))
+	for _, row := range in {
+		findings := make([]Finding, 0, len(row.Findings))
+		for _, finding := range row.Findings {
+			findings = append(findings, Finding{Text: finding.Text, Severity: FindingSeverity(finding.Severity)})
+		}
+		out = append(out, Inspection{
+			By: row.By, UserId: row.UserID, Kind: InspectionKind(row.Kind),
+			Verdict: InspectionVerdict(row.Verdict), Findings: findings, Summary: row.Summary, At: row.At,
+		})
+	}
+	return out
+}
+
+func requestFindings(in *[]Finding) []artifacts.Finding {
+	if in == nil {
+		return nil
+	}
+	out := make([]artifacts.Finding, len(*in))
+	for i, finding := range *in {
+		out[i] = artifacts.Finding{Text: finding.Text, Severity: string(finding.Severity)}
+	}
+	return out
 }
 
 func (h *Server) writeMessageError(w http.ResponseWriter, err error) {

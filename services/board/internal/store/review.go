@@ -117,8 +117,15 @@ func lockedState(ctx context.Context, q *Queries, itemID string) (review.State, 
 	if err != nil {
 		return review.State{}, err
 	}
+	blocking, err := q.CountBlockingInspections(ctx, CountBlockingInspectionsParams{
+		ItemID: state.ID, StationID: *state.StationID, ArtifactVersion: version,
+	})
+	if err != nil {
+		return review.State{}, err
+	}
 	state.CurrentVersion = int(version)
 	state.OpenQuestions = int(open)
+	state.BlockingInspections = int(blocking)
 	return state, nil
 }
 

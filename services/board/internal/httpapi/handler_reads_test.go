@@ -102,7 +102,7 @@ func TestReadRoutes(t *testing.T) {
 
 	status, raw = callRaw(t, http.MethodGet, base+"/artifacts/1?stationId="+strings.ToUpper(station))
 	var one apiArtifact
-	if err := json.Unmarshal([]byte(raw), &one); err != nil || status != http.StatusOK || one.Content != "first" || one.Status != "outdated" || one.StationID != station || one.CreatedBy != "Ada Lovelace" || one.Note != nil || one.Version != 1 {
+	if err := json.Unmarshal([]byte(raw), &one); err != nil || status != http.StatusOK || one.Content != "first" || one.Status != "outdated" || one.StationID != station || one.CreatedBy != "Ada Lovelace" || one.Note != nil || one.Version != 1 || !strings.Contains(raw, `"inspections":[]`) {
 		t.Fatalf("%d %s %v", status, raw, err)
 	}
 	status, raw = callRaw(t, http.MethodGet, base+"/artifacts/2?stationId="+other)
