@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ApiKeysCard } from "@/components/api-keys-card";
+import { McpSessionsCard } from "@/components/mcp-sessions-card";
 import { ProfileForm } from "@/components/profile-form";
 import { useMe } from "@/lib/api/me";
 
@@ -24,6 +25,7 @@ function SettingsPage() {
       </div>
       <ProfileForm user={current} />
       <ApiKeysCard />
+      <McpSessionsCard />
     </div>
   );
 }
