@@ -45,8 +45,42 @@ func TestMountDiscover(t *testing.T) {
 	a := mount(t, "https://assemble.example.com/mcp", accounts)
 	stop := apptest.Start(t, a)
 	defer stop()
-	addr := listenerAddr(t, a)
-	tok := idp.Token(subject, "https://assemble.example.com/mcp")
+	status, raw := postDiscover(t, listenerAddr(t, a), idp.Token(subject, "https://assemble.example.com/mcp"))
+	if status != http.StatusOK || !strings.Contains(raw, `"name":"assemble"`) {
+		t.Fatalf("status %d %s", status, raw)
+	}
+}
+
+func TestMountAPIKey(t *testing.T) {
+	idp, err := oidctest.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(idp.Close)
+	key := "asm_" + strings.Repeat("A", 43)
+	accounts := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/api-keys/verify" || string(raw) != `{"key":"`+key+`"}` {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = io.WriteString(w, `{"error":{"code":"unauthenticated","message":"authentication required"}}`)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"apiKey":{"id":"22222222-2222-4222-8222-222222222222"},"user":{"id":"11111111-1111-4111-8111-111111111111","email":"ada@example.com","displayName":"Ada","avatarUrl":null,"createdAt":"2026-01-01T00:00:00Z"}}`)
+	})
+	t.Setenv("MCP_OIDC_ISSUER", idp.URL)
+	t.Setenv("MCP_ACCOUNTS_BASE_URL", "http://127.0.0.1:1")
+	a := mount(t, "https://assemble.example.com/mcp", accounts)
+	stop := apptest.Start(t, a)
+	defer stop()
+	status, raw := postDiscover(t, listenerAddr(t, a), key)
+	if status != http.StatusOK || !strings.Contains(raw, `"name":"assemble"`) || strings.Contains(raw, key) || idp.Discoveries() != 0 {
+		t.Fatalf("status %d discoveries %d %s", status, idp.Discoveries(), raw)
+	}
+}
+
+func postDiscover(t *testing.T, addr, token string) (int, string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","method":"server/discover","id":"1"}`))
@@ -54,16 +88,14 @@ func TestMountDiscover(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("MCP-Protocol-Version", "2026-07-28")
-	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"name":"assemble"`) {
-		t.Fatalf("status %d %s", resp.StatusCode, raw)
-	}
+	return resp.StatusCode, string(raw)
 }
 
 func TestMountRequiresAccountsURL(t *testing.T) {

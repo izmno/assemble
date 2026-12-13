@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Izmno/assemble/services/mcp/internal/accounts" // pragma: allowlist secret
@@ -16,12 +17,21 @@ import (
 
 const userJSON = `{"id":"11111111-1111-4111-8111-111111111111","email":"ada@example.com","displayName":"Ada"}`
 
+// verifyOK is a successful accounts verify body: the user, plus the key id and ignored fields.
+const verifyOK = `{"apiKey":{"id":"22222222-2222-4222-8222-222222222222"},"user":{"id":"11111111-1111-4111-8111-111111111111","email":"ada@example.com","displayName":"Ada","avatarUrl":null,"createdAt":"2026-01-01T00:00:00Z"}}`
+
+// fakeAPIKey is asm_ plus 43 filler characters.
+var fakeAPIKey = "asm_" + strings.Repeat("A", 43)
+
 type rig struct {
-	h    http.Handler
-	idp  *oidctest.Issuer
-	aud  string
-	hits int
-	logs bytes.Buffer
+	h          http.Handler
+	idp        *oidctest.Issuer
+	aud        string
+	hits       int
+	verifyHits int
+	lastVerify []byte
+	validKey   string
+	logs       bytes.Buffer
 }
 
 func newRig(t *testing.T, accountsHandler http.Handler) *rig {
@@ -31,9 +41,22 @@ func newRig(t *testing.T, accountsHandler http.Handler) *rig {
 		t.Fatal(err)
 	}
 	t.Cleanup(idp.Close)
-	rg := &rig{idp: idp}
+	rg := &rig{idp: idp, validKey: fakeAPIKey}
 	if accountsHandler == nil {
 		accountsHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost && r.URL.Path == "/v1/api-keys/verify" {
+				rg.verifyHits++
+				raw, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+				rg.lastVerify = raw
+				w.Header().Set("Content-Type", "application/json")
+				if string(raw) == `{"key":"`+rg.validKey+`"}` {
+					_, _ = io.WriteString(w, verifyOK)
+					return
+				}
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = io.WriteString(w, `{"error":{"code":"unauthenticated","message":"authentication required"}}`)
+				return
+			}
 			rg.hits++
 			if r.URL.Path != "/v1/users" || r.URL.Query().Get("issuer") == "" || r.URL.Query().Get("subject") == "" {
 				http.NotFound(w, r)
@@ -50,6 +73,12 @@ func newRig(t *testing.T, accountsHandler http.Handler) *rig {
 	rg.aud = cfg.ResourceURL()
 	rg.h = httpapi.New(cfg, accounts.New(srv.URL, nil), nil, slog.New(slog.NewTextHandler(&rg.logs, nil)))
 	return rg
+}
+
+func (r *rig) replaceUsers(c *accounts.Client) {
+	cfg := config.Config{PublicURL: "https://assemble.example.com/mcp"}
+	cfg.OIDC.Issuer = r.idp.URL
+	r.h = httpapi.New(cfg, c, nil, slog.New(slog.NewTextHandler(&r.logs, nil)))
 }
 
 func (r *rig) token(t *testing.T) string {

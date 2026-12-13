@@ -21,6 +21,8 @@ const (
 	protocolVersion = "2026-07-28"
 	maxBody         = 1 << 20 // 1 MiB
 	metadataRoot    = "/.well-known/oauth-protected-resource"
+	// apiKeyPrefix is the case-sensitive start of an Assemble API key.
+	apiKeyPrefix = "asm_"
 )
 
 // New builds the MCP HTTP handler.
@@ -179,6 +181,9 @@ func (h *handler) authenticate(w http.ResponseWriter, r *http.Request) (accounts
 		h.unauthorized(w, false)
 		return accounts.User{}, false
 	}
+	if strings.HasPrefix(token, apiKeyPrefix) {
+		return h.authenticateKey(w, r, token)
+	}
 	issuer, subject, err := h.verifier.Verify(r.Context(), token)
 	if err != nil {
 		if errors.Is(err, auth.ErrUnavailable) {
@@ -191,6 +196,26 @@ func (h *handler) authenticate(w http.ResponseWriter, r *http.Request) (accounts
 	user, err := h.lookup(r.Context(), issuer, subject)
 	if errors.Is(err, accounts.ErrNoAccount) {
 		writeError(w, http.StatusForbidden, "account_required", "no Assemble account for this sign-in; sign in to the dashboard first")
+		return accounts.User{}, false
+	}
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "temporarily unavailable")
+		return accounts.User{}, false
+	}
+	return user, true
+}
+
+// authenticateKey checks an Assemble API key. A rejected key is the same
+// 401 as a rejected JWT. Any other failure, including no accounts client,
+// is 503 unavailable.
+func (h *handler) authenticateKey(w http.ResponseWriter, r *http.Request, key string) (accounts.User, bool) {
+	if h.users == nil {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "temporarily unavailable")
+		return accounts.User{}, false
+	}
+	user, err := h.users.VerifyKey(r.Context(), key)
+	if errors.Is(err, accounts.ErrInvalidKey) {
+		h.unauthorized(w, true)
 		return accounts.User{}, false
 	}
 	if err != nil {

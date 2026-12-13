@@ -14,6 +14,10 @@
 // the MCP resource URL. When the issuer is set, Run requires
 // MCP_ACCOUNTS_BASE_URL. Mount uses the in-process accounts handler when
 // one is registered and ignores that URL.
+//
+// When MCP sign-in is configured, /mcp also accepts an API key sent as
+// "Authorization: Bearer asm_...". The key is checked with the accounts
+// API key verify call. No extra configuration is required.
 package mcp
 
 import (
