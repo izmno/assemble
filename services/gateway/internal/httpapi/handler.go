@@ -89,11 +89,15 @@ func Router(h *Server) http.Handler {
 	})
 	return HandlerWithOptions(h, ChiServerOptions{
 		BaseRouter: r,
-		// A repeated days key is rejected by the generated binder before the
-		// handler. Send that request through GetLineSummary so authentication
-		// still runs before the days check.
+		// Repeated query keys are rejected by the generated binder before the
+		// handler. Send those line requests through the handler so
+		// authentication still runs before the parameter checks.
 		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-			if lineDaysRejected(err) {
+			if lineSendBacksRejected(r, err) {
+				h.ListLineSendBacks(w, r, ListLineSendBacksParams{})
+				return
+			}
+			if lineDaysRejected(r, err) {
 				h.GetLineSummary(w, r, GetLineSummaryParams{})
 				return
 			}

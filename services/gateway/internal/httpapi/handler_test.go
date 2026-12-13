@@ -454,9 +454,11 @@ type fakeStations struct {
 	putN      int
 	rows      []gwstations.Station
 	listErr   error
+	listN     int
 }
 
 func (f *fakeStations) List(context.Context) ([]gwstations.Station, error) {
+	f.listN++
 	if f.listErr != nil {
 		return nil, f.listErr
 	}

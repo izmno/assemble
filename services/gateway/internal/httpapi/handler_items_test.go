@@ -536,6 +536,9 @@ type fakeBoard struct {
 	submitReply  *board.Artifact
 	gets         int
 	getItem      string
+	getIDs       []string
+	getByID      map[string]board.Item
+	getErrBy     map[string]error
 	getErr       error
 	getReply     *board.Item
 	artLists     int
@@ -737,8 +740,15 @@ func (f *fakeBoard) GetItem(_ context.Context, itemID string) (board.Item, error
 	defer f.mu.Unlock()
 	f.gets++
 	f.getItem = itemID
+	f.getIDs = append(f.getIDs, itemID)
 	if f.getErr != nil {
 		return board.Item{}, f.getErr
+	}
+	if err, ok := f.getErrBy[itemID]; ok {
+		return board.Item{}, err
+	}
+	if item, ok := f.getByID[itemID]; ok {
+		return item, nil
 	}
 	if f.getReply != nil {
 		return *f.getReply, nil

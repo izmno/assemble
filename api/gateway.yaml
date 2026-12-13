@@ -459,6 +459,51 @@ paths:
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
+  /api/line/send-backs:
+    get:
+      operationId: listLineSendBacks
+      summary: List send-backs from one station to another.
+      description: |
+        Cookie session or API key. No CSRF header. fromStationId is the
+        station where the send-back was decided. toStationId is the station
+        the item was sent back to. days is optional, an integer from 1 to
+        30, and defaults to 7. The window starts at now minus that many
+        24-hour periods. Each send-back in the window for that pair is one
+        entry, newest first. An item sent back twice is listed twice. title
+        and status are the item's current values. A missing item is omitted.
+        Unknown station ids yield an empty list.
+      parameters:
+        - name: fromStationId
+          in: query
+          required: false
+          description: Station where the send-back was decided.
+          schema:
+            type: string
+        - name: toStationId
+          in: query
+          required: false
+          description: Station the item was sent back to.
+          schema:
+            type: string
+        - name: days
+          in: query
+          required: false
+          description: Window length in days, from 1 to 30. Defaults to 7.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Send-backs along that arc, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SendBackList"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
   /api/work:
     get:
       operationId: listWork
@@ -1360,6 +1405,14 @@ components:
             - string
             - "null"
           format: uri
+    ItemStatus:
+      type: string
+      description: Current status of the item.
+      enum:
+        - in_progress
+        - awaiting_review
+        - changes_requested
+        - done
     Item:
       type: object
       additionalProperties: false
@@ -1399,13 +1452,7 @@ components:
             Station that currently holds the item. Null means the item is
             in the Inbox.
         status:
-          type: string
-          description: Current status of the item.
-          enum:
-            - in_progress
-            - awaiting_review
-            - changes_requested
-            - done
+          $ref: "#/components/schemas/ItemStatus"
         statusChangedAt:
           type: string
           format: date-time
@@ -1932,6 +1979,34 @@ components:
           type: string
         count:
           type: integer
+    SendBackList:
+      type: object
+      additionalProperties: false
+      required:
+        - sendBacks
+      properties:
+        sendBacks:
+          type: array
+          items:
+            $ref: "#/components/schemas/SendBackEntry"
+    SendBackEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - itemId
+        - title
+        - status
+        - at
+      properties:
+        itemId:
+          type: string
+        title:
+          type: string
+        status:
+          $ref: "#/components/schemas/ItemStatus"
+        at:
+          type: string
+          format: date-time
     ErrorResponse:
       type: object
       additionalProperties: false
