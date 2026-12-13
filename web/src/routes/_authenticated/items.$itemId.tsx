@@ -1,17 +1,27 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { ArtifactPane } from "@/components/artifact-pane";
+import { ConversationRegion } from "@/components/conversation-region";
 import { ItemHeader } from "@/components/item-header";
 import { Button } from "@/components/ui/button";
 import { useItem } from "@/lib/api/artifacts";
 import { ApiError } from "@/lib/api/errors";
 
+type ItemSearch = { conversation?: "open" };
+
 export const Route = createFileRoute("/_authenticated/items/$itemId")({
   staticData: { title: "Item" },
+  validateSearch: (search: Record<string, unknown>): ItemSearch => {
+    if (search.conversation === "open") return { conversation: "open" };
+    return {};
+  },
   component: ItemPage,
 });
 
 function ItemPage() {
   const { itemId } = Route.useParams();
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const router = useRouter();
   const item = useItem(itemId);
 
   if (item.isPending) {
@@ -61,14 +71,23 @@ function ItemPage() {
   if (!item.data) return null;
 
   return (
-    <div className="flex w-full flex-col gap-6">
+    <div className="flex w-full flex-col gap-6 pb-16 sm:pb-0">
       <ItemHeader item={item.data} />
+      <div id="conversation-jump" className="empty:hidden lg:hidden" />
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <ArtifactPane item={item.data} />
-        <aside
-          data-slot="conversation"
-          aria-label="Conversation"
-          className="hidden lg:block"
+        <ConversationRegion
+          item={item.data}
+          sheetRequested={search.conversation === "open"}
+          onOpenSheet={() => {
+            void navigate({ search: { conversation: "open" } });
+          }}
+          onCloseSheet={() => {
+            void navigate({ search: {}, replace: true });
+          }}
+          onBack={() => {
+            router.history.back();
+          }}
         />
       </div>
     </div>

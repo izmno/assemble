@@ -1,12 +1,13 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw/http";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { CSRF_HEADER, CSRF_VALUE } from "@/lib/api/csrf";
 import type { Station } from "@/lib/api/types";
 import { db, type MockArtifact, resetMockDb } from "@/mocks/db";
 import { server } from "@/mocks/node";
 import { renderApp } from "./render-app";
+import { setViewportWidth } from "./viewport";
 
 const itemId = "11111111-1111-4111-8111-111111111111";
 const inputId = "22222222-2222-4222-8222-222222222222";
@@ -78,6 +79,10 @@ function seedItem(
 }
 
 describe("item page", () => {
+  beforeEach(() => {
+    setViewportWidth(1280);
+  });
+
   it("opens from a board card and shows the header", async () => {
     seedItem();
     const user = userEvent.setup();
@@ -192,7 +197,7 @@ describe("item page", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("reserves an empty conversation column", async () => {
+  it("renders the conversation aside in the right grid column", async () => {
     seedItem();
     renderApp(`/items/${itemId}`);
     await screen.findByText(
@@ -202,14 +207,18 @@ describe("item page", () => {
       name: "Conversation",
     });
     expect(aside).toHaveAttribute("data-slot", "conversation");
-    expect(aside).toBeEmptyDOMElement();
-    expect(aside).toHaveClass("hidden", "lg:block");
     expect(aside.parentElement).toHaveClass("grid", "lg:grid-cols-2");
     const artifactPane = screen.getByRole("region", { name: "Artifact" });
     expect(
       aside.compareDocumentPosition(artifactPane) &
         Node.DOCUMENT_POSITION_PRECEDING,
     ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /^Conversation/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /^Conversation/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows the empty state for a station and for the inbox", async () => {
