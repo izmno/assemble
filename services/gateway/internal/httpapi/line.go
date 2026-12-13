@@ -47,8 +47,12 @@ func (h *Server) summaryFailed(w http.ResponseWriter, op string, err error) {
 	writeError(w, http.StatusInternalServerError, "internal", "internal error")
 }
 
-// lineDaysRejected reports that the generated binder refused days before the handler.
-func lineDaysRejected(err error) bool {
+// lineDaysRejected reports that the generated binder refused days on
+// GET /api/line/summary before the handler.
+func lineDaysRejected(r *http.Request, err error) bool {
+	if r == nil || r.URL == nil || r.Method != http.MethodGet || r.URL.Path != "/api/line/summary" {
+		return false
+	}
 	var invalid *InvalidParamFormatError
 	return errors.As(err, &invalid) && invalid.ParamName == "days"
 }

@@ -847,13 +847,13 @@ type Item struct {
 	Title           string     `json:"title"`
 }
 
-// ItemStatus Current status of the item.
-type ItemStatus string
-
 // ItemList defines model for ItemList.
 type ItemList struct {
 	Items []Item `json:"items"`
 }
+
+// ItemStatus Current status of the item.
+type ItemStatus string
 
 // LineCounts defines model for LineCounts.
 type LineCounts struct {
@@ -954,6 +954,21 @@ type SendBackCount struct {
 	Count         int    `json:"count"`
 	FromStationId string `json:"fromStationId"`
 	ToStationId   string `json:"toStationId"`
+}
+
+// SendBackEntry defines model for SendBackEntry.
+type SendBackEntry struct {
+	At     time.Time `json:"at"`
+	ItemId string    `json:"itemId"`
+
+	// Status Current status of the item.
+	Status ItemStatus `json:"status"`
+	Title  string     `json:"title"`
+}
+
+// SendBackList defines model for SendBackList.
+type SendBackList struct {
+	SendBacks []SendBackEntry `json:"sendBacks"`
 }
 
 // Station defines model for Station.
@@ -1198,6 +1213,18 @@ type ReviewItemParams struct {
 // ReviewItemParamsXRequestedWith defines parameters for ReviewItem.
 type ReviewItemParamsXRequestedWith string
 
+// ListLineSendBacksParams defines parameters for ListLineSendBacks.
+type ListLineSendBacksParams struct {
+	// FromStationId Station where the send-back was decided.
+	FromStationId *string `form:"fromStationId,omitempty" json:"fromStationId,omitempty"`
+
+	// ToStationId Station the item was sent back to.
+	ToStationId *string `form:"toStationId,omitempty" json:"toStationId,omitempty"`
+
+	// Days Window length in days, from 1 to 30. Defaults to 7.
+	Days *string `form:"days,omitempty" json:"days,omitempty"`
+}
+
 // GetLineSummaryParams defines parameters for GetLineSummary.
 type GetLineSummaryParams struct {
 	// Days Window length in days, from 1 to 30. Defaults to 7.
@@ -1382,6 +1409,9 @@ type ServerInterface interface {
 	// ReviewItem Approve an item, request changes, or send it back.
 	// (POST /api/items/{itemId}/review)
 	ReviewItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params ReviewItemParams)
+	// ListLineSendBacks List send-backs from one station to another.
+	// (GET /api/line/send-backs)
+	ListLineSendBacks(w http.ResponseWriter, r *http.Request, params ListLineSendBacksParams)
 	// GetLineSummary Summarize items per station and recent send-backs.
 	// (GET /api/line/summary)
 	GetLineSummary(w http.ResponseWriter, r *http.Request, params GetLineSummaryParams)
@@ -1504,6 +1534,12 @@ func (_ Unimplemented) CreateMessage(w http.ResponseWriter, r *http.Request, ite
 // ReviewItem Approve an item, request changes, or send it back.
 // (POST /api/items/{itemId}/review)
 func (_ Unimplemented) ReviewItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params ReviewItemParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListLineSendBacks List send-backs from one station to another.
+// (GET /api/line/send-backs)
+func (_ Unimplemented) ListLineSendBacks(w http.ResponseWriter, r *http.Request, params ListLineSendBacksParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2055,6 +2091,65 @@ func (siw *ServerInterfaceWrapper) ReviewItem(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReviewItem(w, r, itemId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListLineSendBacks operation middleware
+func (siw *ServerInterfaceWrapper) ListLineSendBacks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListLineSendBacksParams
+
+	// ------------- Optional query parameter "fromStationId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "fromStationId", r.URL.Query(), &params.FromStationId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "fromStationId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "fromStationId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "toStationId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "toStationId", r.URL.Query(), &params.ToStationId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "toStationId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "toStationId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "days" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "days", r.URL.Query(), &params.Days, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "days"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "days", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListLineSendBacks(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2996,6 +3091,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/line/summary", wrapper.GetLineSummary)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/line/send-backs", wrapper.ListLineSendBacks)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/work", wrapper.ListWork)

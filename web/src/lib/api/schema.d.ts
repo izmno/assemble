@@ -277,6 +277,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/line/send-backs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List send-backs from one station to another.
+         * @description Cookie session or API key. No CSRF header. fromStationId is the
+         *     station where the send-back was decided. toStationId is the station
+         *     the item was sent back to. days is optional, an integer from 1 to
+         *     30, and defaults to 7. The window starts at now minus that many
+         *     24-hour periods. Each send-back in the window for that pair is one
+         *     entry, newest first. An item sent back twice is listed twice. title
+         *     and status are the item's current values. A missing item is omitted.
+         *     Unknown station ids yield an empty list.
+         */
+        get: operations["listLineSendBacks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/work": {
         parameters: {
             query?: never;
@@ -760,6 +787,11 @@ export interface components {
             /** Format: uri */
             source?: string | null;
         };
+        /**
+         * @description Current status of the item.
+         * @enum {string}
+         */
+        ItemStatus: "in_progress" | "awaiting_review" | "changes_requested" | "done";
         Item: {
             /** @description Item id (UUID). */
             id: string;
@@ -778,11 +810,7 @@ export interface components {
              *     in the Inbox.
              */
             stationId?: string | null;
-            /**
-             * @description Current status of the item.
-             * @enum {string}
-             */
-            status?: "in_progress" | "awaiting_review" | "changes_requested" | "done";
+            status?: components["schemas"]["ItemStatus"];
             /**
              * Format: date-time
              * @description When the status last changed. RFC3339 timestamp.
@@ -1024,6 +1052,16 @@ export interface components {
             fromStationId: string;
             toStationId: string;
             count: number;
+        };
+        SendBackList: {
+            sendBacks: components["schemas"]["SendBackEntry"][];
+        };
+        SendBackEntry: {
+            itemId: string;
+            title: string;
+            status: components["schemas"]["ItemStatus"];
+            /** Format: date-time */
+            at: string;
         };
         ErrorResponse: {
             error: components["schemas"]["ErrorBody"];
@@ -1557,6 +1595,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LineSummary"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    listLineSendBacks: {
+        parameters: {
+            query?: {
+                /** @description Station where the send-back was decided. */
+                fromStationId?: string;
+                /** @description Station the item was sent back to. */
+                toStationId?: string;
+                /** @description Window length in days, from 1 to 30. Defaults to 7. */
+                days?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Send-backs along that arc, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SendBackList"];
                 };
             };
             400: components["responses"]["Error"];
