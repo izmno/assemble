@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -22,15 +23,17 @@ const loginFailed = "/?error=login_failed"
 
 // Server serves the public API and the OIDC browser flow.
 type Server struct {
-	oidc     oidcFlow
-	users    accountAPI
-	stations stationAPI
-	items    itemAPI
-	sessions sessionAPI
-	cookies  auth.Cookies
-	ready    func() bool
-	now      func() time.Time
-	log      *slog.Logger
+	oidc       oidcFlow
+	users      accountAPI
+	stations   stationAPI
+	items      itemAPI
+	sessions   sessionAPI
+	events     *EventHub
+	eventsOnce sync.Once
+	cookies    auth.Cookies
+	ready      func() bool
+	now        func() time.Time
+	log        *slog.Logger
 }
 
 type oidcFlow interface {
@@ -309,6 +312,7 @@ func (h *Server) CreateStation(w http.ResponseWriter, r *http.Request, _ CreateS
 		h.writeStationError(w, err)
 		return
 	}
+	h.publishStation(created.ID)
 	writeJSON(w, http.StatusCreated, toStation(created))
 }
 
@@ -347,6 +351,7 @@ func (h *Server) UpdateStationConfig(w http.ResponseWriter, r *http.Request, sta
 		h.writeStationError(w, err)
 		return
 	}
+	h.publishStation(stationID)
 	writeRawJSON(w, http.StatusOK, raw)
 }
 
@@ -610,5 +615,8 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 	}
 	return w.ResponseWriter.Write(b)
 }
+
+// Unwrap lets http.ResponseController reach the writer under the logger.
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 var _ ServerInterface = (*Server)(nil)

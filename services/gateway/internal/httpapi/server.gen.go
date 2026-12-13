@@ -1464,6 +1464,9 @@ type ClaimWorkJSONRequestBody = WorkClaimRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// StreamEvents Stream live board and station events.
+	// (GET /api/events)
+	StreamEvents(w http.ResponseWriter, r *http.Request)
 	// ListItems List board items, newest first, at most 200.
 	// (GET /api/items)
 	ListItems(w http.ResponseWriter, r *http.Request, params ListItemsParams)
@@ -1567,6 +1570,12 @@ type ServerInterface interface {
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 type Unimplemented struct{}
+
+// StreamEvents Stream live board and station events.
+// (GET /api/events)
+func (_ Unimplemented) StreamEvents(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
 
 // ListItems List board items, newest first, at most 200.
 // (GET /api/items)
@@ -1774,6 +1783,20 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// StreamEvents operation middleware
+func (siw *ServerInterfaceWrapper) StreamEvents(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StreamEvents(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // ListItems operation middleware
 func (siw *ServerInterfaceWrapper) ListItems(w http.ResponseWriter, r *http.Request) {
@@ -3237,6 +3260,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/api/me/mcp-sessions/{sessionId}", wrapper.EndMcpSession)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/events", wrapper.StreamEvents)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/stations", wrapper.ListStations)

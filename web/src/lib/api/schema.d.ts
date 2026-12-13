@@ -171,6 +171,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream live board and station events.
+         * @description Cookie session or API key. No CSRF header is required.
+         *
+         *     The response is a Server-Sent Events stream. It starts with
+         *     `retry: 3000` and a blank line. After 25 seconds without a write
+         *     the stream sends a `: ping` comment and a blank line.
+         *
+         *     A board entry has an id line with the board sequence, then
+         *     `event: item.changed` or `event: message.created`, then
+         *     `data: {"itemId":"...","stationId":"...","at":"..."}`.
+         *     `stationId` is null for the Inbox. `at` is RFC 3339 UTC.
+         *     Entries of any other kind are not sent.
+         *
+         *     `event: station.changed` has data `{"stationId":"...","at":"..."}`
+         *     and no id line. `event: resync` has data `{}` and no id line.
+         *     A resync means the client should refetch everything.
+         *
+         *     The optional Last-Event-ID request header carries the last board
+         *     sequence the client has seen. When that sequence is still available,
+         *     the stream replays newer board entries and then continues live.
+         *     Otherwise it sends one resync and then continues live.
+         */
+        get: operations["streamEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stations": {
         parameters: {
             query?: never;
@@ -1475,6 +1514,28 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    streamEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The event stream. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            401: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };

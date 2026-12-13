@@ -21,6 +21,13 @@ func (h *Server) WithSessions(api sessionAPI) *Server {
 	return h
 }
 
+// WithEvents sets the hub that streams live events.
+// A nil hub leaves the server to create one on the first stream.
+func (h *Server) WithEvents(hub *EventHub) *Server {
+	h.events = hub
+	return h
+}
+
 // WithClock sets the clock used to decide active and idle.
 // A nil now keeps the current clock.
 func (h *Server) WithClock(now func() time.Time) *Server {
