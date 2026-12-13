@@ -179,9 +179,21 @@ The gateway is an OIDC **client**. It is not an identity provider. The issuer UR
 
 The session cookie is `HttpOnly`, `Secure` (on by default), and `SameSite=Lax`. Accounts stores the session in MySQL. The first login copies the display name from the IdP. Later logins refresh email, avatar, and last login, and leave the display name alone so `PATCH /api/me` sticks.
 
+### API keys
+
+`/api/*` also accepts `Authorization: Bearer asm_...` in place of the session cookie. The gateway checks the key with the accounts service and treats the owner as the signed-in user. A Bearer request is judged by that key alone: a cookie on the same request is not read, and a rejected key is not retried as a session. Any other `Authorization` scheme is ignored and the request is handled as a cookie call.
+
+A blank, oversized, or rejected key is `401` with `{"error":{"code":"unauthenticated","message":"invalid API key"}}` and `WWW-Authenticate: Bearer`. The body does not say why, and no cookie is set or cleared. If accounts cannot be reached, or it returns anything other than success or a refusal, the gateway responds `500` with `{"error":{"code":"internal","message":"internal error"}}`.
+
+Proxies in front of the gateway must forward `Authorization`. Keys are not accepted on `/auth/login`, `/auth/callback`, or `/auth/logout`.
+
+```bash
+curl -H "Authorization: Bearer asm_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" https://example.com/api/me
+```
+
 ### CSRF
 
-`POST /auth/logout`, `PATCH /api/me`, `POST /api/stations`, `PUT /api/stations/{stationId}/config`, and `POST /api/items` require the header `X-Requested-With: assemble`. Combined with `SameSite=Lax`, a cross-site form cannot send the cookie on POST, and a cross-site `fetch` cannot set that header without a CORS preflight. The gateway does not send CORS headers. A missing or wrong header is `403` with `{ "error": { "code": "forbidden", "message": "..." } }`.
+Cookie callers send `X-Requested-With: assemble` on `POST /auth/logout`, `PATCH /api/me`, `POST /api/stations`, `PUT /api/stations/{stationId}/config`, and `POST /api/items`. API key callers are exempt: they may omit the header, and a wrong value is ignored. Combined with `SameSite=Lax`, a cross-site form cannot send the cookie on POST, and a cross-site `fetch` cannot set that header without a CORS preflight. The gateway does not send CORS headers. A missing or wrong header on a cookie call is `403` with `{ "error": { "code": "forbidden", "message": "..." } }`.
 
 Do not add a permissive CORS policy later without keeping this header check, and never reflect an arbitrary `Origin` with credentials.
 
@@ -325,6 +337,7 @@ The binary and the image pick services up from `cmd/assemble/registry.go`. No Do
 - `GET /auth/callback` → sets the session cookie and `302`s to that path. Failures `302` to `/?error=login_failed`.
 - `POST /auth/logout` → `204`. Requires `X-Requested-With: assemble`.
 - `GET /api/me` → `200` user or `401`.
+- A refused API key is `401` with message `invalid API key`.
 - `PATCH /api/me` with `{ "displayName": "..." }` → `200` user. Same header.
 - `GET /api/stations` → `200` `{ "stations": [...] }` ordered by position, or `401`.
 - `POST /api/stations` with `{ "name", "artifact", "position"? }` → `201` station. Same CSRF header. `400` `invalid_request`, `409` `name_taken`.

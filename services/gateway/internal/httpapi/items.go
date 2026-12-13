@@ -42,8 +42,8 @@ func (h *Server) ListItems(w http.ResponseWriter, r *http.Request, params ListIt
 
 // CreateItem implements ServerInterface.
 // The CSRF header is checked before the session, then the body.
-func (h *Server) CreateItem(w http.ResponseWriter, r *http.Request, params CreateItemParams) {
-	if !params.XRequestedWith.Valid() {
+func (h *Server) CreateItem(w http.ResponseWriter, r *http.Request, _ CreateItemParams) {
+	if h.csrfRejected(r) {
 		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
 		return
 	}

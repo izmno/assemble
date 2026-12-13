@@ -28,6 +28,12 @@ type Session struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
+// VerifiedKey is an API key the accounts service accepted, together with its owner.
+type VerifiedKey struct {
+	KeyID string
+	User  User
+}
+
 // Identity is the verified OIDC identity sent to accounts.
 type Identity struct {
 	Issuer      string
@@ -130,6 +136,24 @@ func (c *Client) Users(ctx context.Context, ids []string) ([]User, error) {
 		out.Users = []User{}
 	}
 	return out.Users, nil
+}
+
+// VerifyAPIKey checks key with POST /v1/api-keys/verify.
+// An empty owner id is an error. Error text does not include key.
+func (c *Client) VerifyAPIKey(ctx context.Context, key string) (VerifiedKey, error) {
+	var out struct {
+		APIKey struct {
+			ID string `json:"id"`
+		} `json:"apiKey"`
+		User User `json:"user"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/v1/api-keys/verify", map[string]string{"key": key}, http.StatusOK, &out); err != nil {
+		return VerifiedKey{}, err
+	}
+	if out.User.ID == "" {
+		return VerifiedKey{}, errors.New("accounts verify: empty user id")
+	}
+	return VerifiedKey{KeyID: out.APIKey.ID, User: out.User}, nil
 }
 
 // UpdateDisplayName sets the user's display name.

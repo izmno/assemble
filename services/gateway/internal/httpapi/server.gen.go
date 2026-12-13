@@ -73,6 +73,21 @@ func (e CSRF) Valid() bool {
 	}
 }
 
+// Defines values for SessionCSRF.
+const (
+	SessionCSRFAssemble SessionCSRF = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the SessionCSRF enum.
+func (e SessionCSRF) Valid() bool {
+	switch e {
+	case SessionCSRFAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateItemParamsXRequestedWith.
 const (
 	CreateItemParamsXRequestedWithAssemble CreateItemParamsXRequestedWith = "assemble"
@@ -223,8 +238,10 @@ type CreateStationRequest struct {
 
 // ErrorBody defines model for ErrorBody.
 type ErrorBody struct {
-	// Code Stable machine-readable code. `unauthenticated` is used for 401,
-	// `forbidden` for a failed CSRF check, `invalid_request` for a bad
+	// Code Stable machine-readable code. `unauthenticated` is used for 401
+	// and also covers a refused API key, `forbidden` for a failed CSRF
+	// check, `session_required` when the action needs a browser session
+	// (403), `invalid_request` for a bad
 	// body, stationId, or revision, `not_found` when a station or
 	// configuration revision does not exist, `name_taken`
 	// when a station name already exists, `revision_conflict` when a
@@ -392,6 +409,9 @@ type CSRF string
 // Revision defines model for Revision.
 type Revision = int
 
+// SessionCSRF defines model for SessionCSRF.
+type SessionCSRF string
+
 // StationId defines model for StationId.
 type StationId = string
 
@@ -406,8 +426,8 @@ type ListItemsParams struct {
 
 // CreateItemParams defines parameters for CreateItem.
 type CreateItemParams struct {
-	// XRequestedWith Must be the value `assemble`.
-	XRequestedWith CreateItemParamsXRequestedWith `json:"X-Requested-With"`
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *CreateItemParamsXRequestedWith `json:"X-Requested-With,omitempty"`
 }
 
 // CreateItemParamsXRequestedWith defines parameters for CreateItem.
@@ -415,8 +435,8 @@ type CreateItemParamsXRequestedWith string
 
 // UpdateMeParams defines parameters for UpdateMe.
 type UpdateMeParams struct {
-	// XRequestedWith Must be the value `assemble`.
-	XRequestedWith UpdateMeParamsXRequestedWith `json:"X-Requested-With"`
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *UpdateMeParamsXRequestedWith `json:"X-Requested-With,omitempty"`
 }
 
 // UpdateMeParamsXRequestedWith defines parameters for UpdateMe.
@@ -424,8 +444,8 @@ type UpdateMeParamsXRequestedWith string
 
 // CreateStationParams defines parameters for CreateStation.
 type CreateStationParams struct {
-	// XRequestedWith Must be the value `assemble`.
-	XRequestedWith CreateStationParamsXRequestedWith `json:"X-Requested-With"`
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *CreateStationParamsXRequestedWith `json:"X-Requested-With,omitempty"`
 }
 
 // CreateStationParamsXRequestedWith defines parameters for CreateStation.
@@ -433,8 +453,8 @@ type CreateStationParamsXRequestedWith string
 
 // DeleteStationParams defines parameters for DeleteStation.
 type DeleteStationParams struct {
-	// XRequestedWith Must be the value `assemble`.
-	XRequestedWith DeleteStationParamsXRequestedWith `json:"X-Requested-With"`
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *DeleteStationParamsXRequestedWith `json:"X-Requested-With,omitempty"`
 }
 
 // DeleteStationParamsXRequestedWith defines parameters for DeleteStation.
@@ -442,8 +462,8 @@ type DeleteStationParamsXRequestedWith string
 
 // UpdateStationParams defines parameters for UpdateStation.
 type UpdateStationParams struct {
-	// XRequestedWith Must be the value `assemble`.
-	XRequestedWith UpdateStationParamsXRequestedWith `json:"X-Requested-With"`
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *UpdateStationParamsXRequestedWith `json:"X-Requested-With,omitempty"`
 }
 
 // UpdateStationParamsXRequestedWith defines parameters for UpdateStation.
@@ -451,8 +471,8 @@ type UpdateStationParamsXRequestedWith string
 
 // UpdateStationConfigParams defines parameters for UpdateStationConfig.
 type UpdateStationConfigParams struct {
-	// XRequestedWith Must be the value `assemble`.
-	XRequestedWith UpdateStationConfigParamsXRequestedWith `json:"X-Requested-With"`
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *UpdateStationConfigParamsXRequestedWith `json:"X-Requested-With,omitempty"`
 }
 
 // UpdateStationConfigParamsXRequestedWith defines parameters for UpdateStationConfig.
@@ -691,7 +711,7 @@ func (siw *ServerInterfaceWrapper) CreateItem(w http.ResponseWriter, r *http.Req
 
 	headers := r.Header
 
-	// ------------- Required header parameter "X-Requested-With" -------------
+	// ------------- Optional header parameter "X-Requested-With" -------------
 	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
 		var XRequestedWith CreateItemParamsXRequestedWith
 		n := len(valueList)
@@ -700,18 +720,14 @@ func (siw *ServerInterfaceWrapper) CreateItem(w http.ResponseWriter, r *http.Req
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
 			return
 		}
 
-		params.XRequestedWith = XRequestedWith
+		params.XRequestedWith = &XRequestedWith
 
-	} else {
-		err := fmt.Errorf("Header parameter X-Requested-With is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Requested-With", Err: err})
-		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -750,7 +766,7 @@ func (siw *ServerInterfaceWrapper) UpdateMe(w http.ResponseWriter, r *http.Reque
 
 	headers := r.Header
 
-	// ------------- Required header parameter "X-Requested-With" -------------
+	// ------------- Optional header parameter "X-Requested-With" -------------
 	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
 		var XRequestedWith UpdateMeParamsXRequestedWith
 		n := len(valueList)
@@ -759,18 +775,14 @@ func (siw *ServerInterfaceWrapper) UpdateMe(w http.ResponseWriter, r *http.Reque
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
 			return
 		}
 
-		params.XRequestedWith = XRequestedWith
+		params.XRequestedWith = &XRequestedWith
 
-	} else {
-		err := fmt.Errorf("Header parameter X-Requested-With is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Requested-With", Err: err})
-		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -809,7 +821,7 @@ func (siw *ServerInterfaceWrapper) CreateStation(w http.ResponseWriter, r *http.
 
 	headers := r.Header
 
-	// ------------- Required header parameter "X-Requested-With" -------------
+	// ------------- Optional header parameter "X-Requested-With" -------------
 	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
 		var XRequestedWith CreateStationParamsXRequestedWith
 		n := len(valueList)
@@ -818,18 +830,14 @@ func (siw *ServerInterfaceWrapper) CreateStation(w http.ResponseWriter, r *http.
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
 			return
 		}
 
-		params.XRequestedWith = XRequestedWith
+		params.XRequestedWith = &XRequestedWith
 
-	} else {
-		err := fmt.Errorf("Header parameter X-Requested-With is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Requested-With", Err: err})
-		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -863,7 +871,7 @@ func (siw *ServerInterfaceWrapper) DeleteStation(w http.ResponseWriter, r *http.
 
 	headers := r.Header
 
-	// ------------- Required header parameter "X-Requested-With" -------------
+	// ------------- Optional header parameter "X-Requested-With" -------------
 	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
 		var XRequestedWith DeleteStationParamsXRequestedWith
 		n := len(valueList)
@@ -872,18 +880,14 @@ func (siw *ServerInterfaceWrapper) DeleteStation(w http.ResponseWriter, r *http.
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
 			return
 		}
 
-		params.XRequestedWith = XRequestedWith
+		params.XRequestedWith = &XRequestedWith
 
-	} else {
-		err := fmt.Errorf("Header parameter X-Requested-With is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Requested-With", Err: err})
-		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -917,7 +921,7 @@ func (siw *ServerInterfaceWrapper) UpdateStation(w http.ResponseWriter, r *http.
 
 	headers := r.Header
 
-	// ------------- Required header parameter "X-Requested-With" -------------
+	// ------------- Optional header parameter "X-Requested-With" -------------
 	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
 		var XRequestedWith UpdateStationParamsXRequestedWith
 		n := len(valueList)
@@ -926,18 +930,14 @@ func (siw *ServerInterfaceWrapper) UpdateStation(w http.ResponseWriter, r *http.
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
 			return
 		}
 
-		params.XRequestedWith = XRequestedWith
+		params.XRequestedWith = &XRequestedWith
 
-	} else {
-		err := fmt.Errorf("Header parameter X-Requested-With is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Requested-With", Err: err})
-		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -997,7 +997,7 @@ func (siw *ServerInterfaceWrapper) UpdateStationConfig(w http.ResponseWriter, r 
 
 	headers := r.Header
 
-	// ------------- Required header parameter "X-Requested-With" -------------
+	// ------------- Optional header parameter "X-Requested-With" -------------
 	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
 		var XRequestedWith UpdateStationConfigParamsXRequestedWith
 		n := len(valueList)
@@ -1006,18 +1006,14 @@ func (siw *ServerInterfaceWrapper) UpdateStationConfig(w http.ResponseWriter, r 
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
 			return
 		}
 
-		params.XRequestedWith = XRequestedWith
+		params.XRequestedWith = &XRequestedWith
 
-	} else {
-		err := fmt.Errorf("Header parameter X-Requested-With is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Requested-With", Err: err})
-		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

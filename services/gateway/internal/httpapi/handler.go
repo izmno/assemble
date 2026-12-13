@@ -42,6 +42,7 @@ type accountAPI interface {
 	DeleteSession(ctx context.Context, id string) error
 	UpdateDisplayName(ctx context.Context, userID, name string) (accounts.User, error)
 	Users(ctx context.Context, ids []string) ([]accounts.User, error)
+	VerifyAPIKey(ctx context.Context, key string) (accounts.VerifiedKey, error)
 	Ready(ctx context.Context) error
 }
 
@@ -226,8 +227,8 @@ func (h *Server) GetMe(w http.ResponseWriter, r *http.Request) {
 }
 
 // UpdateMe implements ServerInterface.
-func (h *Server) UpdateMe(w http.ResponseWriter, r *http.Request, params UpdateMeParams) {
-	if !params.XRequestedWith.Valid() {
+func (h *Server) UpdateMe(w http.ResponseWriter, r *http.Request, _ UpdateMeParams) {
+	if h.csrfRejected(r) {
 		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
 		return
 	}
@@ -267,12 +268,12 @@ func (h *Server) ListStations(w http.ResponseWriter, r *http.Request) {
 }
 
 // CreateStation implements ServerInterface.
-func (h *Server) CreateStation(w http.ResponseWriter, r *http.Request, params CreateStationParams) {
+func (h *Server) CreateStation(w http.ResponseWriter, r *http.Request, _ CreateStationParams) {
 	if _, ok := userFrom(r.Context()); !ok {
 		writeError(w, http.StatusUnauthorized, "unauthenticated", "authentication required")
 		return
 	}
-	if !params.XRequestedWith.Valid() {
+	if h.csrfRejected(r) {
 		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
 		return
 	}
@@ -304,8 +305,8 @@ func (h *Server) GetStationConfig(w http.ResponseWriter, r *http.Request, statio
 
 // UpdateStationConfig implements ServerInterface.
 // The CSRF header is checked before the session, matching PATCH /api/me.
-func (h *Server) UpdateStationConfig(w http.ResponseWriter, r *http.Request, stationID string, params UpdateStationConfigParams) {
-	if !params.XRequestedWith.Valid() {
+func (h *Server) UpdateStationConfig(w http.ResponseWriter, r *http.Request, stationID string, _ UpdateStationConfigParams) {
+	if h.csrfRejected(r) {
 		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
 		return
 	}
@@ -365,6 +366,9 @@ func userFrom(ctx context.Context) (accounts.User, bool) {
 }
 
 func (h *Server) currentUser(w http.ResponseWriter, r *http.Request) (accounts.User, bool) {
+	if token, ok := bearerToken(r); ok {
+		return h.keyUser(w, r, token)
+	}
 	id := h.cookies.SessionID(r)
 	if id == "" {
 		writeError(w, http.StatusUnauthorized, "unauthenticated", "authentication required")
@@ -532,18 +536,24 @@ func (h *Server) recover(next http.Handler) http.Handler {
 func (h *Server) logRequest(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		info := &requestInfo{}
+		r = r.WithContext(context.WithValue(r.Context(), requestInfoKey{}, info))
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(sw, r)
 		level := slog.LevelInfo
 		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || strings.HasPrefix(r.URL.Path, "/assets/") {
 			level = slog.LevelDebug
 		}
-		h.log.Log(r.Context(), level, "request",
+		attrs := []any{
 			"method", r.Method,
 			"path", r.URL.Path,
 			"status", sw.status,
 			"duration", time.Since(start).String(),
-		)
+		}
+		if info.keyID != "" {
+			attrs = append(attrs, "key", info.keyID)
+		}
+		h.log.Log(r.Context(), level, "request", attrs...)
 	})
 }
 

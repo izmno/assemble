@@ -11,12 +11,12 @@ import (
 
 // UpdateStation implements ServerInterface.
 // The session is resolved before the CSRF header.
-func (h *Server) UpdateStation(w http.ResponseWriter, r *http.Request, stationID string, params UpdateStationParams) {
+func (h *Server) UpdateStation(w http.ResponseWriter, r *http.Request, stationID string, _ UpdateStationParams) {
 	if _, ok := userFrom(r.Context()); !ok {
 		writeError(w, http.StatusUnauthorized, "unauthenticated", "authentication required")
 		return
 	}
-	if !params.XRequestedWith.Valid() {
+	if h.csrfRejected(r) {
 		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
 		return
 	}
@@ -36,12 +36,12 @@ func (h *Server) UpdateStation(w http.ResponseWriter, r *http.Request, stationID
 // DeleteStation implements ServerInterface.
 // The session is resolved before the CSRF header. Items are checked before
 // the station is removed. Any item blocks removal, whatever its status.
-func (h *Server) DeleteStation(w http.ResponseWriter, r *http.Request, stationID string, params DeleteStationParams) {
+func (h *Server) DeleteStation(w http.ResponseWriter, r *http.Request, stationID string, _ DeleteStationParams) {
 	if _, ok := userFrom(r.Context()); !ok {
 		writeError(w, http.StatusUnauthorized, "unauthenticated", "authentication required")
 		return
 	}
-	if !params.XRequestedWith.Valid() {
+	if h.csrfRejected(r) {
 		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
 		return
 	}

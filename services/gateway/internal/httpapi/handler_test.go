@@ -307,6 +307,11 @@ type fakeAccounts struct {
 	lookups   [][]string
 	usersErr  error
 	sessions  int
+	keys      map[string]accounts.User
+	keyID     string
+	keyErr    error
+	keyHits   int
+	lastKey   string
 }
 
 func (f *fakeAccounts) CreateSession(_ context.Context, in accounts.Identity) (accounts.User, accounts.Session, error) {
@@ -352,6 +357,19 @@ func (f *fakeAccounts) Users(_ context.Context, ids []string) ([]accounts.User, 
 		}
 	}
 	return out, nil
+}
+
+func (f *fakeAccounts) VerifyAPIKey(_ context.Context, key string) (accounts.VerifiedKey, error) {
+	f.keyHits++
+	f.lastKey = key
+	if f.keyErr != nil {
+		return accounts.VerifiedKey{}, f.keyErr
+	}
+	user, ok := f.keys[key]
+	if !ok {
+		return accounts.VerifiedKey{}, &accounts.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated", Message: "authentication required"}
+	}
+	return accounts.VerifiedKey{KeyID: f.keyID, User: user}, nil
 }
 
 func (f *fakeAccounts) Ready(context.Context) error { return nil }
