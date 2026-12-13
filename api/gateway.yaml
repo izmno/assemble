@@ -1403,7 +1403,6 @@ components:
           description: Current status of the item.
           enum:
             - in_progress
-            - inspecting
             - awaiting_review
             - changes_requested
             - done

@@ -72,7 +72,7 @@ func TestListWork(t *testing.T) {
 	if strings.Contains(raw, `"work":null`) || strings.Contains(raw, `"feedback":null`) || !strings.Contains(raw, `"currentArtifact":null`) || !strings.Contains(raw, `"feedback":[]`) || !strings.Contains(raw, `"claim":null`) {
 		t.Fatalf("nulls %s", raw)
 	}
-	if json.Unmarshal([]byte(raw), &list) != nil || len(list.Work) != 1 || list.Work[0].CurrentArtifact != nil || list.Work[0].Feedback == nil || list.Work[0].Claim != nil || list.Work[0].Item.Claim != nil || list.Work[0].Item.Status == nil || *list.Work[0].Item.Status != httpapi.Inspecting {
+	if json.Unmarshal([]byte(raw), &list) != nil || len(list.Work) != 1 || list.Work[0].CurrentArtifact != nil || list.Work[0].Feedback == nil || list.Work[0].Claim != nil || list.Work[0].Item.Claim != nil || list.Work[0].Item.Status == nil || *list.Work[0].Item.Status != httpapi.ItemStatus("inspecting") || !strings.Contains(raw, `"status":"inspecting"`) {
 		t.Fatalf("empty %+v", list.Work)
 	}
 }

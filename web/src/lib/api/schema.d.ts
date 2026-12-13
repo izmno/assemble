@@ -782,7 +782,7 @@ export interface components {
              * @description Current status of the item.
              * @enum {string}
              */
-            status?: "in_progress" | "inspecting" | "awaiting_review" | "changes_requested" | "done";
+            status?: "in_progress" | "awaiting_review" | "changes_requested" | "done";
             /**
              * Format: date-time
              * @description When the status last changed. RFC3339 timestamp.

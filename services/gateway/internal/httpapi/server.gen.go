@@ -133,7 +133,6 @@ const (
 	ChangesRequested ItemStatus = "changes_requested"
 	Done             ItemStatus = "done"
 	InProgress       ItemStatus = "in_progress"
-	Inspecting       ItemStatus = "inspecting"
 )
 
 // Valid indicates whether the value is a known member of the ItemStatus enum.
@@ -146,8 +145,6 @@ func (e ItemStatus) Valid() bool {
 	case Done:
 		return true
 	case InProgress:
-		return true
-	case Inspecting:
 		return true
 	default:
 		return false
