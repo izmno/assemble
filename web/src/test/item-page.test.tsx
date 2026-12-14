@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw/http";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CSRF_HEADER, CSRF_VALUE } from "@/lib/api/csrf";
 import type { Station } from "@/lib/api/types";
 import { db, type MockArtifact, resetMockDb } from "@/mocks/db";
@@ -22,6 +22,17 @@ const csrf = {
 function minutesAgo(minutes: number): string {
   return new Date(Date.now() - minutes * 60_000).toISOString();
 }
+
+const fixedNow = new Date("2026-01-15T12:00:00.000Z");
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(fixedNow);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function station(id: string, name: string, position: number): Station {
   return { id, name, artifact: name, position, createdAt: created };
