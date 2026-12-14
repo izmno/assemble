@@ -36,7 +36,7 @@ func TestClaimOutcomes(t *testing.T) {
 		{name: "builder inspecting", status: "inspecting", role: RoleBuilder, user: ada, id: item, station: &st, on: true, err: ErrNotClaimable},
 		{name: "builder awaiting", status: "awaiting_review", role: RoleBuilder, user: ada, id: item, station: &st, on: true, err: ErrNotClaimable},
 		{name: "builder done", status: "done", role: RoleBuilder, user: ada, id: item, station: &st, on: true, row: &held, err: ErrNotClaimable},
-		{name: "builder inbox", status: "in_progress", role: RoleBuilder, user: ada, id: item, err: ErrNotClaimable},
+		{name: "builder inbox empty line", status: "in_progress", role: RoleBuilder, user: ada, id: item, err: ErrNoStations},
 		{name: "inspector progress", status: "in_progress", role: RoleInspector, user: ada, id: item, station: &st, on: true, err: ErrNotClaimable},
 		{name: "inspector changes", status: "changes_requested", role: RoleInspector, user: ada, id: item, station: &st, on: true, err: ErrNotClaimable},
 		{name: "inspector inbox", status: "inspecting", role: RoleInspector, user: ada, id: item, err: ErrNotClaimable},
@@ -235,9 +235,18 @@ func (n *names) DisplayNames(_ context.Context, ids []string) (map[string]string
 }
 
 type line struct {
-	on   map[string]bool
-	miss bool
-	err  error
+	on      map[string]bool
+	ids     []string
+	miss    bool
+	err     error
+	lineErr error
+}
+
+func (l *line) Line(context.Context) ([]string, error) {
+	if l.lineErr != nil {
+		return nil, l.lineErr
+	}
+	return append([]string(nil), l.ids...), nil
 }
 
 func (l *line) Inspector(_ context.Context, id string) (stations.Inspector, error) {
@@ -255,6 +264,7 @@ type rig struct {
 	n *names
 	c *tick
 	s *Service
+	l *line
 }
 
 func newRig(status string, station *string, on, miss bool, lineErr error, noLine bool) *rig {
@@ -266,12 +276,48 @@ func newRig(status string, station *string, on, miss bool, lineErr error, noLine
 	var gates Stations
 	if !noLine {
 		enabled := map[string]bool{}
+		var ids []string
 		if station != nil {
 			enabled[*station] = on
+			ids = []string{*station}
 		}
-		gates = &line{on: enabled, miss: miss, err: lineErr}
+		r.l = &line{on: enabled, ids: ids, miss: miss, err: lineErr}
+		gates = r.l
 	}
 	r.s = New(r.m, r.n, gates)
 	r.s.SetClock(func() time.Time { return r.c.t })
 	return r
+}
+
+func TestInboxClaim(t *testing.T) {
+	s1 := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	s2 := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	r := newRig("in_progress", nil, false, false, nil, false)
+	r.l.ids = []string{s1, s2}
+	ctx := context.Background()
+	got, err := r.s.Claim(ctx, item, RoleBuilder, ada)
+	if err != nil || got.By != "Ada" || got.Role != RoleBuilder || !got.ExpiresAt.Equal(r.c.t.Add(Lease)) {
+		t.Fatalf("%v %+v", err, got)
+	}
+	if r.m.rows[item].StationID != s1 || r.m.rows[item].UserID != ada || r.m.items[item].StationID != nil {
+		t.Fatalf("stored %+v item %+v", r.m.rows[item], r.m.items[item])
+	}
+	if _, err := r.s.Claim(ctx, item, RoleInspector, ada); !errors.Is(err, ErrNotClaimable) || r.m.rows[item].Role != RoleBuilder {
+		t.Fatal(err)
+	}
+	if _, err := r.s.Claim(ctx, item, RoleBuilder, grace); !errors.Is(err, ErrAlreadyClaimed) {
+		t.Fatal(err)
+	}
+	if err := r.s.Release(ctx, item, grace); !errors.Is(err, ErrAlreadyClaimed) {
+		t.Fatal(err)
+	}
+	r.l.ids = []string{s2, s1}
+	second, err := r.s.Claim(ctx, item, RoleBuilder, grace)
+	if err != nil || second.By != "Grace" || r.m.rows[item].StationID != s2 || r.m.items[item].StationID != nil {
+		t.Fatalf("%v %+v station %s", err, second, r.m.rows[item].StationID)
+	}
+	r.l.ids = nil
+	if _, err := r.s.Claim(ctx, item, RoleBuilder, ada); !errors.Is(err, ErrNoStations) || err.Error() != "the line has no stations" || r.m.rows[item].StationID != s2 {
+		t.Fatal(err)
+	}
 }

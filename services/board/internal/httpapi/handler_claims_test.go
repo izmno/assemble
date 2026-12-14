@@ -46,6 +46,7 @@ func TestClaimHTTP(t *testing.T) {
 		{claims.ErrUnknownUser, 400, "invalid_request", "unknown user"},
 		{claims.ErrAlreadyClaimed, 409, "already_claimed", "item is claimed by someone else"},
 		{claims.ErrNotClaimable, 409, "not_claimable", "item has no work for that role"},
+		{claims.ErrNoStations, 409, "no_stations", "the line has no stations"},
 		{errors.New("db down"), 500, "internal", "internal error"},
 	} {
 		box.err = tc.err

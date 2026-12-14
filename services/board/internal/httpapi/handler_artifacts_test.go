@@ -14,6 +14,7 @@ import (
 	"github.com/Izmno/assemble/services/board/internal/artifacts" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/httpapi"   // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/items"     // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/stations"  // pragma: allowlist secret
 )
 
 const (
@@ -57,7 +58,6 @@ func TestCreateArtifactHTTP(t *testing.T) {
 		{"link", url, `{"userId":"user-ada","content":"Hi","type":"link"}`, 400, "type must be text"},
 		{"unknown user", url, `{"userId":"user-grace","content":"Hi"}`, 400, "unknown user"},
 		{"missing", missing, `{"userId":"user-ada","content":"Hi"}`, 404, "item not found"},
-		{"inbox", srv.URL + "/v1/items/" + inboxItem + "/artifacts", `{"userId":"user-ada","content":"Hi"}`, 409, "not_accepting_artifact"},
 		{"done", srv.URL + "/v1/items/" + doneItem + "/artifacts", `{"userId":"user-ada","content":"Hi"}`, 409, "item is not accepting an artifact"},
 		{"awaiting", srv.URL + "/v1/items/" + reviewItem + "/artifacts", `{"userId":"user-ada","content":"Hi"}`, 409, "not_accepting_artifact"},
 	}
@@ -217,10 +217,14 @@ func (m *artMem) Submit(_ context.Context, itemID string, sub artifacts.Submissi
 	if state.StationID == nil && sub.StationID != nil || state.StationID != nil && (sub.StationID == nil || *state.StationID != *sub.StationID) {
 		return artifacts.Record{}, artifacts.ErrNotAccepting
 	}
+	dest := state.StationID
+	if state.StationID == nil && sub.Take != nil {
+		dest = sub.Take
+	}
 	latest := 0
-	if state.StationID != nil {
+	if dest != nil {
 		for _, row := range m.rows {
-			if row.ItemID == state.ID && row.StationID == *state.StationID && row.Version > latest {
+			if row.ItemID == state.ID && row.StationID == *dest && row.Version > latest {
 				latest = row.Version
 			}
 		}
@@ -235,6 +239,10 @@ func (m *artMem) Submit(_ context.Context, itemID string, sub artifacts.Submissi
 		}
 	}
 	m.rows = append(m.rows, rec)
+	if state.StationID == nil && sub.Take != nil {
+		id := *sub.Take
+		state.StationID = &id
+	}
 	state.Status = sub.Status
 	m.items[itemID] = state
 	return rec, nil
@@ -342,3 +350,36 @@ func (m *artMem) DisplayNames(_ context.Context, ids []string) (map[string]strin
 	}
 	return out, nil
 }
+
+func TestNoStationsHTTP(t *testing.T) {
+	mem := newArtMem()
+	mem.names[artUser] = "Ada"
+	id := "22222222-2222-4222-8222-222222222222"
+	mem.add(id, nil, "in_progress")
+	svc := artifacts.New(mem, mem)
+	svc.SetStations(artLine{})
+	h := httpapi.Router(httpapi.New(nil, nil, svc, nil, nil, nil, nil))
+	call := func() (int, string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/items/"+id+"/artifacts", strings.NewReader(`{"userId":"user-ada","content":"draft"}`)))
+		return rec.Code, rec.Body.String()
+	}
+	status, raw := call()
+	if status != http.StatusConflict || !strings.Contains(raw, `"no_stations"`) || !strings.Contains(raw, "the line has no stations") || mem.items[id].StationID != nil || len(mem.rows) != 0 {
+		t.Fatalf("%d %s", status, raw)
+	}
+	svc.SetStations(artLine{ids: []string{artStation}})
+	status, raw = call()
+	if status != http.StatusCreated || !strings.Contains(raw, `"version":1`) || !strings.Contains(raw, `"stationId":"`+artStation+`"`) || mem.items[id].StationID == nil || *mem.items[id].StationID != artStation || mem.items[id].Status != "awaiting_review" {
+		t.Fatalf("%d %s item %+v", status, raw, mem.items[id])
+	}
+}
+
+type artLine struct{ ids []string }
+
+func (artLine) Inspector(context.Context, string) (stations.Inspector, error) {
+	return stations.Inspector{}, nil
+}
+
+func (a artLine) Line(context.Context) ([]string, error) { return a.ids, nil }

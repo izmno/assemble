@@ -45,6 +45,7 @@ type Entry struct {
 // Store reads waiting items, the current artifact, its inspections, and the conversation.
 type Store interface {
 	ListBuilder(ctx context.Context, stationID string) ([]items.Record, error)
+	ListInbox(ctx context.Context) ([]items.Record, error)
 	ListInspector(ctx context.Context, stationID string) ([]items.Record, error)
 	Current(ctx context.Context, itemID, stationID string) (artifacts.Record, bool, error)
 	Inspections(ctx context.Context, itemID, stationID string, version int) ([]artifacts.InspectionRecord, error)
@@ -121,12 +122,11 @@ func (s *Service) pick(ctx context.Context, role, stationID, userID string) ([]c
 	for _, st := range line {
 		known[st.ID] = st
 	}
-	var rows []items.Record
-	if role == RoleBuilder {
-		rows, err = s.store.ListBuilder(ctx, stationID)
-	} else {
-		rows, err = s.store.ListInspector(ctx, stationID)
+	var first string
+	if len(line) > 0 {
+		first = line[0].ID
 	}
+	rows, err := s.waiting(ctx, role, stationID, first)
 	if err != nil {
 		return nil, err
 	}
@@ -175,6 +175,50 @@ func (s *Service) pick(ctx context.Context, role, stationID, userID string) ([]c
 		out = append(out, got)
 	}
 	return out, nil
+}
+
+func (s *Service) waiting(ctx context.Context, role, stationID, first string) ([]items.Record, error) {
+	var rows []items.Record
+	var err error
+	if role == RoleBuilder {
+		rows, err = s.store.ListBuilder(ctx, stationID)
+	} else {
+		rows, err = s.store.ListInspector(ctx, stationID)
+	}
+	if err != nil || role != RoleBuilder || first == "" || (stationID != "" && !strings.EqualFold(stationID, first)) {
+		return rows, err
+	}
+	inbox, err := s.store.ListInbox(ctx)
+	if err != nil || len(inbox) == 0 {
+		return rows, err
+	}
+	return placeInbox(rows, inbox, first), nil
+}
+
+// placeInbox reports Inbox items at the first station, after that station's own items.
+func placeInbox(rows, inbox []items.Record, first string) []items.Record {
+	placed := make([]items.Record, len(inbox))
+	for i, row := range inbox {
+		row.StationID = new(string)
+		*row.StationID = first
+		placed[i] = row
+	}
+	at := 0
+	kept := make([]items.Record, 0, len(rows))
+	for _, row := range rows {
+		if row.StationID == nil {
+			continue
+		}
+		kept = append(kept, row)
+		if *row.StationID == first {
+			at = len(kept)
+		}
+	}
+	out := make([]items.Record, 0, len(kept)+len(placed))
+	out = append(out, kept[:at]...)
+	out = append(out, placed...)
+	out = append(out, kept[at:]...)
+	return out
 }
 
 func inspected(rows []artifacts.InspectionRecord, userID string) bool {

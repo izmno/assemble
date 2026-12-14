@@ -21,6 +21,14 @@ func NewWork(db *sql.DB) *Work {
 	return &Work{q: New(db)}
 }
 
+// ListInbox implements work.Store. Rows are Inbox items in progress, oldest status change first.
+func (w *Work) ListInbox(ctx context.Context) ([]items.Record, error) {
+	rows, err := w.q.ListInboxBuilderWork(ctx)
+	return records(rows, err, func(row ListInboxBuilderWorkRow) items.Record {
+		return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy, row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt)
+	})
+}
+
 // ListBuilder implements work.Store. An empty stationID lists every station.
 func (w *Work) ListBuilder(ctx context.Context, stationID string) ([]items.Record, error) {
 	rows, err := w.q.ListBuilderWork(ctx)
