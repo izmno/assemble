@@ -90,10 +90,20 @@ test("shows a column for each station", async ({ page }) => {
   await dialog.getByRole("button", { name: "Add item" }).click();
   await expect(dialog).toBeHidden();
 
-  const input = page.getByRole("region", { name: "Input - 1" });
-  const card = input.getByRole("link").first();
+  await expect(columns.getByRole("heading", { level: 2 })).toHaveText([
+    "Inbox - 1",
+    "Input - 0",
+    "Proposed change - 0",
+    "Spec - 0",
+    "Implementation - 0",
+    "Review - 0",
+    "Release - 0",
+  ]);
+  const inbox = page.getByRole("region", { name: "Inbox - 1" });
+  const card = inbox.getByRole("link").first();
   await expect(card).toContainText("Rate-limit login");
-  await expect(card.getByText("In progress")).toBeVisible();
+  await expect(card.getByText("Inbox", { exact: true })).toBeVisible();
+  await expect(card.getByText("In progress")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Add item" }).focus();
   await page.keyboard.press("Tab");

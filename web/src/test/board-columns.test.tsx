@@ -139,7 +139,7 @@ describe("board columns", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("puts an item in its station, and unplaced items in the first column", async () => {
+  it("puts an item in its station and inbox items in the inbox column", async () => {
     db.authenticated = true;
     db.stations = [
       station("review", "Review", 2),
@@ -157,21 +157,25 @@ describe("board columns", () => {
     renderApp("/board");
 
     expect(
-      await screen.findByRole("heading", { name: "Input - 4" }),
+      await screen.findByRole("heading", { name: "Inbox - 2" }),
     ).toBeInTheDocument();
-    const titles = column("Input - 4")
+    const inboxTitles = column("Inbox - 2")
       .getAllByRole("link")
       .map((card) => card.textContent);
-    expect(titles[0]).toContain("Owned item");
-    expect(titles[1]).toContain("Loose item");
-    expect(titles[2]).toContain("Blank station");
-    expect(titles[3]).toContain("Lost item");
+    expect(inboxTitles[0]).toContain("Loose item");
+    expect(inboxTitles[1]).toContain("Blank station");
+    expect(column("Input - 1").getByRole("link")).toHaveTextContent(
+      "Owned item",
+    );
     expect(column("Review - 1").getByRole("link")).toHaveTextContent(
       "In review",
     );
+    expect(
+      screen.queryByRole("link", { name: /Lost item/ }),
+    ).not.toBeInTheDocument();
   });
 
-  it("adds a new item at the top of the first column", async () => {
+  it("adds a new item at the top of the inbox column", async () => {
     db.authenticated = true;
     db.stations = [
       station("change", "Proposed change", 2),
@@ -194,15 +198,15 @@ describe("board columns", () => {
     await user.click(within(dialog).getByRole("button", { name: "Add item" }));
 
     expect(
-      await screen.findByRole("heading", { name: "Input - 2" }),
+      await screen.findByRole("heading", { name: "Inbox - 1" }),
     ).toBeInTheDocument();
-    const cards = column("Input - 2").getAllByRole("link");
-    expect(cards[0]).toHaveTextContent("Rate-limit login");
-    expect(cards[0]).toHaveTextContent("In progress");
-    expect(cards[1]).toHaveTextContent("Dark mode for the board");
-    expect(
-      screen.queryByRole("heading", { name: /Inbox/ }),
-    ).not.toBeInTheDocument();
+    const card = column("Inbox - 1").getByRole("link");
+    expect(card).toHaveTextContent("Rate-limit login");
+    expect(card).toHaveTextContent("Inbox");
+    expect(card).not.toHaveTextContent("In progress");
+    expect(column("Input - 1").getByRole("link")).toHaveTextContent(
+      "Dark mode for the board",
+    );
   });
 
   it("shows a status chip and how long the status has been in place", async () => {

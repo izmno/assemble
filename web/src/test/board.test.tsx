@@ -299,7 +299,10 @@ describe("board station filter", () => {
 
     await user.click(screen.getByRole("link", { name: "Show all stations" }));
     expect(
-      await screen.findByRole("heading", { name: "Input - 3" }),
+      await screen.findByRole("heading", { name: "Inbox - 1" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Input - 1" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "Spec - 1" }),
@@ -311,7 +314,9 @@ describe("board station filter", () => {
     expect(
       screen.getByRole("link", { name: /Inbox work/ }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Lost work/ })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /Lost work/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("keeps every column when the station is not on the line", async () => {
@@ -323,7 +328,10 @@ describe("board station filter", () => {
       await screen.findByText("That station is not on the line."),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Input - 3" }),
+      screen.getByRole("heading", { name: "Inbox - 1" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Input - 1" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "Spec - 1" }),
@@ -333,7 +341,10 @@ describe("board station filter", () => {
       screen.queryByText("That station is not on the line."),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Input - 3" }),
+      screen.getByRole("heading", { name: "Inbox - 1" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Input - 1" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "Spec - 1" }),
@@ -352,7 +363,10 @@ describe("board station filter", () => {
     renderApp(path);
 
     expect(
-      await screen.findByRole("heading", { name: "Input - 3" }),
+      await screen.findByRole("heading", { name: "Inbox - 1" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Input - 1" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "Spec - 1" }),

@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ClaimBadge } from "@/components/claim-badge";
-import { StatusChip } from "@/components/status-chip";
+import { InboxChip, StatusChip } from "@/components/status-chip";
 import { WipMarker } from "@/components/wip-marker";
 import { useItemSendBacks } from "@/lib/api/send-backs";
 import { useStations } from "@/lib/api/stations";
@@ -14,12 +14,14 @@ export function BoardColumn({
   items,
   emptyText,
   wipLimit,
+  inbox = false,
 }: {
   headingId: string;
   title: string;
   items: Item[];
   emptyText: string;
   wipLimit?: number | null;
+  inbox?: boolean;
 }) {
   const count = wipCount(items);
   const limited = typeof wipLimit === "number";
@@ -55,7 +57,7 @@ export function BoardColumn({
                 className="flex w-full flex-col gap-1 rounded-xl bg-card px-4 py-3 text-left ring-1 ring-foreground/10 hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 <span className="font-medium break-words">{item.title}</span>
-                <StatusChip status={item.status} />
+                {inbox ? <InboxChip /> : <StatusChip status={item.status} />}
                 {item.status === "changes_requested" ? (
                   <SentBackLine item={item} />
                 ) : null}
