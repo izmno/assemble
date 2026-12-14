@@ -6,6 +6,9 @@ One Deployment. Context: root, name, component.
 {{- $name := .name -}}
 {{- $c := .component -}}
 {{- $port := $c.containerPort | default 8080 -}}
+{{- if eq $name "mcp" -}}
+{{- $port = $root.Values.mcp.port | default $port -}}
+{{- end -}}
 {{- $replicas := $c.replicaCount | default 1 -}}
 apiVersion: apps/v1
 kind: Deployment
@@ -50,10 +53,41 @@ spec:
             - name: http
               containerPort: {{ $port }}
               protocol: TCP
+            {{- if and (eq $name "all") $root.Values.mcp.enabled }}
+            - name: mcp
+              containerPort: {{ $root.Values.mcp.port }}
+              protocol: TCP
+            {{- end }}
           env:
             {{- range $k, $v := $c.env }}
             - name: {{ $k }}
               value: {{ $v | quote }}
+            {{- end }}
+            {{- $mcpEnv := $c.env | default dict }}
+            {{- $injectMCP := or (and (eq $name "all") $root.Values.mcp.enabled) (eq $name "mcp") }}
+            {{- if and $injectMCP (not (hasKey $mcpEnv "MCP_HTTP_ADDR")) }}
+            - name: MCP_HTTP_ADDR
+              value: {{ printf ":%v" $root.Values.mcp.port | quote }}
+            {{- end }}
+            {{- if and $injectMCP (not (hasKey $mcpEnv "MCP_LOG_LEVEL")) }}
+            - name: MCP_LOG_LEVEL
+              value: {{ $root.Values.mcp.logLevel | default "info" | quote }}
+            {{- end }}
+            {{- if and $injectMCP (not (hasKey $mcpEnv "MCP_PUBLIC_URL")) }}
+            - name: MCP_PUBLIC_URL
+              value: {{ include "assemble.mcpPublicURL" $root | quote }}
+            {{- end }}
+            {{- if and $injectMCP (not (hasKey $mcpEnv "MCP_OIDC_ISSUER")) }}
+            - name: MCP_OIDC_ISSUER
+              value: {{ include "assemble.mcpIssuer" $root | quote }}
+            {{- end }}
+            {{- if and (eq $name "mcp") (not (hasKey $mcpEnv "MCP_ACCOUNTS_BASE_URL")) }}
+            - name: MCP_ACCOUNTS_BASE_URL
+              value: {{ printf "http://%s:%v" (include "assemble.serviceName" (dict "root" $root "name" "accounts")) ($root.Values.services.accounts.service.port | default $root.Values.service.port) | quote }}
+            {{- end }}
+            {{- if and (eq $name "mcp") (not (hasKey $mcpEnv "MCP_BOARD_BASE_URL")) }}
+            - name: MCP_BOARD_BASE_URL
+              value: {{ printf "http://%s:%v" (include "assemble.serviceName" (dict "root" $root "name" "board")) ($root.Values.services.board.service.port | default $root.Values.service.port) | quote }}
             {{- end }}
             {{- if and (eq $name "gateway") (not (hasKey $c.env "GATEWAY_ACCOUNTS_BASE_URL")) }}
             - name: GATEWAY_ACCOUNTS_BASE_URL
@@ -72,15 +106,20 @@ spec:
               value: {{ printf "http://%s:%v" (include "assemble.serviceName" (dict "root" $root "name" "accounts")) ($root.Values.services.accounts.service.port | default $root.Values.service.port) | quote }}
             {{- end }}
             {{- range $key := $c.secretEnv }}
+            {{- if or $root.Values.mcp.enabled (not (hasPrefix "MCP_" $key)) }}
             - name: {{ $key }}
               valueFrom:
                 secretKeyRef:
                   name: {{ include "assemble.secretName" $root }}
                   key: {{ $key }}
             {{- end }}
+            {{- end }}
             {{- with $c.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
+          {{- /* Probes stay on the http port. In mode all that is the gateway.
+                The mcp port is not probed: Mount failing exits the process,
+                so this readiness check covers the listener. */}}
           startupProbe:
             httpGet:
               path: {{ $root.Values.probes.startup.path }}
@@ -143,6 +182,10 @@ ClusterIP (or configured type) Service for one workload.
 {{- if hasKey $svc "enabled" -}}
 {{- $enabled = $svc.enabled -}}
 {{- end -}}
+{{- $listen := $svc.port | default $root.Values.service.port -}}
+{{- if eq $name "mcp" -}}
+{{- $listen = $root.Values.mcp.port | default $listen -}}
+{{- end -}}
 {{- if $enabled }}
 apiVersion: v1
 kind: Service
@@ -156,8 +199,14 @@ spec:
     {{- include "assemble.selector" (dict "root" $root "name" $name) | nindent 4 }}
   ports:
     - name: http
-      port: {{ $svc.port | default $root.Values.service.port }}
+      port: {{ $listen }}
       targetPort: http
       protocol: TCP
+    {{- if and (eq $name "all") $root.Values.mcp.enabled }}
+    - name: mcp
+      port: {{ $root.Values.mcp.port }}
+      targetPort: mcp
+      protocol: TCP
+    {{- end }}
 {{- end }}
 {{- end }}

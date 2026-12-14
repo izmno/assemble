@@ -1,19 +1,40 @@
 Assemble is running in {{ .Values.mode }} mode.
 {{- if eq .Values.mode "all" }}
-One Deployment runs `assemble all`. Accounts and stations are called in-process and have no Service.
+One Deployment runs `assemble all`. Accounts, stations, and the board are called in-process and have no Service.
 {{- else }}
-Each entry under services is its own Deployment. The gateway calls accounts and stations at their Services.
+Each entry under services is its own Deployment. The gateway calls accounts, stations, and the board at their Services.
+{{- if .Values.mcp.enabled }}
+The mcp Deployment calls accounts and the board at their Services.
+{{- end }}
 {{- end }}
 
-This chart does not install MySQL. Point ACCOUNTS_DB_DSN and STATIONS_DB_DSN at a database you run.
+This chart does not install MySQL. Point ACCOUNTS_DB_DSN, STATIONS_DB_DSN, and BOARD_DB_DSN at a database you run.
+
+{{- if .Values.mcp.enabled }}
+
+MCP is on. Clients use {{ include "assemble.mcpPublicURL" . }}.
+The issuer is {{ include "assemble.mcpIssuer" . }}.
+The listener port is {{ .Values.mcp.port }}. Ingress routes {{ include "assemble.mcpPath" . }} and /.well-known/oauth-protected-resource to that port when ingress is enabled.
+Set mcp.publicURL when that URL should not be https://<first ingress host>{{ include "assemble.mcpPath" . }}.
+Set mcp.issuer when it should not follow the gateway issuer. MCP_DB_DSN may be empty.
+{{- else }}
+
+MCP is off. The chart sets no MCP_PUBLIC_URL, so the listener stays down.
+{{- end }}
 
 {{- if not .Values.secrets.existingSecret }}
 
 A Secret named {{ include "assemble.secretName" . }} was created from secrets.stringData.
-Set GATEWAY_OIDC_CLIENT_SECRET, GATEWAY_SESSION_SECRET (at least 32 characters), ACCOUNTS_DB_DSN, and STATIONS_DB_DSN.
+Set GATEWAY_OIDC_CLIENT_SECRET, GATEWAY_SESSION_SECRET (at least 32 characters), ACCOUNTS_DB_DSN, STATIONS_DB_DSN, and BOARD_DB_DSN.
+{{- if .Values.mcp.enabled }}
+MCP_DB_DSN is optional and may be empty.
+{{- end }}
 {{- else }}
 
 Secrets are read from {{ .Values.secrets.existingSecret }}. Keys are the environment variable names.
+{{- if .Values.mcp.enabled }}
+That Secret must include MCP_DB_DSN. Empty is fine.
+{{- end }}
 {{- end }}
 
 {{- if .Values.ingress.enabled }}

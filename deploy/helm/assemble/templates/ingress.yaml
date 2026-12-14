@@ -22,7 +22,26 @@ spec:
     - host: {{ .host | quote }}
       http:
         paths:
+          {{- if $.Values.mcp.enabled }}
+          - path: {{ include "assemble.mcpMetadataPath" $ }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "assemble.mcpServiceName" $ }}
+                port:
+                  number: {{ $.Values.mcp.port }}
+          - path: {{ include "assemble.mcpPath" $ }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "assemble.mcpServiceName" $ }}
+                port:
+                  number: {{ $.Values.mcp.port }}
+          {{- end }}
           {{- range .paths }}
+          {{- $mcpPath := include "assemble.mcpPath" $ }}
+          {{- $metaPath := include "assemble.mcpMetadataPath" $ }}
+          {{- if or (not $.Values.mcp.enabled) (and (ne .path $mcpPath) (ne .path $metaPath)) }}
           - path: {{ .path }}
             pathType: {{ .pathType }}
             backend:
@@ -30,6 +49,7 @@ spec:
                 name: {{ include "assemble.ingressBackend" $ }}
                 port:
                   number: {{ include "assemble.ingressPort" $ }}
+          {{- end }}
           {{- end }}
     {{- end }}
 {{- end }}

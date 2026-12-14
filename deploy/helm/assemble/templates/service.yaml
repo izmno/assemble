@@ -3,7 +3,9 @@
 {{ include "assemble.service" (dict "root" . "name" "all" "component" .Values.all) }}
 {{- else if eq .Values.mode "split" }}
 {{- range $name, $component := .Values.services }}
+{{- if or (ne $name "mcp") $.Values.mcp.enabled }}
 ---
 {{ include "assemble.service" (dict "root" $ "name" $name "component" $component) }}
+{{- end }}
 {{- end }}
 {{- end }}

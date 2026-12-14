@@ -38,6 +38,20 @@ service:
   type: ClusterIP
   port: 8080
 
+# MCP listener, on by default in mode all and mode split.
+# enabled false omits the Service port, the Ingress paths, and the chart's MCP_* settings.
+mcp:
+  enabled: true
+  port: 8084
+  path: /mcp
+  # Empty derives https://<first ingress.hosts host><path>.
+  # Set this when the scheme, host, or path should differ.
+  publicURL: ""
+  # Empty uses the gateway issuer: all.env in mode all,
+  # services.gateway.env in mode split.
+  issuer: ""
+  logLevel: info
+
 ingress:
   enabled: false
   # Empty omits ingressClassName so the cluster default class is used.
@@ -92,6 +106,9 @@ secrets:
     STATIONS_DB_DSN: ""
     # The DSNs may name one shared database or one database each.
     BOARD_DB_DSN: ""
+    # Optional. Empty leaves MCP connection records off.
+    # Left out of the Secret when mcp.enabled is false.
+    MCP_DB_DSN: ""
 
 # Non-secret environment for `assemble all`.
 all:
@@ -117,6 +134,7 @@ all:
     - ACCOUNTS_DB_DSN
     - STATIONS_DB_DSN
     - BOARD_DB_DSN
+    - MCP_DB_DSN
   extraEnv: []
   resources: {}
 
@@ -193,14 +211,14 @@ services:
     replicaCount: 1
     args:
       - mcp
-    containerPort: 8080
+    # Listen address, public URL, issuer, and the accounts and board URLs
+    # are filled from the top-level mcp block and the in-cluster Services.
+    # Set a key in env only to replace one of those variables.
+    # This Deployment and its Service are rendered only when mcp.enabled is true.
     service:
       enabled: true
-      port: 8080
-    env:
-      MCP_HTTP_ADDR: ":8080"
-      MCP_LOG_LEVEL: info
-      MCP_PUBLIC_URL: https://assemble.example.com
-    secretEnv: []
+    env: {}
+    secretEnv:
+      - MCP_DB_DSN
     extraEnv: []
     resources: {}
