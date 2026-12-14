@@ -4,6 +4,7 @@ import {
   InspectorPanel,
   useInspectorReview,
 } from "@/components/inspector-panel";
+import { versionState } from "@/components/lineage-strip";
 import { SubmitArtifactDialog } from "@/components/submit-artifact-dialog";
 import { Button } from "@/components/ui/button";
 import { useArtifact, useArtifacts } from "@/lib/api/artifacts";
@@ -24,7 +25,19 @@ function badgeFor(status: string): "Outdated" | "Superseded" | null {
   return "Superseded";
 }
 
-export function ArtifactPane({ item }: { item: Item }) {
+export function ArtifactPane({
+  item,
+  stationId,
+  requestedVersion,
+  onVersionChange,
+  onBackToStation,
+}: {
+  item: Item;
+  stationId: string | null;
+  requestedVersion: number | null;
+  onVersionChange: (version: number | null) => void;
+  onBackToStation: () => void;
+}) {
   const list = useArtifacts(item.id);
   const hasOutdated = (list.data?.artifacts ?? []).some(
     (row) => row.status === "outdated",
@@ -32,17 +45,29 @@ export function ArtifactPane({ item }: { item: Item }) {
   const sendBacks = useItemSendBacks(item.id, list.isSuccess && hasOutdated);
   const stations = useStations();
   const versions = (list.data?.artifacts ?? [])
-    .filter((row) => row.stationId === item.stationId)
+    .filter((row) => row.stationId === stationId)
     .sort(byNewest);
   const current =
     versions.find((row) => row.status === "current") ?? versions[0] ?? null;
   const review = useInspectorReview(item, current?.version ?? null);
   const currentVersion = current?.version ?? null;
-  const [picked, setPicked] = useState<number | null>(null);
-  const [tracked, setTracked] = useState<number | null>(currentVersion);
+  const viewingCurrent = stationId === (item.stationId ?? null);
+  const [picked, setPicked] = useState<number | null>(requestedVersion);
+  const [stamp, setStamp] = useState({
+    stationId,
+    requestedVersion,
+    currentVersion,
+  });
   let selection = picked;
-  if (tracked !== currentVersion) {
-    setTracked(currentVersion);
+  if (
+    stamp.stationId !== stationId ||
+    stamp.requestedVersion !== requestedVersion
+  ) {
+    setStamp({ stationId, requestedVersion, currentVersion });
+    setPicked(requestedVersion);
+    selection = requestedVersion;
+  } else if (stamp.currentVersion !== currentVersion) {
+    setStamp({ stationId, requestedVersion, currentVersion });
     setPicked(null);
     selection = null;
   }
@@ -51,11 +76,26 @@ export function ArtifactPane({ item }: { item: Item }) {
   const versionId = useId();
   const artifact = useArtifact(
     item.id,
-    shown && item.stationId ? item.stationId : null,
+    shown && stationId ? stationId : null,
     shown?.version ?? null,
   );
+  const stationName =
+    stationId == null
+      ? "Inbox"
+      : (stations.data?.stations.find((station) => station.id === stationId)
+          ?.name ?? "this station");
 
-  const panel = <InspectorPanel review={review} />;
+  function pick(version: number | null) {
+    setPicked(version);
+    onVersionChange(version);
+  }
+
+  const panel = viewingCurrent ? <InspectorPanel review={review} /> : null;
+  const backToStation = viewingCurrent ? null : (
+    <Button type="button" variant="outline" onClick={onBackToStation}>
+      Back to current station
+    </Button>
+  );
 
   if (list.isPending) {
     return (
@@ -78,7 +118,19 @@ export function ArtifactPane({ item }: { item: Item }) {
             if (artifact.isError) void artifact.refetch();
           }}
         />
+        {backToStation}
       </div>
+    );
+  }
+
+  if (!viewingCurrent && versions.length === 0) {
+    return (
+      <section aria-label="Artifact" className="flex flex-col gap-3">
+        <p className="text-sm text-muted-foreground">
+          {`No artifact at ${stationName}.`}
+        </p>
+        {backToStation}
+      </section>
     );
   }
 
@@ -98,6 +150,11 @@ export function ArtifactPane({ item }: { item: Item }) {
   }
 
   const badge = badgeFor(shown.status);
+  const heading = viewingCurrent
+    ? badge
+      ? `Artifact v${shown.version}`
+      : `Artifact v${shown.version} (current)`
+    : `Artifact - ${stationName} v${shown.version} (${versionState(shown, item)})`;
   const outdatedText =
     shown.status === "outdated" && sendBacks.isSuccess && stations.isSuccess
       ? outdatedSendBackLabel(
@@ -113,11 +170,7 @@ export function ArtifactPane({ item }: { item: Item }) {
       {panel}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-lg font-medium tracking-tight">
-            {badge
-              ? `Artifact v${shown.version}`
-              : `Artifact v${shown.version} (current)`}
-          </h2>
+          <h2 className="text-lg font-medium tracking-tight">{heading}</h2>
           {badge ? (
             <span className="inline-flex w-fit items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
               {badge}
@@ -138,7 +191,7 @@ export function ArtifactPane({ item }: { item: Item }) {
               value={String(shown.version)}
               onChange={(event) => {
                 const version = Number(event.target.value);
-                setPicked(version === current?.version ? null : version);
+                pick(version === current?.version ? null : version);
               }}
             >
               {versions.map((row) => (
@@ -148,7 +201,11 @@ export function ArtifactPane({ item }: { item: Item }) {
               ))}
             </select>
           </div>
-          <SubmitArtifactDialog item={item} hasVersion />
+          {viewingCurrent ? (
+            <SubmitArtifactDialog item={item} hasVersion />
+          ) : (
+            backToStation
+          )}
         </div>
       </div>
       {artifact.isLoading ? (
@@ -166,21 +223,19 @@ export function ArtifactPane({ item }: { item: Item }) {
           ) : null}
           <Markdown source={artifact.data.content} />
           {onCurrent ? null : (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setPicked(null)}
-            >
+            <Button type="button" variant="outline" onClick={() => pick(null)}>
               Back to current
             </Button>
           )}
         </div>
       ) : null}
-      <DecisionBar
-        item={item}
-        blocking={review.blocking}
-        findingsPrefill={review.prefill}
-      />
+      {viewingCurrent ? (
+        <DecisionBar
+          item={item}
+          blocking={review.blocking}
+          findingsPrefill={review.prefill}
+        />
+      ) : null}
     </section>
   );
 }

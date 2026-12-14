@@ -189,7 +189,13 @@ describe("decision bar", () => {
     });
     unlock();
     await waitFor(() => noBar());
-    expect(screen.getByText("Spec", { exact: true })).toBeInTheDocument();
+    const header = screen
+      .getByRole("heading", { level: 1, name: "Rate-limit login" })
+      .closest("header");
+    if (!(header instanceof HTMLElement)) throw new Error("missing header");
+    expect(
+      within(header).getByText("Spec", { exact: true }),
+    ).toBeInTheDocument();
     expect(screen.getByText("In progress")).toBeInTheDocument();
     expect(
       await screen.findByText("Approved. Moved to Spec."),

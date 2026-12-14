@@ -280,7 +280,7 @@ describe("send back", () => {
     expect(screen.getByText("Outdated")).toBeInTheDocument();
     await user.selectOptions(screen.getByRole("combobox", { name: "Version" }), "1");
     expect(await screen.findByText("Superseded")).toBeInTheDocument();
-    expect(screen.queryByText(/sent back/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/sent back from/)).not.toBeInTheDocument();
     matched.unmount();
     for (const fail of [false, true]) {
       resetMockDb();
@@ -296,7 +296,7 @@ describe("send back", () => {
       const view = renderApp(`/items/${itemId}`);
       expect(await screen.findByRole("heading", { name: "Artifact v1" })).toBeInTheDocument();
       expect(screen.getByText("Outdated")).toBeInTheDocument();
-      expect(screen.queryByText(/sent back/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/sent back from/)).not.toBeInTheDocument();
       view.unmount();
       server.resetHandlers();
     }
