@@ -21,6 +21,19 @@
     "securityContext": { "type": "object" },
     "automountServiceAccountToken": { "type": "boolean" },
     "service": { "type": "object" },
+    "mcp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "path": { "type": "string", "minLength": 1 },
+        "publicURL": { "type": "string" },
+        "issuer": { "type": "string" },
+        "logLevel": { "type": "string" }
+      },
+      "required": ["enabled", "port", "path"]
+    },
     "ingress": { "type": "object" },
     "resources": { "type": "object" },
     "nodeSelector": { "type": "object" },
@@ -36,7 +49,7 @@
       "additionalProperties": { "$ref": "#/$defs/workload" }
     }
   },
-  "required": ["mode", "image"],
+  "required": ["mode", "image", "mcp"],
   "$defs": {
     "workload": {
       "type": "object",

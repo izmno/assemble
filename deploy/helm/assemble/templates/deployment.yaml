@@ -2,9 +2,14 @@
 ---
 {{ include "assemble.deployment" (dict "root" . "name" "all" "component" .Values.all) }}
 {{- else if eq .Values.mode "split" }}
+{{- if and .Values.mcp.enabled (not (hasKey .Values.services "mcp")) }}
+{{- fail "mcp.enabled is true but services.mcp is missing" }}
+{{- end }}
 {{- range $name, $component := .Values.services }}
+{{- if or (ne $name "mcp") $.Values.mcp.enabled }}
 ---
 {{ include "assemble.deployment" (dict "root" $ "name" $name "component" $component) }}
+{{- end }}
 {{- end }}
 {{- else }}
 {{- fail (printf "mode must be all or split, got %q" .Values.mode) }}
