@@ -27,11 +27,14 @@ func TestMySQLInboxTake(t *testing.T) {
 	defer cancel()
 	db := migrated(ctx, t)
 	const (
-		ada = "user-ada"
-		s1  = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-		s2  = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+		ada     = "user-ada"
+		grace   = "user-grace"
+		adaID   = "11111111-1111-4111-8111-111111111111"
+		graceID = "22222222-2222-4222-8222-222222222222"
+		s1      = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+		s2      = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 	)
-	users := &directory{names: map[string]string{ada: "Ada", "user-grace": "Grace"}}
+	users := &directory{names: map[string]string{ada: "Ada", grace: "Grace", adaID: "Ada", graceID: "Grace"}}
 	line := staticLine{ids: []string{s1, s2}}
 	arts := artifacts.New(store.NewArtifacts(db), users)
 	arts.SetStations(line)
@@ -40,22 +43,22 @@ func TestMySQLInboxTake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	question, err := msgs.Create(ctx, created.ID, messages.Input{Kind: messages.KindQuestion, Role: messages.RoleHuman, CreatedBy: ada, Body: "Why?"})
+	question, err := msgs.Create(ctx, created.ID, messages.Input{Kind: messages.KindQuestion, Role: messages.RoleHuman, CreatedBy: adaID, Body: "Why?"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	answer, err := msgs.Create(ctx, created.ID, messages.Input{Kind: messages.KindAnswer, Role: messages.RoleBuilder, CreatedBy: "user-grace", Body: "Because", ReplyTo: &question.ID})
+	answer, err := msgs.Create(ctx, created.ID, messages.Input{Kind: messages.KindAnswer, Role: messages.RoleBuilder, CreatedBy: graceID, Body: "Because", ReplyTo: &question.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	jobs := claims.New(store.NewClaims(db), users, line)
-	if _, err := jobs.Claim(ctx, created.ID, claims.RoleBuilder, "user-grace"); err != nil {
+	if _, err := jobs.Claim(ctx, created.ID, claims.RoleBuilder, grace); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := arts.Create(ctx, created.ID, artifacts.Input{UserID: ada, Content: "draft"}); !errors.Is(err, artifacts.ErrAlreadyClaimed) || artifactCount(ctx, t, db, created.ID) != 0 || itemStation(ctx, t, db, created.ID) != "" {
 		t.Fatal(err)
 	}
-	if err := jobs.Release(ctx, created.ID, "user-grace"); err != nil {
+	if err := jobs.Release(ctx, created.ID, grace); err != nil {
 		t.Fatal(err)
 	}
 	beforeItems := changeCount(ctx, t, db, created.ID, "item.changed")
@@ -72,14 +75,14 @@ func TestMySQLInboxTake(t *testing.T) {
 	}
 	station := s1
 	listed, err := msgs.List(ctx, created.ID, &station)
-	if err != nil || len(listed) != 2 || listed[0].ID != question.ID || listed[1].ID != answer.ID || listed[1].ReplyTo == nil || *listed[1].ReplyTo != question.ID || listed[0].CreatedBy != ada || listed[1].Role != messages.RoleBuilder {
+	if err != nil || len(listed) != 2 || listed[0].ID != question.ID || listed[1].ID != answer.ID || listed[1].ReplyTo == nil || *listed[1].ReplyTo != question.ID || listed[0].CreatedBy != adaID || listed[1].Role != messages.RoleBuilder {
 		t.Fatalf("%v %+v", err, listed)
 	}
 	open, err := items.New(store.NewMySQL(db), users).Create(ctx, ada, item.Input{Title: "Question"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := msgs.Create(ctx, open.ID, messages.Input{Kind: messages.KindQuestion, Role: messages.RoleHuman, CreatedBy: ada, Body: "Still?"}); err != nil {
+	if _, err := msgs.Create(ctx, open.ID, messages.Input{Kind: messages.KindQuestion, Role: messages.RoleHuman, CreatedBy: adaID, Body: "Still?"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := arts.Create(ctx, open.ID, artifacts.Input{UserID: ada, Content: "draft"}); err != nil {
@@ -98,7 +101,7 @@ func TestMySQLInboxTake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kept, err := msgs.Create(ctx, lost.ID, messages.Input{Kind: messages.KindQuestion, Role: messages.RoleHuman, CreatedBy: ada, Body: "Keep me"})
+	kept, err := msgs.Create(ctx, lost.ID, messages.Input{Kind: messages.KindQuestion, Role: messages.RoleHuman, CreatedBy: adaID, Body: "Keep me"})
 	if err != nil {
 		t.Fatal(err)
 	}
