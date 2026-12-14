@@ -1,0 +1,11 @@
+[
+  {
+    "title": "Read the current version at the item's station",
+    "input": {"itemId": "33333333-3333-4333-8333-333333333333"}
+  },
+  {
+    "title": "Read an earlier version at one station",
+    "input": {"itemId": "33333333-3333-4333-8333-333333333333", "stationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "version": 1},
+    "note": "Omit version to read the current version at that station. Omit stationId to use the item's current station."
+  }
+]

@@ -137,6 +137,20 @@ func TestClientReads(t *testing.T) {
 			t.Fatalf("%q %#v %v %q", body, msgs, err, rawQuery)
 		}
 	}
+
+	reply = `{"version":1,"stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","type":"text","status":"superseded","content":"version one","note":"keep","createdBy":"Ada Lovelace","createdAt":"2026-12-13T12:00:00.123456Z","inspections":[{"by":"Grace Hopper","userId":"22222222-2222-4222-8222-222222222222","kind":"human","verdict":"findings","findings":null,"summary":null,"at":"2026-12-13T12:01:00Z"}]}`
+	gotArt, err := c.GetArtifact(context.Background(), "a/b", 1, "s 1")
+	if err != nil || method != http.MethodGet || path != "/v1/items/a%2Fb/artifacts/1" || rawQuery != "stationId=s+1" {
+		t.Fatalf("%s %s %q %v", method, path, rawQuery, err)
+	}
+	if gotArt.Version != 1 || gotArt.Status != "superseded" || gotArt.Content != "version one" || gotArt.Note == nil || *gotArt.Note != "keep" || gotArt.CreatedBy != "Ada Lovelace" || len(gotArt.Inspections) != 1 || gotArt.Inspections[0].Findings == nil || gotArt.Inspections[0].By != "Grace Hopper" {
+		t.Fatalf("%+v", gotArt)
+	}
+	reply = `{"version":2,"stationId":"s","type":"text","status":"current","content":"version two","note":null,"createdBy":"Ada Lovelace","createdAt":"2026-12-13T12:02:00Z"}`
+	gotArt, err = c.GetArtifact(context.Background(), "item", 2, "station")
+	if err != nil || gotArt.Content != "version two" || gotArt.Note != nil || gotArt.Inspections == nil || len(gotArt.Inspections) != 0 || path != "/v1/items/item/artifacts/2" || rawQuery != "stationId=station" {
+		t.Fatalf("%+v %v %s %s", gotArt, err, path, rawQuery)
+	}
 }
 
 func TestClientErrors(t *testing.T) {
@@ -162,7 +176,7 @@ func TestClientErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		status, reply = tc.status, tc.body
-		for _, err := range []error{work(c), item(c), arts(c), msgs(c)} {
+		for _, err := range []error{work(c), item(c), arts(c), one(c), msgs(c)} {
 			var api *APIError
 			if !errors.As(err, &api) || !IsStatus(err, tc.status) || api.Code != tc.code || !strings.Contains(err.Error(), tc.msg) {
 				t.Fatalf("status %d err %v", tc.status, err)
@@ -170,14 +184,14 @@ func TestClientErrors(t *testing.T) {
 		}
 	}
 	status, reply = http.StatusOK, `not-json`
-	for _, err := range []error{work(c), item(c), arts(c), msgs(c)} {
+	for _, err := range []error{work(c), item(c), arts(c), one(c), msgs(c)} {
 		if err == nil || IsStatus(err, http.StatusOK) || !strings.Contains(err.Error(), "decode") {
 			t.Fatal(err)
 		}
 	}
 
 	down := NewWithClient(srv.URL, &http.Client{Transport: errTrip{errors.New("connection refused")}})
-	for _, err := range []error{work(down), item(down), arts(down), msgs(down)} {
+	for _, err := range []error{work(down), item(down), arts(down), one(down), msgs(down)} {
 		if err == nil || !strings.Contains(err.Error(), "connection refused") || strings.Contains(err.Error(), srv.URL) {
 			t.Fatal(err)
 		}
@@ -519,6 +533,11 @@ func item(c *Client) error {
 
 func arts(c *Client) error {
 	_, err := c.ListArtifacts(context.Background(), "item")
+	return err
+}
+
+func one(c *Client) error {
+	_, err := c.GetArtifact(context.Background(), "a/b", 1, "s 1")
 	return err
 }
 
