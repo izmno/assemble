@@ -1,10 +1,13 @@
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+import { useState } from "react";
 import { ArtifactPane } from "@/components/artifact-pane";
 import { ConversationRegion } from "@/components/conversation-region";
 import { ItemHeader } from "@/components/item-header";
+import { LineageStrip } from "@/components/lineage-strip";
 import { Button } from "@/components/ui/button";
 import { useItem } from "@/lib/api/artifacts";
 import { ApiError } from "@/lib/api/errors";
+import type { Item } from "@/lib/api/types";
 
 type ItemSearch = { conversation?: "open" };
 
@@ -19,9 +22,6 @@ export const Route = createFileRoute("/_authenticated/items/$itemId")({
 
 function ItemPage() {
   const { itemId } = Route.useParams();
-  const search = Route.useSearch();
-  const navigate = Route.useNavigate();
-  const router = useRouter();
   const item = useItem(itemId);
 
   if (item.isPending) {
@@ -70,14 +70,64 @@ function ItemPage() {
 
   if (!item.data) return null;
 
+  return <ItemView item={item.data} />;
+}
+
+function ItemView({ item }: { item: Item }) {
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const router = useRouter();
+  const currentKey = item.stationId ?? "inbox";
+  const [selected, setSelected] = useState(currentKey);
+  const [tracked, setTracked] = useState(currentKey);
+  const [trackedItem, setTrackedItem] = useState(item.id);
+  const [version, setVersion] = useState<number | null>(null);
+  let stationKey = selected;
+  let shownVersion = version;
+  if (tracked !== currentKey || trackedItem !== item.id) {
+    setTracked(currentKey);
+    setTrackedItem(item.id);
+    setSelected(currentKey);
+    setVersion(null);
+    stationKey = currentKey;
+    shownVersion = null;
+  }
+  const stationId = stationKey === "inbox" ? null : stationKey;
+
   return (
     <div className="flex w-full flex-col gap-6 pb-16 sm:pb-0">
-      <ItemHeader item={item.data} />
+      <ItemHeader item={item} />
+      <LineageStrip
+        item={item}
+        selectedStationId={stationId}
+        onSelectStation={(next) => {
+          setSelected(next);
+          setVersion(null);
+        }}
+        onSelectVersion={(next, picked) => {
+          setSelected(next);
+          setVersion(picked);
+        }}
+      />
       <div id="conversation-jump" className="empty:hidden lg:hidden" />
       <div className="grid items-start gap-6 lg:grid-cols-2">
-        <ArtifactPane item={item.data} />
+        <ArtifactPane
+          item={item}
+          stationId={stationId}
+          requestedVersion={shownVersion}
+          onVersionChange={setVersion}
+          onBackToStation={() => {
+            setSelected(currentKey);
+            setVersion(null);
+          }}
+        />
         <ConversationRegion
-          item={item.data}
+          item={item}
+          station={stationKey}
+          onStationChange={(next) => {
+            setSelected(next);
+            setVersion(null);
+          }}
           sheetRequested={search.conversation === "open"}
           onOpenSheet={() => {
             void navigate({ search: { conversation: "open" } });

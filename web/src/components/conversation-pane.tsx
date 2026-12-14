@@ -29,9 +29,28 @@ function stationName(
   return stations?.find((station) => station.id === id)?.name ?? null;
 }
 
+function isLaterStation(
+  stations: Station[] | undefined,
+  current: string,
+  selected: string,
+): boolean {
+  if (!stations || selected === "inbox" || current === "inbox") return false;
+  const currentPosition = stations.find(
+    (station) => station.id === current,
+  )?.position;
+  const selectedPosition = stations.find(
+    (station) => station.id === selected,
+  )?.position;
+  if (currentPosition === undefined || selectedPosition === undefined) {
+    return false;
+  }
+  return selectedPosition > currentPosition;
+}
+
 function choicesFor(
   item: Item,
   stations: Station[] | undefined,
+  selected: string,
 ): { value: string; label: string }[] | null {
   const current = item.stationId ?? "inbox";
   if (current === "inbox") return [{ value: "inbox", label: "Inbox" }];
@@ -41,7 +60,9 @@ function choicesFor(
   const options = [{ value: "inbox", label: "Inbox" }];
   const line = [...stations].sort((a, b) => a.position - b.position);
   for (const station of line) {
-    if (station.position > currentStation.position) continue;
+    if (station.position > currentStation.position && station.id !== selected) {
+      continue;
+    }
     options.push({
       value: station.id,
       label:
@@ -107,7 +128,11 @@ export function ConversationPane({
   const title = viewed ? `Conversation - ${viewed}` : "Conversation";
   const currentName =
     stationName(stations.data?.stations, currentKey) ?? "the current station";
-  const choices = choicesFor(item, stations.data?.stations);
+  const choices = choicesFor(item, stations.data?.stations, station);
+  const later = isLaterStation(stations.data?.stations, currentKey, station);
+  const readOnlyNote = later
+    ? `This is a later station. Switch to ${currentName} to write.`
+    : `This is an earlier station. Switch to ${currentName} to write.`;
   const rows = messages.data?.messages ?? [];
   const count = openCount(messages.data?.messages);
   const unauthorized =
@@ -207,9 +232,7 @@ export function ConversationPane({
         <div ref={endRef} />
       </div>
       {readOnly ? (
-        <p className="shrink-0 text-sm text-muted-foreground">
-          {`This is an earlier station. Switch to ${currentName} to write.`}
-        </p>
+        <p className="shrink-0 text-sm text-muted-foreground">{readOnlyNote}</p>
       ) : (
         <ConversationComposer
           kind={kind}

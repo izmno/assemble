@@ -67,12 +67,16 @@ function focusConversation() {
 
 export function ConversationRegion({
   item,
+  station,
+  onStationChange,
   sheetRequested,
   onOpenSheet,
   onCloseSheet,
   onBack,
 }: {
   item: Item;
+  station: string;
+  onStationChange: (station: string) => void;
   sheetRequested: boolean;
   onOpenSheet: () => void;
   onCloseSheet: () => void;
@@ -81,12 +85,6 @@ export function ConversationRegion({
   const layout = useConversationLayout();
   const wide = useWideScreen();
   const currentKey = stationKey(item);
-  const [picked, setPicked] = useState(currentKey);
-  const [tracked, setTracked] = useState(currentKey);
-  if (tracked !== currentKey) {
-    setTracked(currentKey);
-    setPicked(currentKey);
-  }
   const [draft, setDraft] = useState("");
   const [kind, setKind] = useState<ComposerKind>("comment");
   const [sendError, setSendError] = useState<string | null>(null);
@@ -101,7 +99,7 @@ export function ConversationRegion({
   const closing = useRef(false);
   const sawOpen = useRef(false);
 
-  const messages = useMessages(item.id, picked);
+  const messages = useMessages(item.id, station);
   const currentMessages = useMessages(item.id, currentKey);
   const create = useCreateMessage(item.id);
 
@@ -175,8 +173,8 @@ export function ConversationRegion({
   const pane = (
     <ConversationPane
       item={item}
-      station={picked}
-      onStationChange={setPicked}
+      station={station}
+      onStationChange={onStationChange}
       draft={draft}
       kind={kind}
       onDraftChange={setDraft}
