@@ -580,12 +580,12 @@ func TestClientCreateAndListItems(t *testing.T) {
 		t.Fatalf("%s %s %q type %q body %q %+v", method, path, rawQuery, contentType, raw, listed)
 	}
 	listed, err = c.ListItems(context.Background(), "inbox")
-	if err != nil || method != http.MethodGet || path != "/v1/items" || rawQuery != "stationId=inbox" || raw != "" {
-		t.Fatalf("%v %s %q body %q", err, path, rawQuery, raw)
+	if err != nil || len(listed) != 2 || method != http.MethodGet || path != "/v1/items" || rawQuery != "stationId=inbox" || raw != "" {
+		t.Fatalf("%v %s %q body %q %+v", err, path, rawQuery, raw, listed)
 	}
 	listed, err = c.ListItems(context.Background(), "s 1")
-	if err != nil || rawQuery != "stationId=s+1" {
-		t.Fatalf("%v %q", err, rawQuery)
+	if err != nil || len(listed) != 2 || rawQuery != "stationId=s+1" {
+		t.Fatalf("%v %q %+v", err, rawQuery, listed)
 	}
 	for _, body := range []string{`{"items":null}`, `{}`, ``} {
 		reply = body
