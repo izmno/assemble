@@ -495,6 +495,62 @@ export interface paths {
         get: operations["getItem"];
         put?: never;
         post?: never;
+        /**
+         * Delete an item that has no history.
+         * @description Cookie callers send `X-Requested-With: assemble`. API key callers do
+         *     not. The signed-in user is sent to the board. An item with an
+         *     artifact version, a decision, or an inspection is 409 has_history
+         *     with the message "item has history; reject it instead". An unknown
+         *     item is 404.
+         */
+        delete: operations["deleteItem"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/items/{itemId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject an item.
+         * @description Cookie callers send `X-Requested-With: assemble`. API key callers do
+         *     not. The body carries only the reason. The signed-in user is sent
+         *     to the board with that reason. A blank or too long reason is 400
+         *     invalid_request. An item that is already rejected is 409
+         *     already_rejected. An unknown item is 404. A missing or malformed
+         *     JSON body is 400 invalid_request.
+         */
+        post: operations["rejectItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/items/{itemId}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore a rejected item.
+         * @description Cookie callers send `X-Requested-With: assemble`. API key callers do
+         *     not. The signed-in user is sent to the board. The item returns to
+         *     the status it had, and rejectedAt is null. An item that is not
+         *     rejected is 409 not_rejected. An unknown item is 404.
+         */
+        post: operations["reopenItem"];
         delete?: never;
         options?: never;
         head?: never;
@@ -958,12 +1014,20 @@ export interface components {
              */
             stationId?: string | null;
         };
+        RejectItemRequest: {
+            /**
+             * @description Why the item is rejected. The board requires 1 to 2,000
+             *     characters after trimming.
+             */
+            reason: string;
+        };
         /**
          * @description Current status of the item. inspecting while the station's inspector
-         *     has not yet recorded an inspection of the current version.
+         *     has not yet recorded an inspection of the current version. rejected
+         *     when a person has rejected the item.
          * @enum {string}
          */
-        ItemStatus: "in_progress" | "inspecting" | "awaiting_review" | "changes_requested" | "done";
+        ItemStatus: "in_progress" | "inspecting" | "awaiting_review" | "changes_requested" | "done" | "rejected";
         Item: {
             /** @description Item id (UUID). */
             id: string;
@@ -988,6 +1052,12 @@ export interface components {
              * @description When the status last changed. RFC3339 timestamp.
              */
             statusChangedAt?: string;
+            /**
+             * Format: date-time
+             * @description When the item was rejected. Null when the item is not rejected.
+             *     A reopen clears it. RFC3339 timestamp.
+             */
+            rejectedAt?: string | null;
             /** @description Active claim, or null when the item is not claimed. */
             claim?: components["schemas"]["Claim"] | null;
         };
@@ -1271,7 +1341,11 @@ export interface components {
              *     `send_back_not_allowed` when the station's send-back rule rejects
              *     the target (409), `not_inspectable` when the item is not open for
              *     inspection or the version is not current (409), `already_claimed`
-             *     when another user holds an active claim on the item (409), and
+             *     when another user holds an active claim on the item (409),
+             *     `already_rejected` when the item is already rejected (409),
+             *     `not_rejected` when the item is not rejected (409),
+             *     `has_history` when the item has an artifact version, a decision,
+             *     or an inspection (409, message "item has history; reject it instead"), and
              *     `internal` for an unexpected failure.
              *     `session_required` is also returned by the API key routes when
              *     called with an API key.
@@ -2060,6 +2134,99 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    deleteItem: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The item was removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    rejectItem: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectItemRequest"];
+            };
+        };
+        responses: {
+            /** @description The rejected item. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Item"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    reopenItem: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The item, with its previous status and rejectedAt null. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Item"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     listItemSendBacks: {

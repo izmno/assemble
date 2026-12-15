@@ -23,16 +23,17 @@ type Claim struct {
 
 // Item is a board entry returned by the board service.
 type Item struct {
-	ID              string    `json:"id"`
-	Title           string    `json:"title"`
-	Description     *string   `json:"description"`
-	Source          *string   `json:"source"`
-	CreatedBy       string    `json:"createdBy"`
-	CreatedAt       time.Time `json:"createdAt"`
-	StationID       *string   `json:"stationId"`
-	Status          string    `json:"status"`
-	StatusChangedAt time.Time `json:"statusChangedAt"`
-	Claim           *Claim    `json:"claim"`
+	ID              string     `json:"id"`
+	Title           string     `json:"title"`
+	Description     *string    `json:"description"`
+	Source          *string    `json:"source"`
+	CreatedBy       string     `json:"createdBy"`
+	CreatedAt       time.Time  `json:"createdAt"`
+	StationID       *string    `json:"stationId"`
+	Status          string     `json:"status"`
+	StatusChangedAt time.Time  `json:"statusChangedAt"`
+	RejectedAt      *time.Time `json:"rejectedAt"`
+	Claim           *Claim     `json:"claim"`
 }
 
 // WorkStation is the station shown on a work entry.
@@ -157,6 +158,14 @@ type NewMessage struct {
 	CreatedBy string
 	Body      string
 	ReplyTo   *string
+}
+
+// ItemReject is a rejection forwarded to the board.
+// UserID is the signed-in user. Reason is the caller's text, untrimmed;
+// the board trims it and rejects a blank or too long value.
+type ItemReject struct {
+	UserID string
+	Reason string
 }
 
 // ReviewDecision is the decision forwarded to the board.
@@ -390,6 +399,39 @@ func (c *Client) CreateMessage(ctx context.Context, itemID string, in NewMessage
 		return Message{}, err
 	}
 	return out, nil
+}
+
+// RejectItem posts a rejection and returns the item.
+func (c *Client) RejectItem(ctx context.Context, itemID string, in ItemReject) (Item, error) {
+	body := map[string]string{
+		"userId": in.UserID,
+		"reason": in.Reason,
+	}
+	var out Item
+	path := "/v1/items/" + url.PathEscape(itemID) + "/reject"
+	if err := c.do(ctx, http.MethodPost, path, body, http.StatusOK, &out); err != nil {
+		return Item{}, err
+	}
+	return out, nil
+}
+
+// ReopenItem restores a rejected item and returns it.
+func (c *Client) ReopenItem(ctx context.Context, itemID, userID string) (Item, error) {
+	body := map[string]string{"userId": userID}
+	var out Item
+	path := "/v1/items/" + url.PathEscape(itemID) + "/reopen"
+	if err := c.do(ctx, http.MethodPost, path, body, http.StatusOK, &out); err != nil {
+		return Item{}, err
+	}
+	return out, nil
+}
+
+// DeleteItem removes an item that has no history. The board answers 204.
+func (c *Client) DeleteItem(ctx context.Context, itemID, userID string) error {
+	q := url.Values{}
+	q.Set("userId", userID)
+	path := "/v1/items/" + url.PathEscape(itemID) + "?" + q.Encode()
+	return c.do(ctx, http.MethodDelete, path, nil, http.StatusNoContent, nil)
 }
 
 // ReviewItem records an approve, request_changes, or send_back decision and returns the item.

@@ -23,6 +23,9 @@ info:
     POST /api/items/{itemId}/artifacts/{version}/inspection,
     POST /api/items/{itemId}/messages,
     POST /api/items/{itemId}/review,
+    POST /api/items/{itemId}/reject,
+    POST /api/items/{itemId}/reopen,
+    DELETE /api/items/{itemId},
     POST /api/work/{itemId}/claim, and
     DELETE /api/work/{itemId}/claim).
     API key callers do not.
@@ -759,6 +762,93 @@ paths:
         "401":
           $ref: "#/components/responses/Error"
         "404":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteItem
+      summary: Delete an item that has no history.
+      description: |
+        Cookie callers send `X-Requested-With: assemble`. API key callers do
+        not. The signed-in user is sent to the board. An item with an
+        artifact version, a decision, or an inspection is 409 has_history
+        with the message "item has history; reject it instead". An unknown
+        item is 404.
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+        - $ref: "#/components/parameters/SessionCSRF"
+      responses:
+        "204":
+          description: The item was removed.
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/items/{itemId}/reject:
+    post:
+      operationId: rejectItem
+      summary: Reject an item.
+      description: |
+        Cookie callers send `X-Requested-With: assemble`. API key callers do
+        not. The body carries only the reason. The signed-in user is sent
+        to the board with that reason. A blank or too long reason is 400
+        invalid_request. An item that is already rejected is 409
+        already_rejected. An unknown item is 404. A missing or malformed
+        JSON body is 400 invalid_request.
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectItemRequest"
+      responses:
+        "200":
+          description: The rejected item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/items/{itemId}/reopen:
+    post:
+      operationId: reopenItem
+      summary: Restore a rejected item.
+      description: |
+        Cookie callers send `X-Requested-With: assemble`. API key callers do
+        not. The signed-in user is sent to the board. The item returns to
+        the status it had, and rejectedAt is null. An item that is not
+        rejected is 409 not_rejected. An unknown item is 404.
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+        - $ref: "#/components/parameters/SessionCSRF"
+      responses:
+        "200":
+          description: The item, with its previous status and rejectedAt null.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
           $ref: "#/components/responses/Error"
   /api/items/{itemId}/send-backs:
     get:
@@ -1601,17 +1691,30 @@ components:
           description: |
             Station the item starts at. Omit it, or send null, to leave the
             item in the Inbox. The station must be on the line.
+    RejectItemRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          description: |
+            Why the item is rejected. The board requires 1 to 2,000
+            characters after trimming.
     ItemStatus:
       type: string
       description: |
         Current status of the item. inspecting while the station's inspector
-        has not yet recorded an inspection of the current version.
+        has not yet recorded an inspection of the current version. rejected
+        when a person has rejected the item.
       enum:
         - in_progress
         - inspecting
         - awaiting_review
         - changes_requested
         - done
+        - rejected
     Item:
       type: object
       additionalProperties: false
@@ -1656,6 +1759,15 @@ components:
           type: string
           format: date-time
           description: When the status last changed. RFC3339 timestamp.
+        rejectedAt:
+          description: |
+            When the item was rejected. Null when the item is not rejected.
+            A reopen clears it. RFC3339 timestamp.
+          type:
+            - string
+            - "null"
+          format: date-time
+          x-omitempty: false
         claim:
           description: Active claim, or null when the item is not claimed.
           x-omitempty: false
@@ -2271,7 +2383,11 @@ components:
             `send_back_not_allowed` when the station's send-back rule rejects
             the target (409), `not_inspectable` when the item is not open for
             inspection or the version is not current (409), `already_claimed`
-            when another user holds an active claim on the item (409), and
+            when another user holds an active claim on the item (409),
+            `already_rejected` when the item is already rejected (409),
+            `not_rejected` when the item is not rejected (409),
+            `has_history` when the item has an artifact version, a decision,
+            or an inspection (409, message "item has history; reject it instead"), and
             `internal` for an unexpected failure.
             `session_required` is also returned by the API key routes when
             called with an API key.

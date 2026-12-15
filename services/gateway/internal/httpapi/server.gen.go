@@ -134,6 +134,7 @@ const (
 	Done             ItemStatus = "done"
 	InProgress       ItemStatus = "in_progress"
 	Inspecting       ItemStatus = "inspecting"
+	Rejected         ItemStatus = "rejected"
 )
 
 // Valid indicates whether the value is a known member of the ItemStatus enum.
@@ -148,6 +149,8 @@ func (e ItemStatus) Valid() bool {
 	case InProgress:
 		return true
 	case Inspecting:
+		return true
+	case Rejected:
 		return true
 	default:
 		return false
@@ -319,6 +322,21 @@ func (e CreateItemParamsXRequestedWith) Valid() bool {
 	}
 }
 
+// Defines values for DeleteItemParamsXRequestedWith.
+const (
+	DeleteItemParamsXRequestedWithAssemble DeleteItemParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the DeleteItemParamsXRequestedWith enum.
+func (e DeleteItemParamsXRequestedWith) Valid() bool {
+	switch e {
+	case DeleteItemParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SubmitArtifactParamsXRequestedWith.
 const (
 	SubmitArtifactParamsXRequestedWithAssemble SubmitArtifactParamsXRequestedWith = "assemble"
@@ -358,6 +376,36 @@ const (
 func (e CreateMessageParamsXRequestedWith) Valid() bool {
 	switch e {
 	case CreateMessageParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RejectItemParamsXRequestedWith.
+const (
+	RejectItemParamsXRequestedWithAssemble RejectItemParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the RejectItemParamsXRequestedWith enum.
+func (e RejectItemParamsXRequestedWith) Valid() bool {
+	switch e {
+	case RejectItemParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReopenItemParamsXRequestedWith.
+const (
+	ReopenItemParamsXRequestedWithAssemble ReopenItemParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the ReopenItemParamsXRequestedWith enum.
+func (e ReopenItemParamsXRequestedWith) Valid() bool {
+	switch e {
+	case ReopenItemParamsXRequestedWithAssemble:
 		return true
 	default:
 		return false
@@ -803,7 +851,11 @@ type ErrorBody struct {
 	// `send_back_not_allowed` when the station's send-back rule rejects
 	// the target (409), `not_inspectable` when the item is not open for
 	// inspection or the version is not current (409), `already_claimed`
-	// when another user holds an active claim on the item (409), and
+	// when another user holds an active claim on the item (409),
+	// `already_rejected` when the item is already rejected (409),
+	// `not_rejected` when the item is not rejected (409),
+	// `has_history` when the item has an artifact version, a decision,
+	// or an inspection (409, message "item has history; reject it instead"), and
 	// `internal` for an unexpected failure.
 	// `session_required` is also returned by the API key routes when
 	// called with an API key.
@@ -874,15 +926,20 @@ type Item struct {
 	Description *string `json:"description"`
 
 	// Id Item id (UUID).
-	Id     string  `json:"id"`
-	Source *string `json:"source"`
+	Id string `json:"id"`
+
+	// RejectedAt When the item was rejected. Null when the item is not rejected.
+	// A reopen clears it. RFC3339 timestamp.
+	RejectedAt *time.Time `json:"rejectedAt"`
+	Source     *string    `json:"source"`
 
 	// StationId Station that currently holds the item. Null means the item is
 	// in the Inbox.
 	StationId *string `json:"stationId"`
 
 	// Status Current status of the item. inspecting while the station's inspector
-	// has not yet recorded an inspection of the current version.
+	// has not yet recorded an inspection of the current version. rejected
+	// when a person has rejected the item.
 	Status *ItemStatus `json:"status,omitempty"`
 
 	// StatusChangedAt When the status last changed. RFC3339 timestamp.
@@ -908,7 +965,8 @@ type ItemSendBackList struct {
 }
 
 // ItemStatus Current status of the item. inspecting while the station's inspector
-// has not yet recorded an inspection of the current version.
+// has not yet recorded an inspection of the current version. rejected
+// when a person has rejected the item.
 type ItemStatus string
 
 // LineCounts defines model for LineCounts.
@@ -1023,6 +1081,13 @@ type RecordInspectionRequest struct {
 	Verdict  string     `json:"verdict"`
 }
 
+// RejectItemRequest defines model for RejectItemRequest.
+type RejectItemRequest struct {
+	// Reason Why the item is rejected. The board requires 1 to 2,000
+	// characters after trimming.
+	Reason string `json:"reason"`
+}
+
 // ReviewRequest defines model for ReviewRequest.
 type ReviewRequest struct {
 	// Comment Optional for approve. Required for request_changes and for
@@ -1058,7 +1123,8 @@ type SendBackEntry struct {
 	ItemId string    `json:"itemId"`
 
 	// Status Current status of the item. inspecting while the station's inspector
-	// has not yet recorded an inspection of the current version.
+	// has not yet recorded an inspection of the current version. rejected
+	// when a person has rejected the item.
 	Status ItemStatus `json:"status"`
 	Title  string     `json:"title"`
 }
@@ -1264,6 +1330,15 @@ type CreateItemParams struct {
 // CreateItemParamsXRequestedWith defines parameters for CreateItem.
 type CreateItemParamsXRequestedWith string
 
+// DeleteItemParams defines parameters for DeleteItem.
+type DeleteItemParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *DeleteItemParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// DeleteItemParamsXRequestedWith defines parameters for DeleteItem.
+type DeleteItemParamsXRequestedWith string
+
 // SubmitArtifactParams defines parameters for SubmitArtifact.
 type SubmitArtifactParams struct {
 	// XRequestedWith Required for cookie callers. Ignored for API key callers.
@@ -1303,6 +1378,24 @@ type CreateMessageParams struct {
 
 // CreateMessageParamsXRequestedWith defines parameters for CreateMessage.
 type CreateMessageParamsXRequestedWith string
+
+// RejectItemParams defines parameters for RejectItem.
+type RejectItemParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *RejectItemParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// RejectItemParamsXRequestedWith defines parameters for RejectItem.
+type RejectItemParamsXRequestedWith string
+
+// ReopenItemParams defines parameters for ReopenItem.
+type ReopenItemParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *ReopenItemParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// ReopenItemParamsXRequestedWith defines parameters for ReopenItem.
+type ReopenItemParamsXRequestedWith string
 
 // ReviewItemParams defines parameters for ReviewItem.
 type ReviewItemParams struct {
@@ -1465,6 +1558,9 @@ type RecordInspectionJSONRequestBody = RecordInspectionRequest
 // CreateMessageJSONRequestBody defines body for CreateMessage for application/json ContentType.
 type CreateMessageJSONRequestBody = CreateMessageRequest
 
+// RejectItemJSONRequestBody defines body for RejectItem for application/json ContentType.
+type RejectItemJSONRequestBody = RejectItemRequest
+
 // ReviewItemJSONRequestBody defines body for ReviewItem for application/json ContentType.
 type ReviewItemJSONRequestBody = ReviewRequest
 
@@ -1497,6 +1593,9 @@ type ServerInterface interface {
 	// CreateItem Add a board item.
 	// (POST /api/items)
 	CreateItem(w http.ResponseWriter, r *http.Request, params CreateItemParams)
+	// DeleteItem Delete an item that has no history.
+	// (DELETE /api/items/{itemId})
+	DeleteItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params DeleteItemParams)
 	// GetItem Read one board item.
 	// (GET /api/items/{itemId})
 	GetItem(w http.ResponseWriter, r *http.Request, itemId ItemId)
@@ -1518,6 +1617,12 @@ type ServerInterface interface {
 	// CreateMessage Append a message to the conversation.
 	// (POST /api/items/{itemId}/messages)
 	CreateMessage(w http.ResponseWriter, r *http.Request, itemId ItemId, params CreateMessageParams)
+	// RejectItem Reject an item.
+	// (POST /api/items/{itemId}/reject)
+	RejectItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params RejectItemParams)
+	// ReopenItem Restore a rejected item.
+	// (POST /api/items/{itemId}/reopen)
+	ReopenItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params ReopenItemParams)
 	// ReviewItem Approve an item, request changes, or send it back.
 	// (POST /api/items/{itemId}/review)
 	ReviewItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params ReviewItemParams)
@@ -1616,6 +1721,12 @@ func (_ Unimplemented) CreateItem(w http.ResponseWriter, r *http.Request, params
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// DeleteItem Delete an item that has no history.
+// (DELETE /api/items/{itemId})
+func (_ Unimplemented) DeleteItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params DeleteItemParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetItem Read one board item.
 // (GET /api/items/{itemId})
 func (_ Unimplemented) GetItem(w http.ResponseWriter, r *http.Request, itemId ItemId) {
@@ -1655,6 +1766,18 @@ func (_ Unimplemented) ListMessages(w http.ResponseWriter, r *http.Request, item
 // CreateMessage Append a message to the conversation.
 // (POST /api/items/{itemId}/messages)
 func (_ Unimplemented) CreateMessage(w http.ResponseWriter, r *http.Request, itemId ItemId, params CreateMessageParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RejectItem Reject an item.
+// (POST /api/items/{itemId}/reject)
+func (_ Unimplemented) RejectItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params RejectItemParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReopenItem Restore a rejected item.
+// (POST /api/items/{itemId}/reopen)
+func (_ Unimplemented) ReopenItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params ReopenItemParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1896,6 +2019,56 @@ func (siw *ServerInterfaceWrapper) CreateItem(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateItem(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteItem operation middleware
+func (siw *ServerInterfaceWrapper) DeleteItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteItemParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith DeleteItemParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteItem(w, r, itemId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2200,6 +2373,106 @@ func (siw *ServerInterfaceWrapper) CreateMessage(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateMessage(w, r, itemId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RejectItem operation middleware
+func (siw *ServerInterfaceWrapper) RejectItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RejectItemParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith RejectItemParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RejectItem(w, r, itemId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReopenItem operation middleware
+func (siw *ServerInterfaceWrapper) ReopenItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReopenItemParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith ReopenItemParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReopenItem(w, r, itemId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3369,7 +3642,16 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/api/items", wrapper.CreateItem)
 	})
 	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/items/{itemId}", wrapper.DeleteItem)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/items/{itemId}", wrapper.GetItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/items/{itemId}/reject", wrapper.RejectItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/items/{itemId}/reopen", wrapper.ReopenItem)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/items/{itemId}/send-backs", wrapper.ListItemSendBacks)
