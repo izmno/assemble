@@ -37,7 +37,7 @@ func TestListPageClient(t *testing.T) {
 		t.Fatalf("query %q page %+v err %v", raw, page, err)
 	}
 
-	page, err = c.ListPage(context.Background(), board.ItemQuery{StationID: text("inbox"), Q: text(""), Status: text("in_progress,done"), Cursor: text("a+b/c=")})
+	_, err = c.ListPage(context.Background(), board.ItemQuery{StationID: text("inbox"), Q: text(""), Status: text("in_progress,done"), Cursor: text("a+b/c=")})
 	if err != nil || raw != "cursor=a%2Bb%2Fc%3D&q=&stationId=inbox&status=in_progress%2Cdone" {
 		t.Fatalf("query %q err %v", raw, err)
 	}
