@@ -232,6 +232,39 @@ func (e ItemStatus) Valid() bool {
 	}
 }
 
+// Defines values for ItemFlagKind.
+const (
+	UpstreamChanged ItemFlagKind = "upstream_changed"
+)
+
+// Valid indicates whether the value is a known member of the ItemFlagKind enum.
+func (e ItemFlagKind) Valid() bool {
+	switch e {
+	case UpstreamChanged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ItemFlagReason.
+const (
+	NewVersion ItemFlagReason = "new_version"
+	SentBack   ItemFlagReason = "sent_back"
+)
+
+// Valid indicates whether the value is a known member of the ItemFlagReason enum.
+func (e ItemFlagReason) Valid() bool {
+	switch e {
+	case NewVersion:
+		return true
+	case SentBack:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ItemLinkType.
 const (
 	ItemLinkTypeDependsOn   ItemLinkType = "depends_on"
@@ -607,6 +640,9 @@ type Item struct {
 	CreatedBy   string  `json:"createdBy"`
 	Description *string `json:"description"`
 
+	// Flags Notices on the item, oldest first. Empty when there are none.
+	Flags []ItemFlag `json:"flags"`
+
 	// Id Item id (UUID).
 	Id string `json:"id"`
 
@@ -648,6 +684,31 @@ type Item struct {
 
 // ItemStatus Current status of the item.
 type ItemStatus string
+
+// ItemFlag defines model for ItemFlag.
+type ItemFlag struct {
+	// At When the flag was raised or last updated. RFC3339 timestamp.
+	At time.Time `json:"at"`
+
+	// Id Flag id (UUID). Kept when the flag is updated.
+	Id string `json:"id"`
+
+	// Kind Clients show a kind they do not know by its message.
+	Kind ItemFlagKind `json:"kind"`
+
+	// Message Such as "Spec" has a new version (v3), or "Spec" was sent back.
+	Message string         `json:"message"`
+	Reason  ItemFlagReason `json:"reason"`
+
+	// SourceItemId The item that changed.
+	SourceItemId string `json:"sourceItemId"`
+}
+
+// ItemFlagKind Clients show a kind they do not know by its message.
+type ItemFlagKind string
+
+// ItemFlagReason defines model for ItemFlag.Reason.
+type ItemFlagReason string
 
 // ItemLink defines model for ItemLink.
 type ItemLink struct {
@@ -902,6 +963,12 @@ type GetArtifactParams struct {
 	StationId string `form:"stationId" json:"stationId"`
 }
 
+// DeleteItemFlagParams defines parameters for DeleteItemFlag.
+type DeleteItemFlagParams struct {
+	// UserId Required. Accounts user id of the user clearing the flag.
+	UserId *string `form:"userId,omitempty" json:"userId,omitempty"`
+}
+
 // DeleteItemLinkParams defines parameters for DeleteItemLink.
 type DeleteItemLinkParams struct {
 	// UserId Required. Accounts user id of the user removing the link.
@@ -1007,6 +1074,9 @@ type ServerInterface interface {
 	// RecordInspection Record an inspection of the current artifact version.
 	// (POST /v1/items/{itemId}/artifacts/{version}/inspection)
 	RecordInspection(w http.ResponseWriter, r *http.Request, itemId string, version int)
+	// DeleteItemFlag Clear one flag on this item.
+	// (DELETE /v1/items/{itemId}/flags/{flagId})
+	DeleteItemFlag(w http.ResponseWriter, r *http.Request, itemId string, flagId string, params DeleteItemFlagParams)
 	// CreateItemLink Link this item to another item.
 	// (POST /v1/items/{itemId}/links)
 	CreateItemLink(w http.ResponseWriter, r *http.Request, itemId string)
@@ -1123,6 +1193,12 @@ func (_ Unimplemented) GetArtifact(w http.ResponseWriter, r *http.Request, itemI
 // RecordInspection Record an inspection of the current artifact version.
 // (POST /v1/items/{itemId}/artifacts/{version}/inspection)
 func (_ Unimplemented) RecordInspection(w http.ResponseWriter, r *http.Request, itemId string, version int) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteItemFlag Clear one flag on this item.
+// (DELETE /v1/items/{itemId}/flags/{flagId})
+func (_ Unimplemented) DeleteItemFlag(w http.ResponseWriter, r *http.Request, itemId string, flagId string, params DeleteItemFlagParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1610,6 +1686,57 @@ func (siw *ServerInterfaceWrapper) RecordInspection(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RecordInspection(w, r, itemId, version)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteItemFlag operation middleware
+func (siw *ServerInterfaceWrapper) DeleteItemFlag(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "flagId" -------------
+	var flagId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "flagId", chi.URLParam(r, "flagId"), &flagId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "flagId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteItemFlagParams
+
+	// ------------- Optional query parameter "userId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "userId", r.URL.Query(), &params.UserId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "userId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteItemFlag(w, r, itemId, flagId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2173,6 +2300,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/v1/items/{itemId}/links/{type}/{targetId}", wrapper.DeleteItemLink)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/items/{itemId}/flags/{flagId}", wrapper.DeleteItemFlag)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/items/{itemId}/reject", wrapper.RejectItem)

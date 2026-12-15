@@ -17,6 +17,7 @@ import (
 	"github.com/Izmno/assemble/services/board/internal/changes"   // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/claims"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/decisions" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/flags"     // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/items"     // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/links"     // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/messages"  // pragma: allowlist secret
@@ -35,6 +36,7 @@ type Server struct {
 	claims    claimAPI
 	changes   changeAPI
 	links     linkAPI
+	flags     flagAPI
 	db        *sql.DB
 	ready     func() bool
 	log       *slog.Logger
@@ -94,6 +96,11 @@ type linkAPI interface {
 	For(ctx context.Context, itemID string) (links.Lists, error)
 }
 
+type flagAPI interface {
+	ForItems(ctx context.Context, ids []string) (map[string][]flags.Flag, error)
+	Clear(ctx context.Context, itemID, flagID, userID string) error
+}
+
 // New builds the handler. ready reports whether the process should take
 // traffic; a nil ready func is treated as ready. db is pinged by /readyz.
 func New(items itemAPI, msgs messageAPI, artifacts artifactAPI, reviews reviewAPI, db *sql.DB, ready func() bool, log *slog.Logger) *Server {
@@ -133,6 +140,13 @@ func (h *Server) WithChanges(api changeAPI) *Server {
 // A single-item read then omits links.
 func (h *Server) WithLinks(api linkAPI) *Server {
 	h.links = api
+	return h
+}
+
+// WithFlags sets the item flag service. DeleteItemFlag answers 500 when it
+// was never called. Item responses then report flags as [].
+func (h *Server) WithFlags(api flagAPI) *Server {
+	h.flags = api
 	return h
 }
 
@@ -194,7 +208,17 @@ func (h *Server) ListItems(w http.ResponseWriter, r *http.Request, params ListIt
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
-	writeJSON(w, http.StatusOK, ItemList{Items: toItems(list, owned)})
+	out := toItems(list, owned)
+	refs := make([]*Item, len(out))
+	for i := range out {
+		refs[i] = &out[i]
+	}
+	if err := h.attachFlags(r.Context(), refs...); err != nil {
+		h.log.Error("list items", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, ItemList{Items: out})
 }
 
 // ListDecisions implements ServerInterface.
@@ -294,7 +318,17 @@ func (h *Server) ListWork(w http.ResponseWriter, r *http.Request, params ListWor
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
-	writeJSON(w, http.StatusOK, toWorkList(list, owned))
+	out := toWorkList(list, owned)
+	refs := make([]*Item, len(out.Work))
+	for i := range out.Work {
+		refs[i] = &out.Work[i].Item
+	}
+	if err := h.attachFlags(r.Context(), refs...); err != nil {
+		h.log.Error("list work", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func queryString(v *string) string {
@@ -372,6 +406,11 @@ func (h *Server) GetItem(w http.ResponseWriter, r *http.Request, itemID string) 
 		}
 		body.Links = toLinks(lists)
 	}
+	if err := h.attachFlags(r.Context(), &body); err != nil {
+		h.log.Error("get item", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
 	writeJSON(w, http.StatusOK, body)
 }
 
@@ -398,7 +437,7 @@ func (h *Server) UpdateItem(w http.ResponseWriter, r *http.Request, itemID strin
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
-	writeJSON(w, http.StatusOK, toItem(updated, claim))
+	h.writeFlagged(w, r, "edit item", toItem(updated, claim))
 }
 
 // RejectItem implements ServerInterface.
@@ -451,7 +490,17 @@ func (h *Server) writeItem(w http.ResponseWriter, r *http.Request, got items.Ite
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
-	writeJSON(w, http.StatusOK, toItem(got, claim))
+	h.writeFlagged(w, r, "item", toItem(got, claim))
+}
+
+// writeFlagged attaches the item's flags and answers 200 with it.
+func (h *Server) writeFlagged(w http.ResponseWriter, r *http.Request, op string, body Item) {
+	if err := h.attachFlags(r.Context(), &body); err != nil {
+		h.log.Error(op, "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, body)
 }
 
 func (h *Server) writeDispositionError(w http.ResponseWriter, err error) {
@@ -704,7 +753,7 @@ func (h *Server) ReviewItem(w http.ResponseWriter, r *http.Request, itemID strin
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
-	writeJSON(w, http.StatusOK, toItem(decided, claim))
+	h.writeFlagged(w, r, "review item", toItem(decided, claim))
 }
 
 func (h *Server) writeDecisionError(w http.ResponseWriter, err error) {
@@ -1022,6 +1071,59 @@ func toItem(it items.Item, claim *Claim) Item {
 		Claim:           claim,
 		Revision:        it.Revision,
 		Properties:      toProperties(it.Properties),
+		Flags:           []ItemFlag{},
+	}
+}
+
+// attachFlags sets the flags of each item with one read. Items keep []
+// when the flag service is not configured.
+func (h *Server) attachFlags(ctx context.Context, list ...*Item) error {
+	if h.flags == nil || len(list) == 0 {
+		return nil
+	}
+	ids := make([]string, len(list))
+	for i, it := range list {
+		ids[i] = it.Id
+	}
+	found, err := h.flags.ForItems(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, it := range list {
+		out := make([]ItemFlag, 0, len(found[it.Id]))
+		for _, f := range found[it.Id] {
+			out = append(out, ItemFlag{
+				Id: f.ID, Kind: ItemFlagKind(f.Kind), Message: f.Message,
+				SourceItemId: f.SourceItemID, Reason: ItemFlagReason(f.Reason), At: f.At.UTC(),
+			})
+		}
+		it.Flags = out
+	}
+	return nil
+}
+
+// DeleteItemFlag implements ServerInterface.
+func (h *Server) DeleteItemFlag(w http.ResponseWriter, r *http.Request, itemID, flagID string, params DeleteItemFlagParams) {
+	if len(r.URL.Query()["userId"]) > 1 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	if h.flags == nil {
+		h.log.Error("clear flag", "err", "flags are not configured")
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	err := h.flags.Clear(r.Context(), itemID, flagID, queryString(params.UserId))
+	switch {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, flags.ErrNoUser), errors.Is(err, flags.ErrUnknownUser):
+		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+	case errors.Is(err, flags.ErrItemNotFound), errors.Is(err, flags.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", err.Error())
+	default:
+		h.log.Error("clear flag", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 	}
 }
 

@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/Izmno/assemble/services/board/internal/artifacts" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/flags"     // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/messages"  // pragma: allowlist secret
 )
 
@@ -102,7 +104,8 @@ func artifactRecord(version uint32, stationID, typ, status string, note sql.Null
 // Submit implements artifacts.Store. It locks the item, refuses the write
 // when the station changed since it was read, passes that row and the latest
 // version at its station to build, then supersedes the current version,
-// inserts the new one, and sets the item status. An error from build is
+// inserts the new one, and sets the item status. Version 2 or later at a
+// station flags every item that depends on this one. An error from build is
 // returned unchanged and the transaction rolls back.
 func (a *Artifacts) Submit(ctx context.Context, itemID string, sub artifacts.Submission, build func(artifacts.ItemState, int) (artifacts.Record, error)) (artifacts.Record, error) {
 	tx, err := a.db.BeginTx(ctx, nil)
@@ -205,6 +208,16 @@ func (a *Artifacts) Submit(ctx context.Context, itemID string, sub artifacts.Sub
 	}
 	if err := recordChanges(ctx, q, itemChanged(rec.ItemID, changed, rec.CreatedAt)); err != nil {
 		return artifacts.Record{}, err
+	}
+	if rec.Version > 1 {
+		item, err := q.GetItem(ctx, rec.ItemID)
+		if err != nil {
+			return artifacts.Record{}, err
+		}
+		if err := raiseFlags(ctx, q, rec.ItemID, flags.ReasonNewVersion,
+			fmt.Sprintf(`"%s" has a new version (v%d)`, item.Title, rec.Version), rec.CreatedAt); err != nil {
+			return artifacts.Record{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return artifacts.Record{}, err

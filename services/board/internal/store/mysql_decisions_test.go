@@ -106,10 +106,10 @@ func TestMigrateDecisionListIndex(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 16 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 17 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
-	if err := store.Steps(testDSN, -8); err != nil {
+	if err := store.Steps(testDSN, -9); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 8 || dirty || decisionIndex(ctx, t, db) != "" {
@@ -120,14 +120,14 @@ func TestMigrateDecisionListIndex(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 16 || dirty || decisionIndex(ctx, t, db) != "decision,created_at,seq" || decisionCount(ctx, t, db) != 1 {
+	if version, dirty := migrationVersion(ctx, t, db); version != 17 || dirty || decisionIndex(ctx, t, db) != "decision,created_at,seq" || decisionCount(ctx, t, db) != 1 {
 		t.Fatalf("up %d dirty %v index %q rows %d", version, dirty, decisionIndex(ctx, t, db), decisionCount(ctx, t, db))
 	}
 	page, err := decisions.New(store.NewDecisions(db)).List(ctx, decisions.Query{})
 	if err != nil || len(page.Decisions) != 1 || page.Decisions[0].Decision != decisions.DecisionApprove || page.Decisions[0].TargetStationID != nil || page.Next != nil {
 		t.Fatalf("%v %+v", err, page.Decisions)
 	}
-	if err := store.Steps(testDSN, -8); err != nil {
+	if err := store.Steps(testDSN, -9); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 8 || dirty || decisionIndex(ctx, t, db) != "" || decisionCount(ctx, t, db) != 1 {
