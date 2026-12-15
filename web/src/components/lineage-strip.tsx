@@ -82,6 +82,9 @@ function reasonDomId(key: string) {
   return `lineage-reason-${key.replace(/[^A-Za-z0-9_-]/g, "")}`;
 }
 
+// Each row is tall enough for the label and the exact-time tooltip under it.
+const arrowPitch = 52;
+
 export function LineageStrip({
   item,
   selectedStationId,
@@ -161,7 +164,7 @@ export function LineageStrip({
 
   return (
     <nav aria-label="Lineage" className="overflow-x-auto">
-      <div className={cn("w-max min-w-full", arrows.length > 0 && "pb-10")}>
+      <div className="w-max min-w-full">
         <ol
           className="grid w-full gap-2"
           style={{
@@ -249,7 +252,7 @@ export function LineageStrip({
         {arrows.length > 0 ? (
           <div
             className="relative mt-2 w-full"
-            style={{ height: arrows.length * 28 }}
+            style={{ height: arrows.length * arrowPitch }}
           >
             <svg
               className="pointer-events-none absolute inset-0 h-full w-full text-muted-foreground"
@@ -270,7 +273,7 @@ export function LineageStrip({
               </defs>
               {arrows.map((arrow, index) => {
                 if (arrow.from === arrow.to) return null;
-                const y = index * 28 + 10;
+                const y = index * arrowPitch + 10;
                 const x1 = ((arrow.from + 0.5) / count) * 100;
                 const x2 = ((arrow.to + 0.5) / count) * 100;
                 return (
@@ -294,8 +297,8 @@ export function LineageStrip({
                 <span key={arrow.key}>
                   {/* biome-ignore lint/a11y/noStaticElementInteractions: the button is the control; this only keeps the reason visible across the date */}
                   <span
-                    className="absolute z-10 -translate-x-1/2 whitespace-nowrap"
-                    style={{ left: `${mid}%`, top: index * 28 }}
+                    className="absolute z-10 -translate-x-1/2 whitespace-nowrap bg-background px-1 text-xs text-muted-foreground"
+                    style={{ left: `${mid}%`, top: index * arrowPitch }}
                     onMouseEnter={() => setOpenKey(arrow.key)}
                     onMouseLeave={() =>
                       setOpenKey((current) =>
@@ -306,7 +309,7 @@ export function LineageStrip({
                     <button
                       type="button"
                       tabIndex={0}
-                      className="bg-background px-1 text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                       aria-label={arrow.label}
                       aria-describedby={arrow.reason ? descId : undefined}
                       onFocus={() => setOpenKey(arrow.key)}
@@ -316,8 +319,8 @@ export function LineageStrip({
                         )
                       }
                     >
-                      sent back{" "}
-                    </button>
+                      sent back
+                    </button>{" "}
                     <ExactTime value={arrow.at} />
                   </span>
                   {arrow.reason && openKey !== arrow.key ? (

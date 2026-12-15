@@ -368,6 +368,17 @@ describe("lineage", () => {
     const time = reasoned.parentElement?.querySelector("time");
     if (!(time instanceof HTMLElement)) throw new Error("missing date");
     expect(time).toHaveTextContent("11 Dec");
+    expect(time.parentElement?.previousSibling?.textContent).toBe(" ");
+    expect(time.parentElement?.parentElement).toHaveClass(
+      "bg-background",
+      "text-xs",
+      "text-muted-foreground",
+    );
+    expect(
+      nav.querySelector("svg.pointer-events-none")?.parentElement,
+    ).toHaveStyle({
+      height: "104px",
+    });
     reasoned.focus();
     await user.tab();
     expect(time).toHaveFocus();

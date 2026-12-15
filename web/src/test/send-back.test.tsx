@@ -326,6 +326,9 @@ describe("send back", () => {
     const time = artifact.querySelector("time");
     if (!(time instanceof HTMLElement)) throw new Error("missing date");
     expect(time).toHaveTextContent("12 Dec");
+    expect(time.parentElement?.previousSibling?.textContent?.endsWith("on ")).toBe(
+      true,
+    );
     await user.click(time);
     expect(time.textContent).toBe(formatExactTime(at));
     await user.click(time);
