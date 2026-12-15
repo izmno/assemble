@@ -66,14 +66,15 @@ func Wait(ctx context.Context, db *sql.DB, timeout time.Duration) error {
 	}
 }
 
-// Insert implements items.Store.
-func (m *MySQL) Insert(ctx context.Context, rec items.Record) error {
+// Insert implements items.Store. The number is assigned by this insert and
+// read before later writes on the same transaction.
+func (m *MySQL) Insert(ctx context.Context, rec items.Record) (int64, error) {
 	tx, q, err := beginTx(ctx, m.q)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := q.InsertItem(ctx, InsertItemParams{
+	number, err := q.InsertItem(ctx, InsertItemParams{
 		ID:              rec.ID,
 		Title:           rec.Title,
 		Description:     nullString(rec.Description),
@@ -84,13 +85,17 @@ func (m *MySQL) Insert(ctx context.Context, rec items.Record) error {
 		Status:          rec.Status,
 		StatusChangedAt: rec.StatusChangedAt,
 		Revision:        int32(rec.Revision),
-	}); err != nil {
-		return err
+	})
+	if err != nil {
+		return 0, err
 	}
 	if err := recordChanges(ctx, q, itemChanged(rec.ID, rec.StationID, rec.CreatedAt)); err != nil {
-		return err
+		return 0, err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return number, nil
 }
 
 // Get implements items.Store. A missing id is items.ErrItemNotFound.
@@ -103,7 +108,21 @@ func (m *MySQL) Get(ctx context.Context, id string) (items.Record, error) {
 		return items.Record{}, err
 	}
 	return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
-		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt), nil
+		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq), nil
+}
+
+// GetByNumber implements items.Store. A missing number is items.ErrItemNotFound.
+// The lookup uses the unique key on the item number.
+func (m *MySQL) GetByNumber(ctx context.Context, number int64) (items.Record, error) {
+	row, err := m.q.GetItemByNumber(ctx, uint64(number))
+	if errors.Is(err, sql.ErrNoRows) {
+		return items.Record{}, items.ErrItemNotFound
+	}
+	if err != nil {
+		return items.Record{}, err
+	}
+	return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
+		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq), nil
 }
 
 // UpdateText implements items.Store. The revision check and the write are
@@ -122,7 +141,7 @@ func (m *MySQL) UpdateText(ctx context.Context, id string, expect int, editor st
 		return items.Record{}, err
 	}
 	cur := recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
-		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt)
+		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq)
 	if cur.Revision != expect {
 		return items.Record{}, items.ErrStaleRevision
 	}
@@ -193,19 +212,19 @@ func (m *MySQL) List(ctx context.Context, f items.Filter) ([]items.Record, error
 		rows, err := m.q.ListInboxItems(ctx)
 		return records(rows, err, func(row ListInboxItemsRow) items.Record {
 			return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
-				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt)
+				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq)
 		})
 	case f.StationID != "":
 		rows, err := m.q.ListStationItems(ctx, sql.NullString{String: f.StationID, Valid: true})
 		return records(rows, err, func(row ListStationItemsRow) items.Record {
 			return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
-				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt)
+				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq)
 		})
 	default:
 		rows, err := m.q.ListItems(ctx)
 		return records(rows, err, func(row ListItemsRow) items.Record {
 			return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
-				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt)
+				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq)
 		})
 	}
 }
@@ -221,9 +240,10 @@ func records[T any](rows []T, err error, conv func(T) items.Record) ([]items.Rec
 	return out, nil
 }
 
-func recordFrom(id, title string, description, source sql.NullString, createdBy string, createdAt time.Time, stationID sql.NullString, status string, statusChangedAt time.Time, revision int32, rejectedAt sql.NullTime) items.Record {
+func recordFrom(id, title string, description, source sql.NullString, createdBy string, createdAt time.Time, stationID sql.NullString, status string, statusChangedAt time.Time, revision int32, rejectedAt sql.NullTime, number uint64) items.Record {
 	return items.Record{
 		ID:              id,
+		Number:          int64(number),
 		Title:           title,
 		Description:     stringPtr(description),
 		Source:          stringPtr(source),

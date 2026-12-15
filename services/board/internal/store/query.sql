@@ -1,4 +1,4 @@
--- name: InsertItem :exec
+-- name: InsertItem :execlastid
 INSERT INTO board_items (
     id,
     title,
@@ -26,7 +26,8 @@ SELECT
     status,
     status_changed_at,
     revision,
-    rejected_at
+    rejected_at,
+    seq
 FROM board_items
 ORDER BY created_at DESC, seq DESC
 LIMIT 200;
@@ -43,7 +44,8 @@ SELECT
     status,
     status_changed_at,
     revision,
-    rejected_at
+    rejected_at,
+    seq
 FROM board_items
 WHERE station_id IS NULL
 ORDER BY created_at DESC, seq DESC
@@ -61,7 +63,8 @@ SELECT
     status,
     status_changed_at,
     revision,
-    rejected_at
+    rejected_at,
+    seq
 FROM board_items
 WHERE station_id = ?
 ORDER BY created_at DESC, seq DESC
@@ -229,6 +232,10 @@ WHERE id = ?;
 SELECT id, title, description, source, created_by, created_at, seq, station_id, status, status_changed_at, revision, rejected_at
 FROM board_items WHERE id = ?;
 
+-- name: GetItemByNumber :one
+SELECT id, title, description, source, created_by, created_at, seq, station_id, status, status_changed_at, revision, rejected_at
+FROM board_items WHERE seq = ?;
+
 -- name: LockItemForEdit :one
 SELECT id, title, description, source, created_by, created_at, seq, station_id, status, status_changed_at, revision, rejected_at
 FROM board_items
@@ -291,14 +298,14 @@ ORDER BY created_at DESC, seq DESC
 LIMIT 101;
 
 -- name: ListBuilderWork :many
-SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision, rejected_at
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision, rejected_at, seq
 FROM board_items
 WHERE station_id IS NOT NULL
     AND status IN ('in_progress', 'changes_requested')
 ORDER BY status_changed_at ASC, seq ASC;
 
 -- name: ListInboxBuilderWork :many
-SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision, rejected_at
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision, rejected_at, seq
 FROM board_items
 WHERE station_id IS NULL
     AND status = 'in_progress'
@@ -310,7 +317,7 @@ SET station_id = ?
 WHERE item_id = ? AND station_id IS NULL;
 
 -- name: ListInspectorWork :many
-SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision, rejected_at
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision, rejected_at, seq
 FROM board_items
 WHERE station_id IS NOT NULL
     AND status IN ('inspecting', 'awaiting_review')

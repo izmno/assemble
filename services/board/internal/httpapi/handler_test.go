@@ -160,6 +160,7 @@ type apiStore struct {
 	mu      sync.Mutex
 	users   map[string]string
 	rows    []items.Record
+	seq     int64
 	revs    []apiRevision
 	prior   map[string]string
 	history map[string]bool
@@ -176,11 +177,13 @@ func newAPIStore() *apiStore {
 	return &apiStore{users: map[string]string{}}
 }
 
-func (s *apiStore) Insert(_ context.Context, rec items.Record) error {
+func (s *apiStore) Insert(_ context.Context, rec items.Record) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.seq++
+	rec.Number = s.seq
 	s.rows = append(s.rows, rec)
-	return nil
+	return s.seq, nil
 }
 
 func (s *apiStore) Get(_ context.Context, id string) (items.Record, error) {
@@ -191,6 +194,17 @@ func (s *apiStore) Get(_ context.Context, id string) (items.Record, error) {
 	}
 	for i := len(s.rows) - 1; i >= 0; i-- {
 		if s.rows[i].ID == id {
+			return s.rows[i], nil
+		}
+	}
+	return items.Record{}, items.ErrItemNotFound
+}
+
+func (s *apiStore) GetByNumber(_ context.Context, number int64) (items.Record, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.rows {
+		if s.rows[i].Number == number {
 			return s.rows[i], nil
 		}
 	}

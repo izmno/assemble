@@ -25,7 +25,7 @@ func NewWork(db *sql.DB) *Work {
 func (w *Work) ListInbox(ctx context.Context) ([]items.Record, error) {
 	rows, err := w.q.ListInboxBuilderWork(ctx)
 	return records(rows, err, func(row ListInboxBuilderWorkRow) items.Record {
-		return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy, row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt)
+		return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy, row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq)
 	})
 }
 
@@ -33,7 +33,7 @@ func (w *Work) ListInbox(ctx context.Context) ([]items.Record, error) {
 func (w *Work) ListBuilder(ctx context.Context, stationID string) ([]items.Record, error) {
 	rows, err := w.q.ListBuilderWork(ctx)
 	recs, err := records(rows, err, func(row ListBuilderWorkRow) items.Record {
-		return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy, row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt)
+		return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy, row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq)
 	})
 	return onlyStation(recs, stationID, err)
 }
@@ -42,7 +42,7 @@ func (w *Work) ListBuilder(ctx context.Context, stationID string) ([]items.Recor
 func (w *Work) ListInspector(ctx context.Context, stationID string) ([]items.Record, error) {
 	rows, err := w.q.ListInspectorWork(ctx)
 	recs, err := records(rows, err, func(row ListInspectorWorkRow) items.Record {
-		return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy, row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt)
+		return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy, row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq)
 	})
 	return onlyStation(recs, stationID, err)
 }

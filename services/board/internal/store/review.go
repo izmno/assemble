@@ -141,6 +141,7 @@ func itemRecord(row GetItemRow) review.ItemRecord {
 		Description: stringPtr(row.Description), Source: stringPtr(row.Source),
 		StationID: stringPtr(row.StationID), CreatedAt: row.CreatedAt.UTC(),
 		StatusChangedAt: row.StatusChangedAt.UTC(), Revision: int(row.Revision),
+		Number: int64(row.Seq),
 	}
 }
 

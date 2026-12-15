@@ -87,6 +87,7 @@ type ItemRecord struct {
 	Description, Source, StationID *string
 	CreatedAt, StatusChangedAt     time.Time
 	Revision                       int
+	Number                         int64
 }
 
 // State is an item row seen under the decision lock.
@@ -430,7 +431,7 @@ func messageBody(decision, station string, version int, comment *string) string 
 
 func toItem(rec ItemRecord, name string) items.Item {
 	return items.Item{
-		ID: rec.ID, Title: rec.Title, Description: rec.Description, Source: rec.Source,
+		ID: rec.ID, Number: rec.Number, Title: rec.Title, Description: rec.Description, Source: rec.Source,
 		CreatedBy: name, CreatedAt: rec.CreatedAt, StationID: rec.StationID,
 		Status: rec.Status, StatusChangedAt: rec.StatusChangedAt, Revision: rec.Revision,
 	}

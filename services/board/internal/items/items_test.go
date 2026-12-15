@@ -456,12 +456,13 @@ func (m *memStore) setUser(id, name string) {
 	m.users.set(id, name)
 }
 
-func (m *memStore) Insert(_ context.Context, rec Record) error {
+func (m *memStore) Insert(_ context.Context, rec Record) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.seq++
+	rec.Number = m.seq
 	m.items = append(m.items, memItem{rec: rec, seq: m.seq})
-	return nil
+	return m.seq, nil
 }
 
 func (m *memStore) Get(_ context.Context, id string) (Record, error) {
@@ -469,6 +470,17 @@ func (m *memStore) Get(_ context.Context, id string) (Record, error) {
 	defer m.mu.Unlock()
 	for i := range m.items {
 		if m.items[i].rec.ID == id {
+			return m.items[i].rec, nil
+		}
+	}
+	return Record{}, ErrItemNotFound
+}
+
+func (m *memStore) GetByNumber(_ context.Context, number int64) (Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.items {
+		if m.items[i].rec.Number == number {
 			return m.items[i].rec, nil
 		}
 	}

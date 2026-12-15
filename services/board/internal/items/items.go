@@ -7,6 +7,7 @@ package items
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -51,8 +52,10 @@ var ErrHasHistory = errors.New("item has history; reject it instead")
 // Item is a board entry with the creator's display name at read time.
 // CreatedBy is empty when the creator no longer exists in accounts.
 // StationID is nil while the item is in the Inbox.
+// Number is unique, stable, and never reused.
 type Item struct {
 	ID              string
+	Number          int64
 	Title           string
 	Description     *string
 	Source          *string
@@ -68,8 +71,10 @@ type Item struct {
 // Record is a stored row. It keeps the creator's accounts user id, not the
 // display name. StationID is nil while the item is in the Inbox.
 // Revision starts at 1. RejectedAt is set only while status is rejected.
+// Number is the value assigned at insert.
 type Record struct {
 	ID              string
+	Number          int64
 	Title           string
 	Description     *string
 	Source          *string
@@ -180,9 +185,12 @@ func hexDigit(c byte) bool {
 
 // Store is the persistence used by Service.
 type Store interface {
-	Insert(ctx context.Context, rec Record) error
+	// Insert stores rec and returns the number assigned to it.
+	Insert(ctx context.Context, rec Record) (int64, error)
 	// Get returns the item. A missing id is ErrItemNotFound.
 	Get(ctx context.Context, id string) (Record, error)
+	// GetByNumber returns the item with that number. A missing number is ErrItemNotFound.
+	GetByNumber(ctx context.Context, number int64) (Record, error)
 	// List returns records matching f, at most MaxList, newest first.
 	// Records that share CreatedAt are in reverse insertion order.
 	List(ctx context.Context, f Filter) ([]Record, error)
@@ -302,9 +310,11 @@ func (s *Service) Create(ctx context.Context, userID string, in item.Input, stat
 		StatusChangedAt: createdAt,
 		Revision:        1,
 	}
-	if err := s.store.Insert(ctx, rec); err != nil {
+	number, err := s.store.Insert(ctx, rec)
+	if err != nil {
 		return Item{}, err
 	}
+	rec.Number = number
 	return toItem(rec, name), nil
 }
 
@@ -469,11 +479,30 @@ func sameString(a, b *string) bool {
 	return *a == *b
 }
 
-// Get returns one item. CreatedBy is the creator's display name at read
+// Get returns one item by id. CreatedBy is the creator's display name at read
 // time, or empty when accounts no longer knows the user. A missing item is
 // ErrItemNotFound.
 func (s *Service) Get(ctx context.Context, id string) (Item, error) {
 	rec, err := s.store.Get(ctx, id)
+	return s.withName(ctx, rec, err)
+}
+
+// Read returns one item by id or by number. A value of 1 to 19 digits with
+// no leading zero is a number. 0 and a leading zero are invalid. Any other
+// value is an id. An unknown item is ErrItemNotFound.
+func (s *Service) Read(ctx context.Context, ref string) (Item, error) {
+	number, byNumber, err := parseItemNumber(ref)
+	if err != nil {
+		return Item{}, err
+	}
+	if byNumber {
+		rec, err := s.store.GetByNumber(ctx, number)
+		return s.withName(ctx, rec, err)
+	}
+	return s.Get(ctx, ref)
+}
+
+func (s *Service) withName(ctx context.Context, rec Record, err error) (Item, error) {
 	if err != nil {
 		return Item{}, err
 	}
@@ -482,6 +511,31 @@ func (s *Service) Get(ctx context.Context, id string) (Item, error) {
 		return Item{}, err
 	}
 	return toItem(rec, names[rec.UserID]), nil
+}
+
+// parseItemNumber reports a readable number. ok is false when ref is an id.
+// More than 19 digits is an id. A value that does not fit in int64 is unknown.
+func parseItemNumber(ref string) (number int64, ok bool, err error) {
+	if len(ref) == 0 || len(ref) > 19 || !digitsOnly(ref) {
+		return 0, false, nil
+	}
+	if ref[0] == '0' {
+		return 0, false, &item.Invalid{Message: "item number must be a positive integer without leading zeros"}
+	}
+	number, err = strconv.ParseInt(ref, 10, 64)
+	if err != nil {
+		return 0, false, ErrItemNotFound
+	}
+	return number, true, nil
+}
+
+func digitsOnly(ref string) bool {
+	for i := 0; i < len(ref); i++ {
+		if ref[i] < '0' || ref[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // List returns the newest items matching f, at most MaxList, newest first.
@@ -520,6 +574,7 @@ func (s *Service) List(ctx context.Context, f Filter) ([]Item, error) {
 func toItem(rec Record, name string) Item {
 	return Item{
 		ID:              rec.ID,
+		Number:          rec.Number,
 		Title:           rec.Title,
 		Description:     rec.Description,
 		Source:          rec.Source,

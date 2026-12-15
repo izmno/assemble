@@ -43,7 +43,10 @@ info:
     and its status is in_progress or changes_requested, or while it is in
     the Inbox with status in_progress. An empty line is 409 no_stations.
 
-    GET /v1/items/{itemId} reads one item. GET /v1/items/{itemId}/artifacts
+    GET /v1/items/{itemId} reads one item by its id. A path of 1 to 19
+    digits with no leading zero reads the item with that number instead.
+    0 and a leading zero are 400 invalid_request. An unknown number is 404.
+    GET /v1/items/{itemId}/artifacts
     lists versions from every station of that item, newest first, at most
     500, without content. GET /v1/items/{itemId}/artifacts/{version} reads
     one version and its content, including superseded and outdated
@@ -85,6 +88,11 @@ info:
     GET /v1/items/{itemId}/revisions lists that earlier text, newest first,
     at most 100. Every item response includes revision. A new item, and an
     item stored before revisions existed, is revision 1.
+
+    Every item has a number. It is a positive integer, unique to that item,
+    and it does not change. The board assigns it when the item is stored.
+    Numbers are never reused and may skip values. The response is the bare
+    number, such as 22.
 
     POST /v1/items/{itemId}/reject sets status to rejected, records
     rejectedAt, keeps the station (or the Inbox), releases any claim, and
@@ -181,15 +189,20 @@ paths:
       - name: itemId
         in: path
         required: true
-        description: Item id.
+        description: |
+          Item id. On GET, a value of 1 to 19 digits with no leading zero
+          is the item's number instead.
         schema:
           type: string
     get:
       operationId: getItem
-      summary: Read one board item.
+      summary: Read one board item by id or number.
       description: |
-        An unknown item is 404. createdBy is the creator's display name at
-        read time, or an empty string when accounts no longer knows the user.
+        An id reads that item. A path of 1 to 19 digits with no leading
+        zero reads the item with that number. 0 and a leading zero are
+        400 invalid_request. An unknown id or number is 404. createdBy is
+        the creator's display name at read time, or an empty string when
+        accounts no longer knows the user.
       responses:
         "200":
           description: The item.
@@ -197,6 +210,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/NotFound"
     patch:
@@ -871,6 +886,7 @@ components:
       additionalProperties: false
       required:
         - id
+        - number
         - title
         - description
         - source
@@ -886,6 +902,14 @@ components:
         id:
           type: string
           description: Item id (UUID).
+        number:
+          type: integer
+          format: int64
+          minimum: 1
+          description: |
+            Readable number of this item. Assigned when the item is stored.
+            Unique to the item, unchanged for its life, and never reused.
+            Numbers may skip values. The value is the bare number, such as 22.
         title:
           type: string
         description:
