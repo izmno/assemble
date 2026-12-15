@@ -20,7 +20,7 @@ func TestMigrateProperties(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 15 || dirty || propertyTable(ctx, t, db) != 1 {
+	if version, dirty := migrationVersion(ctx, t, db); version != 16 || dirty || propertyTable(ctx, t, db) != 1 {
 		t.Fatalf("version %d dirty %v table %d", version, dirty, propertyTable(ctx, t, db))
 	}
 	svc := items.New(store.NewMySQL(db), &directory{names: map[string]string{"user-ada": "Ada Lovelace"}})
@@ -31,7 +31,7 @@ func TestMigrateProperties(t *testing.T) {
 	if _, err := svc.SetProperties(ctx, created.ID, "user-ada", propRaw(t, `{"component":"web"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -1); err != nil {
+	if err := store.Steps(testDSN, -2); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 14 || dirty || propertyTable(ctx, t, db) != 0 {

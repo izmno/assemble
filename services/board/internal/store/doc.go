@@ -16,5 +16,6 @@
 // An edit of an item's text stores the previous title, description, and
 // source and increments the item's revision. The description column holds
 // more than 5,000 characters. An item's properties are named values, one
-// row per key.
+// row per key. A link is a depends_on or derived_from edge from one item
+// to another, indexed from both ends.
 package store

@@ -101,6 +101,15 @@ type Item struct {
 	RejectedAt         sql.NullTime
 }
 
+type ItemLink struct {
+	ItemID    string
+	LinkType  string
+	TargetID  string
+	CreatedBy string
+	CreatedAt time.Time
+	Seq       uint64
+}
+
 type ItemProperty struct {
 	ItemID  string
 	PropKey string

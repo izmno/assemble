@@ -18,6 +18,7 @@ import (
 	"github.com/Izmno/assemble/services/board/internal/claims"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/decisions" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/items"     // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/links"     // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/messages"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/review"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/work"      // pragma: allowlist secret
@@ -33,6 +34,7 @@ type Server struct {
 	work      workAPI
 	claims    claimAPI
 	changes   changeAPI
+	links     linkAPI
 	db        *sql.DB
 	ready     func() bool
 	log       *slog.Logger
@@ -86,6 +88,12 @@ type changeAPI interface {
 	List(ctx context.Context, after, limit *string) (changes.Page, error)
 }
 
+type linkAPI interface {
+	Add(ctx context.Context, itemID string, in links.Input) (links.Link, error)
+	Remove(ctx context.Context, itemID, typ, targetID, userID string) error
+	For(ctx context.Context, itemID string) (links.Lists, error)
+}
+
 // New builds the handler. ready reports whether the process should take
 // traffic; a nil ready func is treated as ready. db is pinged by /readyz.
 func New(items itemAPI, msgs messageAPI, artifacts artifactAPI, reviews reviewAPI, db *sql.DB, ready func() bool, log *slog.Logger) *Server {
@@ -118,6 +126,13 @@ func (h *Server) WithClaims(api claimAPI) *Server {
 // WithChanges sets the change feed. ListChanges answers 500 when it was never called.
 func (h *Server) WithChanges(api changeAPI) *Server {
 	h.changes = api
+	return h
+}
+
+// WithLinks sets the item link service. Link routes answer 500 when it was never called.
+// A single-item read then omits links.
+func (h *Server) WithLinks(api linkAPI) *Server {
+	h.links = api
 	return h
 }
 
@@ -347,7 +362,17 @@ func (h *Server) GetItem(w http.ResponseWriter, r *http.Request, itemID string) 
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
-	writeJSON(w, http.StatusOK, toItem(got, claim))
+	body := toItem(got, claim)
+	if h.links != nil {
+		lists, err := h.links.For(r.Context(), got.ID)
+		if err != nil {
+			h.log.Error("get item", "err", err)
+			writeError(w, http.StatusInternalServerError, "internal", "internal error")
+			return
+		}
+		body.Links = toLinks(lists)
+	}
+	writeJSON(w, http.StatusOK, body)
 }
 
 // UpdateItem implements ServerInterface.
@@ -901,6 +926,84 @@ func toItems(list []items.Item, owned map[string]*Claim) []Item {
 		out = append(out, toItem(it, claimFor(owned, it.ID)))
 	}
 	return out
+}
+
+// CreateItemLink implements ServerInterface.
+func (h *Server) CreateItemLink(w http.ResponseWriter, r *http.Request, itemID string) {
+	if h.links == nil {
+		h.log.Error("create link", "err", "links are not configured")
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	var body struct {
+		UserID   string `json:"userId"`
+		Type     string `json:"type"`
+		TargetID string `json:"targetId"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	got, err := h.links.Add(r.Context(), itemID, links.Input{UserID: body.UserID, Type: body.Type, TargetID: body.TargetID})
+	if err != nil {
+		h.writeLinkError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, ItemLink{Type: ItemLinkType(got.Type), TargetId: got.TargetID, CreatedAt: got.CreatedAt})
+}
+
+// DeleteItemLink implements ServerInterface.
+func (h *Server) DeleteItemLink(w http.ResponseWriter, r *http.Request, itemID, linkType, targetID string, params DeleteItemLinkParams) {
+	if len(r.URL.Query()["userId"]) > 1 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	if h.links == nil {
+		h.log.Error("delete link", "err", "links are not configured")
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	if err := h.links.Remove(r.Context(), itemID, linkType, targetID, queryString(params.UserId)); err != nil {
+		h.writeLinkError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Server) writeLinkError(w http.ResponseWriter, err error) {
+	var invalid *links.Invalid
+	switch {
+	case errors.As(err, &invalid):
+		message := "invalid request"
+		if invalid != nil && invalid.Message != "" {
+			message = invalid.Message
+		}
+		writeError(w, http.StatusBadRequest, "invalid_request", message)
+	case errors.Is(err, links.ErrUnknownUser):
+		writeError(w, http.StatusBadRequest, "invalid_request", "unknown user")
+	case errors.Is(err, links.ErrItemNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "item not found")
+	case errors.Is(err, links.ErrTargetNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "target not found")
+	case errors.Is(err, links.ErrMissing):
+		writeError(w, http.StatusNotFound, "not_found", "link not found")
+	case errors.Is(err, links.ErrCycle):
+		writeError(w, http.StatusConflict, "link_cycle", err.Error())
+	case errors.Is(err, links.ErrExists), errors.Is(err, links.ErrParent):
+		writeError(w, http.StatusConflict, "link_exists", err.Error())
+	default:
+		h.log.Error("link", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+	}
+}
+
+func toLinks(l links.Lists) *ItemLinks {
+	return &ItemLinks{
+		DependsOn:    l.DependsOn,
+		DependedOnBy: l.DependedOnBy,
+		DerivedFrom:  l.DerivedFrom,
+		DerivedInto:  l.DerivedInto,
+	}
 }
 
 func toItem(it items.Item, claim *Claim) Item {

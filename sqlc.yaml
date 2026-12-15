@@ -65,6 +65,7 @@ sql:
       - services/board/internal/store/migrations/000013_item_revisions.up.sql
       - services/board/internal/store/migrations/000014_item_rejection.up.sql
       - services/board/internal/store/migrations/000015_item_properties.up.sql
+      - services/board/internal/store/migrations/000016_item_links.up.sql
     queries: services/board/internal/store/query.sql
     gen:
       go:
@@ -77,6 +78,7 @@ sql:
         # Model names stay unprefixed: the package already says board.
         rename:
           board_item: Item
+          board_item_link: ItemLink
           board_item_property: ItemProperty
           board_message: Message
           board_artifact: Artifact

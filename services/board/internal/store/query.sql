@@ -438,3 +438,23 @@ FROM board_changes
 WHERE seq > ?
 ORDER BY seq ASC
 LIMIT ?;
+
+-- name: LockLinks :many
+SELECT item_id, link_type, target_id, created_at, seq
+FROM board_item_links
+ORDER BY created_at ASC, seq ASC
+FOR UPDATE;
+
+-- name: ListLinksTouching :many
+SELECT item_id, link_type, target_id, created_at, seq
+FROM board_item_links
+WHERE item_id = ? OR target_id = ?
+ORDER BY created_at ASC, seq ASC;
+
+-- name: InsertItemLink :exec
+INSERT INTO board_item_links (item_id, link_type, target_id, created_by, created_at)
+VALUES (?, ?, ?, ?, ?);
+
+-- name: DeleteItemLink :execrows
+DELETE FROM board_item_links
+WHERE item_id = ? AND link_type = ? AND target_id = ?;

@@ -93,6 +93,25 @@ func (q *Queries) DeleteExpiredChanges(ctx context.Context, createdAt time.Time)
 	return err
 }
 
+const deleteItemLink = `-- name: DeleteItemLink :execrows
+DELETE FROM board_item_links
+WHERE item_id = ? AND link_type = ? AND target_id = ?
+`
+
+type DeleteItemLinkParams struct {
+	ItemID   string
+	LinkType string
+	TargetID string
+}
+
+func (q *Queries) DeleteItemLink(ctx context.Context, arg DeleteItemLinkParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteItemLink, arg.ItemID, arg.LinkType, arg.TargetID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteItemMessages = `-- name: DeleteItemMessages :exec
 DELETE FROM board_messages WHERE item_id = ?
 `
@@ -629,6 +648,30 @@ func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) (int64, 
 		return 0, err
 	}
 	return result.LastInsertId()
+}
+
+const insertItemLink = `-- name: InsertItemLink :exec
+INSERT INTO board_item_links (item_id, link_type, target_id, created_by, created_at)
+VALUES (?, ?, ?, ?, ?)
+`
+
+type InsertItemLinkParams struct {
+	ItemID    string
+	LinkType  string
+	TargetID  string
+	CreatedBy string
+	CreatedAt time.Time
+}
+
+func (q *Queries) InsertItemLink(ctx context.Context, arg InsertItemLinkParams) error {
+	_, err := q.db.ExecContext(ctx, insertItemLink,
+		arg.ItemID,
+		arg.LinkType,
+		arg.TargetID,
+		arg.CreatedBy,
+		arg.CreatedAt,
+	)
+	return err
 }
 
 const insertItemRevision = `-- name: InsertItemRevision :exec
@@ -1541,6 +1584,55 @@ func (q *Queries) ListItems(ctx context.Context) ([]ListItemsRow, error) {
 	return items, nil
 }
 
+const listLinksTouching = `-- name: ListLinksTouching :many
+SELECT item_id, link_type, target_id, created_at, seq
+FROM board_item_links
+WHERE item_id = ? OR target_id = ?
+ORDER BY created_at ASC, seq ASC
+`
+
+type ListLinksTouchingParams struct {
+	ItemID   string
+	TargetID string
+}
+
+type ListLinksTouchingRow struct {
+	ItemID    string
+	LinkType  string
+	TargetID  string
+	CreatedAt time.Time
+	Seq       uint64
+}
+
+func (q *Queries) ListLinksTouching(ctx context.Context, arg ListLinksTouchingParams) ([]ListLinksTouchingRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLinksTouching, arg.ItemID, arg.TargetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLinksTouchingRow{}
+	for rows.Next() {
+		var i ListLinksTouchingRow
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.LinkType,
+			&i.TargetID,
+			&i.CreatedAt,
+			&i.Seq,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStationItems = `-- name: ListStationItems :many
 SELECT
     id,
@@ -1755,6 +1847,50 @@ func (q *Queries) LockItemForEdit(ctx context.Context, id string) (LockItemForEd
 		&i.RejectedAt,
 	)
 	return i, err
+}
+
+const lockLinks = `-- name: LockLinks :many
+SELECT item_id, link_type, target_id, created_at, seq
+FROM board_item_links
+ORDER BY created_at ASC, seq ASC
+FOR UPDATE
+`
+
+type LockLinksRow struct {
+	ItemID    string
+	LinkType  string
+	TargetID  string
+	CreatedAt time.Time
+	Seq       uint64
+}
+
+func (q *Queries) LockLinks(ctx context.Context) ([]LockLinksRow, error) {
+	rows, err := q.db.QueryContext(ctx, lockLinks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LockLinksRow{}
+	for rows.Next() {
+		var i LockLinksRow
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.LinkType,
+			&i.TargetID,
+			&i.CreatedAt,
+			&i.Seq,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const maxArtifactVersion = `-- name: MaxArtifactVersion :one
