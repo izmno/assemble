@@ -558,6 +558,7 @@ export const handlers = [
     const createdAt = new Date().toISOString();
     const item: MockItem = {
       id: crypto.randomUUID(),
+      number: nextItemNumber(),
       title,
       description,
       source,
@@ -566,6 +567,7 @@ export const handlers = [
       status: "in_progress",
       statusChangedAt: createdAt,
       revision: 1,
+      properties: {},
     };
     db.items = [item, ...db.items].slice(0, 200);
     return HttpResponse.json(
@@ -578,9 +580,30 @@ export const handlers = [
     if (!db.authenticated) {
       return error(401, "unauthenticated", "Sign in required");
     }
-    const item = db.items.find((row) => row.id === String(params.itemId));
+    const item = itemByRouteKey(String(params.itemId));
     if (!item) return error(404, "not_found", "item not found");
     return HttpResponse.json({ ...item, createdBy: db.user.displayName });
+  }),
+
+  http.put("/api/items/:itemId/properties", async ({ params, request }) => {
+    const denied = gate(request);
+    if (denied) return denied;
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return error(400, "invalid_request", "invalid JSON body");
+    }
+    const parsed = propertiesPatch(body);
+    if (!parsed.ok) return error(400, "invalid_request", parsed.message);
+    const itemId = String(params.itemId);
+    const item = db.items.find((row) => row.id === itemId);
+    if (!item) return error(404, "not_found", "item not found");
+    const merged = mergeProperties(item.properties ?? {}, parsed.patch);
+    if (!merged.ok) return error(400, "invalid_request", merged.message);
+    const updated: MockItem = { ...item, properties: merged.properties };
+    db.items = db.items.map((row) => (row.id === itemId ? updated : row));
+    return HttpResponse.json({ ...updated, createdBy: db.user.displayName });
   }),
 
   http.post("/api/items/:itemId/reject", async ({ params, request }) => {
@@ -1633,6 +1656,105 @@ function parsedReason(
     return { ok: false, message: "reason must be at most 2000 characters" };
   }
   return { ok: true, reason };
+}
+
+const propertyKeyPattern = /^[a-z][a-zA-Z0-9]{0,39}$/;
+
+function nextItemNumber(): number {
+  let max = 0;
+  for (const item of db.items) {
+    if (item.number != null && item.number > max) max = item.number;
+  }
+  return max + 1;
+}
+
+function itemByRouteKey(key: string): MockItem | undefined {
+  const byId = db.items.find((row) => row.id === key);
+  if (byId) return byId;
+  if (!/^[1-9]\d*$/.test(key)) return undefined;
+  const number = Number(key);
+  return db.items.find((row) => row.number === number);
+}
+
+function propertiesPatch(
+  body: unknown,
+):
+  | { ok: true; patch: Record<string, unknown> }
+  | { ok: false; message: string } {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { ok: false, message: "invalid JSON body" };
+  }
+  const record = body as Record<string, unknown>;
+  if (Object.keys(record).some((key) => key !== "properties")) {
+    return { ok: false, message: "invalid request" };
+  }
+  const properties = record.properties;
+  if (
+    !properties ||
+    typeof properties !== "object" ||
+    Array.isArray(properties)
+  ) {
+    return { ok: false, message: "properties is required" };
+  }
+  return { ok: true, patch: properties as Record<string, unknown> };
+}
+
+function urlValue(value: unknown): string | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record);
+  if (
+    keys.length !== 1 ||
+    keys[0] !== "url" ||
+    typeof record.url !== "string"
+  ) {
+    return null;
+  }
+  return record.url;
+}
+
+function propertyValueError(value: unknown): string | null {
+  if (typeof value === "string") {
+    const size = codePoints(value);
+    if (size < 1 || size > 500) return "must be 1 to 500 characters";
+    return null;
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? null : "must be a finite number";
+  }
+  if (typeof value === "boolean") return null;
+  const url = urlValue(value);
+  if (url == null) return "must be a string, number, boolean or {url}";
+  if (!validSource(url) || codePoints(url) > 2000) {
+    return "must be an absolute http or https URL of at most 2000 characters";
+  }
+  return null;
+}
+
+function mergeProperties(
+  current: Record<string, unknown>,
+  patch: Record<string, unknown>,
+):
+  | { ok: true; properties: Record<string, unknown> }
+  | { ok: false; message: string } {
+  const keys = Object.keys(patch).sort();
+  for (const key of keys) {
+    if (!propertyKeyPattern.test(key)) {
+      return { ok: false, message: `property ${key}: invalid key` };
+    }
+    if (patch[key] === null) continue;
+    const reason = propertyValueError(patch[key]);
+    if (reason) return { ok: false, message: `property ${key}: ${reason}` };
+  }
+  const next = { ...current };
+  for (const key of keys) {
+    if (patch[key] === null) delete next[key];
+    else next[key] = patch[key];
+  }
+  if (Object.keys(next).length > 30) {
+    return { ok: false, message: "at most 30 properties per item" };
+  }
+  return { ok: true, properties: next };
 }
 
 function textRevision(item: MockItem): number {

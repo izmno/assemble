@@ -334,7 +334,7 @@ describe("item edit", () => {
     expect(db.items[0]?.description).toBe(description);
     expect(db.items[0]?.revision).toBe(1);
     expect(
-      await screen.findByRole("link", { name: /^Long note/ }),
+      await screen.findByRole("link", { name: /^(?:#\d+\s+)?Long note/ }),
     ).toBeInTheDocument();
   });
 });

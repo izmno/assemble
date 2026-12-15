@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ClaimBadge } from "@/components/claim-badge";
+import { ItemNumber } from "@/components/item-number";
 import { InboxChip, StatusChip } from "@/components/status-chip";
 import { WipMarker } from "@/components/wip-marker";
 import { useItemSendBacks } from "@/lib/api/send-backs";
@@ -56,7 +57,10 @@ export function BoardColumn({
                 params={{ itemId: item.id }}
                 className="flex w-full flex-col gap-1 rounded-xl bg-card px-4 py-3 text-left ring-1 ring-foreground/10 hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
-                <span className="font-medium break-words">{item.title}</span>
+                <span className="font-medium break-words">
+                  <ItemNumber number={item.number} />
+                  {item.title}
+                </span>
                 {inbox && item.status !== "rejected" ? (
                   <InboxChip />
                 ) : (
