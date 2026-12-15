@@ -1293,11 +1293,13 @@ func TestCreateItemStationNotOnLine(t *testing.T) {
 func TestCreateItemTitle(t *testing.T) {
 	fake := &fakeBoard{}
 	cs := connectBoard(t, fake, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada Lovelace"})
-	for _, title := range []string{"  ", "", strings.Repeat("a", 201), strings.Repeat("é", 201)} {
-		res := callToolOK(t, cs, "create_item", map[string]any{"title": title})
-		if !res.IsError || !strings.HasPrefix(toolText(res), "invalid_request") {
-			t.Fatalf("%q %q", title, toolText(res))
-		}
+	for _, tc := range []struct{ title, want string }{
+		{"  ", "invalid_request: title is required"},
+		{"", "invalid_request: title is required"},
+		{strings.Repeat("a", 201), "invalid_request: title must be at most 200 characters"},
+		{strings.Repeat("é", 201), "invalid_request: title must be at most 200 characters"},
+	} {
+		assertToolText(t, callToolOK(t, cs, "create_item", map[string]any{"title": tc.title}), tc.want)
 	}
 	if len(fake.creates) != 0 {
 		t.Fatalf("board calls %d", len(fake.creates))
@@ -1313,10 +1315,45 @@ func TestCreateItemRejectsUserID(t *testing.T) {
 	fake := &fakeBoard{}
 	cs := connectBoard(t, fake, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada Lovelace"})
 	for _, field := range []string{"userId", "user", "createdBy"} {
-		res := callToolOK(t, cs, "create_item", map[string]any{"title": "A", field: "someone"})
-		if !res.IsError || len(fake.creates) != 0 {
-			t.Fatalf("%s text %q creates %d", field, toolText(res), len(fake.creates))
-		}
+		assertToolText(t, callToolOK(t, cs, "create_item", map[string]any{"title": "A", field: "someone"}), "invalid_request: arguments are not valid")
+	}
+	assertToolText(t, callToolOK(t, cs, "create_item", map[string]any{"title": 1}), "invalid_request: arguments are not valid")
+	if len(fake.creates) != 0 {
+		t.Fatalf("board calls %d", len(fake.creates))
+	}
+}
+
+func TestCreateItemErrors(t *testing.T) {
+	user := User{ID: userID, Email: "ada@example.com", DisplayName: "Ada Lovelace"}
+	fake := &fakeBoard{}
+	cs := connectBoard(t, fake, user)
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{&board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "source must be an absolute http or https URL"}, "invalid_request: source must be an absolute http or https URL"},
+		{&board.APIError{Status: http.StatusBadRequest, Code: "invalid_request"}, "invalid_request: invalid request"},
+		{&board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "item not found"}, "not_found: item not found"},
+		{&board.APIError{Status: http.StatusInternalServerError, Code: "internal", Message: "board request failed"}, "unavailable: board request failed"},
+		{errors.New("connection refused"), "unavailable: connection refused"},
+		{context.DeadlineExceeded, "unavailable: board request timed out"},
+		{fmtDecode(), "unavailable: decode board response: bad json"},
+	} {
+		fake.err = tc.err
+		assertToolText(t, callToolOK(t, cs, "create_item", map[string]any{"title": "A"}), tc.want)
+	}
+	if len(fake.creates) != 7 {
+		t.Fatalf("calls %d", len(fake.creates))
+	}
+
+	cs = connectBoard(t, nil, user)
+	assertToolText(t, callToolOK(t, cs, "create_item", map[string]any{"title": "A"}), "unavailable: board is not configured")
+
+	cs = connectBoard(t, fake, User{})
+	before := len(fake.creates)
+	assertToolText(t, callToolOK(t, cs, "create_item", map[string]any{"title": "A"}), "unavailable: no signed-in user")
+	if len(fake.creates) != before {
+		t.Fatalf("board calls %d", len(fake.creates))
 	}
 }
 
@@ -1408,6 +1445,39 @@ func TestListItemsEitherSignIn(t *testing.T) {
 		if !strings.Contains(raw, `"stationId":null`) || fake.creates[len(fake.creates)-1].in.UserID != user.ID {
 			t.Fatalf("%s %s %+v", user.ID, raw, fake.creates)
 		}
+	}
+}
+
+func TestListItemsErrors(t *testing.T) {
+	user := User{ID: userID, Email: "ada@example.com", DisplayName: "Ada Lovelace"}
+	fake := &fakeBoard{}
+	cs := connectBoard(t, fake, user)
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{&board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "stationId must be a station id or inbox"}, "invalid_request: stationId must be a station id or inbox"},
+		{&board.APIError{Status: http.StatusBadRequest, Code: "invalid_request"}, "invalid_request: invalid request"},
+		{&board.APIError{Status: http.StatusInternalServerError, Code: "internal", Message: "board request failed"}, "unavailable: board request failed"},
+		{errors.New("connection refused"), "unavailable: connection refused"},
+		{context.DeadlineExceeded, "unavailable: board request timed out"},
+		{fmtDecode(), "unavailable: decode board response: bad json"},
+	} {
+		fake.err = tc.err
+		assertToolText(t, callToolOK(t, cs, "list_items", map[string]any{"stationId": "not-a-uuid"}), tc.want)
+	}
+	if len(fake.lists) != 6 {
+		t.Fatalf("calls %d", len(fake.lists))
+	}
+
+	cs = connectBoard(t, nil, user)
+	assertToolText(t, callToolOK(t, cs, "list_items", map[string]any{}), "unavailable: board is not configured")
+
+	cs = connectBoard(t, fake, User{})
+	before := len(fake.lists)
+	assertToolText(t, callToolOK(t, cs, "list_items", map[string]any{}), "unavailable: no signed-in user")
+	if len(fake.lists) != before {
+		t.Fatalf("board calls %d", len(fake.lists))
 	}
 }
 
