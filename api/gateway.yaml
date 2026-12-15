@@ -694,15 +694,55 @@ paths:
   /api/items:
     get:
       operationId: listItems
-      summary: List board items, newest first, at most 200.
+      summary: List board items, newest first.
       description: |
         Omit stationId to list every item. inbox lists items with no station.
         A station id lists that station. Anything else is 400.
+
+        stationId, q, and status narrow the list and combine. They are sent
+        to the board as given, and a value the board rejects is 400
+        invalid_request with the board's message.
+
+        Omit limit and cursor for the newest 200 matching items and
+        nextCursor null. limit or cursor reads one page. Send nextCursor
+        back as cursor for the next page. nextCursor is null on the last
+        page.
       parameters:
         - name: stationId
           in: query
           required: false
           description: A station id, or `inbox` for items with no station.
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: false
+          description: |
+            Case-insensitive substring of the title or description. Trimmed.
+            Empty means no text filter. At most 200 characters. Digits also
+            match that item number.
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          description: |
+            Comma-separated statuses. An unknown value is 400.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: |
+            Page size from 1 to 200. A cursor without limit uses 200.
+          schema:
+            type: string
+        - name: cursor
+          in: query
+          required: false
+          description: |
+            Opaque nextCursor from the previous page. A value that cannot
+            be decoded is 400.
           schema:
             type: string
       responses:
@@ -1956,12 +1996,20 @@ components:
       additionalProperties: false
       required:
         - items
+        - nextCursor
       properties:
         items:
           type: array
           maxItems: 200
           items:
             $ref: "#/components/schemas/Item"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          description: |
+            Opaque cursor for the next page. Null on the last page and when
+            the request did not ask for a page.
     ItemRevision:
       type: object
       additionalProperties: false

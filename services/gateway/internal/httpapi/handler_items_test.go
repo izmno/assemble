@@ -343,7 +343,7 @@ func TestListItemsFiltersByStation(t *testing.T) {
 	}
 
 	missing := doItemQuery(t, srv.URL, http.MethodGet, "sess", "stationId="+unknown, false, "")
-	if missing.status != http.StatusOK || strings.TrimSpace(string(missing.body)) != `{"items":[]}` {
+	if missing.status != http.StatusOK || strings.TrimSpace(string(missing.body)) != `{"items":[],"nextCursor":null}` {
 		t.Fatalf("unknown %d %s", missing.status, missing.body)
 	}
 
@@ -626,6 +626,9 @@ type fakeBoard struct {
 	revErr       error
 	line         *[]string
 	lastIn       board.NewItem
+	pageQueries  []board.ItemQuery
+	pageNext     *string
+	pageErr      error
 }
 
 type decisionCall struct {
@@ -773,6 +776,28 @@ func (f *fakeBoard) List(context.Context) ([]board.Item, error) {
 		out = append(out, item)
 	}
 	return out, nil
+}
+
+// ListPage records the query. Without a station it lists every item,
+// otherwise it filters as ListAtStation does.
+func (f *fakeBoard) ListPage(ctx context.Context, in board.ItemQuery) (board.ItemPage, error) {
+	f.mu.Lock()
+	f.pageQueries = append(f.pageQueries, in)
+	next, failure := f.pageNext, f.pageErr
+	f.mu.Unlock()
+	if failure != nil {
+		return board.ItemPage{}, failure
+	}
+	var (
+		list []board.Item
+		err  error
+	)
+	if in.StationID != nil {
+		list, err = f.ListAtStation(ctx, *in.StationID)
+	} else {
+		list, err = f.List(ctx)
+	}
+	return board.ItemPage{Items: list, NextCursor: next}, err
 }
 
 func (f *fakeBoard) lookup(id string) string {
