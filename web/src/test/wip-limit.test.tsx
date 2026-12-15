@@ -260,11 +260,12 @@ describe("board WIP limit", () => {
     expect(marker(/WIP limit/)).not.toBeInTheDocument();
   });
 
-  it("counts unplaced items toward the first station", async () => {
+  it("leaves inbox items out of a station WIP count", async () => {
     db.authenticated = true;
     db.stations = [station("alpha", "Alpha", 1, 1), station("beta", "Beta", 2)];
     db.items = [
       item("done", "Alpha done", "alpha", "done"),
+      item("open", "Alpha open", "alpha"),
       item("loose", "Loose item", null),
       item("lost", "Lost item", lostStation),
       item("beta", "Beta item", "beta"),
@@ -272,20 +273,23 @@ describe("board WIP limit", () => {
     renderApp("/board");
 
     expect(
-      await screen.findByRole("heading", { name: "Alpha 2 / 1" }),
+      await screen.findByRole("heading", { name: "Alpha 1 / 1" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("img", { name: "2 of 1 items, over the WIP limit" }),
+      screen.getByRole("img", { name: "1 of 1 items, at the WIP limit" }),
     ).toBeInTheDocument();
     expect(
-      column("Alpha 2 / 1").getByRole("link", { name: /Alpha done/ }),
+      column("Alpha 1 / 1").getByRole("link", { name: /Alpha done/ }),
     ).toBeInTheDocument();
     expect(
-      column("Alpha 2 / 1").getByRole("link", { name: /Loose item/ }),
+      column("Alpha 1 / 1").getByRole("link", { name: /Alpha open/ }),
     ).toBeInTheDocument();
     expect(
-      column("Alpha 2 / 1").getByRole("link", { name: /Lost item/ }),
+      column("Inbox - 1").getByRole("link", { name: /Loose item/ }),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /Lost item/ }),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "Beta - 1" }),
     ).toBeInTheDocument();
@@ -315,12 +319,21 @@ describe("board WIP limit", () => {
     await user.click(within(dialog).getByRole("button", { name: "Add item" }));
 
     expect(
-      await screen.findByRole("heading", { name: "Input 3 / 1" }),
+      await screen.findByRole("heading", { name: "Inbox - 1" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Input 2 / 1" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Third/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /First/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Second/ })).toBeInTheDocument();
+    expect(
+      column("Inbox - 1").getByRole("link", { name: /Third/ }),
+    ).toHaveTextContent("Inbox");
+    expect(
+      column("Input 2 / 1").getByRole("link", { name: /First/ }),
+    ).toBeInTheDocument();
+    expect(
+      column("Input 2 / 1").getByRole("link", { name: /Second/ }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

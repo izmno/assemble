@@ -1,8 +1,12 @@
 import type { Item } from "@/lib/api/types";
 
+const chipClass =
+  "inline-flex w-fit items-center rounded-full px-2 py-0.5 text-xs font-medium";
+const neutral = "bg-muted text-muted-foreground";
+
 const chips = {
-  in_progress: ["In progress", "bg-muted text-muted-foreground"],
-  inspecting: ["Inspecting", "bg-muted text-muted-foreground"],
+  in_progress: ["In progress", neutral],
+  inspecting: ["Inspecting", neutral],
   awaiting_review: ["Awaiting review", "bg-accent text-accent-foreground"],
   changes_requested: [
     "Changes requested",
@@ -11,13 +15,11 @@ const chips = {
   done: ["Done", "bg-primary/10 text-primary"],
 } as const;
 
+export function InboxChip() {
+  return <span className={`${chipClass} ${neutral}`}>Inbox</span>;
+}
+
 export function StatusChip({ status }: { status: Item["status"] }) {
   const [label, tone] = chips[status ?? "in_progress"];
-  return (
-    <span
-      className={`inline-flex w-fit items-center rounded-full px-2 py-0.5 text-xs font-medium ${tone}`}
-    >
-      {label}
-    </span>
-  );
+  return <span className={`${chipClass} ${tone}`}>{label}</span>;
 }

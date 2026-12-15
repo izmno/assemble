@@ -20,12 +20,16 @@ test("shows a soft WIP limit and still accepts work", async ({ page }) => {
   await item.getByRole("button", { name: "Add item" }).click();
   await expect(item).toBeHidden();
 
+  await expect(page.getByRole("heading", { name: "Inbox - 1" })).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Input 1 / 1" }),
+    page.getByRole("region", { name: "Inbox - 1" }).getByText("Inbox", {
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(
-    page.getByRole("img", { name: "1 of 1 items, at the WIP limit" }),
+    page.getByRole("heading", { name: "Input 0 / 1" }),
   ).toBeVisible();
+  await expect(page.getByRole("img", { name: /WIP limit/ })).toHaveCount(0);
 
   await page.getByRole("link", { name: "Line" }).click();
   await page.getByRole("button", { name: "Actions for Input" }).click();
@@ -43,6 +47,7 @@ test("shows a soft WIP limit and still accepts work", async ({ page }) => {
   await expect(edit).toBeHidden();
 
   await page.getByRole("link", { name: "Board" }).click();
-  await expect(page.getByRole("heading", { name: "Input - 1" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Input - 0" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Inbox - 1" })).toBeVisible();
   await expect(page.getByRole("img", { name: /WIP limit/ })).toHaveCount(0);
 });

@@ -11,6 +11,46 @@ import { buildColumns } from "@/lib/board-columns";
 
 type BoardSearch = { stationId?: string };
 
+type BoardColumnModel = {
+  key: string;
+  headingId: string;
+  title: string;
+  items: Item[];
+  emptyText: string;
+  wipLimit?: number | null;
+  inbox?: boolean;
+};
+
+function atStation(items: Item[], stationId: string) {
+  return items.filter((item) => item.stationId === stationId);
+}
+
+function inboxItems(items: Item[]) {
+  return items.filter((item) => item.stationId == null);
+}
+
+function stationColumn(station: Station, items: Item[]): BoardColumnModel {
+  return {
+    key: station.id,
+    headingId: `column-${station.id}`,
+    title: station.name,
+    items: atStation(items, station.id),
+    emptyText: "No items",
+    wipLimit: station.wipLimit,
+  };
+}
+
+function inboxColumn(items: Item[]): BoardColumnModel {
+  return {
+    key: "inbox",
+    headingId: "inbox-heading",
+    title: "Inbox",
+    items,
+    emptyText: "No items",
+    inbox: true,
+  };
+}
+
 export const Route = createFileRoute("/_authenticated/board")({
   staticData: { title: "Board" },
   validateSearch: (search: Record<string, unknown>): BoardSearch => {
@@ -23,20 +63,28 @@ export const Route = createFileRoute("/_authenticated/board")({
   component: BoardPage,
 });
 
-function columnsFor(stationRows: Station[], list: Item[], stationId?: string) {
-  if (!stationId) return buildColumns(stationRows, list);
-  const station = stationRows.find((row) => row.id === stationId);
-  if (!station) return buildColumns(stationRows, list);
-  return [
-    {
-      station,
-      items: list.filter((item) => item.stationId === stationId),
-    },
-  ];
+function columnsFor(
+  stationRows: Station[],
+  list: Item[],
+  stationId?: string,
+): BoardColumnModel[] {
+  if (stationRows.length === 0) return [];
+  if (stationId === "inbox") return [inboxColumn(inboxItems(list))];
+  const station = stationId
+    ? stationRows.find((row) => row.id === stationId)
+    : undefined;
+  if (station) return [stationColumn(station, list)];
+  const columns = buildColumns(stationRows, list).map((column) =>
+    stationColumn(column.station, column.items),
+  );
+  const inbox = inboxItems(list);
+  if (inbox.length === 0) return columns;
+  return [inboxColumn(inbox), ...columns];
 }
 
 function filterLabel(stationRows: Station[] | null, stationId?: string) {
   if (!stationId || !stationRows) return null;
+  if (stationId === "inbox") return "Showing Inbox";
   const station = stationRows.find((row) => row.id === stationId);
   return station
     ? `Showing ${station.name}`
@@ -119,12 +167,13 @@ function BoardPage() {
         >
           {columns.map((column) => (
             <BoardColumn
-              key={column.station.id}
-              headingId={`column-${column.station.id}`}
-              title={column.station.name}
+              key={column.key}
+              headingId={column.headingId}
+              title={column.title}
               items={column.items}
-              emptyText="No items"
-              wipLimit={column.station.wipLimit}
+              emptyText={column.emptyText}
+              wipLimit={column.wipLimit}
+              inbox={column.inbox}
             />
           ))}
         </div>
