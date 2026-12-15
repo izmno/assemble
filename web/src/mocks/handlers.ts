@@ -582,6 +582,92 @@ export const handlers = [
     return HttpResponse.json({ ...item, createdBy: db.user.displayName });
   }),
 
+  http.post("/api/items/:itemId/reject", async ({ params, request }) => {
+    const denied = gate(request);
+    if (denied) return denied;
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return error(400, "invalid_request", "invalid JSON body");
+    }
+    const parsed = parsedReason(body);
+    if (!parsed.ok) return error(400, "invalid_request", parsed.message);
+    const itemId = String(params.itemId);
+    const item = db.items.find((row) => row.id === itemId);
+    if (!item) return error(404, "not_found", "item not found");
+    if ((item.status ?? "in_progress") === "rejected") {
+      return error(409, "already_rejected", "item is already rejected");
+    }
+    const now = new Date().toISOString();
+    db.priorStatus = {
+      ...db.priorStatus,
+      [itemId]: item.status ?? "in_progress",
+    };
+    const updated: MockItem = {
+      ...item,
+      status: "rejected",
+      statusChangedAt: now,
+      rejectedAt: now,
+      claim: null,
+    };
+    db.items = db.items.map((row) => (row.id === itemId ? updated : row));
+    const note: MockMessage = {
+      id: crypto.randomUUID(),
+      stationId: item.stationId ?? null,
+      kind: "comment",
+      role: "human",
+      author: db.user.displayName,
+      body: `Rejected: ${parsed.reason}`,
+      replyTo: null,
+      resolved: false,
+      createdAt: now,
+    };
+    db.messages = {
+      ...db.messages,
+      [itemId]: [...(db.messages[itemId] ?? []), note],
+    };
+    return HttpResponse.json({ ...updated, createdBy: db.user.displayName });
+  }),
+
+  http.post("/api/items/:itemId/reopen", ({ params, request }) => {
+    const denied = gate(request);
+    if (denied) return denied;
+    const itemId = String(params.itemId);
+    const item = db.items.find((row) => row.id === itemId);
+    if (!item) return error(404, "not_found", "item not found");
+    if ((item.status ?? "in_progress") !== "rejected") {
+      return error(409, "not_rejected", "item is not rejected");
+    }
+    const now = new Date().toISOString();
+    const status = db.priorStatus[itemId] ?? "in_progress";
+    const prior = { ...db.priorStatus };
+    delete prior[itemId];
+    db.priorStatus = prior;
+    const updated: MockItem = {
+      ...item,
+      status,
+      statusChangedAt: now,
+      rejectedAt: null,
+    };
+    db.items = db.items.map((row) => (row.id === itemId ? updated : row));
+    return HttpResponse.json({ ...updated, createdBy: db.user.displayName });
+  }),
+
+  http.delete("/api/items/:itemId", ({ params, request }) => {
+    const denied = gate(request);
+    if (denied) return denied;
+    const itemId = String(params.itemId);
+    if (!db.items.some((row) => row.id === itemId)) {
+      return error(404, "not_found", "item not found");
+    }
+    if ((db.artifacts[itemId] ?? []).length > 0) {
+      return error(409, "has_history", "item has history; reject it instead");
+    }
+    forgetItem(itemId);
+    return new HttpResponse(null, { status: 204 });
+  }),
+
   http.get("/api/items/:itemId/send-backs", ({ params }) => {
     if (!db.authenticated) {
       return error(401, "unauthenticated", "Sign in required");
@@ -1439,6 +1525,41 @@ function defaultConfig(): StationConfig {
 
 function codePoints(value: string): number {
   return Array.from(value).length;
+}
+
+function parsedReason(
+  body: unknown,
+): { ok: true; reason: string } | { ok: false; message: string } {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { ok: false, message: "invalid request" };
+  }
+  const record = body as Record<string, unknown>;
+  if (Object.keys(record).some((key) => key !== "reason")) {
+    return { ok: false, message: "invalid request" };
+  }
+  if (typeof record.reason !== "string") {
+    return { ok: false, message: "reason is required" };
+  }
+  const reason = record.reason.trim();
+  if (reason === "") return { ok: false, message: "reason is required" };
+  if (codePoints(reason) > 2000) {
+    return { ok: false, message: "reason must be at most 2000 characters" };
+  }
+  return { ok: true, reason };
+}
+
+function forgetItem(itemId: string) {
+  db.items = db.items.filter((row) => row.id !== itemId);
+  const artifacts = { ...db.artifacts };
+  delete artifacts[itemId];
+  db.artifacts = artifacts;
+  const messages = { ...db.messages };
+  delete messages[itemId];
+  db.messages = messages;
+  const prior = { ...db.priorStatus };
+  delete prior[itemId];
+  db.priorStatus = prior;
+  db.sendBacks = db.sendBacks.filter((row) => row.itemId !== itemId);
 }
 
 function parseConfig(
