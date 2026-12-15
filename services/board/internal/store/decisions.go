@@ -20,7 +20,9 @@ func NewDecisions(db *sql.DB) *Decisions {
 	return &Decisions{q: New(db)}
 }
 
-// List implements decisions.Store. A missing lower bound is year 1000, and a
+// List implements decisions.Store. An item id selects that item's rows
+// through the unique key that starts with item_id; the decision word, when
+// set, is then a plain filter on those rows. A missing lower bound is year 1000, and a
 // missing cursor is past the end of DATETIME, so every stored row qualifies.
 // The SQL asks for 101 rows, one more than a page.
 func (d *Decisions) List(ctx context.Context, f decisions.Filter, beforeAt *time.Time, beforeSeq uint64, limit int) ([]decisions.Record, error) {
@@ -28,18 +30,25 @@ func (d *Decisions) List(ctx context.Context, f decisions.Filter, beforeAt *time
 		return nil, fmt.Errorf("decision list limit %d", limit)
 	}
 	since, at, seq := decisionBounds(f.Since, beforeAt, beforeSeq)
-	if f.Decision == "" {
-		rows, err := d.q.ListDecisions(ctx, ListDecisionsParams{Since: since, BeforeAt: at, BeforeSeq: seq})
-		return mapDecisions(rows, err, func(row ListDecisionsRow) decisions.Record {
-			return decisionRecord(row.ItemID, row.StationID, row.Decision, row.TargetStationID, row.CreatedAt, row.Seq)
+	switch {
+	case f.ItemID != "":
+		rows, err := d.q.ListDecisionsByItem(ctx, ListDecisionsByItemParams{
+			ItemID: f.ItemID, Decision: f.Decision, Since: since, BeforeAt: at, BeforeSeq: seq,
 		})
+		return mapDecisions(rows, err, func(row ListDecisionsByItemRow) decisions.Record {
+			return decisionRecord(ListDecisionsRow(row))
+		})
+	case f.Decision != "":
+		rows, err := d.q.ListDecisionsByType(ctx, ListDecisionsByTypeParams{
+			Decision: f.Decision, Since: since, BeforeAt: at, BeforeSeq: seq,
+		})
+		return mapDecisions(rows, err, func(row ListDecisionsByTypeRow) decisions.Record {
+			return decisionRecord(ListDecisionsRow(row))
+		})
+	default:
+		rows, err := d.q.ListDecisions(ctx, ListDecisionsParams{Since: since, BeforeAt: at, BeforeSeq: seq})
+		return mapDecisions(rows, err, decisionRecord)
 	}
-	rows, err := d.q.ListDecisionsByType(ctx, ListDecisionsByTypeParams{
-		Decision: f.Decision, Since: since, BeforeAt: at, BeforeSeq: seq,
-	})
-	return mapDecisions(rows, err, func(row ListDecisionsByTypeRow) decisions.Record {
-		return decisionRecord(row.ItemID, row.StationID, row.Decision, row.TargetStationID, row.CreatedAt, row.Seq)
-	})
 }
 
 func decisionBounds(since time.Time, beforeAt *time.Time, beforeSeq uint64) (time.Time, time.Time, uint64) {
@@ -66,14 +75,19 @@ func mapDecisions[T any](rows []T, err error, conv func(T) decisions.Record) ([]
 	return out, nil
 }
 
-func decisionRecord(itemID, stationID, decision string, target sql.NullString, at time.Time, seq uint64) decisions.Record {
+// decisionRecord maps a row. The three list queries select the same columns,
+// so their row types convert to ListDecisionsRow.
+func decisionRecord(row ListDecisionsRow) decisions.Record {
 	return decisions.Record{
-		ItemID:          itemID,
-		StationID:       stationID,
-		Decision:        decision,
-		TargetStationID: stringPtr(target),
-		At:              at.UTC(),
-		Seq:             seq,
+		ItemID:          row.ItemID,
+		StationID:       row.StationID,
+		ArtifactVersion: int(row.ArtifactVersion),
+		Decision:        row.Decision,
+		TargetStationID: stringPtr(row.TargetStationID),
+		Comment:         stringPtr(row.Comment),
+		DecidedBy:       row.DecidedBy,
+		At:              row.CreatedAt.UTC(),
+		Seq:             row.Seq,
 	}
 }
 

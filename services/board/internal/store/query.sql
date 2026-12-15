@@ -281,7 +281,7 @@ UPDATE board_artifacts SET status = 'outdated' WHERE item_id = ? AND station_id 
 UPDATE board_items SET station_id = ?, status = ?, status_changed_at = ? WHERE id = ?;
 
 -- name: ListDecisions :many
-SELECT item_id, station_id, decision, target_station_id, created_at, seq
+SELECT item_id, station_id, artifact_version, decision, target_station_id, comment, decided_by, created_at, seq
 FROM board_decisions
 WHERE created_at >= sqlc.arg(since)
     AND (created_at < sqlc.arg(before_at) OR (created_at = sqlc.arg(before_at) AND seq < sqlc.arg(before_seq)))
@@ -289,9 +289,19 @@ ORDER BY created_at DESC, seq DESC
 LIMIT 101;
 
 -- name: ListDecisionsByType :many
-SELECT item_id, station_id, decision, target_station_id, created_at, seq
+SELECT item_id, station_id, artifact_version, decision, target_station_id, comment, decided_by, created_at, seq
 FROM board_decisions
 WHERE decision = sqlc.arg(decision)
+    AND created_at >= sqlc.arg(since)
+    AND (created_at < sqlc.arg(before_at) OR (created_at = sqlc.arg(before_at) AND seq < sqlc.arg(before_seq)))
+ORDER BY created_at DESC, seq DESC
+LIMIT 101;
+
+-- name: ListDecisionsByItem :many
+SELECT item_id, station_id, artifact_version, decision, target_station_id, comment, decided_by, created_at, seq
+FROM board_decisions
+WHERE item_id = sqlc.arg(item_id)
+    AND (sqlc.arg(decision) = '' OR decision = sqlc.arg(decision))
     AND created_at >= sqlc.arg(since)
     AND (created_at < sqlc.arg(before_at) OR (created_at = sqlc.arg(before_at) AND seq < sqlc.arg(before_seq)))
 ORDER BY created_at DESC, seq DESC

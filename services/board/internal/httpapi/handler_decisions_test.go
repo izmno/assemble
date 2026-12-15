@@ -18,7 +18,7 @@ import (
 func TestListDecisionsHTTP(t *testing.T) {
 	logs := &bytes.Buffer{}
 	log := slog.New(slog.NewTextHandler(logs, nil))
-	h := httpapi.Router(httpapi.New(nil, nil, nil, nil, nil, nil, log).WithDecisions(decisions.New(emptyDecisions{})))
+	h := httpapi.Router(httpapi.New(nil, nil, nil, nil, nil, nil, log).WithDecisions(decisions.New(emptyDecisions{}, noUsers{})))
 	status, raw := getDec(t, h, "/v1/decisions")
 	if status != http.StatusOK || !strings.Contains(raw, `"decisions":[]`) || !strings.Contains(raw, `"nextCursor":null`) {
 		t.Fatalf("empty %d %s", status, raw)
@@ -60,7 +60,7 @@ func TestListDecisionsHTTP(t *testing.T) {
 		}
 	}
 
-	h = httpapi.Router(httpapi.New(nil, nil, nil, nil, nil, nil, log).WithDecisions(decisions.New(emptyDecisions{})))
+	h = httpapi.Router(httpapi.New(nil, nil, nil, nil, nil, nil, log).WithDecisions(decisions.New(emptyDecisions{}, noUsers{})))
 	for _, tc := range []struct{ query, want string }{
 		{"decision=", "decision must be approve, request_changes or send_back"},
 		{"decision=approved", "decision must be approve, request_changes or send_back"},
@@ -72,6 +72,9 @@ func TestListDecisionsHTTP(t *testing.T) {
 		{"decision=approve&decision=send_back", "invalid request"},
 		{"since=2026-12-05T00:00:00Z&since=2026-12-05T00:00:00Z", "invalid request"},
 		{"cursor=abc&cursor=abc", "invalid request"},
+		{"itemId=abc", "itemId must be an item id"},
+		{"itemId=", "itemId must be an item id"},
+		{"itemId=9a3e1f00-0000-4000-8000-000000000001&itemId=9a3e1f00-0000-4000-8000-000000000001", "invalid request"},
 	} {
 		status, raw = getDec(t, h, "/v1/decisions?"+tc.query)
 		if status != http.StatusBadRequest || !strings.Contains(raw, `"invalid_request"`) || !strings.Contains(raw, tc.want) {
@@ -128,4 +131,47 @@ func (s *decisionStub) List(_ context.Context, q decisions.Query) (decisions.Pag
 		return decisions.Page{}, s.err
 	}
 	return s.page, nil
+}
+
+func TestListDecisionsByItemHTTP(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
+	empty := httpapi.Router(httpapi.New(nil, nil, nil, nil, nil, nil, log).WithDecisions(decisions.New(emptyDecisions{}, noUsers{})))
+	status, raw := getDec(t, empty, "/v1/decisions?itemId=9a3e1f00-0000-4000-8000-0000000000ff")
+	if status != http.StatusOK || raw != `{"decisions":[],"nextCursor":null}`+"\n" {
+		t.Fatalf("unknown item %d %q", status, raw)
+	}
+
+	comment := "Split it"
+	stub := &decisionStub{page: decisions.Page{Decisions: []decisions.Decision{
+		{
+			ItemID: "9a3e1f00-0000-4000-8000-000000000001", Decision: decisions.DecisionRequestChanges,
+			StationID: "9b000000-0000-4000-8000-000000000003", ArtifactVersion: 2,
+			Comment: &comment, DecidedBy: "Ada Lovelace",
+			At: time.Date(2026, 12, 11, 20, 0, 0, 0, time.UTC),
+		},
+		{
+			ItemID: "9a3e1f00-0000-4000-8000-000000000001", Decision: decisions.DecisionApprove,
+			StationID: "9b000000-0000-4000-8000-000000000003", ArtifactVersion: 1,
+			At: time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC),
+		},
+	}}}
+	listed := httpapi.Router(httpapi.New(nil, nil, nil, nil, nil, nil, log).WithDecisions(stub))
+	status, raw = getDec(t, listed, "/v1/decisions?itemId=9a3e1f00-0000-4000-8000-000000000001&decision=request_changes")
+	if status != http.StatusOK || stub.got.ItemID == nil || *stub.got.ItemID != "9a3e1f00-0000-4000-8000-000000000001" || stub.got.Decision == nil || *stub.got.Decision != "request_changes" {
+		t.Fatalf("forward %d %s %+v", status, raw, stub.got)
+	}
+	for _, part := range []string{
+		`"artifactVersion":2,"at":"2026-12-11T20:00:00Z","comment":"Split it","decidedBy":"Ada Lovelace"`,
+		`"artifactVersion":1,"at":"2026-12-05T00:00:00Z","comment":null,"decidedBy":""`,
+	} {
+		if !strings.Contains(raw, part) {
+			t.Fatalf("missing %s in %s", part, raw)
+		}
+	}
+}
+
+type noUsers struct{}
+
+func (noUsers) DisplayNames(context.Context, []string) (map[string]string, error) {
+	return map[string]string{}, nil
 }

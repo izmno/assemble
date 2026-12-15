@@ -63,8 +63,11 @@ info:
     part of the item response.
 
     GET /v1/decisions lists recorded decisions, newest first, at most 100
-    per page. It is read-only and returns ids only. decision, since, and
-    cursor are optional filters; cursor continues the previous page.
+    per page. It is read-only. Each record carries the artifact version it
+    was made on, the comment, and the decider's current display name from
+    accounts (empty when accounts no longer knows the user). itemId,
+    decision, since, and cursor are optional and apply together; cursor
+    continues the previous page. An itemId that names no item lists none.
 
     GET /v1/work lists items waiting for a builder (in_progress or
     changes_requested at a station, plus Inbox items in progress reported
@@ -766,6 +769,12 @@ paths:
       operationId: listDecisions
       summary: List recorded decisions, newest first, 100 per page.
       parameters:
+        - name: itemId
+          in: query
+          required: false
+          description: Only this item's decisions. Must be a UUID.
+          schema:
+            type: string
         - name: decision
           in: query
           required: false
@@ -1593,6 +1602,9 @@ components:
         - decision
         - stationId
         - targetStationId
+        - artifactVersion
+        - comment
+        - decidedBy
         - at
       properties:
         itemId:
@@ -1612,6 +1624,20 @@ components:
             - string
             - "null"
           description: Station the item was sent back to. Null unless send_back.
+        artifactVersion:
+          type: integer
+          minimum: 1
+          description: Artifact version the decision was made on.
+        comment:
+          type:
+            - string
+            - "null"
+          description: The reviewer's comment. Null when none was given.
+        decidedBy:
+          type: string
+          description: >-
+            The decider's current display name. Empty when accounts no longer
+            knows the user.
         at:
           type: string
           format: date-time

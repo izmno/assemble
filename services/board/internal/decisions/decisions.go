@@ -1,8 +1,9 @@
 // Package decisions lists review decisions recorded on the board.
 //
 // The list is newest first and read-only. It reads the decisions already
-// stored by the review route and does not call another service. Public
-// decision words match that route: approve, request_changes, and send_back.
+// stored by the review route and asks accounts for the deciders' display
+// names, once per page. Public decision words match that route: approve,
+// request_changes, and send_back.
 package decisions
 
 import (
@@ -12,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/Izmno/assemble/pkg/item" // pragma: allowlist secret
 )
@@ -32,6 +35,7 @@ const (
 	storedChangesRequested = "changes_requested"
 	storedSentBack         = "sent_back"
 
+	msgItem     = "itemId must be an item id"
 	msgDecision = "decision must be approve, request_changes or send_back"
 	msgSince    = "since must be an RFC 3339 timestamp"
 	msgCursor   = "cursor is not valid"
@@ -39,22 +43,31 @@ const (
 
 // Record is one stored decision row.
 // Decision is the stored word. TargetStationID is set only for a send-back.
+// Comment is nil when none was given. DecidedBy is an accounts user id.
 type Record struct {
 	ItemID          string
 	StationID       string
+	ArtifactVersion int
 	Decision        string
 	TargetStationID *string
+	Comment         *string
+	DecidedBy       string
 	At              time.Time
 	Seq             uint64
 }
 
 // Decision is one recorded decision in the review vocabulary.
-// TargetStationID is nil unless Decision is send_back.
+// TargetStationID is nil unless Decision is send_back. ArtifactVersion is
+// the version the decision was made on. DecidedBy is the decider's current
+// display name, or empty when accounts no longer knows the user.
 type Decision struct {
 	ItemID          string
 	Decision        string
 	StationID       string
 	TargetStationID *string
+	ArtifactVersion int
+	Comment         *string
+	DecidedBy       string
 	At              time.Time
 }
 
@@ -64,9 +77,12 @@ type Page struct {
 	Next      *string
 }
 
-// Filter selects stored rows. Decision is the stored word, or empty for
-// every decision. Since is inclusive; the zero time means no lower bound.
+// Filter selects stored rows. ItemID is a lowercase item id, or empty for
+// every item. Decision is the stored word, or empty for every decision.
+// Since is inclusive; the zero time means no lower bound. All set fields
+// apply together.
 type Filter struct {
+	ItemID   string
 	Decision string
 	Since    time.Time
 }
@@ -79,6 +95,7 @@ type Cursor struct {
 
 // Query holds the raw list parameters. A nil field means it was omitted.
 type Query struct {
+	ItemID   *string
 	Decision *string
 	Since    *string
 	Cursor   *string
@@ -90,20 +107,27 @@ type Store interface {
 	List(ctx context.Context, f Filter, beforeAt *time.Time, beforeSeq uint64, limit int) ([]Record, error)
 }
 
+// Users resolves accounts user ids to display names. An unknown id is absent.
+type Users interface {
+	DisplayNames(ctx context.Context, ids []string) (map[string]string, error)
+}
+
 // Service lists recorded decisions.
 type Service struct {
 	store Store
+	users Users
 }
 
-// New returns a service that lists through store.
-func New(store Store) *Service {
-	return &Service{store: store}
+// New returns a service that lists through store and names deciders
+// through users.
+func New(store Store, users Users) *Service {
+	return &Service{store: store, users: users}
 }
 
 // List returns one page of decisions, newest first. A bad parameter is
 // *item.Invalid.
 func (s *Service) List(ctx context.Context, q Query) (Page, error) {
-	f, cur, err := ParseQuery(q.Decision, q.Since, q.Cursor)
+	f, cur, err := ParseQuery(q.ItemID, q.Decision, q.Since, q.Cursor)
 	if err != nil {
 		return Page{}, err
 	}
@@ -123,16 +147,41 @@ func (s *Service) List(ctx context.Context, q Query) (Page, error) {
 		encoded := encodeCursor(recs[len(recs)-1].At, recs[len(recs)-1].Seq)
 		next = &encoded
 	}
+	names, err := s.names(ctx, recs)
+	if err != nil {
+		return Page{}, err
+	}
 	out := make([]Decision, 0, len(recs))
 	for _, rec := range recs {
-		out = append(out, toDecision(rec))
+		out = append(out, toDecision(rec, names))
 	}
 	return Page{Decisions: out, Next: next}, nil
 }
 
-// ParseQuery checks the raw parameters. decision and since nil mean no
-// filter. cursor nil means the first page. An empty value is invalid.
-func ParseQuery(decision, since, cursor *string) (Filter, *Cursor, error) {
+// names asks accounts once for every distinct decider on the page. An
+// empty page makes no call.
+func (s *Service) names(ctx context.Context, recs []Record) (map[string]string, error) {
+	if len(recs) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]bool, len(recs))
+	ids := make([]string, 0, len(recs))
+	for _, rec := range recs {
+		if !seen[rec.DecidedBy] {
+			seen[rec.DecidedBy] = true
+			ids = append(ids, rec.DecidedBy)
+		}
+	}
+	return s.users.DisplayNames(ctx, ids)
+}
+
+// ParseQuery checks the raw parameters. itemID, decision and since nil mean
+// no filter. cursor nil means the first page. An empty value is invalid.
+func ParseQuery(itemID, decision, since, cursor *string) (Filter, *Cursor, error) {
+	id, err := parseItemID(itemID)
+	if err != nil {
+		return Filter{}, nil, err
+	}
 	stored, err := parseDecision(decision)
 	if err != nil {
 		return Filter{}, nil, err
@@ -145,7 +194,19 @@ func ParseQuery(decision, since, cursor *string) (Filter, *Cursor, error) {
 	if err != nil {
 		return Filter{}, nil, err
 	}
-	return Filter{Decision: stored, Since: lower}, pos, nil
+	return Filter{ItemID: id, Decision: stored, Since: lower}, pos, nil
+}
+
+// parseItemID accepts a canonical UUID (36 characters, in either case) and
+// returns it in lowercase, the form item ids are stored in.
+func parseItemID(raw *string) (string, error) {
+	if raw == nil {
+		return "", nil
+	}
+	if _, err := uuid.Parse(*raw); err != nil || len(*raw) != 36 {
+		return "", &item.Invalid{Message: msgItem}
+	}
+	return strings.ToLower(*raw), nil
 }
 
 func parseDecision(raw *string) (string, error) {
@@ -252,12 +313,19 @@ func publicDecision(stored string) string {
 	}
 }
 
-func toDecision(rec Record) Decision {
+// toDecision maps a row. A decider missing from names gets an empty name.
+func toDecision(rec Record, names map[string]string) Decision {
 	out := Decision{
-		ItemID:    rec.ItemID,
-		Decision:  publicDecision(rec.Decision),
-		StationID: rec.StationID,
-		At:        rec.At.UTC().Truncate(time.Microsecond),
+		ItemID:          rec.ItemID,
+		Decision:        publicDecision(rec.Decision),
+		StationID:       rec.StationID,
+		ArtifactVersion: rec.ArtifactVersion,
+		DecidedBy:       names[rec.DecidedBy],
+		At:              rec.At.UTC().Truncate(time.Microsecond),
+	}
+	if rec.Comment != nil {
+		comment := *rec.Comment
+		out.Comment = &comment
 	}
 	if rec.Decision == storedSentBack && rec.TargetStationID != nil {
 		target := *rec.TargetStationID
