@@ -1,0 +1,15 @@
+[
+  {
+    "title": "List every item",
+    "input": {}
+  },
+  {
+    "title": "List the Inbox",
+    "input": {"stationId": "inbox"},
+    "note": "Pass a station id to list that station. An unknown station id is an empty list."
+  },
+  {
+    "title": "List one station",
+    "input": {"stationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}
+  }
+]

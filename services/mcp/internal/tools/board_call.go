@@ -20,6 +20,13 @@ type Board interface {
 	ListWork(ctx context.Context, role, stationID, userID string) ([]board.WorkEntry, error)
 	// GetItem returns one item.
 	GetItem(ctx context.Context, itemID string) (board.Item, error)
+	// CreateItem stores an item for in.UserID.
+	// A nil StationID leaves the item in the Inbox.
+	CreateItem(ctx context.Context, in board.NewItem) (board.Item, error)
+	// ListItems returns items newest first.
+	// An empty stationID lists every item. "inbox" lists items with no station.
+	// A station id lists that station. An unknown station id is an empty list.
+	ListItems(ctx context.Context, stationID string) ([]board.Item, error)
 	// ListArtifacts returns every version of itemID, newest first, without content.
 	ListArtifacts(ctx context.Context, itemID string) ([]board.ArtifactSummary, error)
 	// GetArtifact returns one version of itemID at stationID, including its content and inspections.
