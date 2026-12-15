@@ -144,6 +144,8 @@ export function MarkdownField({
   value,
   onChange,
   required = false,
+  invalid = false,
+  describedBy,
   name,
   placeholder,
   onKeyDown,
@@ -153,6 +155,8 @@ export function MarkdownField({
   value: string;
   onChange: (value: string) => void;
   required?: boolean;
+  invalid?: boolean;
+  describedBy?: string;
   name?: string;
   placeholder?: string;
   onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
@@ -205,6 +209,8 @@ export function MarkdownField({
             value={value}
             placeholder={placeholder}
             aria-required={required || undefined}
+            aria-invalid={invalid || undefined}
+            aria-describedby={describedBy}
             onChange={(event) => onChange(event.target.value)}
             onKeyDown={onKeyDown}
           />
@@ -214,6 +220,7 @@ export function MarkdownField({
           role="tabpanel"
           id={previewPanelId}
           aria-labelledby={previewTabId}
+          aria-describedby={describedBy}
           className="min-h-24 rounded-lg border border-input px-2.5 py-2"
         >
           {value === "" ? (

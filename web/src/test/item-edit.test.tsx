@@ -119,6 +119,7 @@ describe("item edit", () => {
     ).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit" }));
     const title = screen.getByLabelText("Title");
+    expect(title).toHaveAttribute("aria-required", "true");
     const form = title.closest("form");
     if (!(form instanceof HTMLElement)) throw new Error("missing form");
     expect(
@@ -130,8 +131,10 @@ describe("item edit", () => {
     const save = screen.getByRole("button", { name: "Save" });
     await user.clear(title);
     expect(save).toBeDisabled();
+    expect(title).toHaveAttribute("aria-invalid", "true");
     await user.type(title, "B");
     expect(save).toBeEnabled();
+    expect(title).not.toHaveAttribute("aria-invalid");
     await user.click(save);
 
     expect(
@@ -160,17 +163,21 @@ describe("item edit", () => {
     renderApp(`/items/${itemId}`);
     await user.click(await screen.findByRole("button", { name: "Edit" }));
     const description = screen.getByLabelText("Description");
+    const counterId = description.getAttribute("aria-describedby");
     const save = screen.getByRole("button", { name: "Save" });
     await user.click(description);
     await user.paste("a".repeat(50_001));
 
-    expect(screen.getByText("50,001 / 50,000")).toBeInTheDocument();
+    const counter = screen.getByText("50,001 / 50,000");
+    expect(counter).toHaveAttribute("id", counterId);
+    expect(description).toHaveAttribute("aria-invalid", "true");
     expect(save).toBeDisabled();
     expect(description).toHaveValue("a".repeat(50_001));
 
     await user.clear(description);
     await user.paste("a".repeat(50_000));
     expect(screen.getByText("50,000 / 50,000")).toBeInTheDocument();
+    expect(description).not.toHaveAttribute("aria-invalid");
     expect(save).toBeEnabled();
   });
 
@@ -253,10 +260,17 @@ describe("item edit", () => {
 
     await user.click(screen.getByRole("menuitem", { name: /^v1 ·/ }));
     const dialog = await screen.findByRole("dialog", { name: "v1" });
+    const close = within(dialog).getByRole("button", { name: "Close" });
+    await waitFor(() => expect(close).toHaveFocus());
     expect(within(dialog).getByText("First title")).toBeInTheDocument();
     expect(within(dialog).getByText("First note")).toBeInTheDocument();
     expect(within(dialog).queryByRole("textbox")).not.toBeInTheDocument();
-    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    await user.click(close);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Versions (2)" }),
+      ).toHaveFocus(),
+    );
     expect(
       screen.getByRole("heading", { level: 1, name: "Current title" }),
     ).toBeInTheDocument();

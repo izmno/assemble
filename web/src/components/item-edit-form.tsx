@@ -44,6 +44,7 @@ export function ItemEditForm({
   const save = useUpdateItem(item.id);
   const titleId = `edit-title-${item.id}`;
   const descriptionId = `edit-description-${item.id}`;
+  const counterId = `edit-description-count-${item.id}`;
   const [revision] = useState(() => loadedRevision(item));
   const [title, setTitle] = useState(item.title);
   const [description, setDescription] = useState(item.description ?? "");
@@ -116,6 +117,8 @@ export function ItemEditForm({
           name="title"
           value={title}
           autoFocus
+          aria-required="true"
+          aria-invalid={titleMissing || undefined}
           onChange={(event) => setTitle(event.target.value)}
         />
       </div>
@@ -124,9 +127,12 @@ export function ItemEditForm({
         name="description"
         label="Description"
         value={description}
+        invalid={overLimit}
+        describedBy={counterId}
         onChange={setDescription}
       />
       <p
+        id={counterId}
         className={
           overLimit
             ? "text-right text-xs text-destructive"

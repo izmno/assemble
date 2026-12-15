@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { MarkdownView } from "@/components/markdown-view";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,6 +34,8 @@ function versionLabel(revision: ItemRevision): string {
 export function ItemVersions({ item }: { item: Item }) {
   const query = useItemRevisions(item.id);
   const [picked, setPicked] = useState<ItemRevision | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const holdFocus = useRef(false);
   const revisions = earlierRevisions(query.data ?? [], item.revision);
   if (!query.isSuccess || revisions.length === 0) return null;
 
@@ -41,15 +43,26 @@ export function ItemVersions({ item }: { item: Item }) {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type="button" variant="outline">
+          <Button ref={triggerRef} type="button" variant="outline">
             {`Versions (${revisions.length})`}
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-80">
+        <DropdownMenuContent
+          align="end"
+          className="w-80"
+          onCloseAutoFocus={(event) => {
+            if (!holdFocus.current) return;
+            holdFocus.current = false;
+            event.preventDefault();
+          }}
+        >
           {revisions.map((revision) => (
             <DropdownMenuItem
               key={revision.revision}
-              onSelect={() => setPicked(revision)}
+              onSelect={() => {
+                holdFocus.current = true;
+                setPicked(revision);
+              }}
             >
               {versionLabel(revision)}
             </DropdownMenuItem>
@@ -65,6 +78,10 @@ export function ItemVersions({ item }: { item: Item }) {
         <DialogContent
           showClose
           className="flex max-h-[min(100%-2rem,40rem)] flex-col overflow-y-auto"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            triggerRef.current?.focus();
+          }}
         >
           {picked ? (
             <>
