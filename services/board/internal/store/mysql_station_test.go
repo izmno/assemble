@@ -57,17 +57,17 @@ func TestMySQLCreateAtStation(t *testing.T) {
 	arts := artifacts.New(store.NewArtifacts(db), users)
 	arts.SetStations(line)
 	h := httpapi.Router(httpapi.New(svc, nil, arts, nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil))).WithClaims(claims.New(store.NewClaims(db), users, line)))
-	status, raw := postBoard(t, h, ctx, "/v1/work/"+placed.ID+"/claim", `{"role":"builder","userId":"`+ada+`"}`)
+	status, raw := postBoard(ctx, t, h, "/v1/work/"+placed.ID+"/claim", `{"role":"builder","userId":"`+ada+`"}`)
 	if status != http.StatusOK || !strings.Contains(raw, `"role":"builder"`) || !strings.Contains(raw, `"by":"Ada Lovelace"`) {
 		t.Fatalf("claim %d %s", status, raw)
 	}
-	status, raw = postBoard(t, h, ctx, "/v1/items/"+placed.ID+"/artifacts", `{"userId":"`+ada+`","content":"version one"}`)
+	status, raw = postBoard(ctx, t, h, "/v1/items/"+placed.ID+"/artifacts", `{"userId":"`+ada+`","content":"version one"}`)
 	if status != http.StatusCreated || !strings.Contains(raw, `"version":1`) || !strings.Contains(raw, `"stationId":"`+s2+`"`) || !strings.Contains(raw, `"content":"version one"`) {
 		t.Fatalf("submit %d %s", status, raw)
 	}
 }
 
-func postBoard(t *testing.T, h http.Handler, ctx context.Context, url, body string) (int, string) {
+func postBoard(ctx context.Context, t *testing.T, h http.Handler, url, body string) (int, string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, url, strings.NewReader(body))
