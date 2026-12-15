@@ -102,7 +102,8 @@ info:
     status from before the reject and clears rejectedAt. An item that is
     not rejected is 409 not_rejected. DELETE /v1/items/{itemId} removes an
     item that has no artifact version, decision, or inspection, together
-    with its messages and claims. An item with any of those is 409
+    with its messages, claims, and links. Each item that was linked to it
+    gets one item.changed entry. An item with any of those is 409
     has_history and is left in place. Any accounts user may reject, reopen,
     or delete. While an item is rejected, a claim, an artifact submit, an
     inspection, or a review is refused, and the work list leaves it out.
@@ -118,11 +119,24 @@ info:
     Every item response includes properties, which is {} when there are
     none. The board stores a url and does not fetch it.
 
+    POST /v1/items/{itemId}/links stores a link to another item.
+    depends_on means this item depends on the target. derived_from means
+    this item was derived from the target, and an item has at most one
+    of those. A depends_on link that would make a cycle is refused.
+    A duplicate link, or a second derived_from parent, is refused.
+    An item cannot link to itself. DELETE removes one link. Rejected
+    items can be linked and unlinked. Each add or remove writes one
+    item.changed entry for each of the two items.
+    GET /v1/items/{itemId} includes links: dependsOn, dependedOnBy,
+    derivedFrom, and derivedInto. Each is a list of item ids, oldest
+    first, and empty when there are none. Item lists omit links.
+
     Errors use `{ "error": { "code": string, "message": string } }`.
     invalid_request is 400. cursor_expired is 410. not_found is 404. not_accepting_artifact,
     not_reviewable, open_questions, send_back_not_allowed, not_inspectable,
     inspection_blocking, already_claimed, not_claimable, no_stations,
-    stale_revision, already_rejected, not_rejected, and has_history are 409.
+    stale_revision, already_rejected, not_rejected, has_history, link_cycle,
+    and link_exists are 409.
     no_stations means the line has no stations.
     stale_revision means the item was changed by someone else.
     has_history means the item has an artifact version, a decision, or an
@@ -212,7 +226,9 @@ paths:
         zero reads the item with that number. 0 and a leading zero are
         400 invalid_request. An unknown id or number is 404. createdBy is
         the creator's display name at read time, or an empty string when
-        accounts no longer knows the user.
+        accounts no longer knows the user. links lists dependsOn,
+        dependedOnBy, derivedFrom, and derivedInto, each oldest first
+        and empty when there are none.
       responses:
         "200":
           description: The item.
@@ -262,7 +278,8 @@ paths:
       summary: Delete an item that has no history.
       description: |
         userId is an accounts user that exists. The item is removed with
-        its messages and claims. An item with an artifact version, a
+        its messages, claims, and links. Each item that was linked to it
+        gets one item.changed entry. An item with an artifact version, a
         decision, or an inspection is 409 has_history and is left in place.
         An unknown item is 404. A failed check is 400.
       parameters:
@@ -318,6 +335,94 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/items/{itemId}/links:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        description: Item id.
+        schema:
+          type: string
+    post:
+      operationId: createItemLink
+      summary: Link this item to another item.
+      description: |
+        userId is an accounts user that exists. type is depends_on or
+        derived_from. targetId is the other item. depends_on means this
+        item depends on the target. derived_from means this item was
+        derived from the target. A link to itself is 400. An unknown
+        item or target is 404. A depends_on link that would make a cycle
+        of any length is 409 link_cycle and stores nothing. A duplicate
+        link is 409 link_exists. A second derived_from parent is 409
+        link_exists. Rejected items can be linked. One item.changed
+        entry is written for each of the two items.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateItemLinkRequest"
+      responses:
+        "201":
+          description: The link was stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemLink"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The link would make a cycle, already exists, or the item already derives from another item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/items/{itemId}/links/{type}/{targetId}:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        description: Item id.
+        schema:
+          type: string
+      - name: type
+        in: path
+        required: true
+        description: depends_on or derived_from.
+        schema:
+          type: string
+      - name: targetId
+        in: path
+        required: true
+        description: The other item.
+        schema:
+          type: string
+    delete:
+      operationId: deleteItemLink
+      summary: Remove one link from this item.
+      description: |
+        userId is an accounts user that exists. type is depends_on or
+        derived_from. The link is the one added from this item to
+        targetId. An unknown type, or a missing userId, is 400. An
+        unknown item or target, or a link that is not stored, is 404.
+        One item.changed entry is written for each of the two items.
+        Rejected items can be unlinked.
+      parameters:
+        - name: userId
+          in: query
+          required: false
+          description: Required. Accounts user id of the user removing the link.
+          schema:
+            type: string
+      responses:
+        "204":
+          description: The link was removed.
         "400":
           $ref: "#/components/responses/Error"
         "404":
@@ -1024,6 +1129,84 @@ components:
             Named values on the item. Each value is a string of 1 to 500
             characters, a finite number, a boolean, or an object
             {"url": "<absolute http or https URL>"}. {} when the item has none.
+        links:
+          description: |
+            Links to other items. Present on GET /v1/items/{itemId}.
+            Item lists omit this field. Each array is oldest first and
+            empty when there are none.
+          $ref: "#/components/schemas/ItemLinks"
+    ItemLinks:
+      type: object
+      additionalProperties: false
+      required:
+        - dependsOn
+        - dependedOnBy
+        - derivedFrom
+        - derivedInto
+      properties:
+        dependsOn:
+          type: array
+          items:
+            type: string
+          description: Items this item depends on, oldest link first.
+        dependedOnBy:
+          type: array
+          items:
+            type: string
+          description: Items that depend on this item, oldest link first.
+        derivedFrom:
+          type: array
+          items:
+            type: string
+          description: The item this one was derived from, or empty. At most one.
+        derivedInto:
+          type: array
+          items:
+            type: string
+          description: Items derived from this item, oldest link first.
+    CreateItemLinkRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - userId
+        - type
+        - targetId
+      properties:
+        userId:
+          type: string
+          minLength: 1
+          description: |
+            Accounts user id. The board checks with accounts that the user
+            exists; an unknown user is a 400.
+        type:
+          type: string
+          description: depends_on or derived_from.
+          enum:
+            - depends_on
+            - derived_from
+        targetId:
+          type: string
+          minLength: 1
+          description: The item this link points at.
+    ItemLink:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - targetId
+        - createdAt
+      properties:
+        type:
+          type: string
+          enum:
+            - depends_on
+            - derived_from
+        targetId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+          description: When the link was stored. RFC3339 timestamp.
     PutItemPropertiesRequest:
       type: object
       additionalProperties: false

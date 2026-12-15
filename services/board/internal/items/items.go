@@ -217,10 +217,11 @@ type Store interface {
 	// ErrNotRejected. A missing item is ErrItemNotFound. One item.changed
 	// entry is written.
 	Reopen(ctx context.Context, id string, at time.Time) (Record, error)
-	// Delete removes the item, its messages, its claims, and its text
-	// revisions when it has no artifact version, decision, or inspection.
+	// Delete removes the item, its messages, its claims, its text revisions,
+	// and its links when it has no artifact version, decision, or inspection.
 	// History is ErrHasHistory and removes nothing. A missing item is
-	// ErrItemNotFound. One item.changed entry is written.
+	// ErrItemNotFound. One item.changed entry is written for the item, and
+	// one for each item linked to it.
 	Delete(ctx context.Context, id string, at time.Time) error
 	// MergeProperties locks the item and applies patch. A nil value removes
 	// that key. Keys absent from patch stay. More than 30 keys left is
