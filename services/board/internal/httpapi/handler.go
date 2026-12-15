@@ -39,7 +39,7 @@ type Server struct {
 }
 
 type itemAPI interface {
-	Create(ctx context.Context, userID string, in item.Input) (items.Item, error)
+	Create(ctx context.Context, userID string, in item.Input, stationID ...*string) (items.Item, error)
 	Get(ctx context.Context, id string) (items.Item, error)
 	List(ctx context.Context, filter items.Filter) ([]items.Item, error)
 	Edit(ctx context.Context, id string, in items.Edit) (items.Item, error)
@@ -306,7 +306,7 @@ func (h *Server) CreateItem(w http.ResponseWriter, r *http.Request) {
 		Title:       body.Title,
 		Description: body.Description,
 		Source:      body.Source,
-	})
+	}, body.StationId)
 	if err != nil {
 		h.writeItemError(w, err)
 		return

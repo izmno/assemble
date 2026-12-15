@@ -87,7 +87,7 @@ func (m *MySQL) Insert(ctx context.Context, rec items.Record) error {
 	}); err != nil {
 		return err
 	}
-	if err := recordChanges(ctx, q, itemChanged(rec.ID, nil, rec.CreatedAt)); err != nil {
+	if err := recordChanges(ctx, q, itemChanged(rec.ID, rec.StationID, rec.CreatedAt)); err != nil {
 		return err
 	}
 	return tx.Commit()
