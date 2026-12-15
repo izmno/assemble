@@ -64,5 +64,7 @@ test("edits an item title and description", async ({ page }) => {
   await expect(page.getByText("Too many tries.")).toHaveCount(0);
   await page.getByRole("link", { name: "Back to Board" }).click();
   const inbox = page.getByRole("region", { name: "Inbox - 1" });
-  await expect(inbox.getByRole("link", { name: /^B/ })).toBeVisible();
+  await expect(
+    inbox.getByRole("link", { name: /^(?:#\d+\s+)?B/ }),
+  ).toBeVisible();
 });
