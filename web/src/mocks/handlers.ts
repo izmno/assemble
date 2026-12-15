@@ -516,11 +516,11 @@ export const handlers = [
       if (typeof record.description !== "string") {
         return error(400, "invalid_request", "invalid request");
       }
-      if ([...record.description].length > 5000) {
+      if ([...record.description].length > 50000) {
         return error(
           400,
           "invalid_request",
-          "description must be at most 5000 characters",
+          "description must be at most 50000 characters",
         );
       }
       description = record.description;
@@ -565,6 +565,7 @@ export const handlers = [
       stationId,
       status: "in_progress",
       statusChangedAt: createdAt,
+      revision: 1,
     };
     db.items = [item, ...db.items].slice(0, 200);
     return HttpResponse.json(
@@ -666,6 +667,92 @@ export const handlers = [
     }
     forgetItem(itemId);
     return new HttpResponse(null, { status: 204 });
+  }),
+
+  http.patch("/api/items/:itemId", async ({ params, request }) => {
+    const denied = gate(request);
+    if (denied) return denied;
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return error(400, "invalid_request", "invalid JSON body");
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return error(400, "invalid_request", "invalid JSON body");
+    }
+    const record = body as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (
+        key !== "revision" &&
+        key !== "title" &&
+        key !== "description" &&
+        key !== "source"
+      ) {
+        return error(400, "invalid_request", "invalid request");
+      }
+    }
+    if (
+      typeof record.revision !== "number" ||
+      !Number.isInteger(record.revision) ||
+      record.revision < 1
+    ) {
+      return error(400, "invalid_request", "revision is required");
+    }
+    const itemId = String(params.itemId);
+    const item = db.items.find((row) => row.id === itemId);
+    if (!item) return error(404, "not_found", "item not found");
+    const current = textRevision(item);
+    if (record.revision !== current) {
+      return error(409, "stale_revision", "item was changed by someone else");
+    }
+    const next = editedText(item, record);
+    if (!next.ok) return error(400, "invalid_request", next.message);
+    if (!next.changed) {
+      return HttpResponse.json({
+        ...item,
+        revision: current,
+        createdBy: db.user.displayName,
+      });
+    }
+    const now = new Date().toISOString();
+    db.itemRevisions = {
+      ...db.itemRevisions,
+      [itemId]: [
+        {
+          revision: current,
+          title: item.title,
+          description: item.description ?? null,
+          source: item.source ?? null,
+          editedBy: db.user.displayName,
+          editedAt: now,
+        },
+        ...(db.itemRevisions[itemId] ?? []),
+      ],
+    };
+    const updated: MockItem = {
+      ...item,
+      title: next.title,
+      description: next.description,
+      source: next.source,
+      revision: current + 1,
+    };
+    db.items = db.items.map((row) => (row.id === itemId ? updated : row));
+    return HttpResponse.json({ ...updated, createdBy: db.user.displayName });
+  }),
+
+  http.get("/api/items/:itemId/revisions", ({ params }) => {
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    const itemId = String(params.itemId);
+    if (!db.items.some((row) => row.id === itemId)) {
+      return error(404, "not_found", "item not found");
+    }
+    const revisions = [...(db.itemRevisions[itemId] ?? [])]
+      .sort((a, b) => b.revision - a.revision)
+      .slice(0, 100);
+    return HttpResponse.json({ revisions });
   }),
 
   http.get("/api/items/:itemId/send-backs", ({ params }) => {
@@ -1548,11 +1635,78 @@ function parsedReason(
   return { ok: true, reason };
 }
 
+function textRevision(item: MockItem): number {
+  return item.revision != null && item.revision >= 1 ? item.revision : 1;
+}
+
+function editedText(
+  item: MockItem,
+  record: Record<string, unknown>,
+):
+  | {
+      ok: true;
+      changed: boolean;
+      title: string;
+      description: string | null;
+      source: string | null;
+    }
+  | { ok: false; message: string } {
+  let title = item.title;
+  if ("title" in record) {
+    if (typeof record.title !== "string" || record.title.trim() === "") {
+      return { ok: false, message: "title is required" };
+    }
+    title = record.title.trim();
+    if (codePoints(title) > 200) {
+      return { ok: false, message: "title must be at most 200 characters" };
+    }
+  }
+  let description = item.description ?? null;
+  if ("description" in record) {
+    if (record.description == null || record.description === "") {
+      description = null;
+    } else if (typeof record.description !== "string") {
+      return { ok: false, message: "invalid request" };
+    } else if (codePoints(record.description) > 50000) {
+      return {
+        ok: false,
+        message: "description must be at most 50000 characters",
+      };
+    } else {
+      description = record.description;
+    }
+  }
+  let source = item.source ?? null;
+  if ("source" in record) {
+    if (record.source == null || record.source === "") {
+      source = null;
+    } else if (
+      typeof record.source !== "string" ||
+      !validSource(record.source.trim())
+    ) {
+      return {
+        ok: false,
+        message: "source must be an absolute http or https URL",
+      };
+    } else {
+      source = record.source.trim();
+    }
+  }
+  const changed =
+    title !== item.title ||
+    description !== (item.description ?? null) ||
+    source !== (item.source ?? null);
+  return { ok: true, changed, title, description, source };
+}
+
 function forgetItem(itemId: string) {
   db.items = db.items.filter((row) => row.id !== itemId);
   const artifacts = { ...db.artifacts };
   delete artifacts[itemId];
   db.artifacts = artifacts;
+  const revisions = { ...db.itemRevisions };
+  delete revisions[itemId];
+  db.itemRevisions = revisions;
   const messages = { ...db.messages };
   delete messages[itemId];
   db.messages = messages;

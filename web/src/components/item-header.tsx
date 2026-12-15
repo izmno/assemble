@@ -3,6 +3,8 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { ClaimBadge } from "@/components/claim-badge";
 import { DeleteItemDialog } from "@/components/delete-item-dialog";
+import { ItemEditForm } from "@/components/item-edit-form";
+import { ItemVersions } from "@/components/item-versions";
 import { MarkdownView } from "@/components/markdown-view";
 import { RejectItemDialog } from "@/components/reject-item-dialog";
 import { StatusChip } from "@/components/status-chip";
@@ -27,6 +29,13 @@ export function ItemHeader({ item }: { item: Item }) {
           (station) => station.id === item.stationId,
         )?.name ?? null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [editingId, setEditingId] = useState(item.id);
+  if (editingId !== item.id) {
+    setEditingId(item.id);
+    setEditing(false);
+    setActionError(null);
+  }
 
   return (
     <header className="flex flex-col gap-3">
@@ -37,13 +46,30 @@ export function ItemHeader({ item }: { item: Item }) {
       >
         {"< Board"}
       </Link>
-      <div className="flex items-start justify-between gap-3">
-        <h1 className="min-w-0 text-2xl font-medium tracking-tight break-words">
-          {item.title}
-        </h1>
-        <ItemMenu item={item} onError={setActionError} />
-      </div>
-      {actionError ? (
+      {editing ? (
+        <ItemEditForm item={item} onClose={() => setEditing(false)} />
+      ) : (
+        <div className="flex items-start justify-between gap-3">
+          <h1 className="min-w-0 text-2xl font-medium tracking-tight break-words">
+            {item.title}
+          </h1>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setActionError(null);
+                setEditing(true);
+              }}
+            >
+              Edit
+            </Button>
+            <ItemVersions item={item} />
+            <ItemMenu item={item} onError={setActionError} />
+          </div>
+        </div>
+      )}
+      {!editing && actionError ? (
         <p role="alert" className="text-sm text-destructive">
           {actionError}
         </p>
@@ -55,7 +81,9 @@ export function ItemHeader({ item }: { item: Item }) {
         <StatusChip status={item.status} />
         <ClaimBadge claim={item.claim} />
       </div>
-      {item.description ? <MarkdownView source={item.description} /> : null}
+      {!editing && item.description ? (
+        <MarkdownView source={item.description} />
+      ) : null}
       {item.source ? (
         <p className="text-sm break-all">
           Source:{" "}

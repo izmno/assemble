@@ -19,6 +19,7 @@ export type SendBackEntry = components["schemas"]["SendBackEntry"];
 export type ItemSendBack = components["schemas"]["ItemSendBack"];
 export type ItemSendBackList = components["schemas"]["ItemSendBackList"];
 export type CreateItemRequest = components["schemas"]["CreateItemRequest"];
+export type ItemRevision = components["schemas"]["ItemRevision"];
 export type Artifact = components["schemas"]["Artifact"];
 export type ArtifactSummary = components["schemas"]["ArtifactSummary"];
 export type ArtifactSummaryList = components["schemas"]["ArtifactSummaryList"];

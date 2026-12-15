@@ -31,6 +31,15 @@ export type MockArtifact = {
   inspections?: Artifact["inspections"];
 };
 
+export type MockItemRevision = {
+  revision: number;
+  title: string;
+  description: string | null;
+  source: string | null;
+  editedBy: string;
+  editedAt: string;
+};
+
 export type MockMessage = {
   id: string;
   stationId: string | null;
@@ -84,6 +93,7 @@ let memoryHistory: Record<string, MockRevision[]> = {};
 let memoryItems: MockItem[] = [];
 let memoryPriorStatus: Record<string, string> = {};
 let memoryArtifacts: Record<string, MockArtifact[]> = {};
+let memoryItemRevisions: Record<string, MockItemRevision[]> = {};
 let memoryMessages: Record<string, MockMessage[]> = {};
 let memoryApiKeys: ApiKey[] = [];
 let memoryMcpSessions: MockMcpSession[] = [];
@@ -180,6 +190,12 @@ export const db = {
   set artifacts(value: Record<string, MockArtifact[]>) {
     memoryArtifacts = value;
   },
+  get itemRevisions() {
+    return memoryItemRevisions;
+  },
+  set itemRevisions(value: Record<string, MockItemRevision[]>) {
+    memoryItemRevisions = value;
+  },
   get messages() {
     return memoryMessages;
   },
@@ -215,6 +231,7 @@ export function resetMockDb() {
   memoryItems = [];
   memoryPriorStatus = {};
   memoryArtifacts = {};
+  memoryItemRevisions = {};
   memoryMessages = {};
   memoryApiKeys = [];
   memoryMcpSessions = [];

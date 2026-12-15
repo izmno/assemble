@@ -37,3 +37,32 @@ test("opens an inbox item and returns to the board", async ({ page }) => {
   await expect(page).toHaveURL(/\/board$/);
   await expect(page.getByRole("heading", { name: "Board" })).toBeVisible();
 });
+
+test("edits an item title and description", async ({ page }) => {
+  await page.goto("/board");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Board" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Add item" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add item" });
+  await dialog.getByLabel("Title").fill("Rate-limit login");
+  await dialog.getByLabel("Description").fill("Too many tries.");
+  await dialog.getByRole("button", { name: "Add item" }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.getByRole("link", { name: /Rate-limit login/ }).click();
+  await page.getByRole("button", { name: "Edit" }).click();
+  const editor = page.locator("form", { has: page.getByLabel("Title") });
+  await expect(editor.getByRole("tab", { name: "Write" })).toBeVisible();
+  await expect(editor.getByRole("tab", { name: "Preview" })).toBeVisible();
+  await editor.getByLabel("Title").fill("B");
+  await editor.getByLabel("Description").fill("Updated note.");
+  await editor.getByRole("button", { name: "Save" }).click();
+
+  await expect(page.getByRole("heading", { name: "B" })).toBeVisible();
+  await expect(page.getByText("Updated note.")).toBeVisible();
+  await expect(page.getByText("Too many tries.")).toHaveCount(0);
+  await page.getByRole("link", { name: "Back to Board" }).click();
+  const inbox = page.getByRole("region", { name: "Inbox - 1" });
+  await expect(inbox.getByRole("link", { name: /^B/ })).toBeVisible();
+});
