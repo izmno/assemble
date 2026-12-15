@@ -253,11 +253,14 @@ describe("item page", () => {
     stationPage.unmount();
 
     seedItem({ stationId: null, status: "in_progress" });
+    db.stations = [];
     renderApp(`/items/${itemId}`);
     expect(
       await screen.findByText("No artifact yet. This item is in the Inbox."),
     ).toBeInTheDocument();
-    const submit = screen.getByRole("button", { name: "Submit artifact" });
+    const submit = await screen.findByRole("button", {
+      name: "Submit artifact",
+    });
     expect(submit).toBeDisabled();
     expect(submit.parentElement).toHaveAttribute(
       "title",
@@ -698,6 +701,7 @@ describe("artifact mocks", () => {
     ).toBe("note must be at most 2000 characters");
 
     seedItem({ stationId: null });
+    db.stations = [];
     expect((await post({ content: "Hello" })).status).toBe(409);
     seedItem({ status: "awaiting_review" });
     expect((await (await post({ content: "Hello" })).json()).error.code).toBe(

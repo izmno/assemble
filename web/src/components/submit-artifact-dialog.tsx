@@ -14,8 +14,13 @@ import { Label } from "@/components/ui/label";
 import { useSubmitArtifact } from "@/lib/api/artifacts";
 import type { Item } from "@/lib/api/types";
 
-function blockedReason(item: Item): string | null {
-  if (item.stationId == null) return "This item is in the Inbox.";
+function blockedReason(item: Item, allowInbox: boolean): string | null {
+  if (item.stationId == null) {
+    if (allowInbox && (item.status == null || item.status === "in_progress")) {
+      return null;
+    }
+    return "This item is in the Inbox.";
+  }
   if (item.status === "awaiting_review") return "This item is awaiting review.";
   if (item.status === "done") return "This item is done.";
   return null;
@@ -24,9 +29,13 @@ function blockedReason(item: Item): string | null {
 export function SubmitArtifactDialog({
   item,
   hasVersion,
+  allowInbox = false,
+  buttonLabel,
 }: {
   item: Item;
   hasVersion: boolean;
+  allowInbox?: boolean;
+  buttonLabel?: string;
 }) {
   const submit = useSubmitArtifact(item.id);
   const [open, setOpen] = useState(false);
@@ -36,8 +45,9 @@ export function SubmitArtifactDialog({
   const contentId = useId();
   const noteId = useId();
   const reasonId = useId();
-  const reason = blockedReason(item);
-  const label = hasVersion ? "Submit new version" : "Submit artifact";
+  const reason = blockedReason(item, allowInbox);
+  const title = hasVersion ? "Submit new version" : "Submit artifact";
+  const label = buttonLabel ?? title;
   const contentMissing = content.trim() === "";
 
   function reset() {
@@ -78,7 +88,7 @@ export function SubmitArtifactDialog({
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{label}</DialogTitle>
+            <DialogTitle>{title}</DialogTitle>
             <DialogDescription className="sr-only">
               Content is required. Note is optional.
             </DialogDescription>
