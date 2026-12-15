@@ -42,9 +42,9 @@ func TestMergeAndRemoveProperties(t *testing.T) {
 func TestLinkProperty(t *testing.T) {
 	svc, _, id := propItem(t)
 	long := "https://example.com/" + strings.Repeat("a", 2000-len("https://example.com/"))
-	body := `{"pr":{"url":"https://example.com/pull/1"},"doc":{"url":"` + long + `"}}`
+	body := `{"pr":{"url":"https://example.com/pull/1"},"doc":{"url":"` + long + `"},"mirror":{"url":"https://example.com:65535/a"}}`
 	got, err := svc.SetProperties(context.Background(), id, "user-ada", propJSON(body))
-	if err != nil || got.Properties["pr"].URL != "https://example.com/pull/1" || got.Properties["doc"].URL != long {
+	if err != nil || got.Properties["pr"].URL != "https://example.com/pull/1" || got.Properties["doc"].URL != long || got.Properties["mirror"].URL != "https://example.com:65535/a" {
 		t.Fatalf("%v %+v", err, got.Properties)
 	}
 }
@@ -79,6 +79,7 @@ func TestInvalidPropertyValue(t *testing.T) {
 		`{"pr":{"href":"https://example.com"}}`,
 		`{"pr":{"url":"/pull/1"}}`,
 		`{"pr":{"url":"` + tooLongURL + `"}}`,
+		`{"pr":{"url":"https://example.com:65536/x"}}`,
 		`{"pr":1e309}`,
 	}
 	for _, body := range cases {

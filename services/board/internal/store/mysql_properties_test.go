@@ -86,6 +86,25 @@ func TestMySQLPropertyMerge(t *testing.T) {
 	}
 }
 
+func TestMySQLPropertyKeyCase(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	db := migrated(ctx, t)
+	svc := items.New(store.NewMySQL(db), &directory{names: map[string]string{"user-ada": "Ada Lovelace"}})
+	created, err := svc.Create(ctx, "user-ada", item.Input{Title: "Dark mode"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.SetProperties(ctx, created.ID, "user-ada", propRaw(t, `{"badKey":"camel","badkey":"lower"}`))
+	if err != nil || got.Properties["badKey"].Text != "camel" || got.Properties["badkey"].Text != "lower" {
+		t.Fatalf("%v %+v", err, got.Properties)
+	}
+	got, err = svc.Get(ctx, created.ID)
+	if err != nil || got.Properties["badKey"].Text != "camel" || got.Properties["badkey"].Text != "lower" || propertyRows(ctx, t, db, created.ID) != 2 {
+		t.Fatalf("%v %+v rows %d", err, got.Properties, propertyRows(ctx, t, db, created.ID))
+	}
+}
+
 func TestMySQLPropertyListQueries(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
