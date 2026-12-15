@@ -57,7 +57,7 @@ func (m *MySQL) Reject(ctx context.Context, id string, note items.Note) (items.R
 	cur.Status = items.StatusRejected
 	cur.StatusChangedAt = at
 	cur.RejectedAt = &at
-	return cur, nil
+	return m.withProperties(ctx, cur)
 }
 
 // Reopen implements items.Store. The restored status is the one recorded
@@ -95,7 +95,7 @@ func (m *MySQL) Reopen(ctx context.Context, id string, at time.Time) (items.Reco
 	if err := tx.Commit(); err != nil {
 		return items.Record{}, err
 	}
-	return cur, nil
+	return m.withProperties(ctx, cur)
 }
 
 // Delete implements items.Store. Messages, claims, and text revisions go

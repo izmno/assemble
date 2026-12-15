@@ -102,6 +102,21 @@ func (q *Queries) DeleteItemMessages(ctx context.Context, itemID string) error {
 	return err
 }
 
+const deleteItemProperty = `-- name: DeleteItemProperty :exec
+DELETE FROM board_item_properties
+WHERE item_id = ? AND prop_key = ?
+`
+
+type DeleteItemPropertyParams struct {
+	ItemID  string
+	PropKey string
+}
+
+func (q *Queries) DeleteItemProperty(ctx context.Context, arg DeleteItemPropertyParams) error {
+	_, err := q.db.ExecContext(ctx, deleteItemProperty, arg.ItemID, arg.PropKey)
+	return err
+}
+
 const deleteItemRevisions = `-- name: DeleteItemRevisions :exec
 DELETE FROM board_item_revisions WHERE item_id = ?
 `
@@ -1364,6 +1379,51 @@ func (q *Queries) ListItemArtifacts(ctx context.Context, itemID string) ([]ListI
 	return items, nil
 }
 
+const listItemProperties = `-- name: ListItemProperties :many
+SELECT item_id, prop_key, kind, value
+FROM board_item_properties
+WHERE item_id IN (/*SLICE:item_ids*/?)
+ORDER BY item_id, prop_key
+`
+
+func (q *Queries) ListItemProperties(ctx context.Context, itemIds []string) ([]ItemProperty, error) {
+	query := listItemProperties
+	var queryParams []interface{}
+	if len(itemIds) > 0 {
+		for _, v := range itemIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:item_ids*/?", strings.Repeat(",?", len(itemIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:item_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ItemProperty{}
+	for rows.Next() {
+		var i ItemProperty
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.PropKey,
+			&i.Kind,
+			&i.Value,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listItemRevisions = `-- name: ListItemRevisions :many
 SELECT revision, title, description, source, edited_by, edited_at
 FROM board_item_revisions
@@ -1946,6 +2006,31 @@ func (q *Queries) UpsertClaim(ctx context.Context, arg UpsertClaimParams) error 
 		arg.ClaimedBy,
 		arg.ClaimedAt,
 		arg.ExpiresAt,
+	)
+	return err
+}
+
+const upsertItemProperty = `-- name: UpsertItemProperty :exec
+INSERT INTO board_item_properties (item_id, prop_key, kind, value)
+VALUES (?, ?, ?, ?)
+ON DUPLICATE KEY UPDATE
+    kind = VALUES(kind),
+    value = VALUES(value)
+`
+
+type UpsertItemPropertyParams struct {
+	ItemID  string
+	PropKey string
+	Kind    string
+	Value   string
+}
+
+func (q *Queries) UpsertItemProperty(ctx context.Context, arg UpsertItemPropertyParams) error {
+	_, err := q.db.ExecContext(ctx, upsertItemProperty,
+		arg.ItemID,
+		arg.PropKey,
+		arg.Kind,
+		arg.Value,
 	)
 	return err
 }

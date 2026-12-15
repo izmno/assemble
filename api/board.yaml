@@ -108,6 +108,16 @@ info:
     inspection, or a review is refused, and the work list leaves it out.
     Posting a message stays allowed. Reads and lists still return it.
 
+    PUT /v1/items/{itemId}/properties sets named values on an item. A key
+    matches ^[a-z][a-zA-Z0-9]{0,39}$. A value is a string of 1 to 500
+    characters, a finite number, a boolean, or {"url": an absolute http or
+    https URL of at most 2,000 characters}. Null removes that key. Keys
+    absent from the request stay. At most 30 keys remain after the merge.
+    The whole request is checked before anything is stored. A change writes
+    one item.changed entry. Sending the same values again writes none.
+    Every item response includes properties, which is {} when there are
+    none. The board stores a url and does not fetch it.
+
     Errors use `{ "error": { "code": string, "message": string } }`.
     invalid_request is 400. cursor_expired is 410. not_found is 404. not_accepting_artifact,
     not_reviewable, open_questions, send_back_not_allowed, not_inspectable,
@@ -275,6 +285,43 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/items/{itemId}/properties:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        description: Item id.
+        schema:
+          type: string
+    put:
+      operationId: putItemProperties
+      summary: Set, replace, or remove typed properties on an item.
+      description: |
+        userId is an accounts user that exists. properties names the keys
+        to change. A string, number, boolean, or {"url"} sets that key. Null
+        removes it. Any other value is 400 invalid_request, and the message
+        names the key. A key that does not match ^[a-z][a-zA-Z0-9]{0,39}$
+        is the same 400. If the merge would leave more than 30 keys, the
+        message is "at most 30 properties per item". Nothing is stored when
+        the request is invalid. An unknown item is 404. The same values
+        again are 200 and write no change entry.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PutItemPropertiesRequest"
+      responses:
+        "200":
+          description: The item, including its properties after the merge.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /v1/items/{itemId}/reject:
     parameters:
       - name: itemId
@@ -898,6 +945,7 @@ components:
         - rejectedAt
         - claim
         - revision
+        - properties
       properties:
         id:
           type: string
@@ -969,6 +1017,31 @@ components:
           description: |
             Current revision of the title, description, and source.
             A new item starts at 1. Each edit that changes text increments it.
+        properties:
+          type: object
+          additionalProperties: true
+          description: |
+            Named values on the item. Each value is a string of 1 to 500
+            characters, a finite number, a boolean, or an object
+            {"url": "<absolute http or https URL>"}. {} when the item has none.
+    PutItemPropertiesRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - userId
+        - properties
+      properties:
+        userId:
+          type: string
+          description: |
+            Accounts user id. The board checks with accounts that the user
+            exists; an unknown user is a 400.
+        properties:
+          type: object
+          additionalProperties: true
+          description: |
+            Keys to set or remove. A null value removes that key. A string,
+            number, boolean, or {"url"} sets it. Keys not named here stay.
     ItemList:
       type: object
       additionalProperties: false

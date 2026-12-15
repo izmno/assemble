@@ -22,10 +22,10 @@ func TestMigrateRejection(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 14 || dirty || rejectionColumns(ctx, t, db) != 2 {
+	if version, dirty := migrationVersion(ctx, t, db); version != 15 || dirty || rejectionColumns(ctx, t, db) != 2 {
 		t.Fatalf("version %d dirty %v columns %d", version, dirty, rejectionColumns(ctx, t, db))
 	}
-	if err := store.Steps(testDSN, -1); err != nil {
+	if err := store.Steps(testDSN, -2); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 13 || dirty || rejectionColumns(ctx, t, db) != 0 {

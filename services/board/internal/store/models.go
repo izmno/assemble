@@ -101,6 +101,13 @@ type Item struct {
 	RejectedAt         sql.NullTime
 }
 
+type ItemProperty struct {
+	ItemID  string
+	PropKey string
+	Kind    string
+	Value   string
+}
+
 type Message struct {
 	ID        string
 	ItemID    string

@@ -563,6 +563,11 @@ type Item struct {
 	// Numbers may skip values. The value is the bare number, such as 22.
 	Number int64 `json:"number"`
 
+	// Properties Named values on the item. Each value is a string of 1 to 500
+	// characters, a finite number, a boolean, or an object
+	// {"url": "<absolute http or https URL>"}. {} when the item has none.
+	Properties map[string]any `json:"properties"`
+
 	// RejectedAt When the item was rejected. Null when it is not rejected.
 	// RFC3339 timestamp.
 	RejectedAt *time.Time `json:"rejectedAt"`
@@ -655,6 +660,17 @@ type MessageRole string
 type MessageList struct {
 	// Messages The conversation, oldest first. Empty when there are none.
 	Messages []Message `json:"messages"`
+}
+
+// PutItemPropertiesRequest defines model for PutItemPropertiesRequest.
+type PutItemPropertiesRequest struct {
+	// Properties Keys to set or remove. A null value removes that key. A string,
+	// number, boolean, or {"url"} sets it. Keys not named here stay.
+	Properties map[string]any `json:"properties"`
+
+	// UserId Accounts user id. The board checks with accounts that the user
+	// exists; an unknown user is a 400.
+	UserId string `json:"userId"`
 }
 
 // RecordInspectionRequest defines model for RecordInspectionRequest.
@@ -843,6 +859,9 @@ type RecordInspectionJSONRequestBody = RecordInspectionRequest
 // CreateMessageJSONRequestBody defines body for CreateMessage for application/json ContentType.
 type CreateMessageJSONRequestBody = CreateMessageRequest
 
+// PutItemPropertiesJSONRequestBody defines body for PutItemProperties for application/json ContentType.
+type PutItemPropertiesJSONRequestBody = PutItemPropertiesRequest
+
 // RejectItemJSONRequestBody defines body for RejectItem for application/json ContentType.
 type RejectItemJSONRequestBody = RejectItemRequest
 
@@ -902,6 +921,9 @@ type ServerInterface interface {
 	// CreateMessage Append a message to the conversation.
 	// (POST /v1/items/{itemId}/messages)
 	CreateMessage(w http.ResponseWriter, r *http.Request, itemId string)
+	// PutItemProperties Set, replace, or remove typed properties on an item.
+	// (PUT /v1/items/{itemId}/properties)
+	PutItemProperties(w http.ResponseWriter, r *http.Request, itemId string)
 	// RejectItem Reject an item and post the reason.
 	// (POST /v1/items/{itemId}/reject)
 	RejectItem(w http.ResponseWriter, r *http.Request, itemId string)
@@ -1015,6 +1037,12 @@ func (_ Unimplemented) ListMessages(w http.ResponseWriter, r *http.Request, item
 // CreateMessage Append a message to the conversation.
 // (POST /v1/items/{itemId}/messages)
 func (_ Unimplemented) CreateMessage(w http.ResponseWriter, r *http.Request, itemId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PutItemProperties Set, replace, or remove typed properties on an item.
+// (PUT /v1/items/{itemId}/properties)
+func (_ Unimplemented) PutItemProperties(w http.ResponseWriter, r *http.Request, itemId string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1549,6 +1577,32 @@ func (siw *ServerInterfaceWrapper) CreateMessage(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// PutItemProperties operation middleware
+func (siw *ServerInterfaceWrapper) PutItemProperties(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutItemProperties(w, r, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // RejectItem operation middleware
 func (siw *ServerInterfaceWrapper) RejectItem(w http.ResponseWriter, r *http.Request) {
 
@@ -1914,6 +1968,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/v1/items/{itemId}", wrapper.UpdateItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/v1/items/{itemId}/properties", wrapper.PutItemProperties)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/items/{itemId}/reject", wrapper.RejectItem)
