@@ -107,8 +107,8 @@ func (m *MySQL) Get(ctx context.Context, id string) (items.Record, error) {
 	if err != nil {
 		return items.Record{}, err
 	}
-	return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
-		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq), nil
+	return m.withProperties(ctx, recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
+		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq))
 }
 
 // GetByNumber implements items.Store. A missing number is items.ErrItemNotFound.
@@ -121,8 +121,8 @@ func (m *MySQL) GetByNumber(ctx context.Context, number int64) (items.Record, er
 	if err != nil {
 		return items.Record{}, err
 	}
-	return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
-		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq), nil
+	return m.withProperties(ctx, recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
+		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq))
 }
 
 // UpdateText implements items.Store. The revision check and the write are
@@ -150,7 +150,7 @@ func (m *MySQL) UpdateText(ctx context.Context, id string, expect int, editor st
 		return items.Record{}, err
 	}
 	if !changed {
-		return cur, nil
+		return m.withProperties(ctx, cur)
 	}
 	when := at.UTC().Truncate(time.Microsecond)
 	if err := q.InsertItemRevision(ctx, InsertItemRevisionParams{
@@ -180,7 +180,7 @@ func (m *MySQL) UpdateText(ctx context.Context, id string, expect int, editor st
 	cur.Description = next.Description
 	cur.Source = next.Source
 	cur.Revision++
-	return cur, nil
+	return m.withProperties(ctx, cur)
 }
 
 // ListRevisions implements items.Store. Rows are newest first, at most 100.
@@ -207,26 +207,37 @@ func (m *MySQL) ListRevisions(ctx context.Context, id string) ([]items.StoredRev
 // set. Each query returns at most 200 rows, newest first, with later inserts
 // first when created_at ties.
 func (m *MySQL) List(ctx context.Context, f items.Filter) ([]items.Record, error) {
+	var (
+		recs []items.Record
+		err  error
+	)
 	switch {
 	case f.Inbox:
-		rows, err := m.q.ListInboxItems(ctx)
-		return records(rows, err, func(row ListInboxItemsRow) items.Record {
+		var rows []ListInboxItemsRow
+		rows, err = m.q.ListInboxItems(ctx)
+		recs, err = records(rows, err, func(row ListInboxItemsRow) items.Record {
 			return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
 				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq)
 		})
 	case f.StationID != "":
-		rows, err := m.q.ListStationItems(ctx, sql.NullString{String: f.StationID, Valid: true})
-		return records(rows, err, func(row ListStationItemsRow) items.Record {
+		var rows []ListStationItemsRow
+		rows, err = m.q.ListStationItems(ctx, sql.NullString{String: f.StationID, Valid: true})
+		recs, err = records(rows, err, func(row ListStationItemsRow) items.Record {
 			return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
 				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq)
 		})
 	default:
-		rows, err := m.q.ListItems(ctx)
-		return records(rows, err, func(row ListItemsRow) items.Record {
+		var rows []ListItemsRow
+		rows, err = m.q.ListItems(ctx)
+		recs, err = records(rows, err, func(row ListItemsRow) items.Record {
 			return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
 				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq)
 		})
 	}
+	if err != nil {
+		return nil, err
+	}
+	return m.attachProperties(ctx, m.q, recs)
 }
 
 func records[T any](rows []T, err error, conv func(T) items.Record) ([]items.Record, error) {

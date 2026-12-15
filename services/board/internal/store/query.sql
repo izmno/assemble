@@ -415,6 +415,23 @@ DELETE FROM board_item_revisions WHERE item_id = ?;
 -- name: DeleteItemRow :exec
 DELETE FROM board_items WHERE id = ?;
 
+-- name: ListItemProperties :many
+SELECT item_id, prop_key, kind, value
+FROM board_item_properties
+WHERE item_id IN (sqlc.slice('item_ids'))
+ORDER BY item_id, prop_key;
+
+-- name: UpsertItemProperty :exec
+INSERT INTO board_item_properties (item_id, prop_key, kind, value)
+VALUES (?, ?, ?, ?)
+ON DUPLICATE KEY UPDATE
+    kind = VALUES(kind),
+    value = VALUES(value);
+
+-- name: DeleteItemProperty :exec
+DELETE FROM board_item_properties
+WHERE item_id = ? AND prop_key = ?;
+
 -- name: ListChangesAfter :many
 SELECT CAST(seq AS SIGNED) AS seq, kind, item_id, station_id, created_at
 FROM board_changes

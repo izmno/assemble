@@ -48,6 +48,8 @@ type itemAPI interface {
 	Reject(ctx context.Context, id, userID, reason string) (items.Item, error)
 	Reopen(ctx context.Context, id, userID string) (items.Item, error)
 	Delete(ctx context.Context, id, userID string) error
+	SetProperties(ctx context.Context, id, userID string, raw map[string]json.RawMessage) (items.Item, error)
+	Properties(ctx context.Context, ids []string) (map[string]items.Properties, error)
 }
 
 type messageAPI interface {
@@ -262,6 +264,11 @@ func (h *Server) ListWork(w http.ResponseWriter, r *http.Request, params ListWor
 			writeError(w, http.StatusBadRequest, "invalid_request", invalid.Message)
 			return
 		}
+		h.log.Error("list work", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	if err := h.attachEntryProperties(r.Context(), list); err != nil {
 		h.log.Error("list work", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
@@ -659,6 +666,13 @@ func (h *Server) ReviewItem(w http.ResponseWriter, r *http.Request, itemID strin
 		h.writeReviewError(w, err)
 		return
 	}
+	props, err := h.propertiesFor(r.Context(), []string{decided.ID})
+	if err != nil {
+		h.log.Error("review item", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	decided.Properties = props[decided.ID]
 	claim, err := h.oneClaim(r.Context(), decided)
 	if err != nil {
 		h.log.Error("review item", "err", err)
@@ -904,7 +918,85 @@ func toItem(it items.Item, claim *Claim) Item {
 		RejectedAt:      it.RejectedAt,
 		Claim:           claim,
 		Revision:        it.Revision,
+		Properties:      toProperties(it.Properties),
 	}
+}
+
+// PutItemProperties implements ServerInterface.
+func (h *Server) PutItemProperties(w http.ResponseWriter, r *http.Request, itemID string) {
+	var body struct {
+		UserID     string                     `json:"userId"`
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	got, err := h.items.SetProperties(r.Context(), itemID, body.UserID, body.Properties)
+	if err != nil {
+		h.writePropertyError(w, err)
+		return
+	}
+	h.writeItem(w, r, got)
+}
+
+func (h *Server) writePropertyError(w http.ResponseWriter, err error) {
+	var invalid *item.Invalid
+	switch {
+	case errors.As(err, &invalid) || errors.Is(err, items.ErrNotFound):
+		h.writeItemError(w, err)
+	case errors.Is(err, items.ErrItemNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "item not found")
+	default:
+		h.log.Error("set properties", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+	}
+}
+
+func (h *Server) attachEntryProperties(ctx context.Context, list []work.Entry) error {
+	ids := make([]string, len(list))
+	for i := range list {
+		ids[i] = list[i].Item.ID
+	}
+	props, err := h.propertiesFor(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for i := range list {
+		list[i].Item.Properties = props[list[i].Item.ID]
+	}
+	return nil
+}
+
+func (h *Server) propertiesFor(ctx context.Context, ids []string) (map[string]items.Properties, error) {
+	if h.items == nil || len(ids) == 0 {
+		return map[string]items.Properties{}, nil
+	}
+	found, err := h.items.Properties(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	if found == nil {
+		found = map[string]items.Properties{}
+	}
+	return found, nil
+}
+
+func toProperties(p items.Properties) map[string]any {
+	out := make(map[string]any, len(p))
+	for key, value := range p {
+		switch value.Kind {
+		case items.KindText:
+			out[key] = value.Text
+		case items.KindNumber:
+			out[key] = json.Number(value.Number)
+		case items.KindBoolean:
+			out[key] = value.Bool
+		case items.KindLink:
+			out[key] = map[string]string{"url": value.URL}
+		}
+	}
+	return out
 }
 
 func claimFor(owned map[string]*Claim, id string) *Claim {

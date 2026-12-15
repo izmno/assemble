@@ -15,5 +15,6 @@
 // decisions are listed newest first, optionally by type and time.
 // An edit of an item's text stores the previous title, description, and
 // source and increments the item's revision. The description column holds
-// more than 5,000 characters.
+// more than 5,000 characters. An item's properties are named values, one
+// row per key.
 package store

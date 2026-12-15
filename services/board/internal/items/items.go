@@ -66,12 +66,14 @@ type Item struct {
 	StatusChangedAt time.Time
 	RejectedAt      *time.Time
 	Revision        int
+	Properties      Properties
 }
 
 // Record is a stored row. It keeps the creator's accounts user id, not the
 // display name. StationID is nil while the item is in the Inbox.
 // Revision starts at 1. RejectedAt is set only while status is rejected.
-// Number is the value assigned at insert.
+// Number is the value assigned at insert. Properties is empty when the item
+// has none.
 type Record struct {
 	ID              string
 	Number          int64
@@ -85,6 +87,7 @@ type Record struct {
 	StatusChangedAt time.Time
 	RejectedAt      *time.Time
 	Revision        int
+	Properties      Properties
 }
 
 // Note is the comment stored when an item is rejected. Body is the full
@@ -219,6 +222,14 @@ type Store interface {
 	// History is ErrHasHistory and removes nothing. A missing item is
 	// ErrItemNotFound. One item.changed entry is written.
 	Delete(ctx context.Context, id string, at time.Time) error
+	// MergeProperties locks the item and applies patch. A nil value removes
+	// that key. Keys absent from patch stay. More than 30 keys left is
+	// *item.Invalid and stores nothing. A missing item is ErrItemNotFound.
+	// A patch that changes a value writes one item.changed entry.
+	MergeProperties(ctx context.Context, id string, at time.Time, patch map[string]*Value) (Record, error)
+	// ListProperties returns the properties of the named items. An id with
+	// none is absent. One query reads every id.
+	ListProperties(ctx context.Context, ids []string) (map[string]Properties, error)
 }
 
 // Users resolves accounts user ids to current display names. An id that
@@ -585,5 +596,6 @@ func toItem(rec Record, name string) Item {
 		StatusChangedAt: rec.StatusChangedAt,
 		RejectedAt:      rec.RejectedAt,
 		Revision:        rec.Revision,
+		Properties:      copyProperties(rec.Properties),
 	}
 }
