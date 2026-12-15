@@ -283,7 +283,7 @@ func build(role string, c candidate, names map[string]string) Entry {
 		text = c.cfg.InspectorInstructions
 	}
 	return Entry{
-		Item:    items.Item{ID: c.row.ID, Title: c.row.Title, Description: c.row.Description, Source: c.row.Source, CreatedBy: names[c.row.UserID], CreatedAt: c.row.CreatedAt, StationID: c.row.StationID, Status: c.row.Status, StatusChangedAt: c.row.StatusChangedAt, Revision: c.row.Revision},
+		Item:    items.Item{ID: c.row.ID, Number: c.row.Number, Title: c.row.Title, Description: c.row.Description, Source: c.row.Source, CreatedBy: names[c.row.UserID], CreatedAt: c.row.CreatedAt, StationID: c.row.StationID, Status: c.row.Status, StatusChangedAt: c.row.StatusChangedAt, Revision: c.row.Revision},
 		Station: Station{ID: c.station.ID, Name: c.station.Name, Artifact: c.station.Artifact}, Instructions: Instructions{Guidelines: c.cfg.Guidelines, Role: text},
 		Current: currentOf(c.art, c.insps, names), Feedback: messagesOf(c.fb, names),
 	}

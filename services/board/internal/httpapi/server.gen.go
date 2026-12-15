@@ -558,6 +558,11 @@ type Item struct {
 	// Id Item id (UUID).
 	Id string `json:"id"`
 
+	// Number Readable number of this item. Assigned when the item is stored.
+	// Unique to the item, unchanged for its life, and never reused.
+	// Numbers may skip values. The value is the bare number, such as 22.
+	Number int64 `json:"number"`
+
 	// RejectedAt When the item was rejected. Null when it is not rejected.
 	// RFC3339 timestamp.
 	RejectedAt *time.Time `json:"rejectedAt"`
@@ -873,7 +878,7 @@ type ServerInterface interface {
 	// DeleteItem Delete an item that has no history.
 	// (DELETE /v1/items/{itemId})
 	DeleteItem(w http.ResponseWriter, r *http.Request, itemId string, params DeleteItemParams)
-	// GetItem Read one board item.
+	// GetItem Read one board item by id or number.
 	// (GET /v1/items/{itemId})
 	GetItem(w http.ResponseWriter, r *http.Request, itemId string)
 	// UpdateItem Edit an item's title, description, or source.
@@ -965,7 +970,7 @@ func (_ Unimplemented) DeleteItem(w http.ResponseWriter, r *http.Request, itemId
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetItem Read one board item.
+// GetItem Read one board item by id or number.
 // (GET /v1/items/{itemId})
 func (_ Unimplemented) GetItem(w http.ResponseWriter, r *http.Request, itemId string) {
 	w.WriteHeader(http.StatusNotImplemented)

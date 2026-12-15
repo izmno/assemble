@@ -88,7 +88,7 @@ func (m *MySQL) Reopen(ctx context.Context, id string, at time.Time) (items.Reco
 		return items.Record{}, err
 	}
 	cur = recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
-		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt)
+		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq)
 	if err := recordChanges(ctx, q, itemChanged(id, cur.StationID, at)); err != nil {
 		return items.Record{}, err
 	}
@@ -145,7 +145,7 @@ func lockForEdit(ctx context.Context, q *Queries, id string) (items.Record, erro
 		return items.Record{}, err
 	}
 	return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
-		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt), nil
+		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq), nil
 }
 
 // itemHistory reads at most one row from each related table.

@@ -41,6 +41,7 @@ type Server struct {
 type itemAPI interface {
 	Create(ctx context.Context, userID string, in item.Input, stationID ...*string) (items.Item, error)
 	Get(ctx context.Context, id string) (items.Item, error)
+	Read(ctx context.Context, ref string) (items.Item, error)
 	List(ctx context.Context, filter items.Filter) ([]items.Item, error)
 	Edit(ctx context.Context, id string, in items.Edit) (items.Item, error)
 	Revisions(ctx context.Context, id string) ([]items.Revision, error)
@@ -319,14 +320,18 @@ func (h *Server) CreateItem(w http.ResponseWriter, r *http.Request) {
 
 // GetItem implements ServerInterface.
 func (h *Server) GetItem(w http.ResponseWriter, r *http.Request, itemID string) {
-	got, err := h.items.Get(r.Context(), itemID)
+	got, err := h.items.Read(r.Context(), itemID)
 	if err != nil {
-		if errors.Is(err, items.ErrItemNotFound) {
+		var invalid *item.Invalid
+		switch {
+		case errors.As(err, &invalid):
+			h.writeItemError(w, err)
+		case errors.Is(err, items.ErrItemNotFound):
 			writeError(w, http.StatusNotFound, "not_found", "item not found")
-			return
+		default:
+			h.log.Error("get item", "err", err)
+			writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		}
-		h.log.Error("get item", "err", err)
-		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
 	claim, err := h.oneClaim(r.Context(), got)
@@ -887,6 +892,7 @@ func toItems(list []items.Item, owned map[string]*Claim) []Item {
 func toItem(it items.Item, claim *Claim) Item {
 	return Item{
 		Id:              it.ID,
+		Number:          it.Number,
 		Title:           it.Title,
 		Description:     it.Description,
 		Source:          it.Source,
