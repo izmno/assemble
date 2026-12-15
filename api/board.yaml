@@ -11,7 +11,8 @@ info:
     read time.
 
     Every item has a current station and a status. stationId is null while
-    the item is in the Inbox. A new item starts there with status
+    the item is in the Inbox. A new item starts in the Inbox, or at a
+    station on the line when the request names one, with status
     in_progress and statusChangedAt set to createdAt. status is one of
     in_progress, inspecting, awaiting_review, changes_requested, and done.
 
@@ -137,6 +138,11 @@ paths:
     post:
       operationId: createItem
       summary: Store a board item for a user.
+      description: |
+        Omit stationId, or send null, to leave the item in the Inbox. A
+        stationId that names a station on the line starts the item there
+        with status in_progress and no artifact. Any other stationId is
+        400 invalid_request.
       requestBody:
         required: true
         content:
@@ -646,6 +652,13 @@ components:
           description: |
             Accounts user id of the creator. The board checks with accounts
             that the user exists; an unknown user is a 400.
+        stationId:
+          type:
+            - string
+            - "null"
+          description: |
+            Station the item starts at. Omit it, or send null, to leave the
+            item in the Inbox. The station must be on the line.
     UpdateItemRequest:
       type: object
       additionalProperties: false

@@ -116,6 +116,7 @@ func setup(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, co
 	arts := artifacts.New(store.NewArtifacts(db), users)
 	line := stationsClient(cfg, deps, log)
 	if line != nil {
+		svc.SetStations(line)
 		arts.SetStations(line)
 	}
 	revs := review.New(store.NewReviews(db), users, line)

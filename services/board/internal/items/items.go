@@ -1,6 +1,7 @@
 // Package items stores board items and reads each creator's current name
 // from the accounts service. Each item has a current station, none while it
-// is in the Inbox, and a status.
+// is in the Inbox, and a status. A new item starts in the Inbox, or at a
+// station on the line when the create request names one.
 package items
 
 import (
@@ -177,10 +178,17 @@ type Users interface {
 	DisplayNames(ctx context.Context, ids []string) (map[string]string, error)
 }
 
+// stations is the assembly line. Line returns station ids in position order.
+// A nil value means the line is unavailable. Do not store a typed nil.
+type stations interface {
+	Line(ctx context.Context) ([]string, error)
+}
+
 // Service creates, lists, reads, and edits items.
 type Service struct {
 	store Store
 	users Users
+	line  stations
 	now   func() time.Time
 	ids   func() string
 }
@@ -202,14 +210,30 @@ func (s *Service) SetClock(now func() time.Time) {
 	}
 }
 
+// SetStations sets the stations client used when a create names a station.
+// A nil client leaves the line unavailable. Do not pass a typed nil.
+func (s *Service) SetStations(line stations) {
+	s.line = line
+}
+
 // Create validates the fields, checks with accounts that userID exists,
 // stores the item, and returns it with the creator's current display name.
 // An unknown user is ErrNotFound.
-func (s *Service) Create(ctx context.Context, userID string, in item.Input) (Item, error) {
+//
+// The optional stationID starts the item at that station. Omit it, or pass
+// nil, to leave the item in the Inbox. The station must be on the line;
+// otherwise the error is *item.Invalid and nothing is stored. When the line
+// is unavailable and a stationID is passed, Create returns an error and
+// stores nothing. Without a stationID the line is not consulted.
+func (s *Service) Create(ctx context.Context, userID string, in item.Input, stationID ...*string) (Item, error) {
 	if userID == "" {
 		return Item{}, &item.Invalid{Message: "user is required"}
 	}
 	norm, err := item.Normalize(in)
+	if err != nil {
+		return Item{}, err
+	}
+	place, err := s.place(ctx, stationID)
 	if err != nil {
 		return Item{}, err
 	}
@@ -229,7 +253,7 @@ func (s *Service) Create(ctx context.Context, userID string, in item.Input) (Ite
 		Source:          norm.Source,
 		UserID:          userID,
 		CreatedAt:       createdAt,
-		StationID:       nil,
+		StationID:       place,
 		Status:          StatusInProgress,
 		StatusChangedAt: createdAt,
 		Revision:        1,
@@ -238,6 +262,28 @@ func (s *Service) Create(ctx context.Context, userID string, in item.Input) (Ite
 		return Item{}, err
 	}
 	return toItem(rec, name), nil
+}
+
+// place returns the station to store. A missing or nil stationID is the Inbox.
+func (s *Service) place(ctx context.Context, stationID []*string) (*string, error) {
+	if len(stationID) == 0 || stationID[0] == nil {
+		return nil, nil
+	}
+	if s.line == nil {
+		return nil, errors.New("stations client is not configured")
+	}
+	ids, err := s.line.Line(ctx)
+	if err != nil {
+		return nil, err
+	}
+	want := *stationID[0]
+	for _, id := range ids {
+		if id == want {
+			found := id
+			return &found, nil
+		}
+	}
+	return nil, &item.Invalid{Message: "stationId must be a station on the line"}
 }
 
 // Edit checks the fields with the same rules as Create, then stores a change

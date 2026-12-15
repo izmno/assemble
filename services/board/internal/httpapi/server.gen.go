@@ -441,7 +441,11 @@ type CreateArtifactRequest struct {
 type CreateItemRequest struct {
 	Description *string `json:"description"`
 	Source      *string `json:"source"`
-	Title       string  `json:"title"`
+
+	// StationId Station the item starts at. Omit it, or send null, to leave the
+	// item in the Inbox. The station must be on the line.
+	StationId *string `json:"stationId"`
+	Title     string  `json:"title"`
 
 	// UserId Accounts user id of the creator. The board checks with accounts
 	// that the user exists; an unknown user is a 400.
