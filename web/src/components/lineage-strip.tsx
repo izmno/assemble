@@ -2,6 +2,7 @@ import { useQueries } from "@tanstack/react-query";
 import { cn } from "cn";
 import { CheckIcon } from "lucide-react";
 import { useId, useState } from "react";
+import { ExactTime } from "@/components/exact-time";
 import { useArtifacts } from "@/lib/api/artifacts";
 import { listMessages, messagesQueryKey } from "@/lib/api/messages";
 import { useItemSendBacks } from "@/lib/api/send-backs";
@@ -72,6 +73,7 @@ type Arrow = {
   key: string;
   from: number;
   to: number;
+  at: string;
   label: string;
   reason: string | null;
 };
@@ -79,6 +81,9 @@ type Arrow = {
 function reasonDomId(key: string) {
   return `lineage-reason-${key.replace(/[^A-Za-z0-9_-]/g, "")}`;
 }
+
+// Each row is tall enough for the label and the exact-time tooltip under it.
+const arrowPitch = 52;
 
 export function LineageStrip({
   item,
@@ -145,6 +150,7 @@ export function LineageStrip({
       key: `${index}-${row.fromStationId}-${row.targetStationId}`,
       from,
       to,
+      at: row.at,
       label: `sent back ${day}`,
       reason: reasonFrom(
         messageQueries[queryIndex]?.data?.messages,
@@ -246,7 +252,7 @@ export function LineageStrip({
         {arrows.length > 0 ? (
           <div
             className="relative mt-2 w-full"
-            style={{ height: arrows.length * 28 }}
+            style={{ height: arrows.length * arrowPitch }}
           >
             <svg
               className="pointer-events-none absolute inset-0 h-full w-full text-muted-foreground"
@@ -267,7 +273,7 @@ export function LineageStrip({
               </defs>
               {arrows.map((arrow, index) => {
                 if (arrow.from === arrow.to) return null;
-                const y = index * 28 + 10;
+                const y = index * arrowPitch + 10;
                 const x1 = ((arrow.from + 0.5) / count) * 100;
                 const x2 = ((arrow.to + 0.5) / count) * 100;
                 return (
@@ -289,27 +295,34 @@ export function LineageStrip({
               const descId = reasonDomId(arrow.key);
               return (
                 <span key={arrow.key}>
-                  <button
-                    type="button"
-                    tabIndex={0}
-                    className="absolute z-10 -translate-x-1/2 bg-background px-1 text-xs whitespace-nowrap text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                    style={{ left: `${mid}%`, top: index * 28 }}
-                    aria-describedby={arrow.reason ? descId : undefined}
+                  {/* biome-ignore lint/a11y/noStaticElementInteractions: the button is the control; this only keeps the reason visible across the date */}
+                  <span
+                    className="absolute z-10 -translate-x-1/2 whitespace-nowrap bg-background px-1 text-xs text-muted-foreground"
+                    style={{ left: `${mid}%`, top: index * arrowPitch }}
                     onMouseEnter={() => setOpenKey(arrow.key)}
                     onMouseLeave={() =>
                       setOpenKey((current) =>
                         current === arrow.key ? null : current,
                       )
                     }
-                    onFocus={() => setOpenKey(arrow.key)}
-                    onBlur={() =>
-                      setOpenKey((current) =>
-                        current === arrow.key ? null : current,
-                      )
-                    }
                   >
-                    {arrow.label}
-                  </button>
+                    <button
+                      type="button"
+                      tabIndex={0}
+                      className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      aria-label={arrow.label}
+                      aria-describedby={arrow.reason ? descId : undefined}
+                      onFocus={() => setOpenKey(arrow.key)}
+                      onBlur={() =>
+                        setOpenKey((current) =>
+                          current === arrow.key ? null : current,
+                        )
+                      }
+                    >
+                      sent back
+                    </button>{" "}
+                    <ExactTime value={arrow.at} />
+                  </span>
                   {arrow.reason && openKey !== arrow.key ? (
                     <span id={descId} className="sr-only">
                       {arrow.reason}

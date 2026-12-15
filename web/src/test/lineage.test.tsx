@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw/http";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Station } from "@/lib/api/types";
-import { formatDayMonth } from "@/lib/format";
+import { formatDayMonth, formatExactTime } from "@/lib/format";
 import {
   db,
   type MockArtifact,
@@ -19,7 +19,7 @@ const inputId = "22222222-2222-4222-8222-222222222222";
 const specId = "33333333-3333-4333-8333-333333333333";
 const buildId = "44444444-4444-4444-8444-444444444444";
 const created = "2026-12-01T00:00:00.000Z";
-const day = "2026-12-10T12:00:00.000Z";
+const day = new Date(2026, 11, 11, 12, 0, 0).toISOString();
 const earlier = "2026-12-08T12:00:00.000Z";
 
 function station(id: string, name: string, position: number): Station {
@@ -339,6 +339,7 @@ describe("lineage", () => {
     };
     const withReason = `sent back ${formatDayMonth(day)}`;
     const withoutReason = `sent back ${formatDayMonth(earlier)}`;
+    expect(withReason).toBe("sent back 11 Dec");
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
     const nav = await screen.findByRole("navigation", { name: "Lineage" });
@@ -349,21 +350,49 @@ describe("lineage", () => {
     expect(
       within(nav).getAllByRole("button", { name: /sent back / }),
     ).toHaveLength(2);
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    const reasonTip = () =>
+      screen.queryByRole("tooltip", { name: "needs a diagram" });
+    expect(reasonTip()).not.toBeInTheDocument();
     await user.hover(reasoned);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "needs a diagram",
-    );
-    expect(screen.getByRole("tooltip")).not.toHaveTextContent("wrong reason");
+    expect(reasonTip()).toHaveTextContent("needs a diagram");
+    expect(reasonTip()).not.toHaveTextContent("wrong reason");
     await user.unhover(reasoned);
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    expect(reasonTip()).not.toBeInTheDocument();
     fireEvent.focusIn(reasoned);
-    expect(screen.getByRole("tooltip")).toHaveTextContent("needs a diagram");
+    expect(reasonTip()).toHaveTextContent("needs a diagram");
     fireEvent.focusOut(reasoned);
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    expect(reasonTip()).not.toBeInTheDocument();
     await user.hover(plain);
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    expect(reasonTip()).not.toBeInTheDocument();
     expect(plain).not.toHaveAttribute("aria-describedby");
+    const time = reasoned.parentElement?.querySelector("time");
+    if (!(time instanceof HTMLElement)) throw new Error("missing date");
+    expect(time).toHaveTextContent("11 Dec");
+    expect(time.parentElement?.previousSibling?.textContent).toBe(" ");
+    expect(time.parentElement?.parentElement).toHaveClass(
+      "bg-background",
+      "text-xs",
+      "text-muted-foreground",
+    );
+    expect(
+      nav.querySelector("svg.pointer-events-none")?.parentElement,
+    ).toHaveStyle({
+      height: "104px",
+    });
+    reasoned.focus();
+    await user.tab();
+    expect(time).toHaveFocus();
+    const tip = document.getElementById(
+      time.getAttribute("aria-describedby") ?? "",
+    );
+    expect(tip).toHaveAttribute("role", "tooltip");
+    expect(tip).toHaveTextContent(formatExactTime(day) ?? "");
+    expect(tip).toBeVisible();
+    expect(tip?.className).toContain("peer-hover:visible");
+    expect(tip?.className).toContain("peer-focus-visible:visible");
+    await user.keyboard("{Escape}");
+    expect(tip).not.toBeVisible();
+    expect(time).toHaveFocus();
   });
 
   it("selects the current station again when the item moves", async () => {

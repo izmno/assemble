@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CSRF_HEADER, CSRF_VALUE } from "@/lib/api/csrf";
 import type { StationConfig } from "@/lib/api/types";
+import { formatExactTime } from "@/lib/format";
 import {
   db,
   type MockArtifact,
@@ -276,7 +277,11 @@ describe("send back", () => {
     const matched = renderApp(`/items/${itemId}`);
     await screen.findByRole("heading", { name: "Artifact v3 (current)" });
     await user.selectOptions(screen.getByRole("combobox", { name: "Version" }), "2");
-    expect(await screen.findByText("sent back from Spec on 11 Dec")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole("region", { name: "Artifact" })).toHaveTextContent(
+        "sent back from Spec on 11 Dec",
+      );
+    });
     expect(screen.getByText("Outdated")).toBeInTheDocument();
     await user.selectOptions(screen.getByRole("combobox", { name: "Version" }), "1");
     expect(await screen.findByText("Superseded")).toBeInTheDocument();
@@ -299,6 +304,65 @@ describe("send back", () => {
       expect(screen.queryByText(/sent back from/)).not.toBeInTheDocument();
       view.unmount();
       server.resetHandlers();
+    }
+  });
+
+  it("toggles the outdated date to the exact time and back", async () => {
+    const user = userEvent.setup();
+    const at = new Date(2026, 11, 12, 15, 0, 0).toISOString();
+    seed(buildId);
+    const item = db.items[0];
+    if (!item) throw new Error("missing item");
+    item.status = "in_progress";
+    db.artifacts = { [itemId]: [version(1, "outdated", morning)] };
+    db.sendBacks = [returned(specId, inputId, at)];
+    renderApp(`/items/${itemId}`);
+    await waitFor(() => {
+      expect(screen.getByRole("region", { name: "Artifact" })).toHaveTextContent(
+        "sent back from Spec on 12 Dec",
+      );
+    });
+    const artifact = screen.getByRole("region", { name: "Artifact" });
+    const time = artifact.querySelector("time");
+    if (!(time instanceof HTMLElement)) throw new Error("missing date");
+    expect(time).toHaveTextContent("12 Dec");
+    expect(time.parentElement?.previousSibling?.textContent?.endsWith("on ")).toBe(
+      true,
+    );
+    await user.click(time);
+    expect(time.textContent).toBe(formatExactTime(at));
+    await user.click(time);
+    expect(time.textContent).toBe("12 Dec");
+  });
+
+  it("shows both send-back dates as time elements", async () => {
+    const at = "2026-12-11T23:30:00Z";
+    seed(buildId);
+    const item = db.items[0];
+    if (!item) throw new Error("missing item");
+    item.status = "in_progress";
+    db.artifacts = { [itemId]: [version(1, "outdated", morning)] };
+    db.sendBacks = [returned(specId, inputId, at)];
+    renderApp(`/items/${itemId}`);
+    await waitFor(() => {
+      expect(screen.getByRole("region", { name: "Artifact" })).toHaveTextContent(
+        /sent back from Spec on/,
+      );
+    });
+    const nav = await screen.findByRole("navigation", { name: "Lineage" });
+    const artifact = screen.getByRole("region", { name: "Artifact" });
+    const exact = formatExactTime(at) ?? "";
+    for (const time of [
+      nav.querySelector("time"),
+      artifact.querySelector("time"),
+    ]) {
+      if (!(time instanceof HTMLElement)) throw new Error("missing date");
+      expect(time).toHaveAttribute("dateTime", "2026-12-11T23:30:00.000Z");
+      const tip = document.getElementById(
+        time.getAttribute("aria-describedby") ?? "",
+      );
+      expect(tip).toHaveAttribute("role", "tooltip");
+      expect(tip).toHaveTextContent(exact);
     }
   });
 
