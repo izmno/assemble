@@ -1588,7 +1588,7 @@ components:
           type:
             - string
             - "null"
-          maxLength: 5000
+          maxLength: 50000
         source:
           type:
             - string

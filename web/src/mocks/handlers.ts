@@ -511,11 +511,11 @@ export const handlers = [
       if (typeof record.description !== "string") {
         return error(400, "invalid_request", "invalid request");
       }
-      if ([...record.description].length > 5000) {
+      if ([...record.description].length > 50000) {
         return error(
           400,
           "invalid_request",
-          "description must be at most 5000 characters",
+          "description must be at most 50000 characters",
         );
       }
       description = record.description;
