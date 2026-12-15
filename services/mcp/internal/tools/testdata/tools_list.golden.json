@@ -16,7 +16,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Reserve an item for 30 minutes so nobody else works on it.\n\nYou choose the role: builder or inspector. How the user signed in does not choose the role.\n\nClaiming the same role again renews the 30 minute lease. The result is the claim the board recorded: who holds it, the role, and when it ends.\n\nAnother user's active claim, or your own claim in the other role, is already_claimed. An item with no work for that role is not_claimable.\n\n## Examples\n\nClaim an item as builder:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"role\":\"builder\"}\n```\n\nClaim an item as inspector:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"role\":\"inspector\"}\n```\n\nClaiming the same role again renews the 30 minute lease.",
+      "description": "Reserve an item for 30 minutes so nobody else works on it.\n\nYou choose the role: builder or inspector. How the user signed in does not choose the role.\n\nClaiming the same role again renews the 30 minute lease. The result is the claim the board recorded: who holds it, the role, and when it ends.\n\nA builder may claim an Inbox item. The claim is for the first station, and the item stays in the Inbox until its first artifact is submitted. An inspector cannot claim an Inbox item: that is not_claimable. A line with no stations is no_stations, and nothing is claimed.\n\nAnother user's active claim, or your own claim in the other role, is already_claimed. An item with no work for that role is not_claimable.\n\n## Examples\n\nClaim an item as builder:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"role\":\"builder\"}\n```\n\nClaim an item as inspector:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"role\":\"inspector\"}\n```\n\nClaiming the same role again renews the 30 minute lease.",
       "inputSchema": {
         "additionalProperties": false,
         "examples": [
@@ -924,7 +924,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Post a comment, a question, or an answer to the item's conversation at its current station.\n\nA question waits for a human to answer. An answer needs replyTo, the id of a question, and joins that question's station.\n\nThe message is from the signed-in user in the role of the caller's active claim on the item, else builder. To post as inspector, claim the item as inspector first with claim_work. The role does not depend on how the user signed in.\n\nThe result is the stored message. Errors are invalid_request and not_found, and unavailable when the board is down.\n\n## Examples\n\nPost a comment:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"kind\":\"comment\",\"body\":\"The limit applies per account.\"}\n```\n\nAsk a question:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"kind\":\"question\",\"body\":\"Per IP or per account?\"}\n```\n\nAnswer a question:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"kind\":\"answer\",\"body\":\"Per account.\",\"replyTo\":\"66666666-6666-4666-8666-666666666666\"}\n```\n\nreplyTo is the id of a question. Omit it for a comment or a question.",
+      "description": "Post a comment, a question, or an answer to the item's conversation at its current station.\n\nA question waits for a human to answer. An answer needs replyTo, the id of a question, and joins that question's station.\n\nThe message is always from the signed-in user. as chooses the role. Omit as, or set it to agent, and the role is the caller's active claim on the item, else builder. To post as inspector, claim the item as inspector first with claim_work. Set as to person and the role is human, even when a claim is active. Any other as is invalid_request and nothing is posted. The role does not depend on how the user signed in.\n\nThe result is the stored message. Errors are invalid_request and not_found, and unavailable when the board is down.\n\n## Examples\n\nPost a comment:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"kind\":\"comment\",\"body\":\"The limit applies per account.\"}\n```\n\nAsk a question:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"kind\":\"question\",\"body\":\"Per IP or per account?\"}\n```\n\nAnswer a question:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"kind\":\"answer\",\"body\":\"Per account.\",\"replyTo\":\"66666666-6666-4666-8666-666666666666\"}\n```\n\nreplyTo is the id of a question. Omit it for a comment or a question.\n\nPost a question as the signed-in person:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"kind\":\"question\",\"body\":\"Does this cover weekends?\",\"as\":\"person\"}\n```\n\nas person stores role human. Omit as, or set agent, to use the active claim role, or builder.",
       "inputSchema": {
         "additionalProperties": false,
         "examples": [
@@ -943,9 +943,23 @@
             "itemId": "33333333-3333-4333-8333-333333333333",
             "kind": "answer",
             "replyTo": "66666666-6666-4666-8666-666666666666"
+          },
+          {
+            "as": "person",
+            "body": "Does this cover weekends?",
+            "itemId": "33333333-3333-4333-8333-333333333333",
+            "kind": "question"
           }
         ],
         "properties": {
+          "as": {
+            "description": "agent or person. Omit it, or send agent, for the active claim role, else builder. person stores role human for the signed-in user.",
+            "enum": [
+              "agent",
+              "person"
+            ],
+            "type": "string"
+          },
           "body": {
             "description": "Message text, Markdown allowed. At most 10000 characters.",
             "type": "string"
@@ -1265,7 +1279,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Submit the next version of the result for an item at its current station.\n\nThe item then goes to inspection or review. Only type text exists. Omit type, or set it to text.\n\nAn item in the Inbox, or whose status is not in progress or changes requested, is not_accepting_artifact. Another user's active builder claim is already_claimed.\n\n## Examples\n\nSubmit the next text version:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"content\":\"The rate limit is 100 requests a minute.\"}\n```\n\nSubmit a text version with a note:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"content\":\"The rate limit is 100 requests a minute.\",\"type\":\"text\",\"note\":\"Second draft.\"}\n```\n\nOmit type, or set it to text. No other type exists.",
+      "description": "Submit the next version of the result for an item at its current station.\n\nThe item then goes to inspection or review. Only type text exists. Omit type, or set it to text.\n\nAn Inbox item in progress can be submitted. That places the item at the first station. A line with no stations is no_stations, and nothing is stored. An item whose status is not in progress or changes requested, or an Inbox item that is not in progress, is not_accepting_artifact. Another user's active builder claim is already_claimed.\n\n## Examples\n\nSubmit the next text version:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"content\":\"The rate limit is 100 requests a minute.\"}\n```\n\nSubmit a text version with a note:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"content\":\"The rate limit is 100 requests a minute.\",\"type\":\"text\",\"note\":\"Second draft.\"}\n```\n\nOmit type, or set it to text. No other type exists.",
       "inputSchema": {
         "additionalProperties": false,
         "examples": [

@@ -74,6 +74,8 @@ func claimFailure(err error) error {
 			return fmt.Errorf("already_claimed: %s", textOr(api.Message, "item is claimed by someone else"))
 		case "not_claimable":
 			return fmt.Errorf("not_claimable: %s", textOr(api.Message, "item has no work for that role"))
+		case "no_stations":
+			return fmt.Errorf("no_stations: %s", textOr(api.Message, "the line has no stations"))
 		}
 	}
 	if errors.As(err, &api) && api.Status == http.StatusNotFound {
@@ -95,6 +97,8 @@ func submitFailure(err error) error {
 			return fmt.Errorf("already_claimed: %s", textOr(api.Message, "item is claimed by someone else"))
 		case "not_inspectable":
 			return fmt.Errorf("not_inspectable: %s", textOr(api.Message, "item is not open for inspection"))
+		case "no_stations":
+			return fmt.Errorf("no_stations: %s", textOr(api.Message, "the line has no stations"))
 		}
 	}
 	return boardFailure(err)
