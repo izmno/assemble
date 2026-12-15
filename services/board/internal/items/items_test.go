@@ -3,6 +3,7 @@ package items
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -551,7 +552,7 @@ func cloneString(s *string) *string {
 	return &v
 }
 
-func (m *memStore) List(_ context.Context, f Filter) ([]Record, error) {
+func (m *memStore) List(_ context.Context, sel Selection) ([]Record, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rows := append([]memItem(nil), m.items...)
@@ -564,21 +565,59 @@ func (m *memStore) List(_ context.Context, f Filter) ([]Record, error) {
 	}
 	out := make([]Record, 0, len(rows))
 	for _, row := range rows {
-		if matchFilter(row.rec, f) {
+		if matchSelection(row.rec, sel) {
 			out = append(out, row.rec)
+			if sel.Limit > 0 && len(out) == sel.Limit {
+				break
+			}
 		}
 	}
 	return out, nil
 }
 
-func matchFilter(rec Record, f Filter) bool {
-	if f.Inbox {
-		return rec.StationID == nil
+func matchSelection(rec Record, sel Selection) bool {
+	if sel.Inbox {
+		if rec.StationID != nil {
+			return false
+		}
+	} else if sel.StationID != "" && (rec.StationID == nil || *rec.StationID != sel.StationID) {
+		return false
 	}
-	if f.StationID != "" {
-		return rec.StationID != nil && *rec.StationID == f.StationID
+	if !listedStatus(rec.Status, sel.Statuses) || !listedText(rec.Title, rec.Description, rec.Number, sel) {
+		return false
 	}
-	return true
+	if sel.BeforeAt.IsZero() {
+		return true
+	}
+	at := rec.CreatedAt.UTC().Truncate(time.Microsecond)
+	bound := sel.BeforeAt.UTC().Truncate(time.Microsecond)
+	return at.Before(bound) || (at.Equal(bound) && uint64(rec.Number) < sel.BeforeSeq)
+}
+
+func listedStatus(status string, want []string) bool {
+	if len(want) == 0 {
+		return true
+	}
+	for _, s := range want {
+		if s == status {
+			return true
+		}
+	}
+	return false
+}
+
+func listedText(title string, description *string, number int64, sel Selection) bool {
+	if sel.Text == "" {
+		return true
+	}
+	needle := strings.ToLower(sel.Text)
+	if strings.Contains(strings.ToLower(title), needle) {
+		return true
+	}
+	if description != nil && strings.Contains(strings.ToLower(*description), needle) {
+		return true
+	}
+	return sel.MatchNumber && number == sel.Number
 }
 
 func newer(a, b memItem) bool {
