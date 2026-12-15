@@ -35,8 +35,9 @@ test("adds a board item and opens its detail", async ({ page }) => {
   await expect(
     page.getByRole("link", { name: "https://example.com/x" }),
   ).toHaveAttribute("href", "https://example.com/x");
+  await expect(page.getByRole("button", { name: "Edit" })).toBeVisible();
   await expect(
-    page.getByRole("button", { name: /edit|move|delete/i }),
+    page.getByRole("button", { name: /^(move|delete)/i }),
   ).toHaveCount(0);
 });
 
@@ -117,7 +118,8 @@ test("shows a column for each station", async ({ page }) => {
   await expect(
     page.getByText("Too many tries on the login form."),
   ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit" })).toBeVisible();
   await expect(
-    page.getByRole("button", { name: /edit|move|delete/i }),
+    page.getByRole("button", { name: /^(move|delete)/i }),
   ).toHaveCount(0);
 });

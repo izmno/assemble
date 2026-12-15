@@ -1,9 +1,19 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { itemQueryKey } from "./artifacts";
 import { api, csrfHeader } from "./client";
 import { ApiError, toApiError } from "./errors";
 import { itemsQueryKey } from "./items";
-import type { Item } from "./types";
+import type { Item, ItemRevision } from "./types";
+
+export type ItemTextUpdate = {
+  revision: number;
+  title: string;
+  description: string | null;
+};
+
+export function itemRevisionsQueryKey(itemId: string) {
+  return ["items", itemId, "revisions"] as const;
+}
 
 function network(err: unknown, message: string): never {
   if (err instanceof ApiError) throw err;
@@ -102,6 +112,61 @@ export function useReopenItem(itemId: string) {
     mutationFn: () => reopenItem(itemId),
     onSuccess: (item) => publish(item),
     onError: refresh,
+  });
+}
+
+export async function updateItem(
+  itemId: string,
+  input: ItemTextUpdate,
+): Promise<Item> {
+  try {
+    const { data, error, response } = await api.PATCH("/api/items/{itemId}", {
+      params: { path: { itemId }, header: csrfHeader },
+      body: {
+        revision: input.revision,
+        title: input.title,
+        description: input.description,
+      },
+    });
+    if (!response.ok || !data) throw toApiError(response.status, error);
+    return data;
+  } catch (err) {
+    network(
+      err,
+      "Could not save the item. Check your connection and try again.",
+    );
+  }
+}
+
+export function useUpdateItem(itemId: string) {
+  const { publish, queryClient } = useRefreshItem(itemId);
+  return useMutation({
+    mutationFn: (input: ItemTextUpdate) => updateItem(itemId, input),
+    onSuccess: async (item) => {
+      await publish(item);
+      await queryClient.invalidateQueries({
+        queryKey: itemRevisionsQueryKey(itemId),
+      });
+    },
+  });
+}
+
+export async function listItemRevisions(
+  itemId: string,
+): Promise<ItemRevision[]> {
+  const { data, error, response } = await api.GET(
+    "/api/items/{itemId}/revisions",
+    { params: { path: { itemId } } },
+  );
+  if (!response.ok || !data) throw toApiError(response.status, error);
+  return data.revisions;
+}
+
+export function useItemRevisions(itemId: string) {
+  return useQuery({
+    queryKey: itemRevisionsQueryKey(itemId),
+    queryFn: () => listItemRevisions(itemId),
+    retry: false,
   });
 }
 
