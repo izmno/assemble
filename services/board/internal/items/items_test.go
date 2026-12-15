@@ -37,7 +37,7 @@ func TestCreateAndListReadsCurrentName(t *testing.T) {
 	if got.Description == nil || *got.Description != desc || got.Source == nil || *got.Source != source {
 		t.Fatalf("fields %+v", got)
 	}
-	if got.StationID != nil || got.Status != StatusInProgress || !got.StatusChangedAt.Equal(got.CreatedAt) {
+	if got.StationID != nil || got.Status != StatusInProgress || !got.StatusChangedAt.Equal(got.CreatedAt) || got.Revision != 1 {
 		t.Fatalf("station %+v", got)
 	}
 
@@ -421,7 +421,13 @@ type memStore struct {
 	mu    sync.Mutex
 	users *memUsers
 	items []memItem
+	revs  []memRevision
 	seq   int64
+}
+
+type memRevision struct {
+	itemID string
+	row    StoredRevision
 }
 
 func newMem() *memStore {
@@ -449,6 +455,70 @@ func (m *memStore) Get(_ context.Context, id string) (Record, error) {
 		}
 	}
 	return Record{}, ErrItemNotFound
+}
+
+func (m *memStore) UpdateText(_ context.Context, id string, expect int, editor string, at time.Time, apply func(Record) (TextChange, bool, error)) (Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	idx := -1
+	for i := range m.items {
+		if m.items[i].rec.ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return Record{}, ErrItemNotFound
+	}
+	cur := m.items[idx].rec
+	if cur.Revision != expect {
+		return Record{}, ErrStaleRevision
+	}
+	next, changed, err := apply(cur)
+	if err != nil || !changed {
+		return cur, err
+	}
+	m.revs = append(m.revs, memRevision{itemID: id, row: StoredRevision{
+		Revision: cur.Revision, Title: cur.Title,
+		Description: cloneString(cur.Description), Source: cloneString(cur.Source),
+		UserID: editor, EditedAt: at.UTC(),
+	}})
+	cur.Title = next.Title
+	cur.Description = cloneString(next.Description)
+	cur.Source = cloneString(next.Source)
+	cur.Revision++
+	m.items[idx].rec = cur
+	return cur, nil
+}
+
+func (m *memStore) ListRevisions(_ context.Context, id string) ([]StoredRevision, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	found := false
+	for i := range m.items {
+		if m.items[i].rec.ID == id {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, ErrItemNotFound
+	}
+	out := make([]StoredRevision, 0)
+	for i := len(m.revs) - 1; i >= 0; i-- {
+		if m.revs[i].itemID == id {
+			out = append(out, m.revs[i].row)
+		}
+	}
+	return out, nil
+}
+
+func cloneString(s *string) *string {
+	if s == nil {
+		return nil
+	}
+	v := *s
+	return &v
 }
 
 func (m *memStore) List(_ context.Context, f Filter) ([]Record, error) {

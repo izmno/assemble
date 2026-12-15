@@ -83,6 +83,7 @@ func (m *MySQL) Insert(ctx context.Context, rec items.Record) error {
 		StationID:       nullString(rec.StationID),
 		Status:          rec.Status,
 		StatusChangedAt: rec.StatusChangedAt,
+		Revision:        int32(rec.Revision),
 	}); err != nil {
 		return err
 	}
@@ -102,7 +103,85 @@ func (m *MySQL) Get(ctx context.Context, id string) (items.Record, error) {
 		return items.Record{}, err
 	}
 	return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
-		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt), nil
+		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision), nil
+}
+
+// UpdateText implements items.Store. The revision check and the write are
+// one transaction, so two edits of the same revision cannot both succeed.
+func (m *MySQL) UpdateText(ctx context.Context, id string, expect int, editor string, at time.Time, apply func(items.Record) (items.TextChange, bool, error)) (items.Record, error) {
+	tx, q, err := beginTx(ctx, m.q)
+	if err != nil {
+		return items.Record{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	row, err := q.LockItemForEdit(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return items.Record{}, items.ErrItemNotFound
+	}
+	if err != nil {
+		return items.Record{}, err
+	}
+	cur := recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
+		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision)
+	if cur.Revision != expect {
+		return items.Record{}, items.ErrStaleRevision
+	}
+	next, changed, err := apply(cur)
+	if err != nil {
+		return items.Record{}, err
+	}
+	if !changed {
+		return cur, nil
+	}
+	when := at.UTC().Truncate(time.Microsecond)
+	if err := q.InsertItemRevision(ctx, InsertItemRevisionParams{
+		ItemID: id, Revision: row.Revision, Title: cur.Title,
+		Description: nullString(cur.Description), Source: nullString(cur.Source),
+		EditedBy: editor, EditedAt: when,
+	}); err != nil {
+		return items.Record{}, err
+	}
+	n, err := q.UpdateItemText(ctx, UpdateItemTextParams{
+		Title: next.Title, Description: nullString(next.Description), Source: nullString(next.Source),
+		ID: id, Revision: row.Revision,
+	})
+	if err != nil {
+		return items.Record{}, err
+	}
+	if n != 1 {
+		return items.Record{}, items.ErrStaleRevision
+	}
+	if err := recordChanges(ctx, q, itemChanged(id, cur.StationID, when)); err != nil {
+		return items.Record{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return items.Record{}, err
+	}
+	cur.Title = next.Title
+	cur.Description = next.Description
+	cur.Source = next.Source
+	cur.Revision++
+	return cur, nil
+}
+
+// ListRevisions implements items.Store. Rows are newest first, at most 100.
+func (m *MySQL) ListRevisions(ctx context.Context, id string) ([]items.StoredRevision, error) {
+	if _, err := m.Get(ctx, id); err != nil {
+		return nil, err
+	}
+	rows, err := m.q.ListItemRevisions(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]items.StoredRevision, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, items.StoredRevision{
+			Revision: int(row.Revision), Title: row.Title,
+			Description: stringPtr(row.Description), Source: stringPtr(row.Source),
+			UserID: row.EditedBy, EditedAt: row.EditedAt.UTC(),
+		})
+	}
+	return out, nil
 }
 
 // List implements items.Store. Inbox wins when both Inbox and StationID are
@@ -114,19 +193,19 @@ func (m *MySQL) List(ctx context.Context, f items.Filter) ([]items.Record, error
 		rows, err := m.q.ListInboxItems(ctx)
 		return records(rows, err, func(row ListInboxItemsRow) items.Record {
 			return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
-				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt)
+				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision)
 		})
 	case f.StationID != "":
 		rows, err := m.q.ListStationItems(ctx, sql.NullString{String: f.StationID, Valid: true})
 		return records(rows, err, func(row ListStationItemsRow) items.Record {
 			return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
-				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt)
+				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision)
 		})
 	default:
 		rows, err := m.q.ListItems(ctx)
 		return records(rows, err, func(row ListItemsRow) items.Record {
 			return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
-				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt)
+				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision)
 		})
 	}
 }
@@ -142,7 +221,7 @@ func records[T any](rows []T, err error, conv func(T) items.Record) ([]items.Rec
 	return out, nil
 }
 
-func recordFrom(id, title string, description, source sql.NullString, createdBy string, createdAt time.Time, stationID sql.NullString, status string, statusChangedAt time.Time) items.Record {
+func recordFrom(id, title string, description, source sql.NullString, createdBy string, createdAt time.Time, stationID sql.NullString, status string, statusChangedAt time.Time, revision int32) items.Record {
 	return items.Record{
 		ID:              id,
 		Title:           title,
@@ -153,6 +232,7 @@ func recordFrom(id, title string, description, source sql.NullString, createdBy 
 		StationID:       stringPtr(stationID),
 		Status:          status,
 		StatusChangedAt: statusChangedAt.UTC(),
+		Revision:        int(revision),
 	}
 }
 

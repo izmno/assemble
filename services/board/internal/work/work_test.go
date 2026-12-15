@@ -40,7 +40,7 @@ func TestWorkList(t *testing.T) {
 		cfg:   map[string]stations.Config{s1: {Guidelines: "Be clear", BuilderInstructions: "Write the spec", InspectorInstructions: "Check the spec", InspectorEnabled: true}, s2: {Guidelines: "Build it", BuilderInstructions: "Implement", InspectorInstructions: "Skip", InspectorEnabled: false}},
 	}
 	b.add(items.Record{ID: "inbox", Title: "inbox", UserID: ada, CreatedAt: at(0), Status: "in_progress", StatusChangedAt: at(0)})
-	b.add(items.Record{ID: "b-none", Title: "Dark mode", Description: &desc, Source: &source, UserID: ada, CreatedAt: at(1), StationID: p(s1), Status: "in_progress", StatusChangedAt: at(1)})
+	b.add(items.Record{ID: "b-none", Title: "Dark mode", Description: &desc, Source: &source, UserID: ada, CreatedAt: at(1), StationID: p(s1), Status: "in_progress", StatusChangedAt: at(1), Revision: 4})
 	b.add(items.Record{ID: "b-feed", Title: "b-feed", UserID: ada, CreatedAt: at(2), StationID: p(s1), Status: "changes_requested", StatusChangedAt: at(2)})
 	b.add(items.Record{ID: "b-s2", Title: "b-s2", UserID: ada, CreatedAt: at(3), StationID: p(s2), Status: "in_progress", StatusChangedAt: at(3)})
 	b.add(items.Record{ID: "b-gone", Title: "b-gone", UserID: ada, CreatedAt: at(4), StationID: p(gone), Status: "in_progress", StatusChangedAt: at(4)})
@@ -132,7 +132,7 @@ func TestWorkList(t *testing.T) {
 		t.Fatalf("unknown %v %d", err, len(unknown))
 	}
 	status, raw := workGET(t, httpapi.Router(httpapi.New(nil, nil, nil, nil, nil, nil, slog.Default()).WithWork(svc)), "/v1/work?role=builder")
-	if status != http.StatusOK || !strings.Contains(raw, `"title":"Dark mode"`) || !strings.Contains(raw, `"currentArtifact":null`) || !strings.Contains(raw, `"name":"Spec"`) || !strings.Contains(raw, `"guidelines":"Be clear"`) || !strings.Contains(raw, `"feedback":[`) {
+	if status != http.StatusOK || !strings.Contains(raw, `"title":"Dark mode"`) || !strings.Contains(raw, `"revision":4`) || !strings.Contains(raw, `"currentArtifact":null`) || !strings.Contains(raw, `"name":"Spec"`) || !strings.Contains(raw, `"guidelines":"Be clear"`) || !strings.Contains(raw, `"feedback":[`) {
 		t.Fatalf("json %d %s", status, raw)
 	}
 }

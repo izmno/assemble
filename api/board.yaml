@@ -75,11 +75,21 @@ info:
 
     GET /v1/changes lists ids of item and message writes after a cursor, in commit order. Entries are kept for 24 hours. A cursor that points into a deleted entry is 410. after=latest returns an empty page whose next is the current end of the feed.
 
+    PATCH /v1/items/{itemId} changes the title, description, or source.
+    The request names the item's current revision. A change stores the
+    previous text under that revision and increments it. Sending the same
+    text again changes nothing. A revision that is not current is 409
+    stale_revision. Edits are allowed at every status.
+    GET /v1/items/{itemId}/revisions lists that earlier text, newest first,
+    at most 100. Every item response includes revision. A new item, and an
+    item stored before revisions existed, is revision 1.
+
     Errors use `{ "error": { "code": string, "message": string } }`.
     invalid_request is 400. cursor_expired is 410. not_found is 404. not_accepting_artifact,
     not_reviewable, open_questions, send_back_not_allowed, not_inspectable,
-    inspection_blocking, already_claimed, not_claimable, and no_stations are 409.
-    no_stations means the line has no stations.
+    inspection_blocking, already_claimed, not_claimable, no_stations, and
+    stale_revision are 409. no_stations means the line has no stations.
+    stale_revision means the item was changed by someone else.
 servers:
   - url: /
 paths:
@@ -163,6 +173,65 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Item"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: updateItem
+      summary: Edit an item's title, description, or source.
+      description: |
+        userId is an accounts user that exists. revision is the item's
+        current revision. Absent title, description, and source keep their
+        values. description or source set to null or an empty string clears
+        it. Values use the same checks as create. The same text again is
+        200 and stores nothing. A different revision is 409 stale_revision.
+        An unknown item is 404. A failed check is 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateItemRequest"
+      responses:
+        "200":
+          description: The item, with revision incremented when the text changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: revision is not the item's current revision.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/items/{itemId}/revisions:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        description: Item id.
+        schema:
+          type: string
+    get:
+      operationId: listItemRevisions
+      summary: List earlier text for an item, newest first, at most 100.
+      description: |
+        Each entry is the title, description, and source an edit replaced,
+        under the revision number it had. editedBy is the display name of
+        the user who replaced that text, or an empty string when accounts
+        no longer knows that user. An item that was never edited returns
+        an empty list. An unknown item is 404.
+      responses:
+        "200":
+          description: Earlier text, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemRevisionList"
         "404":
           $ref: "#/components/responses/NotFound"
   /v1/items/{itemId}/messages:
@@ -577,6 +646,85 @@ components:
           description: |
             Accounts user id of the creator. The board checks with accounts
             that the user exists; an unknown user is a 400.
+    UpdateItemRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - userId
+        - revision
+      properties:
+        userId:
+          type: string
+          minLength: 1
+          description: |
+            Accounts user id of the editor. The board checks with accounts
+            that the user exists; an unknown user is a 400.
+        revision:
+          type: integer
+          minimum: 1
+          description: The item's current revision.
+        title:
+          type: string
+          description: Replaces the title. Omit it to keep the current title.
+        description:
+          type:
+            - string
+            - "null"
+          description: |
+            Replaces the description. Null or an empty string clears it.
+            Omit it to keep the current description.
+        source:
+          type:
+            - string
+            - "null"
+          description: |
+            Replaces the source. Null or an empty string clears it.
+            Omit it to keep the current source.
+    ItemRevision:
+      type: object
+      additionalProperties: false
+      required:
+        - revision
+        - title
+        - description
+        - source
+        - editedBy
+        - editedAt
+      properties:
+        revision:
+          type: integer
+          minimum: 1
+          description: The revision number this text had before it was replaced.
+        title:
+          type: string
+        description:
+          type:
+            - string
+            - "null"
+        source:
+          type:
+            - string
+            - "null"
+        editedBy:
+          type: string
+          description: |
+            Display name of the user who replaced this text, or an empty
+            string when accounts no longer knows that user.
+        editedAt:
+          type: string
+          format: date-time
+          description: When this text was replaced. RFC3339 timestamp.
+    ItemRevisionList:
+      type: object
+      additionalProperties: false
+      required:
+        - revisions
+      properties:
+        revisions:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/ItemRevision"
     Item:
       type: object
       additionalProperties: false
@@ -591,6 +739,7 @@ components:
         - status
         - statusChangedAt
         - claim
+        - revision
       properties:
         id:
           type: string
@@ -639,6 +788,12 @@ components:
           anyOf:
             - $ref: "#/components/schemas/Claim"
             - type: "null"
+        revision:
+          type: integer
+          minimum: 1
+          description: |
+            Current revision of the title, description, and source.
+            A new item starts at 1. Each edit that changes text increments it.
     ItemList:
       type: object
       additionalProperties: false

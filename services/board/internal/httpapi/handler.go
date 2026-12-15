@@ -42,6 +42,8 @@ type itemAPI interface {
 	Create(ctx context.Context, userID string, in item.Input) (items.Item, error)
 	Get(ctx context.Context, id string) (items.Item, error)
 	List(ctx context.Context, filter items.Filter) ([]items.Item, error)
+	Edit(ctx context.Context, id string, in items.Edit) (items.Item, error)
+	Revisions(ctx context.Context, id string) ([]items.Revision, error)
 }
 
 type messageAPI interface {
@@ -331,6 +333,127 @@ func (h *Server) GetItem(w http.ResponseWriter, r *http.Request, itemID string) 
 		return
 	}
 	writeJSON(w, http.StatusOK, toItem(got, claim))
+}
+
+// UpdateItem implements ServerInterface.
+func (h *Server) UpdateItem(w http.ResponseWriter, r *http.Request, itemID string) {
+	edit, err := decodeEdit(w, r)
+	if err != nil {
+		var invalid *item.Invalid
+		if errors.As(err, &invalid) {
+			h.writeItemError(w, err)
+			return
+		}
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	updated, err := h.items.Edit(r.Context(), itemID, edit)
+	if err != nil {
+		h.writeEditError(w, err)
+		return
+	}
+	claim, err := h.oneClaim(r.Context(), updated)
+	if err != nil {
+		h.log.Error("edit item", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, toItem(updated, claim))
+}
+
+// ListItemRevisions implements ServerInterface.
+func (h *Server) ListItemRevisions(w http.ResponseWriter, r *http.Request, itemID string) {
+	list, err := h.items.Revisions(r.Context(), itemID)
+	if err != nil {
+		if errors.Is(err, items.ErrItemNotFound) {
+			writeError(w, http.StatusNotFound, "not_found", "item not found")
+			return
+		}
+		h.log.Error("list revisions", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, ItemRevisionList{Revisions: toRevisions(list)})
+}
+
+// jsonField records whether a JSON key was present, including when its value is null.
+type jsonField struct {
+	set   bool
+	value *string
+}
+
+func (f *jsonField) UnmarshalJSON(b []byte) error {
+	f.set = true
+	if string(b) == "null" {
+		return nil
+	}
+	var value string
+	if err := json.Unmarshal(b, &value); err != nil {
+		return err
+	}
+	f.value = &value
+	return nil
+}
+
+func decodeEdit(w http.ResponseWriter, r *http.Request) (items.Edit, error) {
+	var body struct {
+		UserID      *string   `json:"userId"`
+		Revision    *int      `json:"revision"`
+		Title       jsonField `json:"title"`
+		Description jsonField `json:"description"`
+		Source      jsonField `json:"source"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		return items.Edit{}, err
+	}
+	if body.Title.set && body.Title.value == nil {
+		return items.Edit{}, &item.Invalid{Message: "title is required"}
+	}
+	userID := ""
+	if body.UserID != nil {
+		userID = *body.UserID
+	}
+	revision := 0
+	if body.Revision != nil {
+		revision = *body.Revision
+	}
+	var title *string
+	if body.Title.set {
+		title = body.Title.value
+	}
+	return items.Edit{
+		UserID: userID, Revision: revision, Title: title,
+		Description: body.Description.value, HasDescription: body.Description.set,
+		Source: body.Source.value, HasSource: body.Source.set,
+	}, nil
+}
+
+func (h *Server) writeEditError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, items.ErrItemNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "item not found")
+	case errors.Is(err, items.ErrStaleRevision):
+		writeError(w, http.StatusConflict, "stale_revision", "item was changed by someone else")
+	default:
+		var invalid *item.Invalid
+		if errors.As(err, &invalid) || errors.Is(err, items.ErrNotFound) {
+			h.writeItemError(w, err)
+			return
+		}
+		h.log.Error("edit item", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+	}
+}
+
+func toRevisions(list []items.Revision) []ItemRevision {
+	out := make([]ItemRevision, 0, len(list))
+	for _, rev := range list {
+		out = append(out, ItemRevision{
+			Revision: rev.Revision, Title: rev.Title, Description: rev.Description,
+			Source: rev.Source, EditedBy: rev.EditedBy, EditedAt: rev.EditedAt,
+		})
+	}
+	return out
 }
 
 // ListMessages implements ServerInterface.
@@ -692,6 +815,7 @@ func toItem(it items.Item, claim *Claim) Item {
 		Status:          ItemStatus(it.Status),
 		StatusChangedAt: it.StatusChangedAt,
 		Claim:           claim,
+		Revision:        it.Revision,
 	}
 }
 
