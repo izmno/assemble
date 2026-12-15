@@ -117,7 +117,7 @@ func TestInspectStores(t *testing.T) {
 	for _, closed := range []struct {
 		station *string
 		status  string
-	}{{&station, statusInProgress}, {&station, "done"}, {nil, StatusInspecting}} {
+	}{{&station, statusInProgress}, {&station, "done"}, {&station, "rejected"}, {nil, StatusInspecting}} {
 		m.add(itemID, closed.station, closed.status)
 		if _, err := svc.Inspect(context.Background(), itemID, 1, pass); !errors.Is(err, ErrNotInspectable) || err.Error() != "item is not open for inspection" || len(m.bodies) != 0 {
 			t.Fatalf("%s %v", closed.status, err)

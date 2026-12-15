@@ -25,7 +25,8 @@ SELECT
     station_id,
     status,
     status_changed_at,
-    revision
+    revision,
+    rejected_at
 FROM board_items
 ORDER BY created_at DESC, seq DESC
 LIMIT 200;
@@ -41,7 +42,8 @@ SELECT
     station_id,
     status,
     status_changed_at,
-    revision
+    revision,
+    rejected_at
 FROM board_items
 WHERE station_id IS NULL
 ORDER BY created_at DESC, seq DESC
@@ -58,7 +60,8 @@ SELECT
     station_id,
     status,
     status_changed_at,
-    revision
+    revision,
+    rejected_at
 FROM board_items
 WHERE station_id = ?
 ORDER BY created_at DESC, seq DESC
@@ -223,11 +226,11 @@ SET status = ?, status_changed_at = ?
 WHERE id = ?;
 
 -- name: GetItem :one
-SELECT id, title, description, source, created_by, created_at, seq, station_id, status, status_changed_at, revision
+SELECT id, title, description, source, created_by, created_at, seq, station_id, status, status_changed_at, revision, rejected_at
 FROM board_items WHERE id = ?;
 
 -- name: LockItemForEdit :one
-SELECT id, title, description, source, created_by, created_at, seq, station_id, status, status_changed_at, revision
+SELECT id, title, description, source, created_by, created_at, seq, station_id, status, status_changed_at, revision, rejected_at
 FROM board_items
 WHERE id = ?
 FOR UPDATE;
@@ -288,14 +291,14 @@ ORDER BY created_at DESC, seq DESC
 LIMIT 101;
 
 -- name: ListBuilderWork :many
-SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision, rejected_at
 FROM board_items
 WHERE station_id IS NOT NULL
     AND status IN ('in_progress', 'changes_requested')
 ORDER BY status_changed_at ASC, seq ASC;
 
 -- name: ListInboxBuilderWork :many
-SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision, rejected_at
 FROM board_items
 WHERE station_id IS NULL
     AND status = 'in_progress'
@@ -307,7 +310,7 @@ SET station_id = ?
 WHERE item_id = ? AND station_id IS NULL;
 
 -- name: ListInspectorWork :many
-SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision, rejected_at
 FROM board_items
 WHERE station_id IS NOT NULL
     AND status IN ('inspecting', 'awaiting_review')
@@ -367,6 +370,43 @@ DELETE FROM board_changes WHERE created_at < ?;
 
 -- name: SetChangeWatermark :exec
 UPDATE board_change_log SET expired_seq = ? WHERE id = 1;
+
+-- name: RejectItem :execrows
+UPDATE board_items
+SET status_before_reject = status,
+    status = 'rejected',
+    rejected_at = ?,
+    status_changed_at = ?
+WHERE id = ? AND status <> 'rejected';
+
+-- name: ReopenItem :execrows
+UPDATE board_items
+SET status = status_before_reject,
+    status_changed_at = ?,
+    status_before_reject = NULL,
+    rejected_at = NULL
+WHERE id = ? AND status = 'rejected' AND status_before_reject IS NOT NULL;
+
+-- name: ItemHasArtifact :one
+SELECT id FROM board_artifacts WHERE item_id = ? LIMIT 1;
+
+-- name: ItemHasDecision :one
+SELECT id FROM board_decisions WHERE item_id = ? LIMIT 1;
+
+-- name: ItemHasInspection :one
+SELECT id FROM board_inspections WHERE item_id = ? LIMIT 1;
+
+-- name: ClearItemReplies :exec
+UPDATE board_messages SET reply_to = NULL WHERE item_id = ?;
+
+-- name: DeleteItemMessages :exec
+DELETE FROM board_messages WHERE item_id = ?;
+
+-- name: DeleteItemRevisions :exec
+DELETE FROM board_item_revisions WHERE item_id = ?;
+
+-- name: DeleteItemRow :exec
+DELETE FROM board_items WHERE id = ?;
 
 -- name: ListChangesAfter :many
 SELECT CAST(seq AS SIGNED) AS seq, kind, item_id, station_id, created_at

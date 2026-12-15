@@ -63,6 +63,7 @@ sql:
       - services/board/internal/store/migrations/000010_inspections.up.sql
       - services/board/internal/store/migrations/000012_changes.up.sql
       - services/board/internal/store/migrations/000013_item_revisions.up.sql
+      - services/board/internal/store/migrations/000014_item_rejection.up.sql
     queries: services/board/internal/store/query.sql
     gen:
       go:

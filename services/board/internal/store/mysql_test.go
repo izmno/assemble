@@ -112,7 +112,7 @@ func TestMySQLItemsSurviveRestart(t *testing.T) {
 	if err := db.QueryRowContext(ctx, `SELECT version, dirty FROM board_schema_migrations`).Scan(&version, &dirty); err != nil {
 		t.Fatal(err)
 	}
-	if version != 13 || dirty {
+	if version != 14 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
 	// The board migrates into a database without any accounts table, and
@@ -370,7 +370,7 @@ func TestMigrateAddsStationStatusToExistingRows(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -10); err != nil {
+	if err := store.Steps(testDSN, -11); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 3 || dirty {
@@ -384,7 +384,7 @@ func TestMigrateAddsStationStatusToExistingRows(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 13 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 14 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
 	if got := stationColumns(ctx, t, db); got != 3 {
@@ -414,7 +414,7 @@ func TestMigrateDownDropsStationStatus(t *testing.T) {
 		VALUES ('11111111-1111-4111-8111-111111111111', 'Kept', 'user-ada', '2026-12-11 12:00:00.123456', 'in_progress', '2026-12-11 12:00:00.123456')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -10); err != nil {
+	if err := store.Steps(testDSN, -11); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 3 || dirty {
