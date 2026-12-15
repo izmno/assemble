@@ -1,7 +1,6 @@
 import { type KeyboardEvent, useId } from "react";
+import { MarkdownField } from "@/components/markdown-view";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 
 export type ComposerKind = "comment" | "question";
 
@@ -65,18 +64,16 @@ export function ConversationComposer({
           Question
         </label>
       </fieldset>
-      <div className="flex flex-col gap-2">
-        <Label htmlFor={messageId}>Message</Label>
-        <Textarea
-          id={messageId}
-          value={text}
-          placeholder={
-            kind === "question" ? "Ask a question..." : "Write a comment..."
-          }
-          onChange={(event) => onTextChange(event.target.value)}
-          onKeyDown={onKeyDown}
-        />
-      </div>
+      <MarkdownField
+        id={messageId}
+        label="Message"
+        value={text}
+        placeholder={
+          kind === "question" ? "Ask a question..." : "Write a comment..."
+        }
+        onChange={onTextChange}
+        onKeyDown={onKeyDown}
+      />
       {error ? (
         <div role="alert" className="flex flex-col items-start gap-2">
           <p className="text-sm text-destructive">{error}</p>

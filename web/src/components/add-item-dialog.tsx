@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { MarkdownField } from "@/components/markdown-view";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,7 +11,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { useCreateItem } from "@/lib/api/items";
 
 export function AddItemDialog({
@@ -88,15 +88,13 @@ export function AddItemDialog({
               onChange={(event) => setTitle(event.target.value)}
             />
           </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="item-description">Description</Label>
-            <Textarea
-              id="item-description"
-              name="description"
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-            />
-          </div>
+          <MarkdownField
+            id="item-description"
+            name="description"
+            label="Description"
+            value={description}
+            onChange={setDescription}
+          />
           <div className="flex flex-col gap-2">
             <Label htmlFor="item-source">Source link</Label>
             <Input
