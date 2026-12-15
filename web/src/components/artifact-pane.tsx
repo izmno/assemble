@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { DecisionBar } from "@/components/decision-bar";
+import { ExactTime } from "@/components/exact-time";
 import {
   InspectorPanel,
   useInspectorReview,
@@ -8,9 +9,14 @@ import { versionState } from "@/components/lineage-strip";
 import { SubmitArtifactDialog } from "@/components/submit-artifact-dialog";
 import { Button } from "@/components/ui/button";
 import { useArtifact, useArtifacts } from "@/lib/api/artifacts";
-import { outdatedSendBackLabel, useItemSendBacks } from "@/lib/api/send-backs";
+import {
+  outdatedSendBack,
+  outdatedSendBackLabel,
+  useItemSendBacks,
+} from "@/lib/api/send-backs";
 import { useStations } from "@/lib/api/stations";
 import type { ArtifactSummary, Item } from "@/lib/api/types";
+import { formatDayMonth } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
 import { formatRelativeTime } from "@/lib/relative-time";
 
@@ -155,14 +161,20 @@ export function ArtifactPane({
       ? `Artifact v${shown.version}`
       : `Artifact v${shown.version} (current)`
     : `Artifact - ${stationName} v${shown.version} (${versionState(shown, item)})`;
-  const outdatedText =
+  const history =
     shown.status === "outdated" && sendBacks.isSuccess && stations.isSuccess
-      ? outdatedSendBackLabel(
-          sendBacks.data.sendBacks,
-          stations.data.stations,
-          shown,
-        )
+      ? {
+          rows: sendBacks.data.sendBacks,
+          stations: stations.data.stations,
+        }
       : null;
+  const found = history
+    ? outdatedSendBack(history.rows, history.stations, shown)
+    : null;
+  const phrase = history
+    ? outdatedSendBackLabel(history.rows, history.stations, shown)
+    : null;
+  const day = found ? formatDayMonth(found.at) : null;
   const onCurrent = shown.version === current?.version;
 
   return (
@@ -176,9 +188,10 @@ export function ArtifactPane({
               {badge}
             </span>
           ) : null}
-          {outdatedText ? (
+          {phrase && found && day ? (
             <span className="text-sm text-muted-foreground">
-              {outdatedText}
+              {phrase.slice(0, -day.length)}
+              <ExactTime value={found.at} />
             </span>
           ) : null}
         </div>

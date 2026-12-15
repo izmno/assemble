@@ -30,11 +30,11 @@ export function useItemSendBacks(itemId: string, enabled = true) {
 
 // The earliest send-back whose target is before this version's station and
 // whose time is not before the version was written.
-export function outdatedSendBackLabel(
+function earliestSendBack(
   sendBacks: ItemSendBack[],
   stations: Station[],
   version: { stationId: string; createdAt: string },
-): string | null {
+): ItemSendBack | null {
   const position = new Map(
     stations.map((station) => [station.id, station.position]),
   );
@@ -55,11 +55,32 @@ export function outdatedSendBackLabel(
     }
     if (!best || at < Date.parse(best.at)) best = row;
   }
+  return best;
+}
+
+export function outdatedSendBack(
+  sendBacks: ItemSendBack[],
+  stations: Station[],
+  version: { stationId: string; createdAt: string },
+): { sourceName: string | null; at: string } | null {
+  const best = earliestSendBack(sendBacks, stations, version);
   if (!best) return null;
-  const day = formatDayMonth(best.at);
-  if (!day) return null;
-  const source = stations.find(
+  const name = stations.find(
     (station) => station.id === best.fromStationId,
   )?.name;
-  return source ? `sent back from ${source} on ${day}` : `sent back on ${day}`;
+  return { sourceName: name ? name : null, at: best.at };
+}
+
+export function outdatedSendBackLabel(
+  sendBacks: ItemSendBack[],
+  stations: Station[],
+  version: { stationId: string; createdAt: string },
+): string | null {
+  const found = outdatedSendBack(sendBacks, stations, version);
+  if (!found) return null;
+  const day = formatDayMonth(found.at);
+  if (!day) return null;
+  return found.sourceName
+    ? `sent back from ${found.sourceName} on ${day}`
+    : `sent back on ${day}`;
 }
