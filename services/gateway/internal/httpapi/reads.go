@@ -20,6 +20,19 @@ func (h *Server) GetItem(w http.ResponseWriter, r *http.Request, itemID string) 
 	writeJSON(w, http.StatusOK, toItem(got))
 }
 
+// ListItemRevisions implements ServerInterface.
+func (h *Server) ListItemRevisions(w http.ResponseWriter, r *http.Request, itemID string) {
+	if _, ok := h.currentUser(w, r); !ok {
+		return
+	}
+	list, err := h.items.ListItemRevisions(r.Context(), itemID)
+	if err != nil {
+		h.writeItemTextError(w, "list revisions", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ItemRevisionList{Revisions: toItemRevisions(list)})
+}
+
 // ListArtifacts implements ServerInterface.
 func (h *Server) ListArtifacts(w http.ResponseWriter, r *http.Request, itemID string) {
 	if _, ok := h.currentUser(w, r); !ok {

@@ -25,6 +25,7 @@ info:
     POST /api/items/{itemId}/review,
     POST /api/items/{itemId}/reject,
     POST /api/items/{itemId}/reopen,
+    PATCH /api/items/{itemId},
     DELETE /api/items/{itemId},
     POST /api/work/{itemId}/claim, and
     DELETE /api/work/{itemId}/claim).
@@ -763,6 +764,41 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateItem
+      summary: Edit an item's title, description, or source.
+      description: |
+        Cookie callers send `X-Requested-With: assemble`. API key callers do
+        not. The signed-in user is sent to the board. revision must be current.
+        Omit title, description, or source to keep it. Null or "" clears
+        description or source. A stale revision is 409 stale_revision.
+        Unknown item is 404. A userId field or invalid JSON is 400.
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateItemRequest"
+      responses:
+        "200":
+          description: The item. revision is one higher when the text changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
     delete:
       operationId: deleteItem
       summary: Delete an item that has no history.
@@ -849,6 +885,27 @@ paths:
         "404":
           $ref: "#/components/responses/Error"
         "409":
+          $ref: "#/components/responses/Error"
+  /api/items/{itemId}/revisions:
+    get:
+      operationId: listItemRevisions
+      summary: List earlier text for an item.
+      description: |
+        Cookie session or API key. No CSRF header. The gateway returns the
+        board's list unchanged, including editedBy names. An unknown item
+        is 404. An item with no edits returns an empty list.
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+      responses:
+        "200":
+          description: Earlier text for the item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemRevisionList"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
           $ref: "#/components/responses/Error"
   /api/items/{itemId}/send-backs:
     get:
@@ -1678,7 +1735,7 @@ components:
           type:
             - string
             - "null"
-          maxLength: 5000
+          maxLength: 50000
         source:
           type:
             - string
@@ -1691,6 +1748,33 @@ components:
           description: |
             Station the item starts at. Omit it, or send null, to leave the
             item in the Inbox. The station must be on the line.
+    UpdateItemRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - revision
+      properties:
+        revision:
+          type: integer
+          minimum: 1
+          description: The item's current revision. A different revision is 409 stale_revision.
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Replaces the title. Omit it to keep the current title.
+        description:
+          type:
+            - string
+            - "null"
+          maxLength: 50000
+          description: Replaces the description. Null or an empty string clears it. Omit it to keep the current one.
+        source:
+          type:
+            - string
+            - "null"
+          format: uri
+          description: Replaces the source. Null or an empty string clears it. Omit it to keep the current one.
     RejectItemRequest:
       type: object
       additionalProperties: false
@@ -1774,6 +1858,11 @@ components:
           anyOf:
             - $ref: "#/components/schemas/Claim"
             - type: "null"
+        revision:
+          type: integer
+          minimum: 1
+          x-omitempty: false
+          description: Current text revision. A new item starts at 1. An edit that changes the text increments it.
     ItemList:
       type: object
       additionalProperties: false
@@ -1785,6 +1874,49 @@ components:
           maxItems: 200
           items:
             $ref: "#/components/schemas/Item"
+    ItemRevision:
+      type: object
+      additionalProperties: false
+      required:
+        - revision
+        - title
+        - description
+        - source
+        - editedBy
+        - editedAt
+      properties:
+        revision:
+          type: integer
+          minimum: 1
+          description: The revision number this text had before it was replaced.
+        title:
+          type: string
+        description:
+          type:
+            - string
+            - "null"
+        source:
+          type:
+            - string
+            - "null"
+        editedBy:
+          type: string
+          description: Display name of the user who replaced this text.
+        editedAt:
+          type: string
+          format: date-time
+          description: When this text was replaced. RFC3339 timestamp.
+    ItemRevisionList:
+      type: object
+      additionalProperties: false
+      required:
+        - revisions
+      properties:
+        revisions:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/ItemRevision"
     Claim:
       type: object
       additionalProperties: false
@@ -2387,7 +2519,9 @@ components:
             `already_rejected` when the item is already rejected (409),
             `not_rejected` when the item is not rejected (409),
             `has_history` when the item has an artifact version, a decision,
-            or an inspection (409, message "item has history; reject it instead"), and
+            or an inspection (409, message "item has history; reject it instead"),
+            `stale_revision` when an item edit names a revision that is not
+            current (409), and
             `internal` for an unexpected failure.
             `session_required` is also returned by the API key routes when
             called with an API key.

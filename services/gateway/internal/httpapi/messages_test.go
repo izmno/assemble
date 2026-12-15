@@ -305,3 +305,11 @@ func (*lineBoard) ReopenItem(context.Context, string, string) (board.Item, error
 }
 
 func (*lineBoard) DeleteItem(context.Context, string, string) error { return nil }
+
+func (*lineBoard) UpdateItem(context.Context, string, board.ItemEdit) (board.Item, error) {
+	return board.Item{}, nil
+}
+
+func (*lineBoard) ListItemRevisions(context.Context, string) ([]board.ItemRevision, error) {
+	return nil, nil
+}

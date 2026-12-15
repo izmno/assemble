@@ -34,6 +34,7 @@ type Item struct {
 	StatusChangedAt time.Time  `json:"statusChangedAt"`
 	RejectedAt      *time.Time `json:"rejectedAt"`
 	Claim           *Claim     `json:"claim"`
+	Revision        int        `json:"revision"`
 }
 
 // WorkStation is the station shown on a work entry.
@@ -166,6 +167,32 @@ type NewMessage struct {
 type ItemReject struct {
 	UserID string
 	Reason string
+}
+
+// ItemEdit is a text change forwarded to the board.
+// UserID is the signed-in user. Title is sent only when HasTitle is set.
+// Description and Source are sent only when the matching flag is set.
+// A nil description or source clears that field.
+type ItemEdit struct {
+	UserID         string
+	Revision       int
+	Title          *string
+	HasTitle       bool
+	Description    *string
+	HasDescription bool
+	Source         *string
+	HasSource      bool
+}
+
+// ItemRevision is one earlier version of an item's text.
+// EditedBy is the editor's display name.
+type ItemRevision struct {
+	Revision    int       `json:"revision"`
+	Title       string    `json:"title"`
+	Description *string   `json:"description"`
+	Source      *string   `json:"source"`
+	EditedBy    string    `json:"editedBy"`
+	EditedAt    time.Time `json:"editedAt"`
 }
 
 // ReviewDecision is the decision forwarded to the board.
@@ -434,6 +461,44 @@ func (c *Client) DeleteItem(ctx context.Context, itemID, userID string) error {
 	return c.do(ctx, http.MethodDelete, path, nil, http.StatusNoContent, nil)
 }
 
+// UpdateItem edits itemID as in.UserID and returns the stored item.
+func (c *Client) UpdateItem(ctx context.Context, itemID string, in ItemEdit) (Item, error) {
+	body := map[string]any{
+		"userId":   in.UserID,
+		"revision": in.Revision,
+	}
+	if in.HasTitle {
+		body["title"] = in.Title
+	}
+	if in.HasDescription {
+		body["description"] = in.Description
+	}
+	if in.HasSource {
+		body["source"] = in.Source
+	}
+	var out Item
+	path := "/v1/items/" + url.PathEscape(itemID)
+	if err := c.do(ctx, http.MethodPatch, path, body, http.StatusOK, &out); err != nil {
+		return Item{}, err
+	}
+	return out, nil
+}
+
+// ListItemRevisions returns earlier text for itemID in the board's order.
+func (c *Client) ListItemRevisions(ctx context.Context, itemID string) ([]ItemRevision, error) {
+	var out struct {
+		Revisions []ItemRevision `json:"revisions"`
+	}
+	path := "/v1/items/" + url.PathEscape(itemID) + "/revisions"
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	if out.Revisions == nil {
+		out.Revisions = []ItemRevision{}
+	}
+	return out.Revisions, nil
+}
+
 // ReviewItem records an approve, request_changes, or send_back decision and returns the item.
 func (c *Client) ReviewItem(ctx context.Context, itemID string, in ReviewDecision) (Item, error) {
 	body := map[string]any{
@@ -608,6 +673,13 @@ func (c *Client) Ready(ctx context.Context) error {
 	return nil
 }
 
+// boardBodyLimit is the most of a board response this client reads.
+// An item list is at most 200 items and a revision list at most 100
+// snapshots. Each description is at most 50,000 characters and each title
+// at most 200, and one character is at most 4 bytes. The extra 1 MiB covers
+// sources and JSON framing.
+const boardBodyLimit = 200*(50000*4+200*4) + 1<<20
+
 func (c *Client) do(ctx context.Context, method, path string, body any, want int, dst any) error {
 	var r io.Reader
 	if body != nil {
@@ -629,7 +701,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any, want int
 		return err
 	}
 	defer resp.Body.Close()
-	payload, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	payload, err := io.ReadAll(io.LimitReader(resp.Body, boardBodyLimit))
 	if err != nil {
 		return err
 	}

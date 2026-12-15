@@ -610,6 +610,15 @@ type fakeBoard struct {
 	deleteID     string
 	deleteUser   string
 	deleteErr    error
+	edits        int
+	editID       string
+	editIn       board.ItemEdit
+	editErr      error
+	editReply    *board.Item
+	revGets      int
+	revID        string
+	revList      []board.ItemRevision
+	revErr       error
 	line         *[]string
 	lastIn       board.NewItem
 }
@@ -1083,4 +1092,48 @@ func (f *fakeBoard) DeleteItem(_ context.Context, itemID, userID string) error {
 	f.deleteID = itemID
 	f.deleteUser = userID
 	return f.deleteErr
+}
+
+func (f *fakeBoard) UpdateItem(_ context.Context, itemID string, in board.ItemEdit) (board.Item, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.edits++
+	f.editID = itemID
+	f.editIn = in
+	if f.editErr != nil {
+		return board.Item{}, f.editErr
+	}
+	if f.editReply != nil {
+		return *f.editReply, nil
+	}
+	title := "Rate limit"
+	if in.HasTitle && in.Title != nil {
+		title = *in.Title
+	}
+	var description, source *string
+	if in.HasDescription {
+		description = in.Description
+	}
+	if in.HasSource {
+		source = in.Source
+	}
+	when := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	return board.Item{
+		ID: itemID, Title: title, Description: description, Source: source,
+		CreatedBy: f.lookup(in.UserID), CreatedAt: when,
+		Status: "in_progress", StatusChangedAt: when, Revision: in.Revision + 1,
+	}, nil
+}
+
+func (f *fakeBoard) ListItemRevisions(_ context.Context, itemID string) ([]board.ItemRevision, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.revGets++
+	f.revID = itemID
+	if f.revErr != nil {
+		return nil, f.revErr
+	}
+	out := make([]board.ItemRevision, len(f.revList))
+	copy(out, f.revList)
+	return out, nil
 }
