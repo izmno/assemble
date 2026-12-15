@@ -418,11 +418,29 @@ type memItem struct {
 // memStore keeps records only. Names live in memUsers, as they live in
 // accounts outside the tests.
 type memStore struct {
-	mu    sync.Mutex
-	users *memUsers
-	items []memItem
-	revs  []memRevision
-	seq   int64
+	mu      sync.Mutex
+	users   *memUsers
+	items   []memItem
+	revs    []memRevision
+	notes   []memNote
+	changes []memChange
+	claims  map[string]bool
+	history map[string]bool
+	prior   map[string]string
+	seq     int64
+}
+
+type memNote struct {
+	itemID    string
+	stationID *string
+	kind      string
+	role      string
+	note      Note
+}
+
+type memChange struct {
+	kind   string
+	itemID string
 }
 
 type memRevision struct {

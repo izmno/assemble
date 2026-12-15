@@ -24,6 +24,12 @@ const MaxRevisions = 100
 // StatusInProgress is the status stored for a newly created item.
 const StatusInProgress = "in_progress"
 
+// StatusRejected is the status of an item that was rejected.
+const StatusRejected = "rejected"
+
+// maxReason is the most characters a rejection reason may contain after trimming.
+const maxReason = 2000
+
 // ErrNotFound means the creator does not exist.
 var ErrNotFound = errors.New("not found")
 
@@ -32,6 +38,15 @@ var ErrItemNotFound = errors.New("item not found")
 
 // ErrStaleRevision means the edit named a revision that is no longer current.
 var ErrStaleRevision = errors.New("stale revision")
+
+// ErrAlreadyRejected means reject was called for an item that is already rejected.
+var ErrAlreadyRejected = errors.New("item is already rejected")
+
+// ErrNotRejected means reopen was called for an item that is not rejected.
+var ErrNotRejected = errors.New("item is not rejected")
+
+// ErrHasHistory means delete was called for an item that has an artifact, a decision, or an inspection.
+var ErrHasHistory = errors.New("item has history; reject it instead")
 
 // Item is a board entry with the creator's display name at read time.
 // CreatedBy is empty when the creator no longer exists in accounts.
@@ -46,12 +61,13 @@ type Item struct {
 	StationID       *string
 	Status          string
 	StatusChangedAt time.Time
+	RejectedAt      *time.Time
 	Revision        int
 }
 
 // Record is a stored row. It keeps the creator's accounts user id, not the
 // display name. StationID is nil while the item is in the Inbox.
-// Revision starts at 1.
+// Revision starts at 1. RejectedAt is set only while status is rejected.
 type Record struct {
 	ID              string
 	Title           string
@@ -62,7 +78,17 @@ type Record struct {
 	StationID       *string
 	Status          string
 	StatusChangedAt time.Time
+	RejectedAt      *time.Time
 	Revision        int
+}
+
+// Note is the comment stored when an item is rejected. Body is the full
+// comment, including the "Rejected: " prefix.
+type Note struct {
+	ID     string
+	UserID string
+	Body   string
+	At     time.Time
 }
 
 // Edit is a change to an item's text. A nil Title keeps the title.
@@ -169,6 +195,22 @@ type Store interface {
 	// ListRevisions returns previous text, newest first. A missing item is
 	// ErrItemNotFound.
 	ListRevisions(ctx context.Context, id string) ([]StoredRevision, error)
+	// Reject locks the item. It records the current status, sets status to
+	// rejected and rejectedAt, keeps the station, releases any claim, and
+	// stores note in the current conversation. An item that is already
+	// rejected is ErrAlreadyRejected. A missing item is ErrItemNotFound.
+	// One item.changed entry is written.
+	Reject(ctx context.Context, id string, note Note) (Record, error)
+	// Reopen locks the item, restores the status recorded by Reject, and
+	// clears rejectedAt. The station stays. An item that is not rejected is
+	// ErrNotRejected. A missing item is ErrItemNotFound. One item.changed
+	// entry is written.
+	Reopen(ctx context.Context, id string, at time.Time) (Record, error)
+	// Delete removes the item, its messages, its claims, and its text
+	// revisions when it has no artifact version, decision, or inspection.
+	// History is ErrHasHistory and removes nothing. A missing item is
+	// ErrItemNotFound. One item.changed entry is written.
+	Delete(ctx context.Context, id string, at time.Time) error
 }
 
 // Users resolves accounts user ids to current display names. An id that
@@ -486,6 +528,7 @@ func toItem(rec Record, name string) Item {
 		StationID:       rec.StationID,
 		Status:          rec.Status,
 		StatusChangedAt: rec.StatusChangedAt,
+		RejectedAt:      rec.RejectedAt,
 		Revision:        rec.Revision,
 	}
 }

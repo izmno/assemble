@@ -83,6 +83,7 @@ func TestNotAccepting(t *testing.T) {
 		{"awaiting_review", &station, "awaiting_review"},
 		{"inspecting", &station, StatusInspecting},
 		{"done", &station, "done"},
+		{"rejected", &station, "rejected"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

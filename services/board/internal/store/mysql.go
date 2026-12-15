@@ -103,7 +103,7 @@ func (m *MySQL) Get(ctx context.Context, id string) (items.Record, error) {
 		return items.Record{}, err
 	}
 	return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
-		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision), nil
+		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt), nil
 }
 
 // UpdateText implements items.Store. The revision check and the write are
@@ -122,7 +122,7 @@ func (m *MySQL) UpdateText(ctx context.Context, id string, expect int, editor st
 		return items.Record{}, err
 	}
 	cur := recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
-		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision)
+		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt)
 	if cur.Revision != expect {
 		return items.Record{}, items.ErrStaleRevision
 	}
@@ -193,19 +193,19 @@ func (m *MySQL) List(ctx context.Context, f items.Filter) ([]items.Record, error
 		rows, err := m.q.ListInboxItems(ctx)
 		return records(rows, err, func(row ListInboxItemsRow) items.Record {
 			return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
-				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision)
+				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt)
 		})
 	case f.StationID != "":
 		rows, err := m.q.ListStationItems(ctx, sql.NullString{String: f.StationID, Valid: true})
 		return records(rows, err, func(row ListStationItemsRow) items.Record {
 			return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
-				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision)
+				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt)
 		})
 	default:
 		rows, err := m.q.ListItems(ctx)
 		return records(rows, err, func(row ListItemsRow) items.Record {
 			return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
-				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision)
+				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt)
 		})
 	}
 }
@@ -221,7 +221,7 @@ func records[T any](rows []T, err error, conv func(T) items.Record) ([]items.Rec
 	return out, nil
 }
 
-func recordFrom(id, title string, description, source sql.NullString, createdBy string, createdAt time.Time, stationID sql.NullString, status string, statusChangedAt time.Time, revision int32) items.Record {
+func recordFrom(id, title string, description, source sql.NullString, createdBy string, createdAt time.Time, stationID sql.NullString, status string, statusChangedAt time.Time, revision int32, rejectedAt sql.NullTime) items.Record {
 	return items.Record{
 		ID:              id,
 		Title:           title,
@@ -232,8 +232,17 @@ func recordFrom(id, title string, description, source sql.NullString, createdBy 
 		StationID:       stringPtr(stationID),
 		Status:          status,
 		StatusChangedAt: statusChangedAt.UTC(),
+		RejectedAt:      timePtr(rejectedAt),
 		Revision:        int(revision),
 	}
+}
+
+func timePtr(v sql.NullTime) *time.Time {
+	if !v.Valid {
+		return nil
+	}
+	t := v.Time.UTC()
+	return &t
 }
 
 func nullString(v *string) sql.NullString {

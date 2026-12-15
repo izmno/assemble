@@ -86,17 +86,19 @@ type Inspection struct {
 }
 
 type Item struct {
-	ID              string
-	Title           string
-	Source          sql.NullString
-	CreatedBy       string
-	CreatedAt       time.Time
-	Seq             uint64
-	StationID       sql.NullString
-	Status          string
-	StatusChangedAt time.Time
-	Revision        int32
-	Description     sql.NullString
+	ID                 string
+	Title              string
+	Source             sql.NullString
+	CreatedBy          string
+	CreatedAt          time.Time
+	Seq                uint64
+	StationID          sql.NullString
+	Status             string
+	StatusChangedAt    time.Time
+	Revision           int32
+	Description        sql.NullString
+	StatusBeforeReject sql.NullString
+	RejectedAt         sql.NullTime
 }
 
 type Message struct {

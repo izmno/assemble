@@ -21,7 +21,7 @@ func TestMigrateItemRevisions(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 13 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 14 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
 	if schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'board_item_revisions'`) != 1 {
@@ -30,7 +30,7 @@ func TestMigrateItemRevisions(t *testing.T) {
 	if got := columnType(ctx, t, db, "description"); got != "mediumtext" {
 		t.Fatalf("description %s", got)
 	}
-	if err := store.Steps(testDSN, -1); err != nil {
+	if err := store.Steps(testDSN, -2); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 12 || dirty || schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'board_item_revisions'`) != 0 {
@@ -51,7 +51,7 @@ func TestExistingItemStartsAtRevision1(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -1); err != nil {
+	if err := store.Steps(testDSN, -2); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 12 || dirty {
@@ -87,7 +87,7 @@ func TestLongDescriptionRoundTrip(t *testing.T) {
 	if err != nil || got.Description == nil || *got.Description != desc {
 		t.Fatalf("%v len %d", err, len(stringOrEmpty(got.Description)))
 	}
-	if err := store.Steps(testDSN, -1); err != nil {
+	if err := store.Steps(testDSN, -2); err != nil {
 		t.Fatal(err)
 	}
 	var n int

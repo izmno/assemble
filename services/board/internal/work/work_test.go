@@ -45,6 +45,7 @@ func TestWorkList(t *testing.T) {
 	b.add(items.Record{ID: "b-s2", Title: "b-s2", UserID: ada, CreatedAt: at(3), StationID: p(s2), Status: "in_progress", StatusChangedAt: at(3)})
 	b.add(items.Record{ID: "b-gone", Title: "b-gone", UserID: ada, CreatedAt: at(4), StationID: p(gone), Status: "in_progress", StatusChangedAt: at(4)})
 	b.add(items.Record{ID: "b-done", Title: "b-done", UserID: ada, CreatedAt: at(5), StationID: p(s1), Status: "done", StatusChangedAt: at(5)})
+	b.add(items.Record{ID: "b-rej", Title: "Abandoned", UserID: ada, CreatedAt: at(13), StationID: p(s1), Status: "rejected", StatusChangedAt: at(13)})
 	b.add(items.Record{ID: "i-open", Title: "i-open", UserID: ada, CreatedAt: at(6), StationID: p(s1), Status: "inspecting", StatusChangedAt: at(6)})
 	b.add(items.Record{ID: "i-vera", Title: "i-vera", UserID: ada, CreatedAt: at(7), StationID: p(s1), Status: "awaiting_review", StatusChangedAt: at(7)})
 	b.add(items.Record{ID: "i-uma", Title: "i-uma", UserID: ada, CreatedAt: at(8), StationID: p(s1), Status: "awaiting_review", StatusChangedAt: at(8)})
@@ -132,7 +133,7 @@ func TestWorkList(t *testing.T) {
 		t.Fatalf("unknown %v %d", err, len(unknown))
 	}
 	status, raw := workGET(t, httpapi.Router(httpapi.New(nil, nil, nil, nil, nil, nil, slog.Default()).WithWork(svc)), "/v1/work?role=builder")
-	if status != http.StatusOK || !strings.Contains(raw, `"title":"Dark mode"`) || !strings.Contains(raw, `"revision":4`) || !strings.Contains(raw, `"currentArtifact":null`) || !strings.Contains(raw, `"name":"Spec"`) || !strings.Contains(raw, `"guidelines":"Be clear"`) || !strings.Contains(raw, `"feedback":[`) {
+	if status != http.StatusOK || !strings.Contains(raw, `"title":"Dark mode"`) || strings.Contains(raw, `"title":"Abandoned"`) || !strings.Contains(raw, `"revision":4`) || !strings.Contains(raw, `"currentArtifact":null`) || !strings.Contains(raw, `"name":"Spec"`) || !strings.Contains(raw, `"guidelines":"Be clear"`) || !strings.Contains(raw, `"feedback":[`) {
 		t.Fatalf("json %d %s", status, raw)
 	}
 }

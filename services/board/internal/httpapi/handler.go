@@ -44,6 +44,9 @@ type itemAPI interface {
 	List(ctx context.Context, filter items.Filter) ([]items.Item, error)
 	Edit(ctx context.Context, id string, in items.Edit) (items.Item, error)
 	Revisions(ctx context.Context, id string) ([]items.Revision, error)
+	Reject(ctx context.Context, id, userID, reason string) (items.Item, error)
+	Reopen(ctx context.Context, id, userID string) (items.Item, error)
+	Delete(ctx context.Context, id, userID string) error
 }
 
 type messageAPI interface {
@@ -359,6 +362,84 @@ func (h *Server) UpdateItem(w http.ResponseWriter, r *http.Request, itemID strin
 		return
 	}
 	writeJSON(w, http.StatusOK, toItem(updated, claim))
+}
+
+// RejectItem implements ServerInterface.
+func (h *Server) RejectItem(w http.ResponseWriter, r *http.Request, itemID string) {
+	var body RejectItemRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	got, err := h.items.Reject(r.Context(), itemID, body.UserId, body.Reason)
+	if err != nil {
+		h.writeDispositionError(w, err)
+		return
+	}
+	h.writeItem(w, r, got)
+}
+
+// ReopenItem implements ServerInterface.
+func (h *Server) ReopenItem(w http.ResponseWriter, r *http.Request, itemID string) {
+	var body ReopenItemRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	got, err := h.items.Reopen(r.Context(), itemID, body.UserId)
+	if err != nil {
+		h.writeDispositionError(w, err)
+		return
+	}
+	h.writeItem(w, r, got)
+}
+
+// DeleteItem implements ServerInterface.
+func (h *Server) DeleteItem(w http.ResponseWriter, r *http.Request, itemID string, params DeleteItemParams) {
+	if len(r.URL.Query()["userId"]) > 1 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	if err := h.items.Delete(r.Context(), itemID, queryString(params.UserId)); err != nil {
+		h.writeDispositionError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Server) writeItem(w http.ResponseWriter, r *http.Request, got items.Item) {
+	claim, err := h.oneClaim(r.Context(), got)
+	if err != nil {
+		h.log.Error("item", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, toItem(got, claim))
+}
+
+func (h *Server) writeDispositionError(w http.ResponseWriter, err error) {
+	var invalid *item.Invalid
+	switch {
+	case errors.As(err, &invalid):
+		message := "invalid request"
+		if invalid != nil && invalid.Message != "" {
+			message = invalid.Message
+		}
+		writeError(w, http.StatusBadRequest, "invalid_request", message)
+	case errors.Is(err, items.ErrNotFound):
+		writeError(w, http.StatusBadRequest, "invalid_request", "unknown user")
+	case errors.Is(err, items.ErrItemNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "item not found")
+	case errors.Is(err, items.ErrAlreadyRejected):
+		writeError(w, http.StatusConflict, "already_rejected", err.Error())
+	case errors.Is(err, items.ErrNotRejected):
+		writeError(w, http.StatusConflict, "not_rejected", err.Error())
+	case errors.Is(err, items.ErrHasHistory):
+		writeError(w, http.StatusConflict, "has_history", err.Error())
+	default:
+		h.log.Error("item disposition", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+	}
 }
 
 // ListItemRevisions implements ServerInterface.
@@ -814,6 +895,7 @@ func toItem(it items.Item, claim *Claim) Item {
 		StationId:       it.StationID,
 		Status:          ItemStatus(it.Status),
 		StatusChangedAt: it.StatusChangedAt,
+		RejectedAt:      it.RejectedAt,
 		Claim:           claim,
 		Revision:        it.Revision,
 	}

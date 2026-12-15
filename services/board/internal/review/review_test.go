@@ -86,6 +86,7 @@ func TestDecide(t *testing.T) {
 	for _, st := range []State{
 		{ID: revItem, Status: statusAwaitingReview, CurrentVersion: 1},
 		{ID: revItem, StationID: &stationA, Status: statusInProgress, CurrentVersion: 1},
+		{ID: revItem, StationID: &stationA, Status: "rejected", CurrentVersion: 1},
 		{ID: revItem, StationID: &stationA, Status: statusAwaitingReview},
 	} {
 		m.add(st)

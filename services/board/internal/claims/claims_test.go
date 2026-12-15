@@ -36,6 +36,7 @@ func TestClaimOutcomes(t *testing.T) {
 		{name: "builder inspecting", status: "inspecting", role: RoleBuilder, user: ada, id: item, station: &st, on: true, err: ErrNotClaimable},
 		{name: "builder awaiting", status: "awaiting_review", role: RoleBuilder, user: ada, id: item, station: &st, on: true, err: ErrNotClaimable},
 		{name: "builder done", status: "done", role: RoleBuilder, user: ada, id: item, station: &st, on: true, row: &held, err: ErrNotClaimable},
+		{name: "rejected", status: "rejected", role: RoleBuilder, user: ada, id: item, station: &st, on: true, err: ErrNotClaimable},
 		{name: "builder inbox empty line", status: "in_progress", role: RoleBuilder, user: ada, id: item, err: ErrNoStations},
 		{name: "inspector progress", status: "in_progress", role: RoleInspector, user: ada, id: item, station: &st, on: true, err: ErrNotClaimable},
 		{name: "inspector changes", status: "changes_requested", role: RoleInspector, user: ada, id: item, station: &st, on: true, err: ErrNotClaimable},

@@ -191,6 +191,7 @@ const (
 	Done             ItemStatus = "done"
 	InProgress       ItemStatus = "in_progress"
 	Inspecting       ItemStatus = "inspecting"
+	Rejected         ItemStatus = "rejected"
 )
 
 // Valid indicates whether the value is a known member of the ItemStatus enum.
@@ -205,6 +206,8 @@ func (e ItemStatus) Valid() bool {
 	case InProgress:
 		return true
 	case Inspecting:
+		return true
+	case Rejected:
 		return true
 	default:
 		return false
@@ -555,6 +558,10 @@ type Item struct {
 	// Id Item id (UUID).
 	Id string `json:"id"`
 
+	// RejectedAt When the item was rejected. Null when it is not rejected.
+	// RFC3339 timestamp.
+	RejectedAt *time.Time `json:"rejectedAt"`
+
 	// Revision Current revision of the title, description, and source.
 	// A new item starts at 1. Each edit that changes text increments it.
 	Revision int     `json:"revision"`
@@ -660,6 +667,24 @@ type RecordInspectionRequestKind string
 // RecordInspectionRequestVerdict defines model for RecordInspectionRequest.Verdict.
 type RecordInspectionRequestVerdict string
 
+// RejectItemRequest defines model for RejectItemRequest.
+type RejectItemRequest struct {
+	// Reason Why the item is rejected. Required, 1 to 2,000 characters after
+	// trimming. The stored comment is "Rejected: " followed by this text.
+	Reason string `json:"reason"`
+
+	// UserId Accounts user id. The board checks with accounts that the user
+	// exists; an unknown user is a 400.
+	UserId string `json:"userId"`
+}
+
+// ReopenItemRequest defines model for ReopenItemRequest.
+type ReopenItemRequest struct {
+	// UserId Accounts user id. The board checks with accounts that the user
+	// exists; an unknown user is a 400.
+	UserId string `json:"userId"`
+}
+
 // ReviewRequest defines model for ReviewRequest.
 type ReviewRequest struct {
 	Comment  *string               `json:"comment"`
@@ -761,6 +786,12 @@ type ListItemsParams struct {
 	StationId *string `form:"stationId,omitempty" json:"stationId,omitempty"`
 }
 
+// DeleteItemParams defines parameters for DeleteItem.
+type DeleteItemParams struct {
+	// UserId Required. Accounts user id of the user deleting the item.
+	UserId *string `form:"userId,omitempty" json:"userId,omitempty"`
+}
+
 // GetArtifactParams defines parameters for GetArtifact.
 type GetArtifactParams struct {
 	// StationId Station that holds this version.
@@ -807,6 +838,12 @@ type RecordInspectionJSONRequestBody = RecordInspectionRequest
 // CreateMessageJSONRequestBody defines body for CreateMessage for application/json ContentType.
 type CreateMessageJSONRequestBody = CreateMessageRequest
 
+// RejectItemJSONRequestBody defines body for RejectItem for application/json ContentType.
+type RejectItemJSONRequestBody = RejectItemRequest
+
+// ReopenItemJSONRequestBody defines body for ReopenItem for application/json ContentType.
+type ReopenItemJSONRequestBody = ReopenItemRequest
+
 // ReviewItemJSONRequestBody defines body for ReviewItem for application/json ContentType.
 type ReviewItemJSONRequestBody = ReviewRequest
 
@@ -833,6 +870,9 @@ type ServerInterface interface {
 	// CreateItem Store a board item for a user.
 	// (POST /v1/items)
 	CreateItem(w http.ResponseWriter, r *http.Request)
+	// DeleteItem Delete an item that has no history.
+	// (DELETE /v1/items/{itemId})
+	DeleteItem(w http.ResponseWriter, r *http.Request, itemId string, params DeleteItemParams)
 	// GetItem Read one board item.
 	// (GET /v1/items/{itemId})
 	GetItem(w http.ResponseWriter, r *http.Request, itemId string)
@@ -857,6 +897,12 @@ type ServerInterface interface {
 	// CreateMessage Append a message to the conversation.
 	// (POST /v1/items/{itemId}/messages)
 	CreateMessage(w http.ResponseWriter, r *http.Request, itemId string)
+	// RejectItem Reject an item and post the reason.
+	// (POST /v1/items/{itemId}/reject)
+	RejectItem(w http.ResponseWriter, r *http.Request, itemId string)
+	// ReopenItem Restore a rejected item to the status it had.
+	// (POST /v1/items/{itemId}/reopen)
+	ReopenItem(w http.ResponseWriter, r *http.Request, itemId string)
 	// ReviewItem Approve an item, request changes, or send it back.
 	// (POST /v1/items/{itemId}/review)
 	ReviewItem(w http.ResponseWriter, r *http.Request, itemId string)
@@ -913,6 +959,12 @@ func (_ Unimplemented) CreateItem(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// DeleteItem Delete an item that has no history.
+// (DELETE /v1/items/{itemId})
+func (_ Unimplemented) DeleteItem(w http.ResponseWriter, r *http.Request, itemId string, params DeleteItemParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetItem Read one board item.
 // (GET /v1/items/{itemId})
 func (_ Unimplemented) GetItem(w http.ResponseWriter, r *http.Request, itemId string) {
@@ -958,6 +1010,18 @@ func (_ Unimplemented) ListMessages(w http.ResponseWriter, r *http.Request, item
 // CreateMessage Append a message to the conversation.
 // (POST /v1/items/{itemId}/messages)
 func (_ Unimplemented) CreateMessage(w http.ResponseWriter, r *http.Request, itemId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RejectItem Reject an item and post the reason.
+// (POST /v1/items/{itemId}/reject)
+func (_ Unimplemented) RejectItem(w http.ResponseWriter, r *http.Request, itemId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReopenItem Restore a rejected item to the status it had.
+// (POST /v1/items/{itemId}/reopen)
+func (_ Unimplemented) ReopenItem(w http.ResponseWriter, r *http.Request, itemId string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1171,6 +1235,48 @@ func (siw *ServerInterfaceWrapper) CreateItem(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateItem(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteItem operation middleware
+func (siw *ServerInterfaceWrapper) DeleteItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteItemParams
+
+	// ------------- Optional query parameter "userId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "userId", r.URL.Query(), &params.UserId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "userId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteItem(w, r, itemId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1429,6 +1535,58 @@ func (siw *ServerInterfaceWrapper) CreateMessage(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateMessage(w, r, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RejectItem operation middleware
+func (siw *ServerInterfaceWrapper) RejectItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RejectItem(w, r, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReopenItem operation middleware
+func (siw *ServerInterfaceWrapper) ReopenItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReopenItem(w, r, itemId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1744,10 +1902,19 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/v1/items", wrapper.CreateItem)
 	})
 	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/items/{itemId}", wrapper.DeleteItem)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/items/{itemId}", wrapper.GetItem)
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/v1/items/{itemId}", wrapper.UpdateItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/items/{itemId}/reject", wrapper.RejectItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/items/{itemId}/reopen", wrapper.ReopenItem)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/items/{itemId}/revisions", wrapper.ListItemRevisions)

@@ -14,7 +14,8 @@ info:
     the item is in the Inbox. A new item starts in the Inbox, or at a
     station on the line when the request names one, with status
     in_progress and statusChangedAt set to createdAt. status is one of
-    in_progress, inspecting, awaiting_review, changes_requested, and done.
+    in_progress, inspecting, awaiting_review, changes_requested, done, and
+    rejected.
 
     GET /v1/items takes an optional stationId query parameter. Omit it to
     list every item, pass inbox for the Inbox, or pass a station id to list
@@ -85,12 +86,29 @@ info:
     at most 100. Every item response includes revision. A new item, and an
     item stored before revisions existed, is revision 1.
 
+    POST /v1/items/{itemId}/reject sets status to rejected, records
+    rejectedAt, keeps the station (or the Inbox), releases any claim, and
+    posts the reason as a human comment in the current conversation. The
+    comment body is "Rejected: " followed by the reason. A second reject
+    is 409 already_rejected. POST /v1/items/{itemId}/reopen restores the
+    status from before the reject and clears rejectedAt. An item that is
+    not rejected is 409 not_rejected. DELETE /v1/items/{itemId} removes an
+    item that has no artifact version, decision, or inspection, together
+    with its messages and claims. An item with any of those is 409
+    has_history and is left in place. Any accounts user may reject, reopen,
+    or delete. While an item is rejected, a claim, an artifact submit, an
+    inspection, or a review is refused, and the work list leaves it out.
+    Posting a message stays allowed. Reads and lists still return it.
+
     Errors use `{ "error": { "code": string, "message": string } }`.
     invalid_request is 400. cursor_expired is 410. not_found is 404. not_accepting_artifact,
     not_reviewable, open_questions, send_back_not_allowed, not_inspectable,
-    inspection_blocking, already_claimed, not_claimable, no_stations, and
-    stale_revision are 409. no_stations means the line has no stations.
+    inspection_blocking, already_claimed, not_claimable, no_stations,
+    stale_revision, already_rejected, not_rejected, and has_history are 409.
+    no_stations means the line has no stations.
     stale_revision means the item was changed by someone else.
+    has_history means the item has an artifact version, a decision, or an
+    inspection, so it can be rejected instead of deleted.
 servers:
   - url: /
 paths:
@@ -210,6 +228,116 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: revision is not the item's current revision.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteItem
+      summary: Delete an item that has no history.
+      description: |
+        userId is an accounts user that exists. The item is removed with
+        its messages and claims. An item with an artifact version, a
+        decision, or an inspection is 409 has_history and is left in place.
+        An unknown item is 404. A failed check is 400.
+      parameters:
+        - name: userId
+          in: query
+          required: false
+          description: Required. Accounts user id of the user deleting the item.
+          schema:
+            type: string
+      responses:
+        "204":
+          description: The item was removed.
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The item has an artifact version, a decision, or an inspection.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/items/{itemId}/reject:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        description: Item id.
+        schema:
+          type: string
+    post:
+      operationId: rejectItem
+      summary: Reject an item and post the reason.
+      description: |
+        userId is an accounts user that exists. reason is required and is
+        1 to 2,000 characters after trimming. The item's current status is
+        recorded, status becomes rejected, and rejectedAt is set. The
+        station stays as it is, including the Inbox. Any claim is released.
+        The reason is posted as a human comment in the current conversation,
+        with the body "Rejected: " followed by the reason. An item that is
+        already rejected is 409 already_rejected. An unknown item is 404.
+        A failed check is 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectItemRequest"
+      responses:
+        "200":
+          description: The rejected item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The item is already rejected.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/items/{itemId}/reopen:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        description: Item id.
+        schema:
+          type: string
+    post:
+      operationId: reopenItem
+      summary: Restore a rejected item to the status it had.
+      description: |
+        userId is an accounts user that exists. Status returns to the value
+        recorded when the item was rejected, rejectedAt is cleared, and the
+        station stays as it is. An item that is not rejected is 409
+        not_rejected. An unknown item is 404. A failed check is 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReopenItemRequest"
+      responses:
+        "200":
+          description: The item, with its previous status and rejectedAt null.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The item is not rejected.
           content:
             application/json:
               schema:
@@ -751,6 +879,7 @@ components:
         - stationId
         - status
         - statusChangedAt
+        - rejectedAt
         - claim
         - revision
       properties:
@@ -792,10 +921,19 @@ components:
             - awaiting_review
             - changes_requested
             - done
+            - rejected
         statusChangedAt:
           type: string
           format: date-time
           description: When the status last changed. RFC3339 timestamp.
+        rejectedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: |
+            When the item was rejected. Null when it is not rejected.
+            RFC3339 timestamp.
         claim:
           description: Active claim, or null when the item is not claimed.
           anyOf:
@@ -818,6 +956,34 @@ components:
           maxItems: 200
           items:
             $ref: "#/components/schemas/Item"
+    RejectItemRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - userId
+        - reason
+      properties:
+        userId:
+          type: string
+          description: |
+            Accounts user id. The board checks with accounts that the user
+            exists; an unknown user is a 400.
+        reason:
+          type: string
+          description: |
+            Why the item is rejected. Required, 1 to 2,000 characters after
+            trimming. The stored comment is "Rejected: " followed by this text.
+    ReopenItemRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - userId
+      properties:
+        userId:
+          type: string
+          description: |
+            Accounts user id. The board checks with accounts that the user
+            exists; an unknown user is a 400.
     CreateMessageRequest:
       type: object
       additionalProperties: false

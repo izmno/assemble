@@ -161,6 +161,8 @@ type apiStore struct {
 	users   map[string]string
 	rows    []items.Record
 	revs    []apiRevision
+	prior   map[string]string
+	history map[string]bool
 	userErr error
 	getErr  error
 }

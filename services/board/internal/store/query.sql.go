@@ -29,6 +29,15 @@ func (q *Queries) AssignInboxMessages(ctx context.Context, arg AssignInboxMessag
 	return err
 }
 
+const clearItemReplies = `-- name: ClearItemReplies :exec
+UPDATE board_messages SET reply_to = NULL WHERE item_id = ?
+`
+
+func (q *Queries) ClearItemReplies(ctx context.Context, itemID string) error {
+	_, err := q.db.ExecContext(ctx, clearItemReplies, itemID)
+	return err
+}
+
 const countBlockingInspections = `-- name: CountBlockingInspections :one
 SELECT COUNT(*) FROM board_inspections
 WHERE item_id = ? AND station_id = ? AND artifact_version = ?
@@ -81,6 +90,33 @@ DELETE FROM board_changes WHERE created_at < ?
 
 func (q *Queries) DeleteExpiredChanges(ctx context.Context, createdAt time.Time) error {
 	_, err := q.db.ExecContext(ctx, deleteExpiredChanges, createdAt)
+	return err
+}
+
+const deleteItemMessages = `-- name: DeleteItemMessages :exec
+DELETE FROM board_messages WHERE item_id = ?
+`
+
+func (q *Queries) DeleteItemMessages(ctx context.Context, itemID string) error {
+	_, err := q.db.ExecContext(ctx, deleteItemMessages, itemID)
+	return err
+}
+
+const deleteItemRevisions = `-- name: DeleteItemRevisions :exec
+DELETE FROM board_item_revisions WHERE item_id = ?
+`
+
+func (q *Queries) DeleteItemRevisions(ctx context.Context, itemID string) error {
+	_, err := q.db.ExecContext(ctx, deleteItemRevisions, itemID)
+	return err
+}
+
+const deleteItemRow = `-- name: DeleteItemRow :exec
+DELETE FROM board_items WHERE id = ?
+`
+
+func (q *Queries) DeleteItemRow(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, deleteItemRow, id)
 	return err
 }
 
@@ -198,7 +234,7 @@ func (q *Queries) GetCurrentStationArtifact(ctx context.Context, arg GetCurrentS
 }
 
 const getItem = `-- name: GetItem :one
-SELECT id, title, description, source, created_by, created_at, seq, station_id, status, status_changed_at, revision
+SELECT id, title, description, source, created_by, created_at, seq, station_id, status, status_changed_at, revision, rejected_at
 FROM board_items WHERE id = ?
 `
 
@@ -214,6 +250,7 @@ type GetItemRow struct {
 	Status          string
 	StatusChangedAt time.Time
 	Revision        int32
+	RejectedAt      sql.NullTime
 }
 
 func (q *Queries) GetItem(ctx context.Context, id string) (GetItemRow, error) {
@@ -231,6 +268,7 @@ func (q *Queries) GetItem(ctx context.Context, id string) (GetItemRow, error) {
 		&i.Status,
 		&i.StatusChangedAt,
 		&i.Revision,
+		&i.RejectedAt,
 	)
 	return i, err
 }
@@ -620,6 +658,39 @@ func (q *Queries) ItemExists(ctx context.Context, id string) (string, error) {
 	return id_2, err
 }
 
+const itemHasArtifact = `-- name: ItemHasArtifact :one
+SELECT id FROM board_artifacts WHERE item_id = ? LIMIT 1
+`
+
+func (q *Queries) ItemHasArtifact(ctx context.Context, itemID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, itemHasArtifact, itemID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const itemHasDecision = `-- name: ItemHasDecision :one
+SELECT id FROM board_decisions WHERE item_id = ? LIMIT 1
+`
+
+func (q *Queries) ItemHasDecision(ctx context.Context, itemID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, itemHasDecision, itemID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const itemHasInspection = `-- name: ItemHasInspection :one
+SELECT id FROM board_inspections WHERE item_id = ? LIMIT 1
+`
+
+func (q *Queries) ItemHasInspection(ctx context.Context, itemID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, itemHasInspection, itemID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const listActiveInspections = `-- name: ListActiveInspections :many
 SELECT created_by, kind, verdict, findings, summary, created_at
 FROM board_inspections
@@ -673,7 +744,7 @@ func (q *Queries) ListActiveInspections(ctx context.Context, arg ListActiveInspe
 }
 
 const listBuilderWork = `-- name: ListBuilderWork :many
-SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision, rejected_at
 FROM board_items
 WHERE station_id IS NOT NULL
     AND status IN ('in_progress', 'changes_requested')
@@ -691,6 +762,7 @@ type ListBuilderWorkRow struct {
 	Status          string
 	StatusChangedAt time.Time
 	Revision        int32
+	RejectedAt      sql.NullTime
 }
 
 func (q *Queries) ListBuilderWork(ctx context.Context) ([]ListBuilderWorkRow, error) {
@@ -713,6 +785,7 @@ func (q *Queries) ListBuilderWork(ctx context.Context) ([]ListBuilderWorkRow, er
 			&i.Status,
 			&i.StatusChangedAt,
 			&i.Revision,
+			&i.RejectedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -945,7 +1018,7 @@ func (q *Queries) ListDecisionsByType(ctx context.Context, arg ListDecisionsByTy
 }
 
 const listInboxBuilderWork = `-- name: ListInboxBuilderWork :many
-SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision, rejected_at
 FROM board_items
 WHERE station_id IS NULL
     AND status = 'in_progress'
@@ -963,6 +1036,7 @@ type ListInboxBuilderWorkRow struct {
 	Status          string
 	StatusChangedAt time.Time
 	Revision        int32
+	RejectedAt      sql.NullTime
 }
 
 func (q *Queries) ListInboxBuilderWork(ctx context.Context) ([]ListInboxBuilderWorkRow, error) {
@@ -985,6 +1059,7 @@ func (q *Queries) ListInboxBuilderWork(ctx context.Context) ([]ListInboxBuilderW
 			&i.Status,
 			&i.StatusChangedAt,
 			&i.Revision,
+			&i.RejectedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1010,7 +1085,8 @@ SELECT
     station_id,
     status,
     status_changed_at,
-    revision
+    revision,
+    rejected_at
 FROM board_items
 WHERE station_id IS NULL
 ORDER BY created_at DESC, seq DESC
@@ -1028,6 +1104,7 @@ type ListInboxItemsRow struct {
 	Status          string
 	StatusChangedAt time.Time
 	Revision        int32
+	RejectedAt      sql.NullTime
 }
 
 func (q *Queries) ListInboxItems(ctx context.Context) ([]ListInboxItemsRow, error) {
@@ -1050,6 +1127,7 @@ func (q *Queries) ListInboxItems(ctx context.Context) ([]ListInboxItemsRow, erro
 			&i.Status,
 			&i.StatusChangedAt,
 			&i.Revision,
+			&i.RejectedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1129,7 +1207,7 @@ func (q *Queries) ListInboxMessages(ctx context.Context, itemID string) ([]ListI
 }
 
 const listInspectorWork = `-- name: ListInspectorWork :many
-SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision, rejected_at
 FROM board_items
 WHERE station_id IS NOT NULL
     AND status IN ('inspecting', 'awaiting_review')
@@ -1147,6 +1225,7 @@ type ListInspectorWorkRow struct {
 	Status          string
 	StatusChangedAt time.Time
 	Revision        int32
+	RejectedAt      sql.NullTime
 }
 
 func (q *Queries) ListInspectorWork(ctx context.Context) ([]ListInspectorWorkRow, error) {
@@ -1169,6 +1248,7 @@ func (q *Queries) ListInspectorWork(ctx context.Context) ([]ListInspectorWorkRow
 			&i.Status,
 			&i.StatusChangedAt,
 			&i.Revision,
+			&i.RejectedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1290,7 +1370,8 @@ SELECT
     station_id,
     status,
     status_changed_at,
-    revision
+    revision,
+    rejected_at
 FROM board_items
 ORDER BY created_at DESC, seq DESC
 LIMIT 200
@@ -1307,6 +1388,7 @@ type ListItemsRow struct {
 	Status          string
 	StatusChangedAt time.Time
 	Revision        int32
+	RejectedAt      sql.NullTime
 }
 
 func (q *Queries) ListItems(ctx context.Context) ([]ListItemsRow, error) {
@@ -1329,6 +1411,7 @@ func (q *Queries) ListItems(ctx context.Context) ([]ListItemsRow, error) {
 			&i.Status,
 			&i.StatusChangedAt,
 			&i.Revision,
+			&i.RejectedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1354,7 +1437,8 @@ SELECT
     station_id,
     status,
     status_changed_at,
-    revision
+    revision,
+    rejected_at
 FROM board_items
 WHERE station_id = ?
 ORDER BY created_at DESC, seq DESC
@@ -1372,6 +1456,7 @@ type ListStationItemsRow struct {
 	Status          string
 	StatusChangedAt time.Time
 	Revision        int32
+	RejectedAt      sql.NullTime
 }
 
 func (q *Queries) ListStationItems(ctx context.Context, stationID sql.NullString) ([]ListStationItemsRow, error) {
@@ -1394,6 +1479,7 @@ func (q *Queries) ListStationItems(ctx context.Context, stationID sql.NullString
 			&i.Status,
 			&i.StatusChangedAt,
 			&i.Revision,
+			&i.RejectedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1512,7 +1598,7 @@ func (q *Queries) LockItem(ctx context.Context, id string) (LockItemRow, error) 
 }
 
 const lockItemForEdit = `-- name: LockItemForEdit :one
-SELECT id, title, description, source, created_by, created_at, seq, station_id, status, status_changed_at, revision
+SELECT id, title, description, source, created_by, created_at, seq, station_id, status, status_changed_at, revision, rejected_at
 FROM board_items
 WHERE id = ?
 FOR UPDATE
@@ -1530,6 +1616,7 @@ type LockItemForEditRow struct {
 	Status          string
 	StatusChangedAt time.Time
 	Revision        int32
+	RejectedAt      sql.NullTime
 }
 
 func (q *Queries) LockItemForEdit(ctx context.Context, id string) (LockItemForEditRow, error) {
@@ -1547,6 +1634,7 @@ func (q *Queries) LockItemForEdit(ctx context.Context, id string) (LockItemForEd
 		&i.Status,
 		&i.StatusChangedAt,
 		&i.Revision,
+		&i.RejectedAt,
 	)
 	return i, err
 }
@@ -1626,6 +1714,51 @@ type OutdateArtifactParams struct {
 func (q *Queries) OutdateArtifact(ctx context.Context, arg OutdateArtifactParams) error {
 	_, err := q.db.ExecContext(ctx, outdateArtifact, arg.ItemID, arg.StationID)
 	return err
+}
+
+const rejectItem = `-- name: RejectItem :execrows
+UPDATE board_items
+SET status_before_reject = status,
+    status = 'rejected',
+    rejected_at = ?,
+    status_changed_at = ?
+WHERE id = ? AND status <> 'rejected'
+`
+
+type RejectItemParams struct {
+	RejectedAt      sql.NullTime
+	StatusChangedAt time.Time
+	ID              string
+}
+
+func (q *Queries) RejectItem(ctx context.Context, arg RejectItemParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, rejectItem, arg.RejectedAt, arg.StatusChangedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const reopenItem = `-- name: ReopenItem :execrows
+UPDATE board_items
+SET status = status_before_reject,
+    status_changed_at = ?,
+    status_before_reject = NULL,
+    rejected_at = NULL
+WHERE id = ? AND status = 'rejected' AND status_before_reject IS NOT NULL
+`
+
+type ReopenItemParams struct {
+	StatusChangedAt time.Time
+	ID              string
+}
+
+func (q *Queries) ReopenItem(ctx context.Context, arg ReopenItemParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, reopenItem, arg.StatusChangedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setChangeWatermark = `-- name: SetChangeWatermark :exec
