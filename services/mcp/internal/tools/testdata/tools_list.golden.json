@@ -88,6 +88,109 @@
     {
       "annotations": {
         "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Add an item to the Inbox, or start it at a station on the line.\n\nThe creator is the signed-in user. The input has no user field, and an extra user field is rejected. Signing in with OAuth or an API key works the same way.\n\nTitle is required. It is trimmed, and it must be at most 200 characters. Description and source are optional. Omit stationId to leave the item in the Inbox. Pass a station id to start the item at that station. The station must be on the line.\n\nA new item has status in_progress. The result is the stored item: id, title, stationId, status, and createdAt. stationId is null for an Inbox item. This result has no station name; list_work has station names.\n\nThis call is not idempotent. The same input again creates a second item.\n\nErrors are invalid_request when the title is missing or too long, when the station is not on the line, or when the board rejects the body, and unavailable when the board is down.\n\n## Examples\n\nAdd an item to the Inbox:\n\n```json\n{\"title\":\"Add search\",\"description\":\"Search items by title.\",\"source\":\"https://example.com/notes/search\"}\n```\n\nStart an item at a station:\n\n```json\n{\"title\":\"Spec for search\",\"stationId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n```\n\nOmit stationId to leave the item in the Inbox. A station that is not on the line is invalid_request. Calling this again creates another item.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "description": "Search items by title.",
+            "source": "https://example.com/notes/search",
+            "title": "Add search"
+          },
+          {
+            "stationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "title": "Spec for search"
+          }
+        ],
+        "properties": {
+          "description": {
+            "description": "Item description. Omit it when the item has none.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source": {
+            "description": "Source link. Omit it when the item has none.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stationId": {
+            "description": "Station the item starts at. Omit it to leave the item in the Inbox. The station must be on the line.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "description": "Title. Required after trimming, at most 200 characters.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "name": "create_item",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "additionalProperties": false,
+            "description": "The stored item. stationId is null for an Inbox item. There is no station name; list_work has station names.",
+            "properties": {
+              "createdAt": {
+                "description": "When the item was added, as an RFC3339 timestamp.",
+                "type": "string"
+              },
+              "id": {
+                "description": "Item id.",
+                "type": "string"
+              },
+              "stationId": {
+                "description": "Station the item starts at. Null means the Inbox.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "status": {
+                "description": "Current status. A new item is in_progress.",
+                "type": "string"
+              },
+              "title": {
+                "description": "Item title.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "stationId",
+              "status",
+              "createdAt"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
@@ -498,6 +601,84 @@
           "item",
           "artifacts",
           "messages"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "List board items, newest first, at most 200.\n\nOmit stationId to list every item. Pass inbox to list items that have no station. Pass a station id to list that station. An unknown station id is an empty list.\n\nEach item has id, title, stationId, status, and statusChangedAt. stationId is null for an Inbox item. This result has no station name; list_work has station names.\n\nAny signed-in caller can list items. Signing in with OAuth or an API key works the same way.\n\n## Examples\n\nList every item:\n\n```json\n{}\n```\n\nList the Inbox:\n\n```json\n{\"stationId\":\"inbox\"}\n```\n\nPass a station id to list that station. An unknown station id is an empty list.\n\nList one station:\n\n```json\n{\"stationId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n```",
+      "inputSchema": {
+        "additionalProperties": false,
+        "examples": [
+          {},
+          {
+            "stationId": "inbox"
+          },
+          {
+            "stationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+          }
+        ],
+        "properties": {
+          "stationId": {
+            "description": "A station id, or inbox for items with no station. Omit it to list every item. An unknown station id is an empty list.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_items",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Items newest first, at most 200. Empty when there are none.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "description": "Item id.",
+                  "type": "string"
+                },
+                "stationId": {
+                  "description": "Station that holds the item. Null means the Inbox.",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "status": {
+                  "description": "Current status, such as in_progress, inspecting, awaiting_review, changes_requested, or done.",
+                  "type": "string"
+                },
+                "statusChangedAt": {
+                  "description": "When the status last changed, as an RFC3339 timestamp.",
+                  "type": "string"
+                },
+                "title": {
+                  "description": "Item title.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "stationId",
+                "status",
+                "statusChangedAt"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       }

@@ -140,6 +140,17 @@ type NewMessage struct {
 	ReplyTo *string
 }
 
+// NewItem is an item to store.
+// UserID is the signed-in user. Nil Description, Source, and StationID are omitted.
+// A nil StationID leaves the item in the Inbox.
+type NewItem struct {
+	UserID      string
+	Title       string
+	Description *string
+	Source      *string
+	StationID   *string
+}
+
 // ReviewDecision is a decision on an item that is awaiting review.
 // UserID is the signed-in user. Nil Comment and TargetStationID are omitted from the board body.
 type ReviewDecision struct {
@@ -226,6 +237,50 @@ func (c *Client) GetItem(ctx context.Context, itemID string) (Item, error) {
 	var out Item
 	path := "/v1/items/" + url.PathEscape(itemID)
 	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return Item{}, err
+	}
+	return out, nil
+}
+
+// ListItems returns the board's items, newest first.
+// stationID is omitted from the query when it is empty. inbox lists items
+// with no station. A station id lists that station.
+func (c *Client) ListItems(ctx context.Context, stationID string) ([]Item, error) {
+	path := "/v1/items"
+	if stationID != "" {
+		q := url.Values{}
+		q.Set("stationId", stationID)
+		path += "?" + q.Encode()
+	}
+	var out struct {
+		Items []Item `json:"items"`
+	}
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	if out.Items == nil {
+		out.Items = []Item{}
+	}
+	return out.Items, nil
+}
+
+// CreateItem stores in and returns the item the board stored.
+func (c *Client) CreateItem(ctx context.Context, in NewItem) (Item, error) {
+	body := struct {
+		Title       string  `json:"title"`
+		Description *string `json:"description,omitempty"`
+		Source      *string `json:"source,omitempty"`
+		UserID      string  `json:"userId"`
+		StationID   *string `json:"stationId,omitempty"`
+	}{
+		Title:       in.Title,
+		Description: in.Description,
+		Source:      in.Source,
+		UserID:      in.UserID,
+		StationID:   in.StationID,
+	}
+	var out Item
+	if err := c.do(ctx, http.MethodPost, "/v1/items", body, http.StatusCreated, &out); err != nil {
 		return Item{}, err
 	}
 	return out, nil

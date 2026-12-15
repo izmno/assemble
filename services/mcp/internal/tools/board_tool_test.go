@@ -29,8 +29,10 @@ func TestToolOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]struct{ readOnly, destructive, idempotent bool }{
+		"create_item":       {readOnly: false, destructive: false, idempotent: false},
 		"get_artifact":      {readOnly: true, destructive: false, idempotent: true},
 		"get_item":          {readOnly: true, destructive: false, idempotent: true},
+		"list_items":        {readOnly: true, destructive: false, idempotent: true},
 		"list_work":         {readOnly: true, destructive: false, idempotent: true},
 		"claim_work":        {readOnly: false, destructive: false, idempotent: false},
 		"release_work":      {readOnly: false, destructive: true, idempotent: true},
@@ -55,7 +57,7 @@ func TestToolOrder(t *testing.T) {
 		}
 	}
 	// The SDK lists tools by name. whoami is registered after all.
-	if strings.Join(names, ",") != "claim_work,get_artifact,get_item,list_work,post_message,release_work,review_item,submit_artifact,submit_inspection,whoami" {
+	if strings.Join(names, ",") != "claim_work,create_item,get_artifact,get_item,list_items,list_work,post_message,release_work,review_item,submit_artifact,submit_inspection,whoami" {
 		t.Fatal(names)
 	}
 }
@@ -1236,6 +1238,179 @@ func inspectorEntry() board.WorkEntry {
 	}
 }
 
+func TestCreateItemInbox(t *testing.T) {
+	fake := &fakeBoard{}
+	user := User{ID: userID, Email: "ada@example.com", DisplayName: "Ada Lovelace"}
+	cs := connectBoard(t, fake, user)
+	raw := mustJSON(structured(t, callTool(t, cs, "create_item", map[string]any{"title": "Add search"})))
+	for _, want := range []string{`"title":"Add search"`, `"stationId":null`, `"status":"in_progress"`, `"createdAt":"` + when + `"`} {
+		if !strings.Contains(raw, want) {
+			t.Fatalf("missing %s in %s", want, raw)
+		}
+	}
+	for _, absent := range []string{`"stationName"`, `"createdBy"`, `"statusChangedAt"`, `"description"`, `"claim"`} {
+		if strings.Contains(raw, absent) {
+			t.Fatalf("unexpected %s in %s", absent, raw)
+		}
+	}
+	if len(fake.creates) != 1 || fake.creates[0].in.UserID != userID || fake.creates[0].in.Title != "Add search" || fake.creates[0].in.StationID != nil || fake.creates[0].in.Description != nil || fake.creates[0].in.Source != nil {
+		t.Fatalf("%+v", fake.creates)
+	}
+
+	desc := "Search items by title."
+	source := "https://example.com/notes/search"
+	callTool(t, cs, "create_item", map[string]any{"title": "  Add search  ", "description": desc, "source": source})
+	got := fake.creates[1].in
+	if len(fake.creates) != 2 || got.UserID != userID || got.Title != "Add search" || got.StationID != nil || got.Description == nil || *got.Description != desc || got.Source == nil || *got.Source != source {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestCreateItemAtStation(t *testing.T) {
+	fake := &fakeBoard{}
+	cs := connectBoard(t, fake, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada Lovelace"})
+	raw := mustJSON(structured(t, callTool(t, cs, "create_item", map[string]any{"title": "Spec for search", "stationId": stationID})))
+	if !strings.Contains(raw, `"stationId":"`+stationID+`"`) || !strings.Contains(raw, `"status":"in_progress"`) || !strings.Contains(raw, `"title":"Spec for search"`) {
+		t.Fatal(raw)
+	}
+	if len(fake.creates) != 1 || fake.creates[0].in.UserID != userID || fake.creates[0].in.StationID == nil || *fake.creates[0].in.StationID != stationID {
+		t.Fatalf("%+v", fake.creates)
+	}
+}
+
+func TestCreateItemStationNotOnLine(t *testing.T) {
+	fake := &fakeBoard{err: &board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "stationId must be a station on the line"}}
+	cs := connectBoard(t, fake, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada Lovelace"})
+	res := callToolOK(t, cs, "create_item", map[string]any{"title": "A", "stationId": unknownStation})
+	if !res.IsError || !strings.HasPrefix(toolText(res), "invalid_request") || toolText(res) != "invalid_request: stationId must be a station on the line" {
+		t.Fatal(toolText(res))
+	}
+	if len(fake.creates) != 1 || fake.creates[0].in.StationID == nil || *fake.creates[0].in.StationID != unknownStation {
+		t.Fatalf("%+v", fake.creates)
+	}
+}
+
+func TestCreateItemTitle(t *testing.T) {
+	fake := &fakeBoard{}
+	cs := connectBoard(t, fake, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada Lovelace"})
+	for _, title := range []string{"  ", "", strings.Repeat("a", 201), strings.Repeat("é", 201)} {
+		res := callToolOK(t, cs, "create_item", map[string]any{"title": title})
+		if !res.IsError || !strings.HasPrefix(toolText(res), "invalid_request") {
+			t.Fatalf("%q %q", title, toolText(res))
+		}
+	}
+	if len(fake.creates) != 0 {
+		t.Fatalf("board calls %d", len(fake.creates))
+	}
+	title := strings.Repeat("b", 200)
+	callTool(t, cs, "create_item", map[string]any{"title": "  " + title + "  "})
+	if len(fake.creates) != 1 || fake.creates[0].in.Title != title {
+		t.Fatalf("%+v", fake.creates)
+	}
+}
+
+func TestCreateItemRejectsUserID(t *testing.T) {
+	fake := &fakeBoard{}
+	cs := connectBoard(t, fake, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada Lovelace"})
+	for _, field := range []string{"userId", "user", "createdBy"} {
+		res := callToolOK(t, cs, "create_item", map[string]any{"title": "A", field: "someone"})
+		if !res.IsError || len(fake.creates) != 0 {
+			t.Fatalf("%s text %q creates %d", field, toolText(res), len(fake.creates))
+		}
+	}
+}
+
+func TestListItems(t *testing.T) {
+	station := stationID
+	a := board.Item{ID: itemInbox, Title: "A", Status: "in_progress", StatusChangedAt: when, CreatedAt: when, CreatedBy: "Ada Lovelace"}
+	b := board.Item{ID: itemAtStation, Title: "B", StationID: &station, Status: "in_progress", StatusChangedAt: when, CreatedAt: when, CreatedBy: "Ada Lovelace"}
+	fake := &fakeBoard{listed: []board.Item{b, a}}
+	cs := connectBoard(t, fake, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada Lovelace"})
+	body := structured(t, callTool(t, cs, "list_items", map[string]any{}))
+	items, _ := body["items"].([]any)
+	if len(items) != 2 {
+		t.Fatalf("%s", mustJSON(body))
+	}
+	first := items[0].(map[string]any)
+	second := items[1].(map[string]any)
+	if first["title"] != "B" || first["stationId"] != stationID || first["statusChangedAt"] != when || second["title"] != "A" || second["stationId"] != nil {
+		t.Fatalf("%s", mustJSON(body))
+	}
+	raw := mustJSON(body)
+	for _, absent := range []string{`"createdAt"`, `"createdBy"`, `"stationName"`, `"claim"`, `"description"`} {
+		if strings.Contains(raw, absent) {
+			t.Fatalf("unexpected %s in %s", absent, raw)
+		}
+	}
+	if len(fake.lists) != 1 || fake.lists[0].stationID != "" {
+		t.Fatalf("%+v", fake.lists)
+	}
+
+	many := make([]board.Item, 201)
+	for i := range many {
+		many[i] = board.Item{ID: itemInbox, Title: "T", Status: "in_progress", StatusChangedAt: when}
+	}
+	many[0].Title = "newest"
+	many[199].Title = "last"
+	many[200].Title = "dropped"
+	fake.listed = many
+	body = structured(t, callTool(t, cs, "list_items", map[string]any{}))
+	items, _ = body["items"].([]any)
+	if len(items) != 200 || items[0].(map[string]any)["title"] != "newest" || items[199].(map[string]any)["title"] != "last" {
+		t.Fatalf("len %d %s", len(items), mustJSON(body))
+	}
+}
+
+func TestListItemsFilter(t *testing.T) {
+	station := stationID
+	a := board.Item{ID: itemInbox, Title: "A", Status: "in_progress", StatusChangedAt: when}
+	b := board.Item{ID: itemAtStation, Title: "B", StationID: &station, Status: "in_progress", StatusChangedAt: when}
+	fake := &fakeBoard{listedBy: map[string][]board.Item{
+		"inbox":   {a},
+		stationID: {b},
+	}}
+	cs := connectBoard(t, fake, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada Lovelace"})
+	inbox := structured(t, callTool(t, cs, "list_items", map[string]any{"stationId": "inbox"}))
+	inboxItems, _ := inbox["items"].([]any)
+	if len(inboxItems) != 1 || inboxItems[0].(map[string]any)["title"] != "A" || inboxItems[0].(map[string]any)["stationId"] != nil {
+		t.Fatalf("%s", mustJSON(inbox))
+	}
+	placed := structured(t, callTool(t, cs, "list_items", map[string]any{"stationId": stationID}))
+	placedItems, _ := placed["items"].([]any)
+	if len(placedItems) != 1 || placedItems[0].(map[string]any)["title"] != "B" || placedItems[0].(map[string]any)["stationId"] != stationID {
+		t.Fatalf("%s", mustJSON(placed))
+	}
+	unknown := structured(t, callTool(t, cs, "list_items", map[string]any{"stationId": unknownStation}))
+	unknownItems, ok := unknown["items"].([]any)
+	if !ok || len(unknownItems) != 0 {
+		t.Fatalf("%s", mustJSON(unknown))
+	}
+	if len(fake.lists) != 3 || fake.lists[0].stationID != "inbox" || fake.lists[1].stationID != stationID || fake.lists[2].stationID != unknownStation {
+		t.Fatalf("%+v", fake.lists)
+	}
+}
+
+func TestListItemsEitherSignIn(t *testing.T) {
+	a := board.Item{ID: itemInbox, Title: "A", Status: "in_progress", StatusChangedAt: when}
+	fake := &fakeBoard{listed: []board.Item{a}}
+	// OAuth and an API key both arrive as a signed-in user.
+	for _, user := range []User{
+		{ID: userID, Email: "ada@example.com", DisplayName: "Ada Lovelace"},
+		{ID: "22222222-2222-4222-8222-222222222222", Email: "grace@example.com", DisplayName: "Grace Hopper"},
+	} {
+		cs := connectBoard(t, fake, user)
+		body := structured(t, callTool(t, cs, "list_items", map[string]any{}))
+		items, _ := body["items"].([]any)
+		if len(items) != 1 || items[0].(map[string]any)["title"] != "A" {
+			t.Fatalf("%s %s", user.ID, mustJSON(body))
+		}
+		raw := mustJSON(structured(t, callTool(t, cs, "create_item", map[string]any{"title": "Add search"})))
+		if !strings.Contains(raw, `"stationId":null`) || fake.creates[len(fake.creates)-1].in.UserID != user.ID {
+			t.Fatalf("%s %s %+v", user.ID, raw, fake.creates)
+		}
+	}
+}
+
 type workCall struct {
 	role, stationID, userID string
 }
@@ -1275,6 +1450,14 @@ type artifactCall struct {
 	stationID string
 }
 
+type createCall struct {
+	in board.NewItem
+}
+
+type listCall struct {
+	stationID string
+}
+
 type fakeBoard struct {
 	entries     map[string][]board.WorkEntry
 	items       map[string]board.Item
@@ -1294,6 +1477,11 @@ type fakeBoard struct {
 	reply       board.Artifact
 	versions    map[string][]board.Artifact
 	reads       []artifactCall
+	creates     []createCall
+	lists       []listCall
+	created     board.Item
+	listed      []board.Item
+	listedBy    map[string][]board.Item
 }
 
 func (f *fakeBoard) ListWork(_ context.Context, role, stationID, userID string) ([]board.WorkEntry, error) {
@@ -1305,6 +1493,35 @@ func (f *fakeBoard) ListWork(_ context.Context, role, stationID, userID string) 
 		return nil, nil
 	}
 	return f.entries[role], nil
+}
+
+func (f *fakeBoard) CreateItem(_ context.Context, in board.NewItem) (board.Item, error) {
+	f.creates = append(f.creates, createCall{in: in})
+	if f.err != nil && (f.errOn == "" || f.errOn == "create") {
+		return board.Item{}, f.err
+	}
+	if f.created.ID != "" {
+		return f.created, nil
+	}
+	return board.Item{
+		ID: itemInbox, Title: in.Title, Description: in.Description, Source: in.Source,
+		CreatedBy: "Ada Lovelace", CreatedAt: when, StationID: in.StationID,
+		Status: "in_progress", StatusChangedAt: when,
+	}, nil
+}
+
+func (f *fakeBoard) ListItems(_ context.Context, stationID string) ([]board.Item, error) {
+	f.lists = append(f.lists, listCall{stationID: stationID})
+	if f.err != nil && (f.errOn == "" || f.errOn == "list") {
+		return nil, f.err
+	}
+	if stationID == unknownStation {
+		return nil, nil
+	}
+	if f.listedBy != nil {
+		return f.listedBy[stationID], nil
+	}
+	return f.listed, nil
 }
 
 func (f *fakeBoard) GetItem(_ context.Context, itemID string) (board.Item, error) {

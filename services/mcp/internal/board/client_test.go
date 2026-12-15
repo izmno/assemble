@@ -521,6 +521,112 @@ func TestClientBodyLimit(t *testing.T) {
 	}
 }
 
+func TestClientCreateAndListItems(t *testing.T) {
+	var method, path, rawQuery, raw, contentType string
+	var status int
+	var reply string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, path, rawQuery, contentType = r.Method, r.URL.EscapedPath(), r.URL.RawQuery, r.Header.Get("Content-Type")
+		raw = ""
+		if r.Body != nil {
+			buf, _ := io.ReadAll(r.Body)
+			raw = string(buf)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, reply)
+	}))
+	defer srv.Close()
+	c := New(srv.URL)
+
+	const id = "33333333-3333-4333-8333-333333333333"
+	const station = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	status = http.StatusCreated
+	reply = `{"id":"` + id + `","title":"Add search","description":null,"source":null,"createdBy":"Ada Lovelace","createdAt":"2026-12-13T12:00:00.123456Z","stationId":null,"status":"in_progress","statusChangedAt":"2026-12-13T12:00:00.123456Z","claim":null,"revision":1}`
+	got, err := c.CreateItem(context.Background(), NewItem{UserID: "user/ada", Title: "Add search"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodPost || path != "/v1/items" || rawQuery != "" || contentType != "application/json" || raw != `{"title":"Add search","userId":"user/ada"}` {
+		t.Fatalf("%s %s %q type %q body %s", method, path, rawQuery, contentType, raw)
+	}
+	if got.ID != id || got.Title != "Add search" || got.StationID != nil || got.Status != "in_progress" || got.CreatedAt != "2026-12-13T12:00:00.123456Z" || got.CreatedBy != "Ada Lovelace" {
+		t.Fatalf("%+v", got)
+	}
+
+	desc := "Search items by title."
+	source := "https://example.com/notes/search"
+	upper := strings.ToUpper(station)
+	reply = `{"id":"` + id + `","title":"Spec for search","description":"Search items by title.","source":"https://example.com/notes/search","createdBy":"Ada Lovelace","createdAt":"2026-12-13T12:00:00.123456Z","stationId":"` + station + `","status":"in_progress","statusChangedAt":"2026-12-13T12:00:00.123456Z","claim":null}`
+	got, err = c.CreateItem(context.Background(), NewItem{UserID: "user/ada", Title: "Spec for search", Description: &desc, Source: &source, StationID: &upper})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantBody := `{"title":"Spec for search","description":"Search items by title.","source":"https://example.com/notes/search","userId":"user/ada","stationId":"` + upper + `"}`
+	if method != http.MethodPost || path != "/v1/items" || raw != wantBody || got.StationID == nil || *got.StationID != station || got.Description == nil || *got.Description != desc || got.Source == nil || *got.Source != source {
+		t.Fatalf("%s body %s item %+v", path, raw, got)
+	}
+
+	status = http.StatusOK
+	reply = `{"items":[` +
+		`{"id":"44444444-4444-4444-8444-444444444444","title":"B","description":null,"source":null,"createdBy":"Ada Lovelace","createdAt":"2026-12-13T12:01:00Z","stationId":"` + station + `","status":"in_progress","statusChangedAt":"2026-12-13T12:01:00Z","claim":null},` +
+		`{"id":"` + id + `","title":"A","description":null,"source":null,"createdBy":"Ada Lovelace","createdAt":"2026-12-13T12:00:00Z","stationId":null,"status":"in_progress","statusChangedAt":"2026-12-13T12:00:00Z","claim":null}` +
+		`]}`
+	listed, err := c.ListItems(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodGet || path != "/v1/items" || rawQuery != "" || raw != "" || contentType != "" || len(listed) != 2 || listed[0].Title != "B" || listed[0].StationID == nil || *listed[0].StationID != station || listed[1].Title != "A" || listed[1].StationID != nil {
+		t.Fatalf("%s %s %q type %q body %q %+v", method, path, rawQuery, contentType, raw, listed)
+	}
+	listed, err = c.ListItems(context.Background(), "inbox")
+	if err != nil || method != http.MethodGet || path != "/v1/items" || rawQuery != "stationId=inbox" || raw != "" {
+		t.Fatalf("%v %s %q body %q", err, path, rawQuery, raw)
+	}
+	listed, err = c.ListItems(context.Background(), "s 1")
+	if err != nil || rawQuery != "stationId=s+1" {
+		t.Fatalf("%v %q", err, rawQuery)
+	}
+	for _, body := range []string{`{"items":null}`, `{}`, ``} {
+		reply = body
+		listed, err = c.ListItems(context.Background(), "")
+		if err != nil || listed == nil || len(listed) != 0 {
+			t.Fatalf("%q %#v %v", body, listed, err)
+		}
+	}
+
+	for _, tc := range []struct {
+		status int
+		body   string
+		code   string
+		msg    string
+	}{
+		{http.StatusBadRequest, `{"error":{"code":"invalid_request","message":"stationId must be a station on the line"}}`, "invalid_request", "stationId must be a station on the line"},
+		{http.StatusInternalServerError, `{"error":{"code":"internal","message":"board request failed"}}`, "internal", "board request failed"},
+	} {
+		status, reply = tc.status, tc.body
+		_, err = c.CreateItem(context.Background(), NewItem{UserID: "user/ada", Title: "A"})
+		var api *APIError
+		if !errors.As(err, &api) || api.Status != tc.status || api.Code != tc.code || api.Message != tc.msg {
+			t.Fatalf("create %d %v", tc.status, err)
+		}
+		_, err = c.ListItems(context.Background(), "inbox")
+		if !errors.As(err, &api) || api.Status != tc.status || api.Code != tc.code || api.Message != tc.msg {
+			t.Fatalf("list %d %v", tc.status, err)
+		}
+	}
+
+	down := NewWithClient(srv.URL, &http.Client{Transport: errTrip{errors.New("connection refused")}})
+	_, err = down.CreateItem(context.Background(), NewItem{UserID: "user/ada", Title: "A"})
+	if err == nil || !strings.Contains(err.Error(), "connection refused") || strings.Contains(err.Error(), srv.URL) {
+		t.Fatal(err)
+	}
+	_, err = down.ListItems(context.Background(), "")
+	if err == nil || !strings.Contains(err.Error(), "connection refused") || strings.Contains(err.Error(), srv.URL) {
+		t.Fatal(err)
+	}
+}
+
 func work(c *Client) error {
 	_, err := c.ListWork(context.Background(), "builder", "", "11111111-1111-4111-8111-111111111111")
 	return err

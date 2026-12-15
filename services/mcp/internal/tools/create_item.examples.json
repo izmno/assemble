@@ -1,0 +1,11 @@
+[
+  {
+    "title": "Add an item to the Inbox",
+    "input": {"title": "Add search", "description": "Search items by title.", "source": "https://example.com/notes/search"}
+  },
+  {
+    "title": "Start an item at a station",
+    "input": {"title": "Spec for search", "stationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"},
+    "note": "Omit stationId to leave the item in the Inbox. A station that is not on the line is invalid_request. Calling this again creates another item."
+  }
+]
