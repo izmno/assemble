@@ -194,9 +194,10 @@ type Store interface {
 	Get(ctx context.Context, id string) (Record, error)
 	// GetByNumber returns the item with that number. A missing number is ErrItemNotFound.
 	GetByNumber(ctx context.Context, number int64) (Record, error)
-	// List returns records matching f, at most MaxList, newest first.
-	// Records that share CreatedAt are in reverse insertion order.
-	List(ctx context.Context, f Filter) ([]Record, error)
+	// List returns records matching sel, at most sel.Limit, newest first.
+	// A limit below 1 means MaxList. Records that share CreatedAt are in
+	// reverse insertion order. BeforeAt zero means there is no cursor.
+	List(ctx context.Context, sel Selection) ([]Record, error)
 	// UpdateText locks the item, then calls apply with the current row.
 	// apply returns the replacement text and whether it differs. A false
 	// changed flag stores nothing. editor and at are kept with the previous
@@ -552,15 +553,16 @@ func digitsOnly(ref string) bool {
 
 // List returns the newest items matching f, at most MaxList, newest first.
 // The zero Filter lists every item. Items that share createdAt stay in
-// reverse insertion order.
+// reverse insertion order. This does not page.
 func (s *Service) List(ctx context.Context, f Filter) ([]Item, error) {
-	recs, err := s.store.List(ctx, f)
+	page, err := s.page(ctx, Selection{Filter: f, Limit: MaxList}, false)
 	if err != nil {
 		return nil, err
 	}
-	if len(recs) > MaxList {
-		recs = recs[:MaxList]
-	}
+	return page.Items, nil
+}
+
+func (s *Service) named(ctx context.Context, recs []Record) ([]Item, error) {
 	out := make([]Item, 0, len(recs))
 	if len(recs) == 0 {
 		return out, nil

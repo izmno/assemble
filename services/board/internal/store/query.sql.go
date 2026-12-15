@@ -1179,77 +1179,6 @@ func (q *Queries) ListInboxBuilderWork(ctx context.Context) ([]ListInboxBuilderW
 	return items, nil
 }
 
-const listInboxItems = `-- name: ListInboxItems :many
-SELECT
-    id,
-    title,
-    description,
-    source,
-    created_by,
-    created_at,
-    station_id,
-    status,
-    status_changed_at,
-    revision,
-    rejected_at,
-    seq
-FROM board_items
-WHERE station_id IS NULL
-ORDER BY created_at DESC, seq DESC
-LIMIT 200
-`
-
-type ListInboxItemsRow struct {
-	ID              string
-	Title           string
-	Description     sql.NullString
-	Source          sql.NullString
-	CreatedBy       string
-	CreatedAt       time.Time
-	StationID       sql.NullString
-	Status          string
-	StatusChangedAt time.Time
-	Revision        int32
-	RejectedAt      sql.NullTime
-	Seq             uint64
-}
-
-func (q *Queries) ListInboxItems(ctx context.Context) ([]ListInboxItemsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listInboxItems)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListInboxItemsRow{}
-	for rows.Next() {
-		var i ListInboxItemsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Title,
-			&i.Description,
-			&i.Source,
-			&i.CreatedBy,
-			&i.CreatedAt,
-			&i.StationID,
-			&i.Status,
-			&i.StatusChangedAt,
-			&i.Revision,
-			&i.RejectedAt,
-			&i.Seq,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listInboxMessages = `-- name: ListInboxMessages :many
 SELECT
     m.id,
@@ -1529,9 +1458,41 @@ SELECT
     rejected_at,
     seq
 FROM board_items
+WHERE (
+        ? = 'all'
+        OR (? = 'inbox' AND station_id IS NULL)
+        OR (? = 'station' AND station_id = ?)
+    )
+    AND (
+        ? = 0
+        OR status IN (/*SLICE:statuses*/?)
+    )
+    AND (
+        ? = ''
+        OR LOCATE(LOWER(?), LOWER(title)) > 0
+        OR LOCATE(LOWER(?), LOWER(COALESCE(description, ''))) > 0
+        OR (? = 1 AND seq = ?)
+    )
+    AND (
+        created_at < ?
+        OR (created_at = ? AND seq < ?)
+    )
 ORDER BY created_at DESC, seq DESC
-LIMIT 200
+LIMIT ?
 `
+
+type ListItemsParams struct {
+	Scope      interface{}
+	StationID  sql.NullString
+	HasStatus  interface{}
+	Statuses   []string
+	Q          string
+	HasNumber  interface{}
+	ItemNumber uint64
+	BeforeAt   time.Time
+	BeforeSeq  uint64
+	Limit      int32
+}
 
 type ListItemsRow struct {
 	ID              string
@@ -1548,8 +1509,35 @@ type ListItemsRow struct {
 	Seq             uint64
 }
 
-func (q *Queries) ListItems(ctx context.Context) ([]ListItemsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listItems)
+// Newest first. scope is all, inbox, or station. An empty q skips text
+// match. has_status 0 skips the status list. before_at and before_seq are
+// the exclusive cursor; a before_at past any row is the first page.
+func (q *Queries) ListItems(ctx context.Context, arg ListItemsParams) ([]ListItemsRow, error) {
+	query := listItems
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.Scope)
+	queryParams = append(queryParams, arg.Scope)
+	queryParams = append(queryParams, arg.Scope)
+	queryParams = append(queryParams, arg.StationID)
+	queryParams = append(queryParams, arg.HasStatus)
+	if len(arg.Statuses) > 0 {
+		for _, v := range arg.Statuses {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:statuses*/?", strings.Repeat(",?", len(arg.Statuses))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:statuses*/?", "NULL", 1)
+	}
+	queryParams = append(queryParams, arg.Q)
+	queryParams = append(queryParams, arg.Q)
+	queryParams = append(queryParams, arg.Q)
+	queryParams = append(queryParams, arg.HasNumber)
+	queryParams = append(queryParams, arg.ItemNumber)
+	queryParams = append(queryParams, arg.BeforeAt)
+	queryParams = append(queryParams, arg.BeforeAt)
+	queryParams = append(queryParams, arg.BeforeSeq)
+	queryParams = append(queryParams, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -1618,77 +1606,6 @@ func (q *Queries) ListLinksTouching(ctx context.Context, arg ListLinksTouchingPa
 			&i.LinkType,
 			&i.TargetID,
 			&i.CreatedAt,
-			&i.Seq,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listStationItems = `-- name: ListStationItems :many
-SELECT
-    id,
-    title,
-    description,
-    source,
-    created_by,
-    created_at,
-    station_id,
-    status,
-    status_changed_at,
-    revision,
-    rejected_at,
-    seq
-FROM board_items
-WHERE station_id = ?
-ORDER BY created_at DESC, seq DESC
-LIMIT 200
-`
-
-type ListStationItemsRow struct {
-	ID              string
-	Title           string
-	Description     sql.NullString
-	Source          sql.NullString
-	CreatedBy       string
-	CreatedAt       time.Time
-	StationID       sql.NullString
-	Status          string
-	StatusChangedAt time.Time
-	Revision        int32
-	RejectedAt      sql.NullTime
-	Seq             uint64
-}
-
-func (q *Queries) ListStationItems(ctx context.Context, stationID sql.NullString) ([]ListStationItemsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listStationItems, stationID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListStationItemsRow{}
-	for rows.Next() {
-		var i ListStationItemsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Title,
-			&i.Description,
-			&i.Source,
-			&i.CreatedBy,
-			&i.CreatedAt,
-			&i.StationID,
-			&i.Status,
-			&i.StatusChangedAt,
-			&i.Revision,
-			&i.RejectedAt,
 			&i.Seq,
 		); err != nil {
 			return nil, err
