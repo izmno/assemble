@@ -128,3 +128,27 @@ func TestClientOverInProcStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCreateForwardsStationID(t *testing.T) {
+	var raw []byte
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		raw = body
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{"id":"item-1","title":"T","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-11T12:00:00Z","stationId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","status":"in_progress","statusChangedAt":"2026-12-11T12:00:00Z"}`)
+	})
+	c := board.NewWithClient(inproc.BaseURL, inproc.Client(h))
+	station := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	got, err := c.Create(context.Background(), board.NewItem{UserID: "user-ada", Title: "T", StationID: &station})
+	if err != nil || got.StationID == nil || *got.StationID != station || !strings.Contains(string(raw), `"stationId":"`+station+`"`) {
+		t.Fatalf("err %v station %#v body %s", err, got.StationID, raw)
+	}
+	got, err = c.Create(context.Background(), board.NewItem{UserID: "user-ada", Title: "T"})
+	if err != nil || got.ID != "item-1" || strings.Contains(string(raw), "stationId") {
+		t.Fatalf("omit err %v body %s", err, raw)
+	}
+}

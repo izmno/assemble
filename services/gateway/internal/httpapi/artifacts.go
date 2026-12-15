@@ -51,12 +51,20 @@ func (h *Server) writeArtifactError(w http.ResponseWriter, err error) {
 			writeError(w, http.StatusNotFound, "not_found", "item not found")
 			return
 		case http.StatusConflict:
-			if api.Code == "not_accepting_artifact" {
+			switch api.Code {
+			case "not_accepting_artifact":
 				message := api.Message
 				if message == "" {
 					message = "item is not accepting an artifact"
 				}
 				writeError(w, http.StatusConflict, "not_accepting_artifact", message)
+				return
+			case "no_stations":
+				message := api.Message
+				if message == "" {
+					message = "the line has no stations"
+				}
+				writeError(w, http.StatusConflict, "no_stations", message)
 				return
 			}
 		}

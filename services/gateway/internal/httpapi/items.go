@@ -88,6 +88,7 @@ func (h *Server) CreateItem(w http.ResponseWriter, r *http.Request, _ CreateItem
 		Title:       norm.Title,
 		Description: norm.Description,
 		Source:      norm.Source,
+		StationID:   body.StationId,
 	})
 	if err != nil {
 		h.writeBoardError(w, "create item", err)

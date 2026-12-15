@@ -55,8 +55,8 @@ func TestCreateItemReturnsTheItem(t *testing.T) {
 	if _, err := time.Parse(time.RFC3339Nano, item.CreatedAt); err != nil {
 		t.Fatalf("createdAt %q: %v", item.CreatedAt, err)
 	}
-	if item.StationID != nil || !strings.Contains(string(resp.body), `"stationId":null`) {
-		t.Fatalf("station %s", resp.body)
+	if item.StationID != nil || !strings.Contains(string(resp.body), `"stationId":null`) || items.lastIn.StationID != nil || items.lastIn.UserID != "user-ada" {
+		t.Fatalf("station %s forwarded %#v", resp.body, items.lastIn.StationID)
 	}
 	if item.Status != "in_progress" || item.StatusChangedAt != item.CreatedAt {
 		t.Fatalf("placement %+v", item)
@@ -593,6 +593,8 @@ type fakeBoard struct {
 	releaseItem  string
 	releaseUser  string
 	releaseErr   error
+	line         *[]string
+	lastIn       board.NewItem
 }
 
 type decisionCall struct {
@@ -604,8 +606,21 @@ type decisionCall struct {
 func (f *fakeBoard) Create(_ context.Context, in board.NewItem) (board.Item, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.lastIn = rememberNew(in)
 	if f.fail != nil {
 		return board.Item{}, f.fail
+	}
+	station := in.StationID
+	if f.line != nil && in.StationID != nil {
+		id, ok := f.lineStation(*in.StationID)
+		if !ok {
+			return board.Item{}, &board.APIError{
+				Status:  http.StatusBadRequest,
+				Code:    "invalid_request",
+				Message: "stationId must be a station on the line",
+			}
+		}
+		station = &id
 	}
 	f.creates++
 	now := time.Now().UTC().Truncate(time.Second)
@@ -619,9 +634,43 @@ func (f *fakeBoard) Create(_ context.Context, in board.NewItem) (board.Item, err
 		Status:          "in_progress",
 		StatusChangedAt: now,
 	}
+	if station != nil {
+		id := *station
+		item.StationID = &id
+	}
 	f.userIDs = append(f.userIDs, in.UserID)
 	f.items = append(f.items, item)
 	return item, nil
+}
+
+func rememberNew(in board.NewItem) board.NewItem {
+	out := in
+	if in.StationID != nil {
+		id := *in.StationID
+		out.StationID = &id
+	}
+	return out
+}
+
+func (f *fakeBoard) lineStation(raw string) (string, bool) {
+	if f.line == nil {
+		return "", false
+	}
+	for _, id := range *f.line {
+		if strings.EqualFold(id, raw) {
+			return id, true
+		}
+	}
+	return "", false
+}
+
+func (f *fakeBoard) itemIndex(id string) (int, bool) {
+	for i := range f.items {
+		if f.items[i].ID == id {
+			return i, true
+		}
+	}
+	return 0, false
 }
 
 func (f *fakeBoard) add(item board.Item) {
@@ -715,6 +764,22 @@ func (f *fakeBoard) SubmitArtifact(_ context.Context, itemID string, in board.Ne
 	if f.submitErr != nil {
 		return board.Artifact{}, f.submitErr
 	}
+	if f.line != nil {
+		if i, ok := f.itemIndex(itemID); ok && f.items[i].StationID == nil {
+			if len(*f.line) == 0 {
+				return board.Artifact{}, &board.APIError{Status: http.StatusConflict, Code: "no_stations", Message: "the line has no stations"}
+			}
+			first := (*f.line)[0]
+			f.items[i].StationID = &first
+			f.items[i].Status = "awaiting_review"
+			return board.Artifact{
+				Version: 1, StationID: first, Type: "text", Status: "current",
+				Content: in.Content, Note: in.Note, CreatedBy: f.lookup(in.UserID),
+				CreatedAt:   time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC),
+				Inspections: []board.Inspection{},
+			}, nil
+		}
+	}
 	if f.submitReply != nil {
 		return *f.submitReply, nil
 	}
@@ -752,6 +817,9 @@ func (f *fakeBoard) GetItem(_ context.Context, itemID string) (board.Item, error
 	}
 	if f.getReply != nil {
 		return *f.getReply, nil
+	}
+	if i, ok := f.itemIndex(itemID); ok {
+		return f.items[i], nil
 	}
 	return board.Item{ID: itemID, Title: "Item", CreatedBy: "Ada Lovelace", Status: "in_progress"}, nil
 }
@@ -931,6 +999,14 @@ func (f *fakeBoard) ClaimWork(_ context.Context, itemID, role, userID string) (b
 	defer f.mu.Unlock()
 	f.claimN++
 	f.claimItem, f.claimRole, f.claimUser = itemID, role, userID
+	if f.line != nil && role == "builder" {
+		if i, ok := f.itemIndex(itemID); ok && f.items[i].StationID == nil {
+			if len(*f.line) == 0 {
+				return board.Claim{}, &board.APIError{Status: http.StatusConflict, Code: "no_stations", Message: "the line has no stations"}
+			}
+			return board.Claim{By: f.lookup(userID), Role: "builder", ExpiresAt: time.Date(2026, 12, 15, 12, 30, 0, 0, time.UTC)}, nil
+		}
+	}
 	if f.claimErr != nil {
 		return board.Claim{}, f.claimErr
 	}
