@@ -580,7 +580,15 @@ export const handlers = [
     if (!db.authenticated) {
       return error(401, "unauthenticated", "Sign in required");
     }
-    const item = itemByRouteKey(String(params.itemId));
+    const key = String(params.itemId);
+    if (rejectedItemNumber(key)) {
+      return error(
+        400,
+        "invalid_request",
+        "item number must be a positive integer without leading zeros",
+      );
+    }
+    const item = itemByRouteKey(key);
     if (!item) return error(404, "not_found", "item not found");
     return HttpResponse.json({ ...item, createdBy: db.user.displayName });
   }),
@@ -1668,12 +1676,21 @@ function nextItemNumber(): number {
   return max + 1;
 }
 
-function itemByRouteKey(key: string): MockItem | undefined {
-  const byId = db.items.find((row) => row.id === key);
-  if (byId) return byId;
-  if (!/^[1-9]\d*$/.test(key)) return undefined;
+function rejectedItemNumber(key: string): boolean {
+  return key.length > 0 && key.length <= 19 && /^0\d*$/.test(key);
+}
+
+function itemNumberKey(key: string): number | null {
+  if (!/^[1-9]\d*$/.test(key) || key.length > 19) return null;
   const number = Number(key);
-  return db.items.find((row) => row.number === number);
+  if (!Number.isSafeInteger(number)) return null;
+  return number;
+}
+
+function itemByRouteKey(key: string): MockItem | undefined {
+  const number = itemNumberKey(key);
+  if (number != null) return db.items.find((row) => row.number === number);
+  return db.items.find((row) => row.id === key);
 }
 
 function propertiesPatch(

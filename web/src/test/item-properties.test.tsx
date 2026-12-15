@@ -108,6 +108,43 @@ describe("item number and properties", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows the load error for a leading zero", async () => {
+    seed();
+    renderApp("/items/0");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load the item.",
+    );
+    expect(
+      screen.queryByRole("heading", { name: "Item not found" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("refetches by item id after the items cache is invalidated", async () => {
+    seed();
+    const seen = watchRequests();
+    const view = renderApp("/items/22");
+    await screen.findByRole("heading", { name: /Rate-limit login/ });
+    await waitFor(() => {
+      expect(
+        seen.paths.filter((path) => path === "GET /api/items/22"),
+      ).toHaveLength(1);
+    });
+    const before = seen.paths.length;
+    await view.queryClient.invalidateQueries({
+      queryKey: ["items"],
+      exact: false,
+    });
+    const later = seen.paths.slice(before);
+    expect(later.length).toBeGreaterThan(0);
+    expect(later).not.toContain("GET /api/items/22");
+    expect(later.some((path) => path === `GET /api/items/${itemId}`)).toBe(
+      true,
+    );
+    expect(later.every((path) => path.includes(`/api/items/${itemId}`))).toBe(
+      true,
+    );
+  });
+
   it("lists every property, with links and yes or no", async () => {
     seed({
       properties: {

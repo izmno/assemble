@@ -36,10 +36,14 @@ export function useItem(itemId: string) {
   });
 }
 
-// The path may be an item id or a number. GET accepts either. Every later
-// request uses the id, which is also the key live updates invalidate.
+// The path may be an item id or a number. GET accepts either. The id is
+// stored under the item cache key. The number lookup is disabled once that
+// id is known, so a later refetch or live update reads the item by id.
 export function useResolvedItem(key: string) {
   const queryClient = useQueryClient();
+  const cached = queryClient.getQueryData<Item>(itemQueryKey(key));
+  const resolvedId =
+    cached != null && cached.id !== key ? cached.id : undefined;
   const lookup = useQuery({
     queryKey: itemQueryKey(key),
     queryFn: async () => {
@@ -48,9 +52,10 @@ export function useResolvedItem(key: string) {
         queryClient.setQueryData(itemQueryKey(item.id), item);
       return item;
     },
+    enabled: resolvedId == null,
     retry: false,
   });
-  const id = lookup.data?.id;
+  const id = resolvedId ?? lookup.data?.id;
   const byNumber = typeof id === "string" && id !== key;
   const canonical = useQuery({
     queryKey: byNumber ? itemQueryKey(id) : ["item-route", key],
