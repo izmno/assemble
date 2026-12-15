@@ -31,6 +31,33 @@ function badgeFor(status: string): "Outdated" | "Superseded" | null {
   return "Superseded";
 }
 
+function canTakeFromInbox(item: Item): boolean {
+  return (
+    item.stationId == null &&
+    (item.status == null || item.status === "in_progress")
+  );
+}
+
+function emptyArtifactAction(
+  item: Item,
+  taking: boolean,
+  pending: boolean,
+  firstName: string | undefined,
+) {
+  if (taking && pending) return null;
+  if (taking && firstName) {
+    return (
+      <SubmitArtifactDialog
+        item={item}
+        hasVersion={false}
+        allowInbox
+        buttonLabel={`Write the ${firstName} artifact`}
+      />
+    );
+  }
+  return <SubmitArtifactDialog item={item} hasVersion={false} />;
+}
+
 export function ArtifactPane({
   item,
   stationId,
@@ -142,6 +169,10 @@ export function ArtifactPane({
 
   if (!item.stationId || versions.length === 0 || !shown) {
     const inbox = item.stationId == null;
+    const taking = canTakeFromInbox(item);
+    const line = stations.isSuccess ? stations.data.stations : null;
+    const first = line?.[0];
+    const emptyLine = taking && line !== null && first == null;
     return (
       <section aria-label="Artifact" className="flex flex-col gap-3">
         {panel}
@@ -150,7 +181,12 @@ export function ArtifactPane({
             ? "No artifact yet. This item is in the Inbox."
             : "No artifact yet. The builder of this station has not submitted one."}
         </p>
-        <SubmitArtifactDialog item={item} hasVersion={false} />
+        {emptyLine ? (
+          <p className="text-sm text-muted-foreground">
+            Add a station on the Line first.
+          </p>
+        ) : null}
+        {emptyArtifactAction(item, taking, stations.isPending, first?.name)}
       </section>
     );
   }

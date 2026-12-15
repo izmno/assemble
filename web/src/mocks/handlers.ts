@@ -491,7 +491,12 @@ export const handlers = [
     }
     const record = body as Record<string, unknown>;
     for (const key of Object.keys(record)) {
-      if (key !== "title" && key !== "description" && key !== "source") {
+      if (
+        key !== "title" &&
+        key !== "description" &&
+        key !== "source" &&
+        key !== "stationId"
+      ) {
         return error(400, "invalid_request", "invalid request");
       }
     }
@@ -533,6 +538,23 @@ export const handlers = [
     } else if (record.source != null && record.source !== "") {
       return error(400, "invalid_request", "invalid request");
     }
+    let stationId: string | null = null;
+    if (record.stationId != null) {
+      if (typeof record.stationId !== "string" || record.stationId === "") {
+        return error(400, "invalid_request", "stationId must be a station id");
+      }
+      const known = db.stations.some(
+        (station) => station.id === record.stationId,
+      );
+      if (!known) {
+        return error(
+          400,
+          "invalid_request",
+          "stationId must be a station on the line",
+        );
+      }
+      stationId = record.stationId;
+    }
     const createdAt = new Date().toISOString();
     const item: MockItem = {
       id: crypto.randomUUID(),
@@ -540,7 +562,7 @@ export const handlers = [
       description,
       source,
       createdAt,
-      stationId: null,
+      stationId,
       status: "in_progress",
       statusChangedAt: createdAt,
     };
@@ -644,26 +666,34 @@ export const handlers = [
     const item = db.items.find((row) => row.id === itemId);
     if (!item) return error(404, "not_found", "item not found");
     const status = item.status ?? "in_progress";
-    if (
-      item.stationId == null ||
-      (status !== "in_progress" && status !== "changes_requested")
-    ) {
+    if (status !== "in_progress" && status !== "changes_requested") {
       return error(
         409,
         "not_accepting_artifact",
         "item is not accepting an artifact",
       );
     }
-    const stored = storeArtifact(
-      itemId,
-      item.stationId,
-      parsed.content,
-      parsed.note,
-    );
+    let place = item.stationId;
+    if (place == null) {
+      if (status !== "in_progress") {
+        return error(
+          409,
+          "not_accepting_artifact",
+          "item is not accepting an artifact",
+        );
+      }
+      const first = [...db.stations].sort((a, b) => a.position - b.position)[0];
+      if (!first) {
+        return error(409, "no_stations", "the line has no stations");
+      }
+      place = first.id;
+    }
+    const stored = storeArtifact(itemId, place, parsed.content, parsed.note);
     db.items = db.items.map((row) =>
       row.id === itemId
         ? {
             ...row,
+            stationId: place,
             status: "awaiting_review",
             statusChangedAt: stored.createdAt,
           }

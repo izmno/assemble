@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { MarkdownField } from "@/components/markdown-view";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,6 +12,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCreateItem } from "@/lib/api/items";
+import { useStations } from "@/lib/api/stations";
 
 export function AddItemDialog({
   open,
@@ -21,16 +22,21 @@ export function AddItemDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const create = useCreateItem();
+  const stations = useStations();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [source, setSource] = useState("");
+  const [startAt, setStartAt] = useState("inbox");
   const [formError, setFormError] = useState<string | null>(null);
+  const startAtId = useId();
   const titleMissing = title.trim() === "";
+  const line = stations.data?.stations ?? [];
 
   function reset() {
     setTitle("");
     setDescription("");
     setSource("");
+    setStartAt("inbox");
     setFormError(null);
   }
 
@@ -59,6 +65,7 @@ export function AddItemDialog({
                 title,
                 description: description === "" ? null : description,
                 source: source === "" ? null : source,
+                ...(startAt === "inbox" ? {} : { stationId: startAt }),
               },
               {
                 onSuccess: () => handleOpenChange(false),
@@ -104,6 +111,23 @@ export function AddItemDialog({
               value={source}
               onChange={(event) => setSource(event.target.value)}
             />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={startAtId}>Start at</Label>
+            <select
+              id={startAtId}
+              name="startAt"
+              className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm"
+              value={startAt}
+              onChange={(event) => setStartAt(event.target.value)}
+            >
+              <option value="inbox">Inbox</option>
+              {line.map((station) => (
+                <option key={station.id} value={station.id}>
+                  {station.name}
+                </option>
+              ))}
+            </select>
           </div>
           {formError ? (
             <p role="alert" className="text-sm text-destructive">
