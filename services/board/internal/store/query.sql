@@ -8,9 +8,10 @@ INSERT INTO board_items (
     created_at,
     station_id,
     status,
-    status_changed_at
+    status_changed_at,
+    revision
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 );
 
 -- name: ListItems :many
@@ -23,7 +24,8 @@ SELECT
     created_at,
     station_id,
     status,
-    status_changed_at
+    status_changed_at,
+    revision
 FROM board_items
 ORDER BY created_at DESC, seq DESC
 LIMIT 200;
@@ -38,7 +40,8 @@ SELECT
     created_at,
     station_id,
     status,
-    status_changed_at
+    status_changed_at,
+    revision
 FROM board_items
 WHERE station_id IS NULL
 ORDER BY created_at DESC, seq DESC
@@ -54,7 +57,8 @@ SELECT
     created_at,
     station_id,
     status,
-    status_changed_at
+    status_changed_at,
+    revision
 FROM board_items
 WHERE station_id = ?
 ORDER BY created_at DESC, seq DESC
@@ -219,8 +223,33 @@ SET status = ?, status_changed_at = ?
 WHERE id = ?;
 
 -- name: GetItem :one
-SELECT id, title, description, source, created_by, created_at, seq, station_id, status, status_changed_at
+SELECT id, title, description, source, created_by, created_at, seq, station_id, status, status_changed_at, revision
 FROM board_items WHERE id = ?;
+
+-- name: LockItemForEdit :one
+SELECT id, title, description, source, created_by, created_at, seq, station_id, status, status_changed_at, revision
+FROM board_items
+WHERE id = ?
+FOR UPDATE;
+
+-- name: InsertItemRevision :exec
+INSERT INTO board_item_revisions (
+    item_id, revision, title, description, source, edited_by, edited_at
+) VALUES (
+    ?, ?, ?, ?, ?, ?, ?
+);
+
+-- name: UpdateItemText :execrows
+UPDATE board_items
+SET title = ?, description = ?, source = ?, revision = revision + 1
+WHERE id = ? AND revision = ?;
+
+-- name: ListItemRevisions :many
+SELECT revision, title, description, source, edited_by, edited_at
+FROM board_item_revisions
+WHERE item_id = ?
+ORDER BY revision DESC
+LIMIT 100;
 
 -- name: GetCurrentArtifactVersion :one
 SELECT version FROM board_artifacts WHERE item_id = ? AND station_id = ? AND status = 'current';
@@ -259,14 +288,14 @@ ORDER BY created_at DESC, seq DESC
 LIMIT 101;
 
 -- name: ListBuilderWork :many
-SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision
 FROM board_items
 WHERE station_id IS NOT NULL
     AND status IN ('in_progress', 'changes_requested')
 ORDER BY status_changed_at ASC, seq ASC;
 
 -- name: ListInboxBuilderWork :many
-SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision
 FROM board_items
 WHERE station_id IS NULL
     AND status = 'in_progress'
@@ -278,7 +307,7 @@ SET station_id = ?
 WHERE item_id = ? AND station_id IS NULL;
 
 -- name: ListInspectorWork :many
-SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision
 FROM board_items
 WHERE station_id IS NOT NULL
     AND status IN ('inspecting', 'awaiting_review')

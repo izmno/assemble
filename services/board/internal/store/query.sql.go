@@ -198,13 +198,27 @@ func (q *Queries) GetCurrentStationArtifact(ctx context.Context, arg GetCurrentS
 }
 
 const getItem = `-- name: GetItem :one
-SELECT id, title, description, source, created_by, created_at, seq, station_id, status, status_changed_at
+SELECT id, title, description, source, created_by, created_at, seq, station_id, status, status_changed_at, revision
 FROM board_items WHERE id = ?
 `
 
-func (q *Queries) GetItem(ctx context.Context, id string) (Item, error) {
+type GetItemRow struct {
+	ID              string
+	Title           string
+	Description     sql.NullString
+	Source          sql.NullString
+	CreatedBy       string
+	CreatedAt       time.Time
+	Seq             uint64
+	StationID       sql.NullString
+	Status          string
+	StatusChangedAt time.Time
+	Revision        int32
+}
+
+func (q *Queries) GetItem(ctx context.Context, id string) (GetItemRow, error) {
 	row := q.db.QueryRowContext(ctx, getItem, id)
-	var i Item
+	var i GetItemRow
 	err := row.Scan(
 		&i.ID,
 		&i.Title,
@@ -216,6 +230,7 @@ func (q *Queries) GetItem(ctx context.Context, id string) (Item, error) {
 		&i.StationID,
 		&i.Status,
 		&i.StatusChangedAt,
+		&i.Revision,
 	)
 	return i, err
 }
@@ -484,9 +499,10 @@ INSERT INTO board_items (
     created_at,
     station_id,
     status,
-    status_changed_at
+    status_changed_at,
+    revision
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 )
 `
 
@@ -500,6 +516,7 @@ type InsertItemParams struct {
 	StationID       sql.NullString
 	Status          string
 	StatusChangedAt time.Time
+	Revision        int32
 }
 
 func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) error {
@@ -513,6 +530,38 @@ func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) error {
 		arg.StationID,
 		arg.Status,
 		arg.StatusChangedAt,
+		arg.Revision,
+	)
+	return err
+}
+
+const insertItemRevision = `-- name: InsertItemRevision :exec
+INSERT INTO board_item_revisions (
+    item_id, revision, title, description, source, edited_by, edited_at
+) VALUES (
+    ?, ?, ?, ?, ?, ?, ?
+)
+`
+
+type InsertItemRevisionParams struct {
+	ItemID      string
+	Revision    int32
+	Title       string
+	Description sql.NullString
+	Source      sql.NullString
+	EditedBy    string
+	EditedAt    time.Time
+}
+
+func (q *Queries) InsertItemRevision(ctx context.Context, arg InsertItemRevisionParams) error {
+	_, err := q.db.ExecContext(ctx, insertItemRevision,
+		arg.ItemID,
+		arg.Revision,
+		arg.Title,
+		arg.Description,
+		arg.Source,
+		arg.EditedBy,
+		arg.EditedAt,
 	)
 	return err
 }
@@ -624,7 +673,7 @@ func (q *Queries) ListActiveInspections(ctx context.Context, arg ListActiveInspe
 }
 
 const listBuilderWork = `-- name: ListBuilderWork :many
-SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision
 FROM board_items
 WHERE station_id IS NOT NULL
     AND status IN ('in_progress', 'changes_requested')
@@ -641,6 +690,7 @@ type ListBuilderWorkRow struct {
 	StationID       sql.NullString
 	Status          string
 	StatusChangedAt time.Time
+	Revision        int32
 }
 
 func (q *Queries) ListBuilderWork(ctx context.Context) ([]ListBuilderWorkRow, error) {
@@ -662,6 +712,7 @@ func (q *Queries) ListBuilderWork(ctx context.Context) ([]ListBuilderWorkRow, er
 			&i.StationID,
 			&i.Status,
 			&i.StatusChangedAt,
+			&i.Revision,
 		); err != nil {
 			return nil, err
 		}
@@ -894,7 +945,7 @@ func (q *Queries) ListDecisionsByType(ctx context.Context, arg ListDecisionsByTy
 }
 
 const listInboxBuilderWork = `-- name: ListInboxBuilderWork :many
-SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision
 FROM board_items
 WHERE station_id IS NULL
     AND status = 'in_progress'
@@ -911,6 +962,7 @@ type ListInboxBuilderWorkRow struct {
 	StationID       sql.NullString
 	Status          string
 	StatusChangedAt time.Time
+	Revision        int32
 }
 
 func (q *Queries) ListInboxBuilderWork(ctx context.Context) ([]ListInboxBuilderWorkRow, error) {
@@ -932,6 +984,7 @@ func (q *Queries) ListInboxBuilderWork(ctx context.Context) ([]ListInboxBuilderW
 			&i.StationID,
 			&i.Status,
 			&i.StatusChangedAt,
+			&i.Revision,
 		); err != nil {
 			return nil, err
 		}
@@ -956,7 +1009,8 @@ SELECT
     created_at,
     station_id,
     status,
-    status_changed_at
+    status_changed_at,
+    revision
 FROM board_items
 WHERE station_id IS NULL
 ORDER BY created_at DESC, seq DESC
@@ -973,6 +1027,7 @@ type ListInboxItemsRow struct {
 	StationID       sql.NullString
 	Status          string
 	StatusChangedAt time.Time
+	Revision        int32
 }
 
 func (q *Queries) ListInboxItems(ctx context.Context) ([]ListInboxItemsRow, error) {
@@ -994,6 +1049,7 @@ func (q *Queries) ListInboxItems(ctx context.Context) ([]ListInboxItemsRow, erro
 			&i.StationID,
 			&i.Status,
 			&i.StatusChangedAt,
+			&i.Revision,
 		); err != nil {
 			return nil, err
 		}
@@ -1073,7 +1129,7 @@ func (q *Queries) ListInboxMessages(ctx context.Context, itemID string) ([]ListI
 }
 
 const listInspectorWork = `-- name: ListInspectorWork :many
-SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at, revision
 FROM board_items
 WHERE station_id IS NOT NULL
     AND status IN ('inspecting', 'awaiting_review')
@@ -1090,6 +1146,7 @@ type ListInspectorWorkRow struct {
 	StationID       sql.NullString
 	Status          string
 	StatusChangedAt time.Time
+	Revision        int32
 }
 
 func (q *Queries) ListInspectorWork(ctx context.Context) ([]ListInspectorWorkRow, error) {
@@ -1111,6 +1168,7 @@ func (q *Queries) ListInspectorWork(ctx context.Context) ([]ListInspectorWorkRow
 			&i.StationID,
 			&i.Status,
 			&i.StatusChangedAt,
+			&i.Revision,
 		); err != nil {
 			return nil, err
 		}
@@ -1174,6 +1232,53 @@ func (q *Queries) ListItemArtifacts(ctx context.Context, itemID string) ([]ListI
 	return items, nil
 }
 
+const listItemRevisions = `-- name: ListItemRevisions :many
+SELECT revision, title, description, source, edited_by, edited_at
+FROM board_item_revisions
+WHERE item_id = ?
+ORDER BY revision DESC
+LIMIT 100
+`
+
+type ListItemRevisionsRow struct {
+	Revision    int32
+	Title       string
+	Description sql.NullString
+	Source      sql.NullString
+	EditedBy    string
+	EditedAt    time.Time
+}
+
+func (q *Queries) ListItemRevisions(ctx context.Context, itemID string) ([]ListItemRevisionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listItemRevisions, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListItemRevisionsRow{}
+	for rows.Next() {
+		var i ListItemRevisionsRow
+		if err := rows.Scan(
+			&i.Revision,
+			&i.Title,
+			&i.Description,
+			&i.Source,
+			&i.EditedBy,
+			&i.EditedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listItems = `-- name: ListItems :many
 SELECT
     id,
@@ -1184,7 +1289,8 @@ SELECT
     created_at,
     station_id,
     status,
-    status_changed_at
+    status_changed_at,
+    revision
 FROM board_items
 ORDER BY created_at DESC, seq DESC
 LIMIT 200
@@ -1200,6 +1306,7 @@ type ListItemsRow struct {
 	StationID       sql.NullString
 	Status          string
 	StatusChangedAt time.Time
+	Revision        int32
 }
 
 func (q *Queries) ListItems(ctx context.Context) ([]ListItemsRow, error) {
@@ -1221,6 +1328,7 @@ func (q *Queries) ListItems(ctx context.Context) ([]ListItemsRow, error) {
 			&i.StationID,
 			&i.Status,
 			&i.StatusChangedAt,
+			&i.Revision,
 		); err != nil {
 			return nil, err
 		}
@@ -1245,7 +1353,8 @@ SELECT
     created_at,
     station_id,
     status,
-    status_changed_at
+    status_changed_at,
+    revision
 FROM board_items
 WHERE station_id = ?
 ORDER BY created_at DESC, seq DESC
@@ -1262,6 +1371,7 @@ type ListStationItemsRow struct {
 	StationID       sql.NullString
 	Status          string
 	StatusChangedAt time.Time
+	Revision        int32
 }
 
 func (q *Queries) ListStationItems(ctx context.Context, stationID sql.NullString) ([]ListStationItemsRow, error) {
@@ -1283,6 +1393,7 @@ func (q *Queries) ListStationItems(ctx context.Context, stationID sql.NullString
 			&i.StationID,
 			&i.Status,
 			&i.StatusChangedAt,
+			&i.Revision,
 		); err != nil {
 			return nil, err
 		}
@@ -1397,6 +1508,46 @@ func (q *Queries) LockItem(ctx context.Context, id string) (LockItemRow, error) 
 	row := q.db.QueryRowContext(ctx, lockItem, id)
 	var i LockItemRow
 	err := row.Scan(&i.ID, &i.StationID, &i.Status)
+	return i, err
+}
+
+const lockItemForEdit = `-- name: LockItemForEdit :one
+SELECT id, title, description, source, created_by, created_at, seq, station_id, status, status_changed_at, revision
+FROM board_items
+WHERE id = ?
+FOR UPDATE
+`
+
+type LockItemForEditRow struct {
+	ID              string
+	Title           string
+	Description     sql.NullString
+	Source          sql.NullString
+	CreatedBy       string
+	CreatedAt       time.Time
+	Seq             uint64
+	StationID       sql.NullString
+	Status          string
+	StatusChangedAt time.Time
+	Revision        int32
+}
+
+func (q *Queries) LockItemForEdit(ctx context.Context, id string) (LockItemForEditRow, error) {
+	row := q.db.QueryRowContext(ctx, lockItemForEdit, id)
+	var i LockItemForEditRow
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Description,
+		&i.Source,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.Seq,
+		&i.StationID,
+		&i.Status,
+		&i.StatusChangedAt,
+		&i.Revision,
+	)
 	return i, err
 }
 
@@ -1543,6 +1694,34 @@ func (q *Queries) SupersedeInspection(ctx context.Context, arg SupersedeInspecti
 		arg.CreatedBy,
 	)
 	return err
+}
+
+const updateItemText = `-- name: UpdateItemText :execrows
+UPDATE board_items
+SET title = ?, description = ?, source = ?, revision = revision + 1
+WHERE id = ? AND revision = ?
+`
+
+type UpdateItemTextParams struct {
+	Title       string
+	Description sql.NullString
+	Source      sql.NullString
+	ID          string
+	Revision    int32
+}
+
+func (q *Queries) UpdateItemText(ctx context.Context, arg UpdateItemTextParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateItemText,
+		arg.Title,
+		arg.Description,
+		arg.Source,
+		arg.ID,
+		arg.Revision,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const upsertClaim = `-- name: UpsertClaim :exec

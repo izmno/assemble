@@ -13,4 +13,7 @@
 // at one station, one row per decision. send_back stores the target station
 // and marks current artifacts at later stations outdated. Recorded
 // decisions are listed newest first, optionally by type and time.
+// An edit of an item's text stores the previous title, description, and
+// source and increments the item's revision. The description column holds
+// more than 5,000 characters.
 package store

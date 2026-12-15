@@ -46,6 +46,16 @@ type BoardClaim struct {
 	ExpiresAt time.Time
 }
 
+type BoardItemRevision struct {
+	ItemID      string
+	Revision    int32
+	Title       string
+	Description sql.NullString
+	Source      sql.NullString
+	EditedBy    string
+	EditedAt    time.Time
+}
+
 type Decision struct {
 	ID              string
 	ItemID          string
@@ -78,7 +88,6 @@ type Inspection struct {
 type Item struct {
 	ID              string
 	Title           string
-	Description     sql.NullString
 	Source          sql.NullString
 	CreatedBy       string
 	CreatedAt       time.Time
@@ -86,6 +95,8 @@ type Item struct {
 	StationID       sql.NullString
 	Status          string
 	StatusChangedAt time.Time
+	Revision        int32
+	Description     sql.NullString
 }
 
 type Message struct {

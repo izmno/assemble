@@ -135,12 +135,12 @@ func lockedState(ctx context.Context, q *Queries, itemID string) (review.State, 
 	return state, nil
 }
 
-func itemRecord(row Item) review.ItemRecord {
+func itemRecord(row GetItemRow) review.ItemRecord {
 	return review.ItemRecord{
 		ID: row.ID, Title: row.Title, UserID: row.CreatedBy, Status: row.Status,
 		Description: stringPtr(row.Description), Source: stringPtr(row.Source),
 		StationID: stringPtr(row.StationID), CreatedAt: row.CreatedAt.UTC(),
-		StatusChangedAt: row.StatusChangedAt.UTC(),
+		StatusChangedAt: row.StatusChangedAt.UTC(), Revision: int(row.Revision),
 	}
 }
 

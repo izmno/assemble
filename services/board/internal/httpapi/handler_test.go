@@ -63,8 +63,8 @@ func TestCreateAndListItem(t *testing.T) {
 	if created.StationID != nil || !strings.Contains(string(raw), `"stationId":null`) {
 		t.Fatalf("station %s", raw)
 	}
-	if created.Status != "in_progress" || !created.StatusChangedAt.Equal(created.CreatedAt) {
-		t.Fatalf("status %+v", created)
+	if created.Status != "in_progress" || !created.StatusChangedAt.Equal(created.CreatedAt) || !strings.Contains(string(raw), `"revision":1`) {
+		t.Fatalf("status %+v %s", created, raw)
 	}
 
 	store.users["user-ada"] = "Ada King"
@@ -160,8 +160,14 @@ type apiStore struct {
 	mu      sync.Mutex
 	users   map[string]string
 	rows    []items.Record
+	revs    []apiRevision
 	userErr error
 	getErr  error
+}
+
+type apiRevision struct {
+	itemID string
+	row    items.StoredRevision
 }
 
 func newAPIStore() *apiStore {
@@ -187,6 +193,61 @@ func (s *apiStore) Get(_ context.Context, id string) (items.Record, error) {
 		}
 	}
 	return items.Record{}, items.ErrItemNotFound
+}
+
+func (s *apiStore) UpdateText(_ context.Context, id string, expect int, editor string, at time.Time, apply func(items.Record) (items.TextChange, bool, error)) (items.Record, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := -1
+	for i := range s.rows {
+		if s.rows[i].ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return items.Record{}, items.ErrItemNotFound
+	}
+	cur := s.rows[idx]
+	if cur.Revision != expect {
+		return items.Record{}, items.ErrStaleRevision
+	}
+	next, changed, err := apply(cur)
+	if err != nil || !changed {
+		return cur, err
+	}
+	s.revs = append(s.revs, apiRevision{itemID: id, row: items.StoredRevision{
+		Revision: cur.Revision, Title: cur.Title, Description: cur.Description, Source: cur.Source,
+		UserID: editor, EditedAt: at.UTC(),
+	}})
+	cur.Title = next.Title
+	cur.Description = next.Description
+	cur.Source = next.Source
+	cur.Revision++
+	s.rows[idx] = cur
+	return cur, nil
+}
+
+func (s *apiStore) ListRevisions(_ context.Context, id string) ([]items.StoredRevision, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	found := false
+	for i := range s.rows {
+		if s.rows[i].ID == id {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, items.ErrItemNotFound
+	}
+	out := make([]items.StoredRevision, 0)
+	for i := len(s.revs) - 1; i >= 0; i-- {
+		if s.revs[i].itemID == id {
+			out = append(out, s.revs[i].row)
+		}
+	}
+	return out, nil
 }
 
 func (s *apiStore) List(_ context.Context, f items.Filter) ([]items.Record, error) {

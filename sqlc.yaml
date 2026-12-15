@@ -62,6 +62,7 @@ sql:
       - services/board/internal/store/migrations/000009_decision_list_index.up.sql
       - services/board/internal/store/migrations/000010_inspections.up.sql
       - services/board/internal/store/migrations/000012_changes.up.sql
+      - services/board/internal/store/migrations/000013_item_revisions.up.sql
     queries: services/board/internal/store/query.sql
     gen:
       go:

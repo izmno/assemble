@@ -17,6 +17,9 @@ import (
 // MaxList is the most items a list returns. Newest items are kept.
 const MaxList = 200
 
+// MaxRevisions is the most previous versions a list returns. Newest are kept.
+const MaxRevisions = 100
+
 // StatusInProgress is the status stored for a newly created item.
 const StatusInProgress = "in_progress"
 
@@ -25,6 +28,9 @@ var ErrNotFound = errors.New("not found")
 
 // ErrItemNotFound means the item does not exist.
 var ErrItemNotFound = errors.New("item not found")
+
+// ErrStaleRevision means the edit named a revision that is no longer current.
+var ErrStaleRevision = errors.New("stale revision")
 
 // Item is a board entry with the creator's display name at read time.
 // CreatedBy is empty when the creator no longer exists in accounts.
@@ -39,10 +45,12 @@ type Item struct {
 	StationID       *string
 	Status          string
 	StatusChangedAt time.Time
+	Revision        int
 }
 
 // Record is a stored row. It keeps the creator's accounts user id, not the
 // display name. StationID is nil while the item is in the Inbox.
+// Revision starts at 1.
 type Record struct {
 	ID              string
 	Title           string
@@ -53,6 +61,48 @@ type Record struct {
 	StationID       *string
 	Status          string
 	StatusChangedAt time.Time
+	Revision        int
+}
+
+// Edit is a change to an item's text. A nil Title keeps the title.
+// Description and Source are applied only when the matching flag is set.
+// A set field that is nil or empty clears that field.
+type Edit struct {
+	UserID         string
+	Revision       int
+	Title          *string
+	Description    *string
+	Source         *string
+	HasDescription bool
+	HasSource      bool
+}
+
+// TextChange is the text stored when an edit changes the item.
+type TextChange struct {
+	Title       string
+	Description *string
+	Source      *string
+}
+
+// StoredRevision is one previous version. UserID is the editor's accounts id.
+type StoredRevision struct {
+	Revision    int
+	Title       string
+	Description *string
+	Source      *string
+	UserID      string
+	EditedAt    time.Time
+}
+
+// Revision is a previous version with the editor's display name.
+// EditedBy is empty when accounts no longer knows that user.
+type Revision struct {
+	Revision    int
+	Title       string
+	Description *string
+	Source      *string
+	EditedBy    string
+	EditedAt    time.Time
 }
 
 // Filter chooses which items List returns. The zero value lists every item.
@@ -109,6 +159,15 @@ type Store interface {
 	// List returns records matching f, at most MaxList, newest first.
 	// Records that share CreatedAt are in reverse insertion order.
 	List(ctx context.Context, f Filter) ([]Record, error)
+	// UpdateText locks the item, then calls apply with the current row.
+	// apply returns the replacement text and whether it differs. A false
+	// changed flag stores nothing. editor and at are kept with the previous
+	// text when it changes. A missing item is ErrItemNotFound. A revision
+	// other than expect is ErrStaleRevision. An error from apply stores nothing.
+	UpdateText(ctx context.Context, id string, expect int, editor string, at time.Time, apply func(Record) (TextChange, bool, error)) (Record, error)
+	// ListRevisions returns previous text, newest first. A missing item is
+	// ErrItemNotFound.
+	ListRevisions(ctx context.Context, id string) ([]StoredRevision, error)
 }
 
 // Users resolves accounts user ids to current display names. An id that
@@ -118,7 +177,7 @@ type Users interface {
 	DisplayNames(ctx context.Context, ids []string) (map[string]string, error)
 }
 
-// Service creates, lists, and reads items.
+// Service creates, lists, reads, and edits items.
 type Service struct {
 	store Store
 	users Users
@@ -173,11 +232,146 @@ func (s *Service) Create(ctx context.Context, userID string, in item.Input) (Ite
 		StationID:       nil,
 		Status:          StatusInProgress,
 		StatusChangedAt: createdAt,
+		Revision:        1,
 	}
 	if err := s.store.Insert(ctx, rec); err != nil {
 		return Item{}, err
 	}
 	return toItem(rec, name), nil
+}
+
+// Edit checks the fields with the same rules as Create, then stores a change
+// when the text differs. The editor is the given user. A revision other than the
+// item's current one is ErrStaleRevision and stores nothing. The same text
+// again returns the item unchanged. An unknown item is ErrItemNotFound.
+// An unknown user is ErrNotFound.
+func (s *Service) Edit(ctx context.Context, id string, in Edit) (Item, error) {
+	if in.UserID == "" {
+		return Item{}, &item.Invalid{Message: "user is required"}
+	}
+	if in.Revision < 1 {
+		return Item{}, &item.Invalid{Message: "revision is required"}
+	}
+	prep, err := prepareEdit(in)
+	if err != nil {
+		return Item{}, err
+	}
+	cur, err := s.store.Get(ctx, id)
+	if err != nil {
+		return Item{}, err
+	}
+	ids := []string{in.UserID}
+	if cur.UserID != in.UserID {
+		ids = append(ids, cur.UserID)
+	}
+	names, err := s.users.DisplayNames(ctx, ids)
+	if err != nil {
+		return Item{}, err
+	}
+	if _, ok := names[in.UserID]; !ok {
+		return Item{}, ErrNotFound
+	}
+	at := s.now().UTC().Truncate(time.Microsecond)
+	rec, err := s.store.UpdateText(ctx, id, in.Revision, in.UserID, at, func(row Record) (TextChange, bool, error) {
+		next := TextChange{Title: row.Title, Description: row.Description, Source: row.Source}
+		if prep.title != nil {
+			next.Title = *prep.title
+		}
+		if prep.hasDescription {
+			next.Description = prep.description
+		}
+		if prep.hasSource {
+			next.Source = prep.source
+		}
+		changed := next.Title != row.Title || !sameString(next.Description, row.Description) || !sameString(next.Source, row.Source)
+		return next, changed, nil
+	})
+	if err != nil {
+		return Item{}, err
+	}
+	return toItem(rec, names[cur.UserID]), nil
+}
+
+// Revisions lists previous text, newest first, at most MaxRevisions.
+// An item that was never edited returns an empty list. A missing item is
+// ErrItemNotFound. EditedBy is the editor's display name at read time.
+func (s *Service) Revisions(ctx context.Context, id string) ([]Revision, error) {
+	rows, err := s.store.ListRevisions(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) > MaxRevisions {
+		rows = rows[:MaxRevisions]
+	}
+	out := make([]Revision, 0, len(rows))
+	if len(rows) == 0 {
+		return out, nil
+	}
+	seen := make(map[string]struct{}, len(rows))
+	var editors []string
+	for _, row := range rows {
+		if _, ok := seen[row.UserID]; ok {
+			continue
+		}
+		seen[row.UserID] = struct{}{}
+		editors = append(editors, row.UserID)
+	}
+	names, err := s.users.DisplayNames(ctx, editors)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out = append(out, Revision{
+			Revision: row.Revision, Title: row.Title, Description: row.Description,
+			Source: row.Source, EditedBy: names[row.UserID], EditedAt: row.EditedAt,
+		})
+	}
+	return out, nil
+}
+
+type preparedEdit struct {
+	title          *string
+	description    *string
+	source         *string
+	hasDescription bool
+	hasSource      bool
+}
+
+func prepareEdit(in Edit) (preparedEdit, error) {
+	title := "item"
+	if in.Title != nil {
+		title = *in.Title
+	}
+	var description, source *string
+	if in.HasDescription {
+		description = in.Description
+	}
+	if in.HasSource {
+		source = in.Source
+	}
+	norm, err := item.Normalize(item.Input{Title: title, Description: description, Source: source})
+	if err != nil {
+		return preparedEdit{}, err
+	}
+	out := preparedEdit{hasDescription: in.HasDescription, hasSource: in.HasSource}
+	if in.Title != nil {
+		kept := norm.Title
+		out.title = &kept
+	}
+	if in.HasDescription {
+		out.description = norm.Description
+	}
+	if in.HasSource {
+		out.source = norm.Source
+	}
+	return out, nil
+}
+
+func sameString(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }
 
 // Get returns one item. CreatedBy is the creator's display name at read
@@ -239,5 +433,6 @@ func toItem(rec Record, name string) Item {
 		StationID:       rec.StationID,
 		Status:          rec.Status,
 		StatusChangedAt: rec.StatusChangedAt,
+		Revision:        rec.Revision,
 	}
 }
