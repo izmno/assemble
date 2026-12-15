@@ -596,6 +596,20 @@ type fakeBoard struct {
 	releaseItem  string
 	releaseUser  string
 	releaseErr   error
+	rejects      int
+	rejectID     string
+	rejectIn     board.ItemReject
+	rejectErr    error
+	rejectReply  *board.Item
+	reopens      int
+	reopenID     string
+	reopenUser   string
+	reopenErr    error
+	reopenReply  *board.Item
+	deletes      int
+	deleteID     string
+	deleteUser   string
+	deleteErr    error
 	line         *[]string
 	lastIn       board.NewItem
 }
@@ -1022,4 +1036,51 @@ func (f *fakeBoard) ReleaseWork(_ context.Context, itemID, userID string) error 
 	f.releaseN++
 	f.releaseItem, f.releaseUser = itemID, userID
 	return f.releaseErr
+}
+
+func (f *fakeBoard) RejectItem(_ context.Context, itemID string, in board.ItemReject) (board.Item, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.rejects++
+	f.rejectID = itemID
+	f.rejectIn = in
+	if f.rejectErr != nil {
+		return board.Item{}, f.rejectErr
+	}
+	if f.rejectReply != nil {
+		return *f.rejectReply, nil
+	}
+	when := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	return board.Item{
+		ID: itemID, Title: "Rate limit", CreatedBy: f.lookup(in.UserID),
+		CreatedAt: when, Status: "rejected", StatusChangedAt: when, RejectedAt: &when,
+	}, nil
+}
+
+func (f *fakeBoard) ReopenItem(_ context.Context, itemID, userID string) (board.Item, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reopens++
+	f.reopenID = itemID
+	f.reopenUser = userID
+	if f.reopenErr != nil {
+		return board.Item{}, f.reopenErr
+	}
+	if f.reopenReply != nil {
+		return *f.reopenReply, nil
+	}
+	when := time.Date(2026, 12, 14, 8, 0, 0, 0, time.UTC)
+	return board.Item{
+		ID: itemID, Title: "Rate limit", CreatedBy: f.lookup(userID),
+		CreatedAt: when, Status: "changes_requested", StatusChangedAt: when,
+	}, nil
+}
+
+func (f *fakeBoard) DeleteItem(_ context.Context, itemID, userID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deletes++
+	f.deleteID = itemID
+	f.deleteUser = userID
+	return f.deleteErr
 }

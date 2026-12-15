@@ -13,6 +13,7 @@ const chips = {
     "bg-destructive/10 text-destructive",
   ],
   done: ["Done", "bg-primary/10 text-primary"],
+  rejected: ["Rejected", neutral],
 } as const;
 
 export function InboxChip() {

@@ -295,3 +295,13 @@ func (*lineBoard) CreateMessage(context.Context, string, board.NewMessage) (boar
 func (*lineBoard) ReviewItem(context.Context, string, board.ReviewDecision) (board.Item, error) {
 	return board.Item{}, nil
 }
+
+func (*lineBoard) RejectItem(context.Context, string, board.ItemReject) (board.Item, error) {
+	return board.Item{}, nil
+}
+
+func (*lineBoard) ReopenItem(context.Context, string, string) (board.Item, error) {
+	return board.Item{}, nil
+}
+
+func (*lineBoard) DeleteItem(context.Context, string, string) error { return nil }

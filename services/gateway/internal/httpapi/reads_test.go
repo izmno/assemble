@@ -232,13 +232,18 @@ func TestReadBoardErrors(t *testing.T) {
 func TestReadMethodsAndTrailingSlash(t *testing.T) {
 	items := &fakeBoard{}
 	srv := artifactServer(t, adaUser(), items, nil)
-	for _, method := range []string{http.MethodPut, http.MethodDelete} {
-		resp := keyCall(t, srv, method, itemReadPath(artifactID), "", "", "", "sess")
-		if resp.StatusCode != http.StatusMethodNotAllowed {
-			t.Fatalf("%s %d", method, resp.StatusCode)
-		}
-		assertExactError(t, resp, "method_not_allowed", "method not allowed")
+	put := keyCall(t, srv, http.MethodPut, itemReadPath(artifactID), "", "", "", "sess")
+	if put.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("PUT %d", put.StatusCode)
 	}
+	assertExactError(t, put, "method_not_allowed", "method not allowed")
+	// DELETE is the item delete route. A cookie without the CSRF header is
+	// refused before the board is called.
+	del := keyCall(t, srv, http.MethodDelete, itemReadPath(artifactID), "", "", "", "sess")
+	if del.StatusCode != http.StatusForbidden {
+		t.Fatalf("DELETE %d", del.StatusCode)
+	}
+	assertExactError(t, del, "forbidden", "missing X-Requested-With header")
 	for _, path := range []string{itemReadPath(artifactID) + "/", artifactPath(artifactID) + "/", artifactPath(artifactID) + "/1/"} {
 		resp := keyCall(t, srv, http.MethodGet, path, "", "", "", "sess")
 		if resp.StatusCode != http.StatusNotFound {
@@ -246,7 +251,7 @@ func TestReadMethodsAndTrailingSlash(t *testing.T) {
 		}
 		assertExactError(t, resp, "not_found", "not found")
 	}
-	if items.gets+items.artLists+items.artGets != 0 {
+	if items.gets+items.artLists+items.artGets+items.deletes != 0 {
 		t.Fatal("board called")
 	}
 }
