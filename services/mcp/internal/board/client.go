@@ -246,6 +246,19 @@ func (c *Client) ListArtifacts(ctx context.Context, itemID string) ([]ArtifactSu
 	return out.Artifacts, nil
 }
 
+// GetArtifact returns one version of itemID at stationID, including its content and inspections.
+func (c *Client) GetArtifact(ctx context.Context, itemID string, version int, stationID string) (Artifact, error) {
+	q := url.Values{}
+	q.Set("stationId", stationID)
+	var out Artifact
+	path := "/v1/items/" + url.PathEscape(itemID) + "/artifacts/" + strconv.Itoa(version) + "?" + q.Encode()
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return Artifact{}, err
+	}
+	normalizeArtifact(&out)
+	return out, nil
+}
+
 // ListMessages returns the current station's conversation, oldest first.
 // The station query is omitted so the board uses the item's current station,
 // which is the Inbox when the item has none.

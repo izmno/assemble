@@ -29,6 +29,7 @@ func TestToolOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]struct{ readOnly, destructive, idempotent bool }{
+		"get_artifact":      {readOnly: true, destructive: false, idempotent: true},
 		"get_item":          {readOnly: true, destructive: false, idempotent: true},
 		"list_work":         {readOnly: true, destructive: false, idempotent: true},
 		"claim_work":        {readOnly: false, destructive: false, idempotent: false},
@@ -54,7 +55,7 @@ func TestToolOrder(t *testing.T) {
 		}
 	}
 	// The SDK lists tools by name. whoami is registered after all.
-	if strings.Join(names, ",") != "claim_work,get_item,list_work,post_message,release_work,review_item,submit_artifact,submit_inspection,whoami" {
+	if strings.Join(names, ",") != "claim_work,get_artifact,get_item,list_work,post_message,release_work,review_item,submit_artifact,submit_inspection,whoami" {
 		t.Fatal(names)
 	}
 }
@@ -295,6 +296,145 @@ func TestGetItemErrors(t *testing.T) {
 
 func fmtDecode() error {
 	return errors.New("decode board response: bad json")
+}
+
+func TestGetArtifact(t *testing.T) {
+	s1 := stationID
+	s2 := unknownStation
+	note := "keep"
+	fake := &fakeBoard{
+		items: map[string]board.Item{
+			itemAtStation: stationItem(itemAtStation, s1),
+			itemInbox:     {ID: itemInbox, Title: "Question", CreatedBy: "Ada Lovelace", CreatedAt: when, Status: "in_progress", StatusChangedAt: when},
+		},
+		artifacts: map[string][]board.ArtifactSummary{
+			itemAtStation: {
+				{Version: 2, StationID: s1, Type: "text", Status: "current", CreatedBy: "Ada Lovelace", CreatedAt: when},
+				{Version: 1, StationID: s1, Type: "text", Status: "superseded", Note: &note, CreatedBy: "Ada Lovelace", CreatedAt: when},
+			},
+		},
+		versions: map[string][]board.Artifact{
+			itemAtStation: {
+				storedVersion(1, s1, "superseded", "version one text", &note),
+				storedVersion(2, s1, "current", "version two text", nil),
+			},
+		},
+	}
+	cs := connectBoard(t, fake, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada Lovelace"})
+
+	raw := mustJSON(structured(t, callTool(t, cs, "get_artifact", map[string]any{"itemId": itemAtStation, "stationId": s1, "version": 1})))
+	for _, want := range []string{`"version":1`, `"status":"superseded"`, `"content":"version one text"`, `"by":"Grace Hopper"`, `"findings":[]`} {
+		if !strings.Contains(raw, want) {
+			t.Fatalf("missing %s in %s", want, raw)
+		}
+	}
+	if strings.Contains(raw, "stationName") || strings.Contains(raw, "version two text") || strings.Join(fake.order, ",") != "artifact" || fake.reads[0] != (artifactCall{itemAtStation, 1, s1}) {
+		t.Fatal(raw, fake.order, fake.reads)
+	}
+
+	fake.order, fake.reads = nil, nil
+	raw = mustJSON(structured(t, callTool(t, cs, "get_artifact", map[string]any{"itemId": itemAtStation, "stationId": s1})))
+	if !strings.Contains(raw, `"version":2`) || strings.Contains(raw, "version one text") || strings.Join(fake.order, ",") != "artifacts,artifact" || fake.reads[0].version != 2 {
+		t.Fatal(raw, fake.order, fake.reads)
+	}
+
+	fake.order, fake.reads = nil, nil
+	raw = mustJSON(structured(t, callTool(t, cs, "get_artifact", map[string]any{"itemId": itemAtStation, "stationId": strings.ToUpper(s1)})))
+	if !strings.Contains(raw, `"version":2`) || strings.Contains(raw, "version one text") || fake.reads[0] != (artifactCall{itemAtStation, 2, s1}) {
+		t.Fatal(raw, fake.order, fake.reads)
+	}
+
+	fake.order, fake.reads = nil, nil
+	res := callToolOK(t, cs, "get_artifact", map[string]any{"itemId": itemAtStation, "stationId": s2})
+	if toolText(res) != "not_found: no artifact version" || strings.Join(fake.order, ",") != "artifacts" || len(fake.reads) != 0 {
+		t.Fatal(toolText(res), fake.order, fake.reads)
+	}
+
+	fake.order, fake.reads = nil, nil
+	fake.items[itemAtStation] = stationItem(itemAtStation, s2)
+	fake.artifacts[itemAtStation] = []board.ArtifactSummary{
+		{Version: 1, StationID: s1, Type: "text", Status: "current", CreatedBy: "Ada Lovelace", CreatedAt: when},
+		{Version: 1, StationID: s2, Type: "text", Status: "current", CreatedBy: "Ada Lovelace", CreatedAt: when},
+	}
+	fake.versions[itemAtStation] = []board.Artifact{
+		storedVersion(1, s1, "current", "at s1", nil),
+		storedVersion(1, s2, "current", "at s2", nil),
+	}
+	raw = mustJSON(structured(t, callTool(t, cs, "get_artifact", map[string]any{"itemId": itemAtStation})))
+	if !strings.Contains(raw, `"stationId":"`+s2+`"`) || !strings.Contains(raw, `"content":"at s2"`) || strings.Join(fake.order, ",") != "item,artifacts,artifact" || fake.reads[0].stationID != s2 {
+		t.Fatal(raw, fake.order, fake.reads)
+	}
+
+	fake.order, fake.reads = nil, nil
+	res = callToolOK(t, cs, "get_artifact", map[string]any{"itemId": itemInbox})
+	if toolText(res) != "not_found: the item has no station yet" || strings.Join(fake.order, ",") != "item" || len(fake.reads) != 0 {
+		t.Fatal(toolText(res), fake.order, fake.reads)
+	}
+
+	fake.order, fake.reads = nil, nil
+	fake.items[itemAtStation] = stationItem(itemAtStation, s1)
+	res = callToolOK(t, cs, "get_artifact", map[string]any{"itemId": itemAtStation, "stationId": s1, "version": 3})
+	if !strings.HasPrefix(toolText(res), "not_found") || fake.reads[0] != (artifactCall{itemAtStation, 3, s1}) {
+		t.Fatal(toolText(res), fake.reads)
+	}
+
+	res = callToolOK(t, cs, "get_artifact", map[string]any{"itemId": "55555555-5555-4555-8555-555555555555", "stationId": s1, "version": 1})
+	if !strings.HasPrefix(toolText(res), "not_found") {
+		t.Fatal(toolText(res))
+	}
+}
+
+func TestGetArtifactInvalidRequest(t *testing.T) {
+	fake := &fakeBoard{items: map[string]board.Item{itemAtStation: stationItem(itemAtStation, stationID)}}
+	h := getArtifactHandler(Deps{Board: fake})
+	ctx := context.Background()
+	_, _, err := h(ctx, nil, getArtifactInput{ItemID: ""})
+	if err == nil || err.Error() != "invalid_request: itemId is required" || len(fake.order) != 0 || len(fake.reads) != 0 {
+		t.Fatal(err, fake.order, fake.reads)
+	}
+	_, _, err = h(ctx, nil, getArtifactInput{ItemID: itemAtStation, Version: new(int)})
+	if err == nil || err.Error() != "invalid_request: version must be at least 1" || len(fake.order) != 0 || len(fake.reads) != 0 {
+		t.Fatal(err, fake.order, fake.reads)
+	}
+
+	cs := connectBoard(t, fake, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada Lovelace"})
+	for _, tc := range []struct {
+		args map[string]any
+		text string
+	}{
+		{map[string]any{"itemId": ""}, "itemId"},
+		{map[string]any{"itemId": itemAtStation, "version": 0}, "version"},
+	} {
+		res := callToolOK(t, cs, "get_artifact", tc.args)
+		if !res.IsError || !strings.Contains(toolText(res), tc.text) || len(fake.order) != 0 || len(fake.reads) != 0 {
+			t.Fatalf("%#v %q order %v reads %v", tc.args, toolText(res), fake.order, fake.reads)
+		}
+	}
+	assertToolText(t, callToolOK(t, cs, "get_artifact", map[string]any{"itemId": " "}), "invalid_request: itemId is required")
+	if len(fake.order) != 0 || len(fake.reads) != 0 {
+		t.Fatal(fake.order, fake.reads)
+	}
+}
+
+func stationItem(id, station string) board.Item {
+	item := board.Item{
+		ID: id, Title: "Rate limit", CreatedBy: "Ada Lovelace", CreatedAt: when,
+		Status: "in_progress", StatusChangedAt: when,
+	}
+	if station != "" {
+		item.StationID = &station
+	}
+	return item
+}
+
+func storedVersion(version int, station, status, content string, note *string) board.Artifact {
+	return board.Artifact{
+		Version: version, StationID: station, Type: "text", Status: status,
+		Content: content, Note: note, CreatedBy: "Ada Lovelace", CreatedAt: when,
+		Inspections: []board.Inspection{{
+			By: "Grace Hopper", UserID: userID, Kind: "human", Verdict: "pass", At: when,
+		}},
+	}
 }
 
 func TestClaimWork(t *testing.T) {
@@ -1018,6 +1158,12 @@ type reviewCall struct {
 	in     board.ReviewDecision
 }
 
+type artifactCall struct {
+	itemID    string
+	version   int
+	stationID string
+}
+
 type fakeBoard struct {
 	entries     map[string][]board.WorkEntry
 	items       map[string]board.Item
@@ -1035,6 +1181,8 @@ type fakeBoard struct {
 	reviews     []reviewCall
 	reviewed    board.Item
 	reply       board.Artifact
+	versions    map[string][]board.Artifact
+	reads       []artifactCall
 }
 
 func (f *fakeBoard) ListWork(_ context.Context, role, stationID, userID string) ([]board.WorkEntry, error) {
@@ -1058,6 +1206,20 @@ func (f *fakeBoard) GetItem(_ context.Context, itemID string) (board.Item, error
 		return board.Item{}, &board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "item not found"}
 	}
 	return item, nil
+}
+
+func (f *fakeBoard) GetArtifact(_ context.Context, itemID string, version int, stationID string) (board.Artifact, error) {
+	f.order = append(f.order, "artifact")
+	f.reads = append(f.reads, artifactCall{itemID, version, stationID})
+	if f.err != nil && f.errOn == "artifact" {
+		return board.Artifact{}, f.err
+	}
+	for _, art := range f.versions[itemID] {
+		if art.Version == version && art.StationID == stationID {
+			return art, nil
+		}
+	}
+	return board.Artifact{}, &board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "artifact not found"}
 }
 
 func (f *fakeBoard) ListArtifacts(_ context.Context, itemID string) ([]board.ArtifactSummary, error) {

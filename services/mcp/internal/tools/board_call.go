@@ -22,6 +22,8 @@ type Board interface {
 	GetItem(ctx context.Context, itemID string) (board.Item, error)
 	// ListArtifacts returns every version of itemID, newest first, without content.
 	ListArtifacts(ctx context.Context, itemID string) ([]board.ArtifactSummary, error)
+	// GetArtifact returns one version of itemID at stationID, including its content and inspections.
+	GetArtifact(ctx context.Context, itemID string, version int, stationID string) (board.Artifact, error)
 	// ListMessages returns the current station's conversation, oldest first.
 	// An item in the Inbox yields the Inbox conversation.
 	ListMessages(ctx context.Context, itemID string) ([]board.Message, error)
