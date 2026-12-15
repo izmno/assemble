@@ -6,6 +6,7 @@ import {
   useInspectorReview,
 } from "@/components/inspector-panel";
 import { versionState } from "@/components/lineage-strip";
+import { MarkdownView } from "@/components/markdown-view";
 import { SubmitArtifactDialog } from "@/components/submit-artifact-dialog";
 import { Button } from "@/components/ui/button";
 import { useArtifact, useArtifacts } from "@/lib/api/artifacts";
@@ -17,7 +18,6 @@ import {
 import { useStations } from "@/lib/api/stations";
 import type { ArtifactSummary, Item } from "@/lib/api/types";
 import { formatDayMonth } from "@/lib/format";
-import { Markdown } from "@/lib/markdown";
 import { formatRelativeTime } from "@/lib/relative-time";
 
 function byNewest(a: ArtifactSummary, b: ArtifactSummary) {
@@ -234,7 +234,7 @@ export function ArtifactPane({
           {artifact.data.note != null ? (
             <p className="text-sm">"{artifact.data.note}"</p>
           ) : null}
-          <Markdown source={artifact.data.content} />
+          <MarkdownView source={artifact.data.content} />
           {onCurrent ? null : (
             <Button type="button" variant="outline" onClick={() => pick(null)}>
               Back to current

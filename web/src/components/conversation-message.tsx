@@ -1,11 +1,11 @@
 import { cn } from "cn";
 import { useId } from "react";
+import { MarkdownView } from "@/components/markdown-view";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { Message } from "@/lib/api/types";
 import { formatDate } from "@/lib/format";
-import { Markdown } from "@/lib/markdown";
 import { formatRelativeTime } from "@/lib/relative-time";
 
 function roleLabel(role: Message["role"]): string {
@@ -65,7 +65,7 @@ export function ConversationMessage({
         ) : null}
         {message.kind === "answer" ? <span>Answer</span> : null}
       </div>
-      <Markdown source={message.body} />
+      <MarkdownView source={message.body} />
       {open && !readOnly ? (
         <div>
           <Button type="button" variant="outline" onClick={onAnswer}>

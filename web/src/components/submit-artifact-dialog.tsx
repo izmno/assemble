@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { MarkdownField } from "@/components/markdown-view";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,7 +11,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { useSubmitArtifact } from "@/lib/api/artifacts";
 import type { Item } from "@/lib/api/types";
 
@@ -107,21 +107,14 @@ export function SubmitArtifactDialog({
               );
             }}
           >
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-1">
-                <Label htmlFor={contentId}>Content</Label>
-                <span aria-hidden="true" className="text-destructive">
-                  *
-                </span>
-              </div>
-              <Textarea
-                id={contentId}
-                name="content"
-                value={content}
-                aria-required="true"
-                onChange={(event) => setContent(event.target.value)}
-              />
-            </div>
+            <MarkdownField
+              id={contentId}
+              name="content"
+              label="Content"
+              required
+              value={content}
+              onChange={setContent}
+            />
             <div className="flex flex-col gap-2">
               <Label htmlFor={noteId}>Note</Label>
               <Input

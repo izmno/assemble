@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ClaimBadge } from "@/components/claim-badge";
+import { MarkdownView } from "@/components/markdown-view";
 import { StatusChip } from "@/components/status-chip";
 import { useStations } from "@/lib/api/stations";
 import type { Item } from "@/lib/api/types";
@@ -32,11 +33,7 @@ export function ItemHeader({ item }: { item: Item }) {
         <StatusChip status={item.status} />
         <ClaimBadge claim={item.claim} />
       </div>
-      {item.description ? (
-        <p className="text-sm leading-6 break-words whitespace-pre-wrap">
-          {item.description}
-        </p>
-      ) : null}
+      {item.description ? <MarkdownView source={item.description} /> : null}
       {item.source ? (
         <p className="text-sm break-all">
           Source:{" "}

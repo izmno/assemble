@@ -108,9 +108,10 @@ describe("item page", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Rate-limit login" }),
     ).toBeInTheDocument();
-    const description = screen.getByText(/Too many tries/);
-    expect(description).toHaveClass("whitespace-pre-wrap");
-    expect(description.textContent).toBe("Too many tries\non the login form.");
+    const description = screen.getByText(/Too many tries/).closest("p");
+    expect(description?.innerHTML).toMatch(
+      /Too many tries<br\s*\/?>\s*on the login form\./,
+    );
     const source = screen.getByRole("link", { name: "https://example.com/x" });
     expect(source).toHaveAttribute("href", "https://example.com/x");
     expect(source).toHaveAttribute("target", "_blank");
