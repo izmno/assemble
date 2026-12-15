@@ -8,6 +8,8 @@ import (
 )
 
 // GetItem implements ServerInterface.
+// The path may be an id or a number. It is forwarded to the board, which
+// accepts a number only on this read, and the board's answer is returned.
 func (h *Server) GetItem(w http.ResponseWriter, r *http.Request, itemID string) {
 	if _, ok := h.currentUser(w, r); !ok {
 		return

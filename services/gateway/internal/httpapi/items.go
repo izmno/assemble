@@ -32,6 +32,7 @@ type itemAPI interface {
 	ReopenItem(ctx context.Context, itemID, userID string) (board.Item, error)
 	DeleteItem(ctx context.Context, itemID, userID string) error
 	UpdateItem(ctx context.Context, itemID string, in board.ItemEdit) (board.Item, error)
+	SetProperties(ctx context.Context, itemID string, in board.ItemProperties) (board.Item, error)
 	ListItemRevisions(ctx context.Context, itemID string) ([]board.ItemRevision, error)
 }
 
@@ -189,6 +190,36 @@ func (h *Server) UpdateItem(w http.ResponseWriter, r *http.Request, itemID strin
 	updated, err := h.items.UpdateItem(r.Context(), itemID, edit)
 	if err != nil {
 		h.writeItemTextError(w, "edit item", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toItem(updated))
+}
+
+// PutItemProperties implements ServerInterface.
+// The CSRF header is checked before the caller, then the body.
+// The signed-in user is sent to the board. Property values are not checked here.
+func (h *Server) PutItemProperties(w http.ResponseWriter, r *http.Request, itemID string, _ PutItemPropertiesParams) {
+	if h.csrfRejected(r) {
+		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
+		return
+	}
+	user, ok := h.currentUser(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	updated, err := h.items.SetProperties(r.Context(), itemID, board.ItemProperties{
+		UserID:     user.ID,
+		Properties: body.Properties,
+	})
+	if err != nil {
+		h.writeItemTextError(w, "set properties", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toItem(updated))
@@ -358,6 +389,7 @@ func toItem(it board.Item) Item {
 	changed := it.StatusChangedAt
 	return Item{
 		Id:              it.ID,
+		Number:          numberPtr(it.Number),
 		Title:           it.Title,
 		Description:     it.Description,
 		Source:          it.Source,
@@ -369,7 +401,20 @@ func toItem(it board.Item) Item {
 		RejectedAt:      it.RejectedAt,
 		Claim:           toClaimPtr(it.Claim),
 		Revision:        revisionPtr(it.Revision),
+		Properties:      itemProperties(it.Properties),
 	}
+}
+
+func numberPtr(n int64) *int64 {
+	return &n
+}
+
+func itemProperties(in map[string]json.RawMessage) *map[string]any {
+	out := make(map[string]any, len(in))
+	for key, value := range in {
+		out[key] = value
+	}
+	return &out
 }
 
 func revisionPtr(n int) *int {

@@ -615,6 +615,11 @@ type fakeBoard struct {
 	editIn       board.ItemEdit
 	editErr      error
 	editReply    *board.Item
+	propsN       int
+	propsID      string
+	propsIn      board.ItemProperties
+	propsErr     error
+	propsReply   *board.Item
 	revGets      int
 	revID        string
 	revList      []board.ItemRevision
@@ -1122,6 +1127,25 @@ func (f *fakeBoard) UpdateItem(_ context.Context, itemID string, in board.ItemEd
 		ID: itemID, Title: title, Description: description, Source: source,
 		CreatedBy: f.lookup(in.UserID), CreatedAt: when,
 		Status: "in_progress", StatusChangedAt: when, Revision: in.Revision + 1,
+	}, nil
+}
+
+func (f *fakeBoard) SetProperties(_ context.Context, itemID string, in board.ItemProperties) (board.Item, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.propsN++
+	f.propsID = itemID
+	f.propsIn = in
+	if f.propsErr != nil {
+		return board.Item{}, f.propsErr
+	}
+	if f.propsReply != nil {
+		return *f.propsReply, nil
+	}
+	when := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	return board.Item{
+		ID: itemID, Number: 22, Title: "Web", CreatedBy: f.lookup(in.UserID), CreatedAt: when,
+		Status: "in_progress", StatusChangedAt: when, Revision: 1, Properties: in.Properties,
 	}, nil
 }
 

@@ -489,8 +489,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read one board item.
-         * @description An unknown item is 404.
+         * Read one board item by id or number.
+         * @description An id reads that item. A path of 1 to 19 digits with no leading
+         *     zero reads the item with that number. The gateway sends the path
+         *     value to the board and returns the board's answer. 0 and a leading
+         *     zero are 400 invalid_request. An unknown id or number is 404.
+         *     Other item routes accept an id only.
          */
         get: operations["getItem"];
         put?: never;
@@ -515,6 +519,35 @@ export interface paths {
          *     Unknown item is 404. A userId field or invalid JSON is 400.
          */
         patch: operations["updateItem"];
+        trace?: never;
+    };
+    "/api/items/{itemId}/properties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set, replace, or remove properties on an item.
+         * @description Cookie callers send `X-Requested-With: assemble`. API key callers do
+         *     not. The body is properties to set or remove. The signed-in user is
+         *     sent to the board; a userId field is 400. A string of 1 to 500
+         *     characters, a finite number, a boolean, or {"url": an absolute http
+         *     or https URL of at most 2,000 characters} sets a key. Null removes
+         *     it. Keys not named here stay. A key matches
+         *     ^[a-z][a-zA-Z0-9]{0,39}$, and at most 30 keys remain after the merge.
+         *     The board checks the values and answers 400 invalid_request, and the
+         *     message names the key. An unknown item is 404. Invalid JSON is 400.
+         *     The path is an item id, not a number.
+         */
+        put: operations["putItemProperties"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/items/{itemId}/reject": {
@@ -1064,6 +1097,19 @@ export interface components {
              */
             reason: string;
         };
+        PutItemPropertiesRequest: {
+            /**
+             * @description Keys to set or remove. A null value removes that key. A string
+             *     of 1 to 500 characters, a finite number, a boolean, or
+             *     {"url": an absolute http or https URL of at most 2,000
+             *     characters} sets it. A key matches ^[a-z][a-zA-Z0-9]{0,39}$.
+             *     At most 30 keys remain after the merge. Keys not named here stay.
+             *     The board checks the values.
+             */
+            properties: {
+                [key: string]: unknown;
+            };
+        };
         /**
          * @description Current status of the item. inspecting while the station's inspector
          *     has not yet recorded an inspection of the current version. rejected
@@ -1105,6 +1151,23 @@ export interface components {
             claim?: components["schemas"]["Claim"] | null;
             /** @description Current text revision. A new item starts at 1. An edit that changes the text increments it. */
             revision?: number;
+            /**
+             * Format: int64
+             * @description Readable number of this item. Assigned when the item is stored.
+             *     Unique to the item, unchanged for its life, and never reused.
+             *     Numbers may skip values. The value is the bare number, such as 22.
+             */
+            number?: number;
+            /**
+             * @description Named values on the item. {} when there are none.
+             *     A key matches ^[a-z][a-zA-Z0-9]{0,39}$. At most 30 keys.
+             *     A value is a string of 1 to 500 characters, a finite number,
+             *     a boolean, or {"url": an absolute http or https URL of at most
+             *     2,000 characters}.
+             */
+            properties?: {
+                [key: string]: unknown;
+            };
         };
         ItemList: {
             items: components["schemas"]["Item"][];
@@ -2180,8 +2243,11 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Item id. */
-                itemId: components["parameters"]["ItemId"];
+                /**
+                 * @description Item id. A value of 1 to 19 digits with no leading zero is the
+                 *     item's number instead. 0 and a leading zero are invalid.
+                 */
+                itemId: string;
             };
             cookie?: never;
         };
@@ -2196,6 +2262,7 @@ export interface operations {
                     "application/json": components["schemas"]["Item"];
                 };
             };
+            400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
         };
@@ -2261,6 +2328,40 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    putItemProperties: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutItemPropertiesRequest"];
+            };
+        };
+        responses: {
+            /** @description The item, including its properties after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Item"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     rejectItem: {
