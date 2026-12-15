@@ -15,6 +15,7 @@ import { useSubmitArtifact } from "@/lib/api/artifacts";
 import type { Item } from "@/lib/api/types";
 
 function blockedReason(item: Item, allowInbox: boolean): string | null {
+  if (item.status === "rejected") return "This item is rejected.";
   if (item.stationId == null) {
     if (allowInbox && (item.status == null || item.status === "in_progress")) {
       return null;

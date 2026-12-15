@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw/http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -140,6 +140,15 @@ describe("item actions", () => {
     expect(await within(header()).findByText("Rejected")).toHaveClass(
       "text-destructive",
     );
+    expect(
+      await screen.findByText("Rejected: Out of scope"),
+    ).toBeInTheDocument();
+    const submit = screen.getByRole("button", { name: "Submit artifact" });
+    expect(submit).toBeDisabled();
+    expect(submit.parentElement).toHaveAttribute(
+      "title",
+      "This item is rejected.",
+    );
     await user.click(screen.getByRole("link", { name: "Back to Board" }));
     expect(
       await screen.findByRole("heading", { name: "Spec - 0" }),
@@ -235,6 +244,33 @@ describe("item actions", () => {
       await screen.findByRole("heading", { name: "Spec - 0" }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Rate-limit login")).not.toBeInTheDocument();
+  });
+
+  it("does not restore a deleted item when going back", async () => {
+    seed();
+    const view = renderApp(`/items/${itemId}`);
+    const user = await openMenu("Rate-limit login");
+    await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Delete this item?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Spec - 0" }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(view.queryClient.getQueryData(["items", itemId])).toBeUndefined();
+    });
+    act(() => {
+      view.router.history.back();
+    });
+    expect(
+      await screen.findByRole("heading", { name: "Item not found" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Rate-limit login" }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows the history message when delete is refused", async () => {

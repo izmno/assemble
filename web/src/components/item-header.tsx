@@ -1,5 +1,6 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ClaimBadge } from "@/components/claim-badge";
 import { DeleteItemDialog } from "@/components/delete-item-dialog";
 import { MarkdownView } from "@/components/markdown-view";
@@ -12,7 +13,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useArtifacts } from "@/lib/api/artifacts";
+import { itemQueryKey, useArtifacts } from "@/lib/api/artifacts";
 import { useReopenItem } from "@/lib/api/item-actions";
 import { useStations } from "@/lib/api/stations";
 import type { Item } from "@/lib/api/types";
@@ -80,6 +81,7 @@ function ItemMenu({
   onError: (message: string | null) => void;
 }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const versions = useArtifacts(item.id);
   const reopen = useReopenItem(item.id);
   const rejected = item.status === "rejected";
@@ -87,6 +89,17 @@ function ItemMenu({
   const [rejectOpen, setRejectOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const holdFocus = useRef(false);
+  const deleted = useRef(false);
+
+  useEffect(() => {
+    const id = item.id;
+    return () => {
+      if (!deleted.current) return;
+      const key = itemQueryKey(id);
+      void queryClient.cancelQueries({ queryKey: key });
+      queryClient.removeQueries({ queryKey: key });
+    };
+  }, [item.id, queryClient]);
 
   function choose(action: () => void) {
     holdFocus.current = true;
@@ -161,6 +174,7 @@ function ItemMenu({
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         onDeleted={() => {
+          deleted.current = true;
           void navigate({ to: "/board" });
         }}
       />
