@@ -673,6 +673,13 @@ func (c *Client) Ready(ctx context.Context) error {
 	return nil
 }
 
+// boardBodyLimit is the most of a board response this client reads.
+// An item list is at most 200 items and a revision list at most 100
+// snapshots. Each description is at most 50,000 characters and each title
+// at most 200, and one character is at most 4 bytes. The extra 1 MiB covers
+// sources and JSON framing.
+const boardBodyLimit = 200*(50000*4+200*4) + 1<<20
+
 func (c *Client) do(ctx context.Context, method, path string, body any, want int, dst any) error {
 	var r io.Reader
 	if body != nil {
@@ -694,7 +701,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any, want int
 		return err
 	}
 	defer resp.Body.Close()
-	payload, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	payload, err := io.ReadAll(io.LimitReader(resp.Body, boardBodyLimit))
 	if err != nil {
 		return err
 	}

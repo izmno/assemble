@@ -172,8 +172,10 @@ func TestItemDescriptionLimit(t *testing.T) {
 	}
 	items := &fakeBoard{}
 	srv := artifactServer(t, adaUser(), items, nil)
-	okDesc := strings.Repeat("d", 50000)
-	tooLong := strings.Repeat("d", 50001)
+	okDesc := strings.Repeat("é", 50000)
+	tooLong := strings.Repeat("é", 50001)
+	okTitle := strings.Repeat("é", 200)
+	longTitle := strings.Repeat("é", 201)
 	created := keyCall(t, srv, http.MethodPost, "/api/items", `{"title":"Long","description":"`+okDesc+`"}`, "", "assemble", "sess")
 	created.Body.Close()
 	edited := keyCall(t, srv, http.MethodPatch, itemPath(artifactID), `{"revision":1,"description":"`+okDesc+`"}`, "", "assemble", "sess")
@@ -191,7 +193,17 @@ func TestItemDescriptionLimit(t *testing.T) {
 		}
 		assertExactError(t, resp, "invalid_request", "description must be at most 50000 characters")
 	}
-	if items.creates != 1 || items.edits != 1 {
+	titled := keyCall(t, srv, http.MethodPatch, itemPath(artifactID), `{"revision":1,"title":"`+okTitle+`"}`, "", "assemble", "sess")
+	titled.Body.Close()
+	if titled.StatusCode != http.StatusOK || items.edits != 2 || items.editIn.Title == nil || *items.editIn.Title != okTitle {
+		t.Fatalf("title %d edits %d", titled.StatusCode, items.edits)
+	}
+	over := keyCall(t, srv, http.MethodPatch, itemPath(artifactID), `{"revision":1,"title":"`+longTitle+`"}`, "", "assemble", "sess")
+	if over.StatusCode != http.StatusBadRequest {
+		t.Fatalf("long title %d", over.StatusCode)
+	}
+	assertExactError(t, over, "invalid_request", "title must be at most 200 characters")
+	if items.creates != 1 || items.edits != 2 {
 		t.Fatalf("stored create %d edit %d", items.creates, items.edits)
 	}
 }

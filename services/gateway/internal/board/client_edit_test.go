@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -77,6 +78,27 @@ func TestUpdateAndRevisionsClient(t *testing.T) {
 	var api *board.APIError
 	if !errors.As(err, &api) || api.Status != http.StatusConflict || api.Code != "stale_revision" || api.Message != "item was changed by someone else" {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestListItemRevisionsOverOneMiB(t *testing.T) {
+	desc := strings.Repeat("é", 1<<20)
+	reply := `{"revisions":[{"revision":1,"title":"A","description":"` + desc + `","source":null,"editedBy":"Ada","editedAt":"2026-12-15T12:00:00Z"}]}`
+	if len(reply) <= 1<<20 {
+		t.Fatalf("fixture %d", len(reply))
+	}
+	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, reply)
+	})
+	c := board.NewWithClient(inproc.BaseURL, inproc.Client(h))
+	list, err := c.ListItemRevisions(context.Background(), "item-1")
+	if err != nil || len(list) != 1 || list[0].Revision != 1 || list[0].Title != "A" || list[0].Description == nil || *list[0].Description != desc {
+		n := 0
+		if len(list) == 1 && list[0].Description != nil {
+			n = len(*list[0].Description)
+		}
+		t.Fatalf("len %d desc %d err %v", len(list), n, err)
 	}
 }
 
