@@ -54,9 +54,9 @@ func (s *Service) Reopen(ctx context.Context, id, userID string) (Item, error) {
 }
 
 // Delete removes an item that has no artifact version, decision, or
-// inspection, together with its messages and claims. An unknown user is
-// ErrNotFound. An unknown item is ErrItemNotFound. History is ErrHasHistory
-// and removes nothing.
+// inspection, together with its messages, claims, and links. An unknown
+// user is ErrNotFound. An unknown item is ErrItemNotFound. History is
+// ErrHasHistory and removes nothing.
 func (s *Service) Delete(ctx context.Context, id, userID string) error {
 	userID, err := actingUser(userID)
 	if err != nil {

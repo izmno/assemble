@@ -14,7 +14,9 @@ import (
 
 // Add implements links.Store. The two items are locked in id order, then
 // every link row, so the cycle check and the insert commit together. Two
-// links that would form a cycle cannot both be stored.
+// links that would form a cycle cannot both be stored. The id written is
+// the one stored on the item row, so a request that differs only by case
+// is the same item.
 func (m *MySQL) Add(ctx context.Context, itemID, targetID, typ, userID string, at time.Time) (links.Link, error) {
 	if itemID == targetID {
 		return links.Link{}, &links.Invalid{Message: "item cannot link to itself"}
@@ -28,22 +30,23 @@ func (m *MySQL) Add(ctx context.Context, itemID, targetID, typ, userID string, a
 	if err != nil {
 		return links.Link{}, err
 	}
-	if !locked[itemID].ok {
-		return links.Link{}, links.ErrItemNotFound
+	from, to, err := heldPair(locked, itemID, targetID)
+	if err != nil {
+		return links.Link{}, err
 	}
-	if !locked[targetID].ok {
-		return links.Link{}, links.ErrTargetNotFound
+	if from.id == to.id {
+		return links.Link{}, &links.Invalid{Message: "item cannot link to itself"}
 	}
 	rows, err := q.LockLinks(ctx)
 	if err != nil {
 		return links.Link{}, err
 	}
-	if err := links.Check(lockEdges(rows), itemID, typ, targetID); err != nil {
+	if err := links.Check(lockEdges(rows), from.id, typ, to.id); err != nil {
 		return links.Link{}, err
 	}
 	at = at.UTC().Truncate(time.Microsecond)
 	if err := q.InsertItemLink(ctx, InsertItemLinkParams{
-		ItemID: itemID, LinkType: typ, TargetID: targetID, CreatedBy: userID, CreatedAt: at,
+		ItemID: from.id, LinkType: typ, TargetID: to.id, CreatedBy: userID, CreatedAt: at,
 	}); err != nil {
 		if dupLink(err) {
 			return links.Link{}, links.ErrExists
@@ -51,15 +54,15 @@ func (m *MySQL) Add(ctx context.Context, itemID, targetID, typ, userID string, a
 		return links.Link{}, err
 	}
 	if err := recordChanges(ctx, q,
-		itemChanged(itemID, locked[itemID].station, at),
-		itemChanged(targetID, locked[targetID].station, at),
+		itemChanged(from.id, from.station, at),
+		itemChanged(to.id, to.station, at),
 	); err != nil {
 		return links.Link{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return links.Link{}, err
 	}
-	return links.Link{Type: typ, TargetID: targetID, CreatedAt: at}, nil
+	return links.Link{Type: typ, TargetID: to.id, CreatedAt: at}, nil
 }
 
 // Remove implements links.Store. A missing edge deletes nothing and writes
@@ -74,13 +77,11 @@ func (m *MySQL) Remove(ctx context.Context, itemID, typ, targetID string, at tim
 	if err != nil {
 		return err
 	}
-	if !locked[itemID].ok {
-		return links.ErrItemNotFound
+	from, to, err := heldPair(locked, itemID, targetID)
+	if err != nil {
+		return err
 	}
-	if !locked[targetID].ok {
-		return links.ErrTargetNotFound
-	}
-	n, err := q.DeleteItemLink(ctx, DeleteItemLinkParams{ItemID: itemID, LinkType: typ, TargetID: targetID})
+	n, err := q.DeleteItemLink(ctx, DeleteItemLinkParams{ItemID: from.id, LinkType: typ, TargetID: to.id})
 	if err != nil {
 		return err
 	}
@@ -89,8 +90,8 @@ func (m *MySQL) Remove(ctx context.Context, itemID, typ, targetID string, at tim
 	}
 	at = at.UTC().Truncate(time.Microsecond)
 	if err := recordChanges(ctx, q,
-		itemChanged(itemID, locked[itemID].station, at),
-		itemChanged(targetID, locked[targetID].station, at),
+		itemChanged(from.id, from.station, at),
+		itemChanged(to.id, to.station, at),
 	); err != nil {
 		return err
 	}
@@ -111,8 +112,22 @@ func (m *MySQL) Lists(ctx context.Context, itemID string) (links.Lists, error) {
 }
 
 type heldItem struct {
+	id      string
 	station *string
 	ok      bool
+}
+
+// heldPair returns the two locked rows. A missing item is ErrItemNotFound
+// and a missing target is ErrTargetNotFound.
+func heldPair(locked map[string]heldItem, itemID, targetID string) (heldItem, heldItem, error) {
+	from, to := locked[itemID], locked[targetID]
+	if !from.ok {
+		return heldItem{}, heldItem{}, links.ErrItemNotFound
+	}
+	if !to.ok {
+		return heldItem{}, heldItem{}, links.ErrTargetNotFound
+	}
+	return from, to, nil
 }
 
 func lockItems(ctx context.Context, q *Queries, ids ...string) (map[string]heldItem, error) {
@@ -133,7 +148,7 @@ func lockItems(ctx context.Context, q *Queries, ids ...string) (map[string]heldI
 		if err != nil {
 			return nil, err
 		}
-		out[id] = heldItem{station: stringPtr(row.StationID), ok: true}
+		out[id] = heldItem{id: row.ID, station: stringPtr(row.StationID), ok: true}
 	}
 	return out, nil
 }

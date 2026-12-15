@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/Izmno/assemble/services/board/internal/items"    // pragma: allowlist secret
@@ -98,9 +99,10 @@ func (m *MySQL) Reopen(ctx context.Context, id string, at time.Time) (items.Reco
 	return m.withProperties(ctx, cur)
 }
 
-// Delete implements items.Store. Messages, claims, and text revisions go
-// with the item. An artifact, decision, or inspection refuses the delete
-// and leaves every row in place.
+// Delete implements items.Store. Messages, claims, text revisions, and links
+// go with the item. Each other item on those links gets one item.changed
+// entry. An artifact, decision, or inspection refuses the delete and leaves
+// every row in place.
 func (m *MySQL) Delete(ctx context.Context, id string, at time.Time) error {
 	tx, q, err := beginTx(ctx, m.q)
 	if err != nil {
@@ -112,6 +114,10 @@ func (m *MySQL) Delete(ctx context.Context, id string, at time.Time) error {
 		return err
 	}
 	if err := itemHistory(ctx, q, id); err != nil {
+		return err
+	}
+	peers, err := linkedPeers(ctx, q, id)
+	if err != nil {
 		return err
 	}
 	if err := q.ClearItemReplies(ctx, id); err != nil {
@@ -130,10 +136,51 @@ func (m *MySQL) Delete(ctx context.Context, id string, at time.Time) error {
 		return err
 	}
 	at = at.UTC().Truncate(time.Microsecond)
-	if err := recordChanges(ctx, q, itemChanged(id, cur.StationID, at)); err != nil {
+	entries := make([]changeEntry, 0, 1+len(peers))
+	entries = append(entries, itemChanged(cur.ID, cur.StationID, at))
+	for _, peer := range peers {
+		entries = append(entries, itemChanged(peer.id, peer.station, at))
+	}
+	if err := recordChanges(ctx, q, entries...); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// linkedPeers are the other ends of links that touch id. The caller holds
+// the row lock on id, so a link add or remove that touches id waits.
+func linkedPeers(ctx context.Context, q *Queries, id string) ([]linkedPeer, error) {
+	rows, err := q.ListLinksTouching(ctx, ListLinksTouchingParams{ItemID: id, TargetID: id})
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	out := make([]linkedPeer, 0)
+	for _, row := range rows {
+		other := row.TargetID
+		if strings.EqualFold(row.TargetID, id) {
+			other = row.ItemID
+		}
+		key := strings.ToLower(other)
+		if key == "" || strings.EqualFold(other, id) || seen[key] {
+			continue
+		}
+		seen[key] = true
+		place, err := q.GetItemPlacement(ctx, other)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, linkedPeer{id: place.ID, station: stringPtr(place.StationID)})
+	}
+	return out, nil
+}
+
+type linkedPeer struct {
+	id      string
+	station *string
 }
 
 func lockForEdit(ctx context.Context, q *Queries, id string) (items.Record, error) {

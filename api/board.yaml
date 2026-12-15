@@ -102,7 +102,8 @@ info:
     status from before the reject and clears rejectedAt. An item that is
     not rejected is 409 not_rejected. DELETE /v1/items/{itemId} removes an
     item that has no artifact version, decision, or inspection, together
-    with its messages and claims. An item with any of those is 409
+    with its messages, claims, and links. Each item that was linked to it
+    gets one item.changed entry. An item with any of those is 409
     has_history and is left in place. Any accounts user may reject, reopen,
     or delete. While an item is rejected, a claim, an artifact submit, an
     inspection, or a review is refused, and the work list leaves it out.
@@ -277,7 +278,8 @@ paths:
       summary: Delete an item that has no history.
       description: |
         userId is an accounts user that exists. The item is removed with
-        its messages and claims. An item with an artifact version, a
+        its messages, claims, and links. Each item that was linked to it
+        gets one item.changed entry. An item with an artifact version, a
         decision, or an inspection is 409 has_history and is left in place.
         An unknown item is 404. A failed check is 400.
       parameters:

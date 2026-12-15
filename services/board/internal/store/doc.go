@@ -17,5 +17,6 @@
 // source and increments the item's revision. The description column holds
 // more than 5,000 characters. An item's properties are named values, one
 // row per key. A link is a depends_on or derived_from edge from one item
-// to another, indexed from both ends.
+// to another, indexed from both ends. Deleting an item removes its links
+// and writes item.changed for the other item.
 package store
