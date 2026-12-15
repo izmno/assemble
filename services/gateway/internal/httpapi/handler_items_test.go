@@ -102,7 +102,7 @@ func TestCreateItemValidationDoesNotStore(t *testing.T) {
 	before := doItem(t, srv.URL, http.MethodGet, "sess", false, "")
 
 	longTitle := strings.Repeat("a", 201)
-	longDesc := strings.Repeat("d", 5001)
+	longDesc := strings.Repeat("d", 50001)
 	cases := []string{
 		`{"title":"   "}`,
 		`{"title":""}`,
@@ -123,6 +123,9 @@ func TestCreateItemValidationDoesNotStore(t *testing.T) {
 		if resp.status != http.StatusBadRequest || !strings.Contains(string(resp.body), `"invalid_request"`) {
 			t.Fatalf("body %s -> %d %s", body, resp.status, resp.body)
 		}
+		if strings.Contains(body, longDesc) && !strings.Contains(string(resp.body), "description must be at most 50000 characters") {
+			t.Fatalf("description %d %s", resp.status, resp.body)
+		}
 	}
 	if items.creates != 0 {
 		t.Fatalf("creates %d", items.creates)
@@ -138,7 +141,7 @@ func TestCreateItemAcceptsBoundaryLengthsAndLinks(t *testing.T) {
 	srv := httptest.NewServer(httpapi.Router(newItemsHandler(t, adaUser(), items, nil)))
 	t.Cleanup(srv.Close)
 	title := strings.Repeat("a", 200)
-	desc := strings.Repeat("d", 5000)
+	desc := strings.Repeat("d", 50000)
 	spaced := "  keep  "
 	cases := []struct {
 		body  string

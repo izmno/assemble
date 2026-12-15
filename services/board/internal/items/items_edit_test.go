@@ -198,14 +198,14 @@ func TestEditAnyStatus(t *testing.T) {
 
 func TestEditRejectsLongDescription(t *testing.T) {
 	svc, _ := newEditService(t)
-	long := strings.Repeat("d", 5001)
-	if _, err := svc.Create(context.Background(), "user-ada", item.Input{Title: "A", Description: &long}); !invalidIs(err, "description must be at most 5000 characters") {
+	long := strings.Repeat("d", 50001)
+	if _, err := svc.Create(context.Background(), "user-ada", item.Input{Title: "A", Description: &long}); !invalidIs(err, "description must be at most 50000 characters") {
 		t.Fatal(err)
 	}
 	if _, err := svc.Create(context.Background(), "user-ada", item.Input{Title: "A"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Edit(context.Background(), "item-1", Edit{UserID: "user-ada", Revision: 1, Description: &long, HasDescription: true}); !invalidIs(err, "description must be at most 5000 characters") {
+	if _, err := svc.Edit(context.Background(), "item-1", Edit{UserID: "user-ada", Revision: 1, Description: &long, HasDescription: true}); !invalidIs(err, "description must be at most 50000 characters") {
 		t.Fatal(err)
 	}
 	got, err := svc.Get(context.Background(), "item-1")
