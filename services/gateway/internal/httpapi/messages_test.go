@@ -310,6 +310,10 @@ func (*lineBoard) UpdateItem(context.Context, string, board.ItemEdit) (board.Ite
 	return board.Item{}, nil
 }
 
+func (*lineBoard) SetProperties(context.Context, string, board.ItemProperties) (board.Item, error) {
+	return board.Item{}, nil
+}
+
 func (*lineBoard) ListItemRevisions(context.Context, string) ([]board.ItemRevision, error) {
 	return nil, nil
 }

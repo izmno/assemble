@@ -23,18 +23,20 @@ type Claim struct {
 
 // Item is a board entry returned by the board service.
 type Item struct {
-	ID              string     `json:"id"`
-	Title           string     `json:"title"`
-	Description     *string    `json:"description"`
-	Source          *string    `json:"source"`
-	CreatedBy       string     `json:"createdBy"`
-	CreatedAt       time.Time  `json:"createdAt"`
-	StationID       *string    `json:"stationId"`
-	Status          string     `json:"status"`
-	StatusChangedAt time.Time  `json:"statusChangedAt"`
-	RejectedAt      *time.Time `json:"rejectedAt"`
-	Claim           *Claim     `json:"claim"`
-	Revision        int        `json:"revision"`
+	ID              string                     `json:"id"`
+	Number          int64                      `json:"number"`
+	Title           string                     `json:"title"`
+	Description     *string                    `json:"description"`
+	Source          *string                    `json:"source"`
+	CreatedBy       string                     `json:"createdBy"`
+	CreatedAt       time.Time                  `json:"createdAt"`
+	StationID       *string                    `json:"stationId"`
+	Status          string                     `json:"status"`
+	StatusChangedAt time.Time                  `json:"statusChangedAt"`
+	RejectedAt      *time.Time                 `json:"rejectedAt"`
+	Claim           *Claim                     `json:"claim"`
+	Revision        int                        `json:"revision"`
+	Properties      map[string]json.RawMessage `json:"properties"`
 }
 
 // WorkStation is the station shown on a work entry.
@@ -167,6 +169,14 @@ type NewMessage struct {
 type ItemReject struct {
 	UserID string
 	Reason string
+}
+
+// ItemProperties is a property change forwarded to the board.
+// UserID is the signed-in user. Properties is the caller's object, unchanged.
+// A null value removes that key. A nil map is sent as null.
+type ItemProperties struct {
+	UserID     string
+	Properties map[string]json.RawMessage
 }
 
 // ItemEdit is a text change forwarded to the board.
@@ -314,7 +324,8 @@ func (c *Client) SubmitArtifact(ctx context.Context, itemID string, in NewArtifa
 	return out, nil
 }
 
-// GetItem returns one item.
+// GetItem returns one item. itemID may be an id or a number. The path is
+// forwarded as given; the board accepts a number only on this read.
 func (c *Client) GetItem(ctx context.Context, itemID string) (Item, error) {
 	var out Item
 	path := "/v1/items/" + url.PathEscape(itemID)
@@ -459,6 +470,23 @@ func (c *Client) DeleteItem(ctx context.Context, itemID, userID string) error {
 	q.Set("userId", userID)
 	path := "/v1/items/" + url.PathEscape(itemID) + "?" + q.Encode()
 	return c.do(ctx, http.MethodDelete, path, nil, http.StatusNoContent, nil)
+}
+
+// SetProperties sets named values on itemID as in.UserID and returns the item.
+func (c *Client) SetProperties(ctx context.Context, itemID string, in ItemProperties) (Item, error) {
+	body := map[string]any{
+		"userId":     in.UserID,
+		"properties": in.Properties,
+	}
+	var out Item
+	path := "/v1/items/" + url.PathEscape(itemID) + "/properties"
+	if err := c.do(ctx, http.MethodPut, path, body, http.StatusOK, &out); err != nil {
+		return Item{}, err
+	}
+	if out.Properties == nil {
+		out.Properties = map[string]json.RawMessage{}
+	}
+	return out, nil
 }
 
 // UpdateItem edits itemID as in.UserID and returns the stored item.
