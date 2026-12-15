@@ -57,7 +57,11 @@ export function BoardColumn({
                 className="flex w-full flex-col gap-1 rounded-xl bg-card px-4 py-3 text-left ring-1 ring-foreground/10 hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 <span className="font-medium break-words">{item.title}</span>
-                {inbox ? <InboxChip /> : <StatusChip status={item.status} />}
+                {inbox && item.status !== "rejected" ? (
+                  <InboxChip />
+                ) : (
+                  <StatusChip status={item.status} />
+                )}
                 {item.status === "changes_requested" ? (
                   <SentBackLine item={item} />
                 ) : null}

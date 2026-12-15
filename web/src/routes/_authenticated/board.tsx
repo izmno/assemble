@@ -9,6 +9,29 @@ import { useStations } from "@/lib/api/stations";
 import type { Item, Station } from "@/lib/api/types";
 import { buildColumns } from "@/lib/board-columns";
 
+const showRejectedKey = "assemble.board.showRejected";
+
+function readShowRejected(): boolean {
+  try {
+    return localStorage.getItem(showRejectedKey) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function rememberShowRejected(value: boolean) {
+  try {
+    localStorage.setItem(showRejectedKey, value ? "1" : "0");
+  } catch {
+    // Storage can be blocked. The choice stays for this view and starts off next time.
+  }
+}
+
+function withoutRejected(items: Item[], showRejected: boolean): Item[] {
+  if (showRejected) return items;
+  return items.filter((item) => item.status !== "rejected");
+}
+
 type BoardSearch = { stationId?: string };
 
 type BoardColumnModel = {
@@ -98,7 +121,10 @@ function BoardPage() {
   const items = useItems();
   const stations = useStations();
   const [addOpen, setAddOpen] = useState(false);
-  const list = items.isSuccess ? items.data : null;
+  const [showRejected, setShowRejected] = useState(readShowRejected);
+  const list = items.isSuccess
+    ? withoutRejected(items.data, showRejected)
+    : null;
   const stationRows = stations.isSuccess ? stations.data.stations : null;
   const ready = !items.isPending && !stations.isPending;
   const columns =
@@ -110,12 +136,27 @@ function BoardPage() {
 
   return (
     <div className="flex w-full flex-col gap-6">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-medium tracking-tight">Board</h1>
-        <Button type="button" onClick={() => setAddOpen(true)}>
-          <PlusIcon aria-hidden="true" />
-          Add item
-        </Button>
+        <div className="flex flex-wrap items-center gap-4">
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="size-4 accent-primary"
+              checked={showRejected}
+              onChange={(event) => {
+                const next = event.currentTarget.checked;
+                setShowRejected(next);
+                rememberShowRejected(next);
+              }}
+            />
+            Show rejected
+          </label>
+          <Button type="button" onClick={() => setAddOpen(true)}>
+            <PlusIcon aria-hidden="true" />
+            Add item
+          </Button>
+        </div>
       </div>
       {ready && items.isError ? (
         <p role="alert" className="text-sm text-destructive">

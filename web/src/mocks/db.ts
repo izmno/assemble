@@ -82,6 +82,7 @@ let memoryStations: Station[] = [];
 let memoryConfigs: Record<string, StationConfig> = {};
 let memoryHistory: Record<string, MockRevision[]> = {};
 let memoryItems: MockItem[] = [];
+let memoryPriorStatus: Record<string, string> = {};
 let memoryArtifacts: Record<string, MockArtifact[]> = {};
 let memoryMessages: Record<string, MockMessage[]> = {};
 let memoryApiKeys: ApiKey[] = [];
@@ -167,6 +168,12 @@ export const db = {
   set items(value: MockItem[]) {
     memoryItems = value;
   },
+  get priorStatus() {
+    return { ...memoryPriorStatus };
+  },
+  set priorStatus(value: Record<string, string>) {
+    memoryPriorStatus = { ...value };
+  },
   get artifacts() {
     return memoryArtifacts;
   },
@@ -206,6 +213,7 @@ export function resetMockDb() {
   memoryConfigs = {};
   memoryHistory = {};
   memoryItems = [];
+  memoryPriorStatus = {};
   memoryArtifacts = {};
   memoryMessages = {};
   memoryApiKeys = [];
