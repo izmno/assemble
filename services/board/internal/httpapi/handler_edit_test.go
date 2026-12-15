@@ -64,7 +64,7 @@ func TestEditItemHTTP(t *testing.T) {
 		{`{"revision":2,"title":"C"}`, "user is required", http.StatusBadRequest},
 		{`{"userId":"missing","revision":2,"title":"C"}`, "unknown user", http.StatusBadRequest},
 		{`{"userId":"user-ada","revision":2,"title":"C","extra":1}`, "invalid JSON body", http.StatusBadRequest},
-		{`{"userId":"user-ada","revision":2,"description":"` + strings.Repeat("d", 5001) + `"}`, "description must be at most 5000 characters", http.StatusBadRequest},
+		{`{"userId":"user-ada","revision":2,"description":"` + strings.Repeat("d", 50001) + `"}`, "description must be at most 50000 characters", http.StatusBadRequest},
 	} {
 		status, raw = callJSON(t, srv, http.MethodPatch, itemURL, tc.body)
 		if status != tc.status || !strings.Contains(raw, `"invalid_request"`) || !strings.Contains(raw, tc.want) {

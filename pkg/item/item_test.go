@@ -62,7 +62,7 @@ func TestNormalizeTitle(t *testing.T) {
 	if got.Title != title || utf8.RuneCountInString(got.Title) != MaxTitle {
 		t.Fatalf("len %d", utf8.RuneCountInString(got.Title))
 	}
-	if _, err := Normalize(Input{Title: strings.Repeat("a", MaxTitle+1)}); !errors.Is(err, ErrInvalid) {
+	if _, err := Normalize(Input{Title: strings.Repeat("a", 201)}); err == nil || err.Error() != "title must be at most 200 characters" || !errors.Is(err, ErrInvalid) {
 		t.Fatalf("long: %v", err)
 	}
 	runes := strings.Repeat("😀", MaxTitle)
@@ -79,7 +79,10 @@ func TestNormalizeTitle(t *testing.T) {
 }
 
 func TestNormalizeDescription(t *testing.T) {
-	ok := strings.Repeat("d", MaxDescription)
+	ok := strings.Repeat("é", 50000)
+	if utf8.RuneCountInString(ok) != 50000 {
+		t.Fatalf("runes %d", utf8.RuneCountInString(ok))
+	}
 	got, err := Normalize(Input{Title: "Long", Description: &ok})
 	if err != nil {
 		t.Fatal(err)
@@ -87,8 +90,14 @@ func TestNormalizeDescription(t *testing.T) {
 	if got.Description == nil || *got.Description != ok {
 		t.Fatal("description")
 	}
-	tooLong := strings.Repeat("d", MaxDescription+1)
-	if _, err := Normalize(Input{Title: "Long", Description: &tooLong}); !errors.Is(err, ErrInvalid) {
+	previousLimit := strings.Repeat("d", 5001)
+	got, err = Normalize(Input{Title: "Long", Description: &previousLimit})
+	if err != nil || got.Description == nil || *got.Description != previousLimit {
+		t.Fatalf("5001: %v", err)
+	}
+	tooLong := strings.Repeat("é", 50001)
+	_, err = Normalize(Input{Title: "Long", Description: &tooLong})
+	if err == nil || err.Error() != "description must be at most 50000 characters" || !errors.Is(err, ErrInvalid) {
 		t.Fatal(err)
 	}
 	spaced := "  keep  "

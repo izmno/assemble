@@ -3,15 +3,19 @@ package store_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/Izmno/assemble/pkg/item"                      // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/items" // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/store" // pragma: allowlist secret
+	"github.com/Izmno/assemble/pkg/item"                        // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/httpapi" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/items"   // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/store"   // pragma: allowlist secret
 )
 
 func TestMigrateItemRevisions(t *testing.T) {
@@ -96,6 +100,32 @@ func TestLongDescriptionRoundTrip(t *testing.T) {
 	}
 	if columnType(ctx, t, db, "description") != "varchar(5000)" {
 		t.Fatal(columnType(ctx, t, db, "description"))
+	}
+}
+
+func TestCreateLongDescription(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	db := migrated(ctx, t)
+	users := &directory{names: map[string]string{"user-ada": "Ada Lovelace"}}
+	h := httpapi.Router(httpapi.New(items.New(store.NewMySQL(db), users), nil, nil, nil, nil, nil, nil))
+	desc := strings.Repeat("a", 20000)
+	status, raw := postBoard(ctx, t, h, "/v1/items", `{"userId":"user-ada","title":"Long","description":"`+desc+`"}`)
+	var created struct {
+		ID          string  `json:"id"`
+		Description *string `json:"description"`
+	}
+	if status != http.StatusCreated || json.Unmarshal([]byte(raw), &created) != nil || created.ID == "" || created.Description == nil || *created.Description != desc {
+		t.Fatalf("create %d", status)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/v1/items/"+created.ID, nil)
+	h.ServeHTTP(rec, req.WithContext(ctx))
+	var got struct {
+		Description *string `json:"description"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.Description == nil || *got.Description != desc {
+		t.Fatalf("read %d", rec.Code)
 	}
 }
 

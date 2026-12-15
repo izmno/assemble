@@ -15,7 +15,7 @@ const (
 	// MaxTitle is the longest title, counted after trimming.
 	MaxTitle = 200
 	// MaxDescription is the longest description, counted as given.
-	MaxDescription = 5000
+	MaxDescription = 50000
 )
 
 // ErrInvalid is a failed field check. The concrete type is *Invalid.
@@ -75,7 +75,7 @@ func description(raw *string) (*string, error) {
 		return nil, nil
 	}
 	if utf8.RuneCountInString(*raw) > MaxDescription {
-		return nil, &Invalid{Message: "description must be at most 5000 characters"}
+		return nil, &Invalid{Message: "description must be at most 50000 characters"}
 	}
 	value := *raw
 	return &value, nil
