@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ClaimBadge } from "@/components/claim-badge";
 import { DeleteItemDialog } from "@/components/delete-item-dialog";
 import { ItemEditForm } from "@/components/item-edit-form";
+import { ItemNumber } from "@/components/item-number";
 import { ItemVersions } from "@/components/item-versions";
 import { MarkdownView } from "@/components/markdown-view";
 import { RejectItemDialog } from "@/components/reject-item-dialog";
@@ -51,6 +52,7 @@ export function ItemHeader({ item }: { item: Item }) {
       ) : (
         <div className="flex items-start justify-between gap-3">
           <h1 className="min-w-0 text-2xl font-medium tracking-tight break-words">
+            <ItemNumber number={item.number} />
             {item.title}
           </h1>
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">

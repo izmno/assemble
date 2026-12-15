@@ -351,7 +351,7 @@ func TestMigrateDropsLegacyUserForeignKey(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `DROP TABLE users`); err != nil {
 		t.Fatal(err)
 	}
-	listed, err := store.NewMySQL(db).List(ctx, items.Filter{})
+	listed, err := store.NewMySQL(db).List(ctx, items.Selection{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +393,7 @@ func TestMigrateAddsStationStatusToExistingRows(t *testing.T) {
 	if got := stationIndex(ctx, t, db); got == 0 {
 		t.Fatal("missing station index")
 	}
-	listed, err := store.NewMySQL(db).List(ctx, items.Filter{})
+	listed, err := store.NewMySQL(db).List(ctx, items.Selection{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +436,7 @@ func TestMigrateDownDropsStationStatus(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	listed, err := store.NewMySQL(db).List(ctx, items.Filter{})
+	listed, err := store.NewMySQL(db).List(ctx, items.Selection{})
 	if err != nil {
 		t.Fatal(err)
 	}

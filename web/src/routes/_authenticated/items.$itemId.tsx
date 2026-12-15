@@ -3,9 +3,10 @@ import { useState } from "react";
 import { ArtifactPane } from "@/components/artifact-pane";
 import { ConversationRegion } from "@/components/conversation-region";
 import { ItemHeader } from "@/components/item-header";
+import { ItemProperties } from "@/components/item-properties";
 import { LineageStrip } from "@/components/lineage-strip";
 import { Button } from "@/components/ui/button";
-import { useItem } from "@/lib/api/artifacts";
+import { useResolvedItem } from "@/lib/api/artifacts";
 import { ApiError } from "@/lib/api/errors";
 import type { Item } from "@/lib/api/types";
 
@@ -22,7 +23,7 @@ export const Route = createFileRoute("/_authenticated/items/$itemId")({
 
 function ItemPage() {
   const { itemId } = Route.useParams();
-  const item = useItem(itemId);
+  const item = useResolvedItem(itemId);
 
   if (item.isPending) {
     return (
@@ -97,6 +98,7 @@ function ItemView({ item }: { item: Item }) {
   return (
     <div className="flex w-full flex-col gap-6 pb-16 sm:pb-0">
       <ItemHeader item={item} />
+      <ItemProperties item={item} />
       <LineageStrip
         item={item}
         selectedStationId={stationId}

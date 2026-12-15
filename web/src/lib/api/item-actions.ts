@@ -170,6 +170,37 @@ export function useItemRevisions(itemId: string) {
   });
 }
 
+export async function putItemProperties(
+  itemId: string,
+  properties: Record<string, unknown>,
+): Promise<Item> {
+  try {
+    const { data, error, response } = await api.PUT(
+      "/api/items/{itemId}/properties",
+      {
+        params: { path: { itemId }, header: csrfHeader },
+        body: { properties },
+      },
+    );
+    if (!response.ok || !data) throw toApiError(response.status, error);
+    return data;
+  } catch (err) {
+    network(
+      err,
+      "Could not save properties. Check your connection and try again.",
+    );
+  }
+}
+
+export function usePutItemProperties(itemId: string) {
+  const { publish } = useRefreshItem(itemId);
+  return useMutation({
+    mutationFn: (properties: Record<string, unknown>) =>
+      putItemProperties(itemId, properties),
+    onSuccess: (item) => publish(item),
+  });
+}
+
 export function useDeleteItem(itemId: string) {
   const { refresh, queryClient } = useRefreshItem(itemId);
   return useMutation({

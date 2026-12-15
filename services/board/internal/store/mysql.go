@@ -204,40 +204,63 @@ func (m *MySQL) ListRevisions(ctx context.Context, id string) ([]items.StoredRev
 }
 
 // List implements items.Store. Inbox wins when both Inbox and StationID are
-// set. Each query returns at most 200 rows, newest first, with later inserts
-// first when created_at ties.
-func (m *MySQL) List(ctx context.Context, f items.Filter) ([]items.Record, error) {
-	var (
-		recs []items.Record
-		err  error
-	)
-	switch {
-	case f.Inbox:
-		var rows []ListInboxItemsRow
-		rows, err = m.q.ListInboxItems(ctx)
-		recs, err = records(rows, err, func(row ListInboxItemsRow) items.Record {
-			return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
-				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq)
-		})
-	case f.StationID != "":
-		var rows []ListStationItemsRow
-		rows, err = m.q.ListStationItems(ctx, sql.NullString{String: f.StationID, Valid: true})
-		recs, err = records(rows, err, func(row ListStationItemsRow) items.Record {
-			return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
-				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq)
-		})
-	default:
-		var rows []ListItemsRow
-		rows, err = m.q.ListItems(ctx)
-		recs, err = records(rows, err, func(row ListItemsRow) items.Record {
-			return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
-				row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq)
-		})
-	}
+// set. Rows are newest first, with later inserts first when created_at ties.
+// q is a bound substring. A zero BeforeAt starts at the newest row.
+func (m *MySQL) List(ctx context.Context, sel items.Selection) ([]items.Record, error) {
+	rows, err := m.q.ListItems(ctx, listParams(sel))
+	recs, err := records(rows, err, func(row ListItemsRow) items.Record {
+		return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
+			row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq)
+	})
 	if err != nil {
 		return nil, err
 	}
 	return m.attachProperties(ctx, m.q, recs)
+}
+
+func listParams(sel items.Selection) ListItemsParams {
+	scope := "all"
+	stationID := sql.NullString{}
+	switch {
+	case sel.Inbox:
+		scope = "inbox"
+	case sel.StationID != "":
+		scope = "station"
+		stationID = sql.NullString{String: sel.StationID, Valid: true}
+	}
+	beforeAt := sel.BeforeAt.UTC()
+	beforeSeq := sel.BeforeSeq
+	if sel.BeforeAt.IsZero() {
+		beforeAt = time.Date(9999, 12, 31, 23, 59, 59, 999999000, time.UTC)
+		beforeSeq = 0
+	}
+	hasStatus := int32(0)
+	if len(sel.Statuses) > 0 {
+		hasStatus = 1
+	}
+	hasNumber := int32(0)
+	if sel.MatchNumber {
+		hasNumber = 1
+	}
+	limit := sel.Limit
+	if limit < 1 {
+		limit = items.MaxList
+	}
+	if limit > items.MaxList+1 {
+		limit = items.MaxList + 1
+	}
+	return ListItemsParams{
+		Scope:      scope,
+		StationID:  stationID,
+		HasStatus:  hasStatus,
+		Statuses:   sel.Statuses,
+		Q:          sel.Text,
+		HasNumber:  hasNumber,
+		ItemNumber: uint64(sel.Number),
+		BeforeAt:   beforeAt,
+		BeforeSeq:  beforeSeq,
+		Limit:      int32(limit),
+	}
 }
 
 func records[T any](rows []T, err error, conv func(T) items.Record) ([]items.Record, error) {

@@ -46,7 +46,7 @@ type itemAPI interface {
 	Create(ctx context.Context, userID string, in item.Input, stationID ...*string) (items.Item, error)
 	Get(ctx context.Context, id string) (items.Item, error)
 	Read(ctx context.Context, ref string) (items.Item, error)
-	List(ctx context.Context, filter items.Filter) ([]items.Item, error)
+	ListPage(ctx context.Context, stationID, q, status, limit, cursor *string) (items.Page, error)
 	Edit(ctx context.Context, id string, in items.Edit) (items.Item, error)
 	Revisions(ctx context.Context, id string) ([]items.Revision, error)
 	Reject(ctx context.Context, id, userID, reason string) (items.Item, error)
@@ -187,28 +187,29 @@ func (h *Server) Readyz(w http.ResponseWriter, r *http.Request) {
 
 // ListItems implements ServerInterface.
 func (h *Server) ListItems(w http.ResponseWriter, r *http.Request, params ListItemsParams) {
-	if len(r.URL.Query()["stationId"]) > 1 {
+	q := r.URL.Query()
+	if len(q["stationId"]) > 1 || len(q["q"]) > 1 || len(q["status"]) > 1 || len(q["limit"]) > 1 || len(q["cursor"]) > 1 {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
-	filter, err := items.ParseFilter(params.StationId)
+	page, err := h.items.ListPage(r.Context(), params.StationId, params.Q, params.Status, params.Limit, params.Cursor)
 	if err != nil {
+		var invalid *item.Invalid
+		if !errors.As(err, &invalid) {
+			h.log.Error("list items", "err", err)
+			writeError(w, http.StatusInternalServerError, "internal", "internal error")
+			return
+		}
 		h.writeItemError(w, err)
 		return
 	}
-	list, err := h.items.List(r.Context(), filter)
+	owned, err := h.itemClaims(r.Context(), page.Items)
 	if err != nil {
 		h.log.Error("list items", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
-	owned, err := h.itemClaims(r.Context(), list)
-	if err != nil {
-		h.log.Error("list items", "err", err)
-		writeError(w, http.StatusInternalServerError, "internal", "internal error")
-		return
-	}
-	out := toItems(list, owned)
+	out := toItems(page.Items, owned)
 	refs := make([]*Item, len(out))
 	for i := range out {
 		refs[i] = &out[i]
@@ -218,7 +219,7 @@ func (h *Server) ListItems(w http.ResponseWriter, r *http.Request, params ListIt
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
-	writeJSON(w, http.StatusOK, ItemList{Items: out})
+	writeJSON(w, http.StatusOK, ItemList{Items: out, NextCursor: page.Next})
 }
 
 // ListDecisions implements ServerInterface.

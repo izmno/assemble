@@ -15,6 +15,9 @@ INSERT INTO board_items (
 );
 
 -- name: ListItems :many
+-- Newest first. scope is all, inbox, or station. An empty q skips text
+-- match. has_status 0 skips the status list. before_at and before_seq are
+-- the exclusive cursor; a before_at past any row is the first page.
 SELECT
     id,
     title,
@@ -29,46 +32,27 @@ SELECT
     rejected_at,
     seq
 FROM board_items
+WHERE (
+        sqlc.arg(scope) = 'all'
+        OR (sqlc.arg(scope) = 'inbox' AND station_id IS NULL)
+        OR (sqlc.arg(scope) = 'station' AND station_id = sqlc.arg(station_id))
+    )
+    AND (
+        sqlc.arg(has_status) = 0
+        OR status IN (sqlc.slice('statuses'))
+    )
+    AND (
+        sqlc.arg(q) = ''
+        OR LOCATE(LOWER(sqlc.arg(q)), LOWER(title)) > 0
+        OR LOCATE(LOWER(sqlc.arg(q)), LOWER(COALESCE(description, ''))) > 0
+        OR (sqlc.arg(has_number) = 1 AND seq = sqlc.arg(item_number))
+    )
+    AND (
+        created_at < sqlc.arg(before_at)
+        OR (created_at = sqlc.arg(before_at) AND seq < sqlc.arg(before_seq))
+    )
 ORDER BY created_at DESC, seq DESC
-LIMIT 200;
-
--- name: ListInboxItems :many
-SELECT
-    id,
-    title,
-    description,
-    source,
-    created_by,
-    created_at,
-    station_id,
-    status,
-    status_changed_at,
-    revision,
-    rejected_at,
-    seq
-FROM board_items
-WHERE station_id IS NULL
-ORDER BY created_at DESC, seq DESC
-LIMIT 200;
-
--- name: ListStationItems :many
-SELECT
-    id,
-    title,
-    description,
-    source,
-    created_by,
-    created_at,
-    station_id,
-    status,
-    status_changed_at,
-    revision,
-    rejected_at,
-    seq
-FROM board_items
-WHERE station_id = ?
-ORDER BY created_at DESC, seq DESC
-LIMIT 200;
+LIMIT ?;
 
 -- name: GetItemPlacement :one
 SELECT id, station_id

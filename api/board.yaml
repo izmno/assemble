@@ -17,9 +17,11 @@ info:
     in_progress, inspecting, awaiting_review, changes_requested, done, and
     rejected.
 
-    GET /v1/items takes an optional stationId query parameter. Omit it to
-    list every item, pass inbox for the Inbox, or pass a station id to list
-    that station.
+    GET /v1/items lists items newest first. stationId, q, and status narrow
+    the list and combine. Omit limit and cursor for the newest 200 matching
+    items and nextCursor null. limit, from 1 to 200, or a cursor reads one
+    page. A cursor continues after the previous page and stays stable when
+    items are added. nextCursor is null on the last page.
 
     Each item has a conversation per station, plus one for the Inbox.
     Messages are comments, questions, or answers, and they are append-only.
@@ -170,10 +172,23 @@ paths:
   /v1/items:
     get:
       operationId: listItems
-      summary: List board items, newest first, at most 200.
+      summary: List board items, newest first.
       description: |
         Omit stationId to list every item. inbox lists items with no station.
         A station id lists that station. Anything else is 400.
+
+        q is a case-insensitive substring of the title or description, after
+        trimming. Empty means no text filter. Longer than 200 characters is
+        400. A q of only digits also matches the item with that number.
+
+        status is a comma-separated list of statuses. An unknown value is
+        400 invalid_request, for example "unknown status finished".
+
+        Omit limit and cursor for the newest 200 matching items and
+        nextCursor null. limit must be an integer from 1 to 200. A cursor
+        without limit uses 200. nextCursor is an opaque string when more
+        items follow, and null on the last page. A cursor that cannot be
+        decoded is 400 invalid_request "invalid cursor".
       parameters:
         - name: stationId
           in: query
@@ -181,6 +196,38 @@ paths:
           description: |
             A station id, or inbox for items with no station. Omit the
             parameter to list every item.
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: false
+          description: |
+            Case-insensitive substring of the title or description. Trimmed.
+            Empty means no text filter. At most 200 characters. Digits also
+            match that item number.
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          description: |
+            Comma-separated statuses. An unknown value is 400.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: |
+            Page size from 1 to 200. Omit it, and omit cursor, for the
+            newest 200 with nextCursor null. A cursor without limit uses 200.
+          schema:
+            type: string
+        - name: cursor
+          in: query
+          required: false
+          description: |
+            Opaque nextCursor from the previous page. A value that cannot
+            be decoded is 400.
           schema:
             type: string
       responses:
@@ -1313,12 +1360,20 @@ components:
       additionalProperties: false
       required:
         - items
+        - nextCursor
       properties:
         items:
           type: array
           maxItems: 200
           items:
             $ref: "#/components/schemas/Item"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          description: |
+            Opaque cursor for the next page. Null on the last page and when
+            the request did not ask for a page.
     RejectItemRequest:
       type: object
       additionalProperties: false

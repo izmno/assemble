@@ -52,6 +52,12 @@ func TestItemFlagRoutes(t *testing.T) {
 		len(list.Items[0].Flags)+len(list.Items[1].Flags) != 2 || strings.Contains(raw, `"flags":null`) {
 		t.Fatalf("list %d %s reads %d", status, raw, mem.reads)
 	}
+	status, raw = callJSON(t, srv, http.MethodGet, "/v1/items?limit=1", "")
+	list = httpapi.ItemList{}
+	if status != http.StatusOK || json.Unmarshal([]byte(raw), &list) != nil || len(list.Items) != 1 || list.NextCursor == nil ||
+		mem.reads != 4 || len(list.Items[0].Flags) != 2 || list.Items[0].Id != b {
+		t.Fatalf("page %d %s reads %d", status, raw, mem.reads)
+	}
 	if got := read(http.MethodPatch, "/v1/items/"+b, `{"userId":"user-ada","revision":1,"title":"Spec two"}`); len(got.Flags) != 2 {
 		t.Fatalf("edit %+v", got.Flags)
 	}
