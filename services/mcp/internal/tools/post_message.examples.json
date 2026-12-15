@@ -11,5 +11,10 @@
     "title": "Answer a question",
     "input": {"itemId": "33333333-3333-4333-8333-333333333333", "kind": "answer", "body": "Per account.", "replyTo": "66666666-6666-4666-8666-666666666666"},
     "note": "replyTo is the id of a question. Omit it for a comment or a question."
+  },
+  {
+    "title": "Post a question as the signed-in person",
+    "input": {"itemId": "33333333-3333-4333-8333-333333333333", "kind": "question", "body": "Does this cover weekends?", "as": "person"},
+    "note": "as person stores role human. Omit as, or set agent, to use the active claim role, or builder."
   }
 ]

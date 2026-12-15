@@ -500,6 +500,8 @@ func TestClaimWorkErrors(t *testing.T) {
 		{&board.APIError{Status: http.StatusConflict, Code: "already_claimed"}, "already_claimed: item is claimed by someone else"},
 		{&board.APIError{Status: http.StatusConflict, Code: "not_claimable", Message: "item has no work for that role"}, "not_claimable: item has no work for that role"},
 		{&board.APIError{Status: http.StatusConflict, Code: "not_claimable"}, "not_claimable: item has no work for that role"},
+		{&board.APIError{Status: http.StatusConflict, Code: "no_stations", Message: "the line has no stations"}, "no_stations: the line has no stations"},
+		{&board.APIError{Status: http.StatusConflict, Code: "no_stations"}, "no_stations: the line has no stations"},
 		{&board.APIError{Status: http.StatusConflict, Code: "conflict", Message: "nope"}, "unavailable: nope"},
 		{&board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "item not found"}, "not_found: item not found"},
 		{&board.APIError{Status: http.StatusNotFound, Code: "not_found"}, "not_found: item not found"},
@@ -516,7 +518,7 @@ func TestClaimWorkErrors(t *testing.T) {
 			t.Fatalf("content %d", len(res.Content))
 		}
 	}
-	if len(fake.claims) != 12 {
+	if len(fake.claims) != 14 {
 		t.Fatalf("calls %d", len(fake.claims))
 	}
 
@@ -665,6 +667,8 @@ func TestSubmitArtifactErrors(t *testing.T) {
 		{&board.APIError{Status: http.StatusConflict, Code: "already_claimed", Message: "held by Grace"}, "already_claimed: held by Grace"},
 		{&board.APIError{Status: http.StatusConflict, Code: "already_claimed"}, "already_claimed: item is claimed by someone else"},
 		{&board.APIError{Status: http.StatusConflict, Code: "not_inspectable", Message: "item is not open for inspection"}, "not_inspectable: item is not open for inspection"},
+		{&board.APIError{Status: http.StatusConflict, Code: "no_stations", Message: "the line has no stations"}, "no_stations: the line has no stations"},
+		{&board.APIError{Status: http.StatusConflict, Code: "no_stations"}, "no_stations: the line has no stations"},
 		{&board.APIError{Status: http.StatusConflict, Code: "conflict", Message: "nope"}, "unavailable: nope"},
 		{&board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "item not found"}, "not_found: item not found"},
 		{&board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "content is required"}, "invalid_request: content is required"},
@@ -680,7 +684,7 @@ func TestSubmitArtifactErrors(t *testing.T) {
 			t.Fatalf("content %d", len(res.Content))
 		}
 	}
-	if len(fake.submits) != 12 {
+	if len(fake.submits) != 14 {
 		t.Fatalf("calls %d", len(fake.submits))
 	}
 
@@ -911,6 +915,113 @@ func TestPostMessageRole(t *testing.T) {
 	})
 	if err != nil || res == nil || !res.IsError || len(fake.posts) != before {
 		t.Fatalf("err %v text %q posts %d", err, toolText(res), len(fake.posts))
+	}
+}
+
+func TestPostMessageAs(t *testing.T) {
+	user := User{ID: userID, Email: "ada@example.com", DisplayName: "Ada Lovelace"}
+	item := board.Item{
+		ID: itemAtStation, Title: "Rate limit", CreatedBy: "Ada Lovelace", CreatedAt: when,
+		Status: "in_progress", StatusChangedAt: when,
+	}
+	fake := &fakeBoard{items: map[string]board.Item{itemAtStation: item}}
+	cs := connectBoard(t, fake, user)
+	args := map[string]any{"itemId": itemAtStation, "kind": "comment", "body": "hi"}
+
+	raw := mustJSON(structured(t, callTool(t, cs, "post_message", args)))
+	if !strings.Contains(raw, `"role":"builder"`) || fake.posts[0].in.Role != "builder" || fake.posts[0].in.UserID != user.ID {
+		t.Fatalf("default %s %+v", raw, fake.posts[0].in)
+	}
+
+	agent := map[string]any{"itemId": itemAtStation, "kind": "comment", "body": "hi", "as": "agent"}
+	callTool(t, cs, "post_message", agent)
+	if fake.posts[1].in.Role != "builder" || fake.posts[1].in.UserID != user.ID {
+		t.Fatalf("agent %+v", fake.posts[1].in)
+	}
+
+	person := map[string]any{"itemId": itemAtStation, "kind": "comment", "body": "hi", "as": "person"}
+	raw = mustJSON(structured(t, callTool(t, cs, "post_message", person)))
+	if !strings.Contains(raw, `"role":"human"`) || fake.posts[2].in.Role != "human" || fake.posts[2].in.UserID != user.ID {
+		t.Fatalf("person %s %+v", raw, fake.posts[2].in)
+	}
+
+	item.Claim = &board.Claim{By: "Ada Lovelace", Role: "inspector"}
+	fake.items[itemAtStation] = item
+	callTool(t, cs, "post_message", person)
+	if fake.posts[3].in.Role != "human" || fake.posts[3].in.UserID != user.ID {
+		t.Fatalf("person over claim %+v", fake.posts[3].in)
+	}
+	callTool(t, cs, "post_message", agent)
+	if fake.posts[4].in.Role != "inspector" || fake.posts[4].in.UserID != user.ID {
+		t.Fatalf("agent over claim %+v", fake.posts[4].in)
+	}
+	callTool(t, cs, "post_message", args)
+	if fake.posts[5].in.Role != "inspector" {
+		t.Fatalf("omitted over claim %+v", fake.posts[5].in)
+	}
+}
+
+func TestPostMessageAsInvalid(t *testing.T) {
+	user := User{ID: userID, Email: "ada@example.com", DisplayName: "Ada Lovelace"}
+	fake := &fakeBoard{items: map[string]board.Item{
+		itemAtStation: {ID: itemAtStation, Title: "Rate limit"},
+	}}
+	ctx := WithUser(context.Background(), user)
+	_, _, err := postMessageHandler(Deps{Board: fake})(ctx, nil, postMessageInput{
+		ItemID: itemAtStation, Kind: "comment", Body: "hi", As: "inspector",
+	})
+	if err == nil || !strings.HasPrefix(err.Error(), "invalid_request") || err.Error() != "invalid_request: as must be agent or person" {
+		t.Fatal(err)
+	}
+	if len(fake.posts) != 0 || len(fake.order) != 0 {
+		t.Fatalf("posts %d order %v", len(fake.posts), fake.order)
+	}
+
+	cs := connectBoard(t, fake, user)
+	res := callToolOK(t, cs, "post_message", map[string]any{
+		"itemId": itemAtStation, "kind": "comment", "body": "hi", "as": "inspector",
+	})
+	if !strings.HasPrefix(toolText(res), "invalid_request") || len(fake.posts) != 0 || len(fake.order) != 0 {
+		t.Fatalf("text %q posts %d order %v", toolText(res), len(fake.posts), fake.order)
+	}
+}
+
+func TestPostMessageAsSchema(t *testing.T) {
+	cs := connectBoard(t, &fakeBoard{}, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada Lovelace"})
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tool *mcp.Tool
+	for _, item := range res.Tools {
+		if item.Name == "post_message" {
+			tool = item
+			break
+		}
+	}
+	if tool == nil {
+		t.Fatal("post_message missing")
+	}
+	if !strings.Contains(tool.Description, "as person") || !strings.Contains(tool.Description, "agent") {
+		t.Fatal(tool.Description)
+	}
+	schema, ok := tool.InputSchema.(map[string]any)
+	if !ok {
+		t.Fatalf("%T", tool.InputSchema)
+	}
+	for _, name := range schema["required"].([]any) {
+		if name == "as" {
+			t.Fatal("as is required")
+		}
+	}
+	props := schema["properties"].(map[string]any)
+	as := props["as"].(map[string]any)
+	got := map[string]bool{}
+	for _, v := range as["enum"].([]any) {
+		got[v.(string)] = true
+	}
+	if len(got) != 2 || !got["agent"] || !got["person"] {
+		t.Fatalf("%#v", as["enum"])
 	}
 }
 
