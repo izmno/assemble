@@ -1054,8 +1054,8 @@ export interface components {
             statusChangedAt?: string;
             /**
              * Format: date-time
-             * @description When the item was rejected. Null when it has never been rejected.
-             *     RFC3339 timestamp.
+             * @description When the item was rejected. Null when the item is not rejected.
+             *     A reopen clears it. RFC3339 timestamp.
              */
             rejectedAt?: string | null;
             /** @description Active claim, or null when the item is not claimed. */

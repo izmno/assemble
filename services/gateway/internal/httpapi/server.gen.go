@@ -928,8 +928,8 @@ type Item struct {
 	// Id Item id (UUID).
 	Id string `json:"id"`
 
-	// RejectedAt When the item was rejected. Null when it has never been rejected.
-	// RFC3339 timestamp.
+	// RejectedAt When the item was rejected. Null when the item is not rejected.
+	// A reopen clears it. RFC3339 timestamp.
 	RejectedAt *time.Time `json:"rejectedAt"`
 	Source     *string    `json:"source"`
 

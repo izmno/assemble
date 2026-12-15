@@ -1761,8 +1761,8 @@ components:
           description: When the status last changed. RFC3339 timestamp.
         rejectedAt:
           description: |
-            When the item was rejected. Null when it has never been rejected.
-            RFC3339 timestamp.
+            When the item was rejected. Null when the item is not rejected.
+            A reopen clears it. RFC3339 timestamp.
           type:
             - string
             - "null"
