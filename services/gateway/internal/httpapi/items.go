@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -30,6 +31,8 @@ type itemAPI interface {
 	RejectItem(ctx context.Context, itemID string, in board.ItemReject) (board.Item, error)
 	ReopenItem(ctx context.Context, itemID, userID string) (board.Item, error)
 	DeleteItem(ctx context.Context, itemID, userID string) error
+	UpdateItem(ctx context.Context, itemID string, in board.ItemEdit) (board.Item, error)
+	ListItemRevisions(ctx context.Context, itemID string) ([]board.ItemRevision, error)
 }
 
 // ListItems implements ServerInterface.
@@ -165,6 +168,133 @@ func (h *Server) DeleteItem(w http.ResponseWriter, r *http.Request, itemID strin
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// UpdateItem implements ServerInterface.
+// The CSRF header is checked before the caller, then the body.
+// The editor is the signed-in user.
+func (h *Server) UpdateItem(w http.ResponseWriter, r *http.Request, itemID string, _ UpdateItemParams) {
+	if h.csrfRejected(r) {
+		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
+		return
+	}
+	user, ok := h.currentUser(w, r)
+	if !ok {
+		return
+	}
+	edit, err := decodeItemEdit(w, r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", editErrorMessage(err))
+		return
+	}
+	edit.UserID = user.ID
+	updated, err := h.items.UpdateItem(r.Context(), itemID, edit)
+	if err != nil {
+		h.writeItemTextError(w, "edit item", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toItem(updated))
+}
+
+func editErrorMessage(err error) string {
+	var invalid *item.Invalid
+	if !errors.As(err, &invalid) {
+		return "invalid JSON body"
+	}
+	if invalid != nil && invalid.Message != "" {
+		return invalid.Message
+	}
+	return "invalid request"
+}
+
+func (h *Server) writeItemTextError(w http.ResponseWriter, op string, err error) {
+	var api *board.APIError
+	if errors.As(err, &api) {
+		switch api.Status {
+		case http.StatusBadRequest:
+			writeError(w, http.StatusBadRequest, dispositionCode(api.Code, "invalid_request"), dispositionMessage(api.Message, "invalid request"))
+			return
+		case http.StatusNotFound:
+			writeError(w, http.StatusNotFound, dispositionCode(api.Code, "not_found"), dispositionMessage(api.Message, "item not found"))
+			return
+		case http.StatusConflict:
+			if api.Code == "stale_revision" {
+				writeError(w, http.StatusConflict, "stale_revision", dispositionMessage(api.Message, "item was changed by someone else"))
+				return
+			}
+		}
+	}
+	h.log.Error(op, "err", err)
+	writeError(w, http.StatusInternalServerError, "internal", "internal error")
+}
+
+// optionalText records whether a JSON key was present, including null.
+type optionalText struct {
+	set   bool
+	value *string
+}
+
+func (o *optionalText) UnmarshalJSON(b []byte) error {
+	o.set = true
+	if string(b) == "null" {
+		return nil
+	}
+	var value string
+	if err := json.Unmarshal(b, &value); err != nil {
+		return err
+	}
+	o.value = &value
+	return nil
+}
+
+func decodeItemEdit(w http.ResponseWriter, r *http.Request) (board.ItemEdit, error) {
+	var body struct {
+		Revision    *int         `json:"revision"`
+		Title       optionalText `json:"title"`
+		Description optionalText `json:"description"`
+		Source      optionalText `json:"source"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		return board.ItemEdit{}, err
+	}
+	if body.Revision == nil || *body.Revision < 1 {
+		return board.ItemEdit{}, &item.Invalid{Message: "revision is required"}
+	}
+	if body.Title.set && body.Title.value == nil {
+		return board.ItemEdit{}, &item.Invalid{Message: "title is required"}
+	}
+	title := "item"
+	if body.Title.set {
+		title = *body.Title.value
+	}
+	var description, source *string
+	if body.Description.set {
+		description = body.Description.value
+	}
+	if body.Source.set {
+		source = body.Source.value
+	}
+	norm, err := item.Normalize(item.Input{Title: title, Description: description, Source: source})
+	if err != nil {
+		return board.ItemEdit{}, err
+	}
+	out := board.ItemEdit{
+		Revision:       *body.Revision,
+		HasDescription: body.Description.set,
+		HasSource:      body.Source.set,
+	}
+	if body.Title.set {
+		kept := norm.Title
+		out.Title = &kept
+		out.HasTitle = true
+	}
+	if out.HasDescription {
+		out.Description = norm.Description
+	}
+	if out.HasSource {
+		out.Source = norm.Source
+	}
+	return out, nil
+}
+
 func (h *Server) writeItemDispositionError(w http.ResponseWriter, op string, err error) {
 	var api *board.APIError
 	if errors.As(err, &api) {
@@ -238,5 +368,25 @@ func toItem(it board.Item) Item {
 		StatusChangedAt: &changed,
 		RejectedAt:      it.RejectedAt,
 		Claim:           toClaimPtr(it.Claim),
+		Revision:        revisionPtr(it.Revision),
 	}
+}
+
+func revisionPtr(n int) *int {
+	return &n
+}
+
+func toItemRevisions(list []board.ItemRevision) []ItemRevision {
+	out := make([]ItemRevision, 0, len(list))
+	for _, rev := range list {
+		out = append(out, ItemRevision{
+			Revision:    rev.Revision,
+			Title:       rev.Title,
+			Description: rev.Description,
+			Source:      rev.Source,
+			EditedBy:    rev.EditedBy,
+			EditedAt:    rev.EditedAt,
+		})
+	}
+	return out
 }

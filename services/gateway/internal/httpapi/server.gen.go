@@ -337,6 +337,21 @@ func (e DeleteItemParamsXRequestedWith) Valid() bool {
 	}
 }
 
+// Defines values for UpdateItemParamsXRequestedWith.
+const (
+	UpdateItemParamsXRequestedWithAssemble UpdateItemParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the UpdateItemParamsXRequestedWith enum.
+func (e UpdateItemParamsXRequestedWith) Valid() bool {
+	switch e {
+	case UpdateItemParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SubmitArtifactParamsXRequestedWith.
 const (
 	SubmitArtifactParamsXRequestedWithAssemble SubmitArtifactParamsXRequestedWith = "assemble"
@@ -855,7 +870,9 @@ type ErrorBody struct {
 	// `already_rejected` when the item is already rejected (409),
 	// `not_rejected` when the item is not rejected (409),
 	// `has_history` when the item has an artifact version, a decision,
-	// or an inspection (409, message "item has history; reject it instead"), and
+	// or an inspection (409, message "item has history; reject it instead"),
+	// `stale_revision` when an item edit names a revision that is not
+	// current (409), and
 	// `internal` for an unexpected failure.
 	// `session_required` is also returned by the API key routes when
 	// called with an API key.
@@ -931,7 +948,10 @@ type Item struct {
 	// RejectedAt When the item was rejected. Null when the item is not rejected.
 	// A reopen clears it. RFC3339 timestamp.
 	RejectedAt *time.Time `json:"rejectedAt"`
-	Source     *string    `json:"source"`
+
+	// Revision Current text revision. A new item starts at 1. An edit that changes the text increments it.
+	Revision *int    `json:"revision"`
+	Source   *string `json:"source"`
 
 	// StationId Station that currently holds the item. Null means the item is
 	// in the Inbox.
@@ -950,6 +970,27 @@ type Item struct {
 // ItemList defines model for ItemList.
 type ItemList struct {
 	Items []Item `json:"items"`
+}
+
+// ItemRevision defines model for ItemRevision.
+type ItemRevision struct {
+	Description *string `json:"description"`
+
+	// EditedAt When this text was replaced. RFC3339 timestamp.
+	EditedAt time.Time `json:"editedAt"`
+
+	// EditedBy Display name of the user who replaced this text.
+	EditedBy string `json:"editedBy"`
+
+	// Revision The revision number this text had before it was replaced.
+	Revision int     `json:"revision"`
+	Source   *string `json:"source"`
+	Title    string  `json:"title"`
+}
+
+// ItemRevisionList defines model for ItemRevisionList.
+type ItemRevisionList struct {
+	Revisions []ItemRevision `json:"revisions"`
 }
 
 // ItemSendBack defines model for ItemSendBack.
@@ -1204,6 +1245,21 @@ type SubmitArtifactRequest struct {
 	Type *string `json:"type,omitempty"`
 }
 
+// UpdateItemRequest defines model for UpdateItemRequest.
+type UpdateItemRequest struct {
+	// Description Replaces the description. Null or an empty string clears it. Omit it to keep the current one.
+	Description *string `json:"description"`
+
+	// Revision The item's current revision. A different revision is 409 stale_revision.
+	Revision int `json:"revision"`
+
+	// Source Replaces the source. Null or an empty string clears it. Omit it to keep the current one.
+	Source *string `json:"source"`
+
+	// Title Replaces the title. Omit it to keep the current title.
+	Title *string `json:"title,omitempty"`
+}
+
 // UpdateMeRequest defines model for UpdateMeRequest.
 type UpdateMeRequest struct {
 	DisplayName string `json:"displayName"`
@@ -1338,6 +1394,15 @@ type DeleteItemParams struct {
 
 // DeleteItemParamsXRequestedWith defines parameters for DeleteItem.
 type DeleteItemParamsXRequestedWith string
+
+// UpdateItemParams defines parameters for UpdateItem.
+type UpdateItemParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *UpdateItemParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// UpdateItemParamsXRequestedWith defines parameters for UpdateItem.
+type UpdateItemParamsXRequestedWith string
 
 // SubmitArtifactParams defines parameters for SubmitArtifact.
 type SubmitArtifactParams struct {
@@ -1549,6 +1614,9 @@ type LogoutParamsXRequestedWith string
 // CreateItemJSONRequestBody defines body for CreateItem for application/json ContentType.
 type CreateItemJSONRequestBody = CreateItemRequest
 
+// UpdateItemJSONRequestBody defines body for UpdateItem for application/json ContentType.
+type UpdateItemJSONRequestBody = UpdateItemRequest
+
 // SubmitArtifactJSONRequestBody defines body for SubmitArtifact for application/json ContentType.
 type SubmitArtifactJSONRequestBody = SubmitArtifactRequest
 
@@ -1599,6 +1667,9 @@ type ServerInterface interface {
 	// GetItem Read one board item.
 	// (GET /api/items/{itemId})
 	GetItem(w http.ResponseWriter, r *http.Request, itemId ItemId)
+	// UpdateItem Edit an item's title, description, or source.
+	// (PATCH /api/items/{itemId})
+	UpdateItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params UpdateItemParams)
 	// ListArtifacts List artifact versions for an item, newest first, at most 500.
 	// (GET /api/items/{itemId}/artifacts)
 	ListArtifacts(w http.ResponseWriter, r *http.Request, itemId ItemId)
@@ -1626,6 +1697,9 @@ type ServerInterface interface {
 	// ReviewItem Approve an item, request changes, or send it back.
 	// (POST /api/items/{itemId}/review)
 	ReviewItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params ReviewItemParams)
+	// ListItemRevisions List earlier text for an item.
+	// (GET /api/items/{itemId}/revisions)
+	ListItemRevisions(w http.ResponseWriter, r *http.Request, itemId ItemId)
 	// ListItemSendBacks List one item's send-backs, newest first.
 	// (GET /api/items/{itemId}/send-backs)
 	ListItemSendBacks(w http.ResponseWriter, r *http.Request, itemId ItemId)
@@ -1733,6 +1807,12 @@ func (_ Unimplemented) GetItem(w http.ResponseWriter, r *http.Request, itemId It
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// UpdateItem Edit an item's title, description, or source.
+// (PATCH /api/items/{itemId})
+func (_ Unimplemented) UpdateItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params UpdateItemParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListArtifacts List artifact versions for an item, newest first, at most 500.
 // (GET /api/items/{itemId}/artifacts)
 func (_ Unimplemented) ListArtifacts(w http.ResponseWriter, r *http.Request, itemId ItemId) {
@@ -1784,6 +1864,12 @@ func (_ Unimplemented) ReopenItem(w http.ResponseWriter, r *http.Request, itemId
 // ReviewItem Approve an item, request changes, or send it back.
 // (POST /api/items/{itemId}/review)
 func (_ Unimplemented) ReviewItem(w http.ResponseWriter, r *http.Request, itemId ItemId, params ReviewItemParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListItemRevisions List earlier text for an item.
+// (GET /api/items/{itemId}/revisions)
+func (_ Unimplemented) ListItemRevisions(w http.ResponseWriter, r *http.Request, itemId ItemId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2095,6 +2181,56 @@ func (siw *ServerInterfaceWrapper) GetItem(w http.ResponseWriter, r *http.Reques
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetItem(w, r, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateItem operation middleware
+func (siw *ServerInterfaceWrapper) UpdateItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateItemParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith UpdateItemParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateItem(w, r, itemId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2523,6 +2659,32 @@ func (siw *ServerInterfaceWrapper) ReviewItem(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReviewItem(w, r, itemId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListItemRevisions operation middleware
+func (siw *ServerInterfaceWrapper) ListItemRevisions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListItemRevisions(w, r, itemId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3648,10 +3810,16 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/api/items/{itemId}", wrapper.GetItem)
 	})
 	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/api/items/{itemId}", wrapper.UpdateItem)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/items/{itemId}/reject", wrapper.RejectItem)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/items/{itemId}/reopen", wrapper.ReopenItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/items/{itemId}/revisions", wrapper.ListItemRevisions)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/items/{itemId}/send-backs", wrapper.ListItemSendBacks)

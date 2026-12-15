@@ -506,7 +506,15 @@ export interface paths {
         delete: operations["deleteItem"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Edit an item's title, description, or source.
+         * @description Cookie callers send `X-Requested-With: assemble`. API key callers do
+         *     not. The signed-in user is sent to the board. revision must be current.
+         *     Omit title, description, or source to keep it. Null or "" clears
+         *     description or source. A stale revision is 409 stale_revision.
+         *     Unknown item is 404. A userId field or invalid JSON is 400.
+         */
+        patch: operations["updateItem"];
         trace?: never;
     };
     "/api/items/{itemId}/reject": {
@@ -551,6 +559,28 @@ export interface paths {
          *     rejected is 409 not_rejected. An unknown item is 404.
          */
         post: operations["reopenItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/items/{itemId}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List earlier text for an item.
+         * @description Cookie session or API key. No CSRF header. The gateway returns the
+         *     board's list unchanged, including editedBy names. An unknown item
+         *     is 404. An item with no edits returns an empty list.
+         */
+        get: operations["listItemRevisions"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1014,6 +1044,19 @@ export interface components {
              */
             stationId?: string | null;
         };
+        UpdateItemRequest: {
+            /** @description The item's current revision. A different revision is 409 stale_revision. */
+            revision: number;
+            /** @description Replaces the title. Omit it to keep the current title. */
+            title?: string;
+            /** @description Replaces the description. Null or an empty string clears it. Omit it to keep the current one. */
+            description?: string | null;
+            /**
+             * Format: uri
+             * @description Replaces the source. Null or an empty string clears it. Omit it to keep the current one.
+             */
+            source?: string | null;
+        };
         RejectItemRequest: {
             /**
              * @description Why the item is rejected. The board requires 1 to 2,000
@@ -1060,9 +1103,28 @@ export interface components {
             rejectedAt?: string | null;
             /** @description Active claim, or null when the item is not claimed. */
             claim?: components["schemas"]["Claim"] | null;
+            /** @description Current text revision. A new item starts at 1. An edit that changes the text increments it. */
+            revision?: number;
         };
         ItemList: {
             items: components["schemas"]["Item"][];
+        };
+        ItemRevision: {
+            /** @description The revision number this text had before it was replaced. */
+            revision: number;
+            title: string;
+            description: string | null;
+            source: string | null;
+            /** @description Display name of the user who replaced this text. */
+            editedBy: string;
+            /**
+             * Format: date-time
+             * @description When this text was replaced. RFC3339 timestamp.
+             */
+            editedAt: string;
+        };
+        ItemRevisionList: {
+            revisions: components["schemas"]["ItemRevision"][];
         };
         Claim: {
             /** @description Display name of the claimer, or an empty string when accounts no longer knows that user. */
@@ -1345,7 +1407,9 @@ export interface components {
              *     `already_rejected` when the item is already rejected (409),
              *     `not_rejected` when the item is not rejected (409),
              *     `has_history` when the item has an artifact version, a decision,
-             *     or an inspection (409, message "item has history; reject it instead"), and
+             *     or an inspection (409, message "item has history; reject it instead"),
+             *     `stale_revision` when an item edit names a revision that is not
+             *     current (409), and
              *     `internal` for an unexpected failure.
              *     `session_required` is also returned by the API key routes when
              *     called with an API key.
@@ -2164,6 +2228,41 @@ export interface operations {
             409: components["responses"]["Error"];
         };
     };
+    updateItem: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateItemRequest"];
+            };
+        };
+        responses: {
+            /** @description The item. revision is one higher when the text changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Item"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
     rejectItem: {
         parameters: {
             query?: never;
@@ -2227,6 +2326,31 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    listItemRevisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Earlier text for the item. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemRevisionList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     listItemSendBacks: {
