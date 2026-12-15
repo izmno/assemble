@@ -103,8 +103,9 @@ func resolveArtifact(ctx context.Context, b Board, in getArtifactInput) (string,
 		return "", 0, boardFailure(err)
 	}
 	for _, art := range arts {
-		if art.StationID == stationID && art.Status == "current" {
-			return stationID, art.Version, nil
+		// Station ids compare case-insensitively. The board stores them in lowercase.
+		if art.Status == "current" && strings.EqualFold(art.StationID, stationID) {
+			return art.StationID, art.Version, nil
 		}
 	}
 	return "", 0, errors.New("not_found: no artifact version")

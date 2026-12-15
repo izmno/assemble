@@ -339,6 +339,12 @@ func TestGetArtifact(t *testing.T) {
 	}
 
 	fake.order, fake.reads = nil, nil
+	raw = mustJSON(structured(t, callTool(t, cs, "get_artifact", map[string]any{"itemId": itemAtStation, "stationId": strings.ToUpper(s1)})))
+	if !strings.Contains(raw, `"version":2`) || strings.Contains(raw, "version one text") || fake.reads[0] != (artifactCall{itemAtStation, 2, s1}) {
+		t.Fatal(raw, fake.order, fake.reads)
+	}
+
+	fake.order, fake.reads = nil, nil
 	res := callToolOK(t, cs, "get_artifact", map[string]any{"itemId": itemAtStation, "stationId": s2})
 	if toolText(res) != "not_found: no artifact version" || strings.Join(fake.order, ",") != "artifacts" || len(fake.reads) != 0 {
 		t.Fatal(toolText(res), fake.order, fake.reads)
