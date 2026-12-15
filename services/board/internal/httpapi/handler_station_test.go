@@ -48,6 +48,27 @@ func TestCreateItemAtStation(t *testing.T) {
 	if status != http.StatusCreated || !strings.Contains(raw, `"stationId":null`) {
 		t.Fatalf("null %d %s", status, raw)
 	}
+	upper := strings.ToUpper(createS2)
+	status, raw = postRaw(t, srv.URL+"/v1/items", `{"title":"Upper","userId":"`+createUser+`","stationId":"`+upper+`"}`)
+	if status != http.StatusCreated || !strings.Contains(raw, `"stationId":"`+createS2+`"`) || strings.Contains(raw, upper) {
+		t.Fatalf("upper %d %s", status, raw)
+	}
+	status, raw = postRaw(t, srv.URL+"/v1/items", `{"title":"Bad","userId":"`+createUser+`","stationId":"inbox"}`)
+	if status != http.StatusBadRequest || !strings.Contains(raw, `"invalid_request"`) || !strings.Contains(raw, "stationId must be a station id") {
+		t.Fatalf("shape %d %s", status, raw)
+	}
+	status, raw = postRaw(t, srv.URL+"/v1/items", `{"title":"Empty","userId":"`+createUser+`","stationId":""}`)
+	if status != http.StatusBadRequest || !strings.Contains(raw, "stationId must be a station id") {
+		t.Fatalf("empty %d %s", status, raw)
+	}
+	status, raw = getRaw(t, srv.URL+"/v1/items")
+	upperAt := strings.Index(raw, `"title":"Upper"`)
+	nullAt := strings.Index(raw, `"title":"Null"`)
+	inboxAt := strings.Index(raw, `"title":"Inbox"`)
+	firstAt := strings.Index(raw, `"title":"T"`)
+	if status != http.StatusOK || strings.Count(raw, `"title"`) != 4 || upperAt < 0 || upperAt >= nullAt || nullAt >= inboxAt || inboxAt >= firstAt {
+		t.Fatalf("order %d %s", status, raw)
+	}
 }
 
 func TestCreateItemStationLineUnavailable(t *testing.T) {
@@ -68,6 +89,14 @@ func TestCreateItemStationLineUnavailable(t *testing.T) {
 	status, raw = getRaw(t, srv.URL+"/v1/items")
 	if status != http.StatusOK || !strings.Contains(raw, `"items":[]`) {
 		t.Fatalf("stored %d %s", status, raw)
+	}
+	status, raw = postRaw(t, srv.URL+"/v1/items", `{"title":"Bad","userId":"`+createUser+`","stationId":"inbox"}`)
+	if status != http.StatusBadRequest || !strings.Contains(raw, "stationId must be a station id") {
+		t.Fatalf("shape %d %s", status, raw)
+	}
+	status, raw = getRaw(t, srv.URL+"/v1/items")
+	if status != http.StatusOK || !strings.Contains(raw, `"items":[]`) {
+		t.Fatalf("stored shape %d %s", status, raw)
 	}
 	status, raw = postRaw(t, srv.URL+"/v1/items", `{"title":"T","userId":"`+createUser+`"}`)
 	if status != http.StatusCreated || !strings.Contains(raw, `"stationId":null`) {

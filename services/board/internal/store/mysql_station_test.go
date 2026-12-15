@@ -54,6 +54,10 @@ func TestMySQLCreateAtStation(t *testing.T) {
 	if err != nil || placed.StationID == nil || *placed.StationID != s2 || placed.Status != items.StatusInProgress {
 		t.Fatalf("%v %+v", err, placed)
 	}
+	got = feedAll(ctx, t, feed)
+	if len(got) != 2 || !one(got, 0, changes.KindItemChanged, created.ID, s1, when) || !one(got, 1, changes.KindItemChanged, placed.ID, s2, when) || got[0].Seq >= got[1].Seq {
+		t.Fatalf("order %+v", got)
+	}
 	arts := artifacts.New(store.NewArtifacts(db), users)
 	arts.SetStations(line)
 	h := httpapi.Router(httpapi.New(svc, nil, arts, nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil))).WithClaims(claims.New(store.NewClaims(db), users, line)))

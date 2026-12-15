@@ -221,10 +221,12 @@ func (s *Service) SetStations(line stations) {
 // An unknown user is ErrNotFound.
 //
 // The optional stationID starts the item at that station. Omit it, or pass
-// nil, to leave the item in the Inbox. The station must be on the line;
-// otherwise the error is *item.Invalid and nothing is stored. When the line
-// is unavailable and a stationID is passed, Create returns an error and
-// stores nothing. Without a stationID the line is not consulted.
+// nil, to leave the item in the Inbox. A station id is a canonical UUID;
+// letter case does not matter. Anything else is *item.Invalid and the line
+// is not consulted. A UUID that is not on the line is *item.Invalid and
+// nothing is stored. The stored id is the line's id. When the line is
+// unavailable and a UUID is passed, Create returns an error and stores
+// nothing. Without a stationID the line is not consulted.
 func (s *Service) Create(ctx context.Context, userID string, in item.Input, stationID ...*string) (Item, error) {
 	if userID == "" {
 		return Item{}, &item.Invalid{Message: "user is required"}
@@ -265,9 +267,15 @@ func (s *Service) Create(ctx context.Context, userID string, in item.Input, stat
 }
 
 // place returns the station to store. A missing or nil stationID is the Inbox.
+// A value that is not a canonical UUID is rejected before the line is read.
+// The stored id is the line's own id.
 func (s *Service) place(ctx context.Context, stationID []*string) (*string, error) {
 	if len(stationID) == 0 || stationID[0] == nil {
 		return nil, nil
+	}
+	raw := *stationID[0]
+	if !canonicalUUID(raw) {
+		return nil, &item.Invalid{Message: "stationId must be a station id"}
 	}
 	if s.line == nil {
 		return nil, errors.New("stations client is not configured")
@@ -276,9 +284,8 @@ func (s *Service) place(ctx context.Context, stationID []*string) (*string, erro
 	if err != nil {
 		return nil, err
 	}
-	want := *stationID[0]
 	for _, id := range ids {
-		if id == want {
+		if strings.EqualFold(id, raw) {
 			found := id
 			return &found, nil
 		}
