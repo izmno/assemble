@@ -63,6 +63,13 @@ func TestWorkList(t *testing.T) {
 	b.insp["i-uma/"+s1+"/1"] = []artifacts.InspectionRecord{{UserID: uma, Kind: "human", Verdict: "pass", At: at(8)}}
 	b.insp["i-back/"+s1+"/2"] = []artifacts.InspectionRecord{{UserID: vera, Kind: "human", Verdict: "pass", At: at(9)}}
 	b.insp["i-agent/"+s1+"/1"] = []artifacts.InspectionRecord{{UserID: uma, Kind: "agent", Verdict: "pass", Findings: nil, At: at(12)}}
+	b.msg["inbox/inbox"] = []messages.Record{
+		{ID: "iq", ItemID: "inbox", Kind: "question", Role: "human", CreatedBy: ada, Body: "which limit?", CreatedAt: at(0)},
+		{ID: "iaq", ItemID: "inbox", Kind: "question", Role: "human", CreatedBy: ada, Body: "answered", HasReply: true, CreatedAt: at(0)},
+	}
+	b.msg["inbox/"+s1] = []messages.Record{
+		{ID: "wrong", ItemID: "inbox", StationID: p(s1), Kind: "question", Role: "human", CreatedBy: ada, Body: "at the station", CreatedAt: at(0)},
+	}
 	b.msg["b-none/"+s1] = []messages.Record{
 		{ID: "c1", ItemID: "b-none", StationID: p(s1), Kind: "comment", Role: "human", CreatedBy: ada, Body: "note", CreatedAt: at(1)},
 		{ID: "q1", ItemID: "b-none", StationID: p(s1), Kind: "question", Role: "human", CreatedBy: "user-nope", Body: "why", CreatedAt: at(1).Add(time.Minute)},
@@ -100,7 +107,7 @@ func TestWorkList(t *testing.T) {
 		t.Fatalf("filter %v %s", err, join(only))
 	}
 	inbox := find(builders, "inbox")
-	if inbox.Item.StationID == nil || *inbox.Item.StationID != s1 || inbox.Station.ID != s1 || inbox.Station.Name != "Spec" {
+	if inbox.Item.StationID == nil || *inbox.Item.StationID != s1 || inbox.Station.ID != s1 || inbox.Station.Name != "Spec" || len(inbox.Feedback) != 1 || inbox.Feedback[0].Body != "which limit?" || inbox.Feedback[0].StationID != nil {
 		t.Fatalf("inbox %+v %+v", inbox.Item, inbox.Station)
 	}
 	s2only, err := svc.List(ctx, work.RoleBuilder, s2, "")
@@ -353,6 +360,10 @@ func (b *box) Inspections(_ context.Context, itemID, stationID string, version i
 }
 func (b *box) Messages(_ context.Context, itemID, stationID string) ([]messages.Record, error) {
 	return b.msg[itemID+"/"+stationID], nil
+}
+
+func (b *box) InboxMessages(_ context.Context, itemID string) ([]messages.Record, error) {
+	return b.msg[itemID+"/inbox"], nil
 }
 
 func (b *box) Stations(context.Context) ([]stations.Station, error) {

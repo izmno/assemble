@@ -96,4 +96,12 @@ func (w *Work) Messages(ctx context.Context, itemID, stationID string) ([]messag
 	})
 }
 
+// InboxMessages implements work.Store. Rows are the Inbox conversation, oldest first.
+func (w *Work) InboxMessages(ctx context.Context, itemID string) ([]messages.Record, error) {
+	rows, err := w.q.ListInboxMessages(ctx, itemID)
+	return messageRecords(rows, err, func(row ListInboxMessagesRow) messages.Record {
+		return messageRecord(row.ID, row.ItemID, row.StationID, row.Kind, row.Role, row.CreatedBy, row.Body, row.ReplyTo, row.CreatedAt, row.Resolved)
+	})
+}
+
 var _ work.Store = (*Work)(nil)
