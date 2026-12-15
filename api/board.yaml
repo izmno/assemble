@@ -32,11 +32,14 @@ info:
 
     The board also stores artifact versions per item and station.
     POST /v1/items/{itemId}/artifacts submits the next version for the
-    item's current station. The previous current version at that station
-    becomes superseded. When that station's inspector is enabled the item
-    status becomes inspecting; otherwise it becomes awaiting_review. The
-    item accepts an artifact only while it is at a station and its status
-    is in_progress or changes_requested.
+    item's current station. When the item is in the Inbox, that submit
+    stores version 1 at the first station on the line and moves the item
+    there. Messages that had no station move with it. The previous current
+    version at a station becomes superseded. When that station's inspector
+    is enabled the item status becomes inspecting; otherwise it becomes
+    awaiting_review. The item accepts an artifact while it is at a station
+    and its status is in_progress or changes_requested, or while it is in
+    the Inbox with status in_progress. An empty line is 409 no_stations.
 
     GET /v1/items/{itemId} reads one item. GET /v1/items/{itemId}/artifacts
     lists versions from every station of that item, newest first, at most
@@ -59,19 +62,24 @@ info:
     cursor are optional filters; cursor continues the previous page.
 
     GET /v1/work lists items waiting for a builder (in_progress or
-    changes_requested) or one inspector (inspecting or awaiting_review,
-    inspector enabled, current artifact not yet inspected by that user; a
-    new version lists it again). Entries include the station, role
-    instructions, current artifact, and open feedback. Oldest first, at most 200; feedback keeps the newest 50.
+    changes_requested at a station, plus Inbox items in progress reported
+    at the first station, after that station's own items) or one inspector
+    (inspecting or awaiting_review, inspector enabled, current artifact
+    not yet inspected by that user; a new version lists it again). A
+    builder list for any other station omits Inbox items. An empty line
+    lists none of them. Entries include the station, role instructions,
+    current artifact, and open feedback. Oldest first, at most 200;
+    feedback keeps the newest 50.
 
-    POST /v1/work/{itemId}/claim leases an item to one accounts user as a builder or an inspector for 30 minutes. The claimer renews it by claiming the same role again. DELETE releases it. While the lease is active, only the claimer may submit an artifact or record an inspection. Item and work responses include that claim, or null.
+    POST /v1/work/{itemId}/claim leases an item to one accounts user as a builder or an inspector for 30 minutes. A builder may claim an Inbox item; the claim is for the first station on the line and the item stays in the Inbox until the first artifact is submitted. An empty line is 409 no_stations. An inspector cannot claim an Inbox item. The claimer renews the lease by claiming the same role again. DELETE releases it. While the lease is active, only the claimer may submit an artifact or record an inspection. Item and work responses include that claim, or null.
 
     GET /v1/changes lists ids of item and message writes after a cursor, in commit order. Entries are kept for 24 hours. A cursor that points into a deleted entry is 410. after=latest returns an empty page whose next is the current end of the feed.
 
     Errors use `{ "error": { "code": string, "message": string } }`.
     invalid_request is 400. cursor_expired is 410. not_found is 404. not_accepting_artifact,
     not_reviewable, open_questions, send_back_not_allowed, not_inspectable,
-    inspection_blocking, already_claimed, and not_claimable are 409.
+    inspection_blocking, already_claimed, not_claimable, and no_stations are 409.
+    no_stations means the line has no stations.
 servers:
   - url: /
 paths:
@@ -244,12 +252,15 @@ paths:
       operationId: createArtifact
       summary: Submit the next artifact version for an item.
       description: |
-        Stores the next version on the item's current station. The item
-        status becomes inspecting when that station's inspector is enabled,
-        and awaiting_review otherwise. An unknown item is 404. An unknown
-        user is 400. An item in the Inbox, or whose status is not
-        in_progress or changes_requested, is 409 not_accepting_artifact.
-        While a builder claim is active, a different user is 409 already_claimed.
+        Stores the next version on the item's current station. An Inbox
+        item in progress is stored as version 1 at the first station and
+        the item moves there. The item status becomes inspecting when that
+        station's inspector is enabled, and awaiting_review otherwise. An
+        unknown item is 404. An unknown user is 400. A station item whose
+        status is not in_progress or changes_requested, or an Inbox item
+        that is not in_progress, is 409 not_accepting_artifact. An empty
+        line is 409 no_stations. While a builder claim for the destination
+        station is active, a different user is 409 already_claimed.
       requestBody:
         required: true
         content:
@@ -446,7 +457,7 @@ paths:
     get:
       operationId: listWork
       summary: List items waiting for a builder or one inspector.
-      description: role is builder or inspector. stationId is optional. userId is required for an inspector and ignored for a builder. An unknown station id is an empty list.
+      description: role is builder or inspector. stationId is optional. userId is required for an inspector and ignored for a builder. An unknown station id is an empty list. A builder list with no station, or with the first station, includes Inbox items in progress, reported at the first station after that station's items. A builder list for any other station, the inspector list, and an empty line do not include them.
       parameters:
         - name: role
           in: query
@@ -482,7 +493,7 @@ paths:
     post:
       operationId: claimWork
       summary: Lease an item to one user for one role.
-      description: role is builder or inspector. The lease is 30 minutes and claiming the same role again renews it. Unknown item is 404. Unknown user is 400. already_claimed and not_claimable are 409.
+      description: role is builder or inspector. The lease is 30 minutes and claiming the same role again renews it. A builder claim on an Inbox item is recorded for the first station and leaves the item in the Inbox. Unknown item is 404. Unknown user is 400. already_claimed, not_claimable, and no_stations are 409. An inspector claim on an Inbox item is not_claimable. no_stations means the line has no stations.
       requestBody:
         required: true
         content:

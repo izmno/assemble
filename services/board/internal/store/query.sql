@@ -265,6 +265,18 @@ WHERE station_id IS NOT NULL
     AND status IN ('in_progress', 'changes_requested')
 ORDER BY status_changed_at ASC, seq ASC;
 
+-- name: ListInboxBuilderWork :many
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at
+FROM board_items
+WHERE station_id IS NULL
+    AND status = 'in_progress'
+ORDER BY status_changed_at ASC, seq ASC;
+
+-- name: AssignInboxMessages :exec
+UPDATE board_messages
+SET station_id = ?
+WHERE item_id = ? AND station_id IS NULL;
+
 -- name: ListInspectorWork :many
 SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at
 FROM board_items

@@ -33,7 +33,7 @@ func TestSubmitInspector(t *testing.T) {
 		{"404", true, true, stations.ErrNotFound, false, false, nil, "awaiting_review", nil, 1, true},
 		{"error", true, true, down, false, false, nil, statusInProgress, down, 1, false},
 		{"race", true, true, nil, false, true, &other, statusInProgress, ErrNotAccepting, 1, false},
-		{"inbox", true, true, nil, true, false, nil, statusInProgress, ErrNotAccepting, 0, false},
+		{"inbox", true, true, nil, true, false, nil, statusInProgress, ErrNoStations, 0, false},
 	}
 	when := time.Date(2026, 12, 13, 1, 2, 3, 4000, time.UTC)
 	for _, tc := range cases {

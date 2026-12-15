@@ -13,6 +13,22 @@ import (
 	"time"
 )
 
+const assignInboxMessages = `-- name: AssignInboxMessages :exec
+UPDATE board_messages
+SET station_id = ?
+WHERE item_id = ? AND station_id IS NULL
+`
+
+type AssignInboxMessagesParams struct {
+	StationID sql.NullString
+	ItemID    string
+}
+
+func (q *Queries) AssignInboxMessages(ctx context.Context, arg AssignInboxMessagesParams) error {
+	_, err := q.db.ExecContext(ctx, assignInboxMessages, arg.StationID, arg.ItemID)
+	return err
+}
+
 const countBlockingInspections = `-- name: CountBlockingInspections :one
 SELECT COUNT(*) FROM board_inspections
 WHERE item_id = ? AND station_id = ? AND artifact_version = ?
@@ -863,6 +879,59 @@ func (q *Queries) ListDecisionsByType(ctx context.Context, arg ListDecisionsByTy
 			&i.TargetStationID,
 			&i.CreatedAt,
 			&i.Seq,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInboxBuilderWork = `-- name: ListInboxBuilderWork :many
+SELECT id, title, description, source, created_by, created_at, station_id, status, status_changed_at
+FROM board_items
+WHERE station_id IS NULL
+    AND status = 'in_progress'
+ORDER BY status_changed_at ASC, seq ASC
+`
+
+type ListInboxBuilderWorkRow struct {
+	ID              string
+	Title           string
+	Description     sql.NullString
+	Source          sql.NullString
+	CreatedBy       string
+	CreatedAt       time.Time
+	StationID       sql.NullString
+	Status          string
+	StatusChangedAt time.Time
+}
+
+func (q *Queries) ListInboxBuilderWork(ctx context.Context) ([]ListInboxBuilderWorkRow, error) {
+	rows, err := q.db.QueryContext(ctx, listInboxBuilderWork)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListInboxBuilderWorkRow{}
+	for rows.Next() {
+		var i ListInboxBuilderWorkRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Description,
+			&i.Source,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.StationID,
+			&i.Status,
+			&i.StatusChangedAt,
 		); err != nil {
 			return nil, err
 		}

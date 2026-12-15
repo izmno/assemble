@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Izmno/assemble/pkg/item"                         // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/claims"   // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/stations" // pragma: allowlist secret
 )
 
@@ -79,7 +80,6 @@ func TestNotAccepting(t *testing.T) {
 		station *string
 		status  string
 	}{
-		{"inbox", nil, statusInProgress},
 		{"awaiting_review", &station, "awaiting_review"},
 		{"inspecting", &station, StatusInspecting},
 		{"done", &station, "done"},
@@ -283,6 +283,15 @@ type mem struct {
 	kept           []keptInspection
 	bodies         []string
 	failNamesAfter int
+	line           []string
+	lineErr        error
+	claim          *claims.Row
+	msgs           []conv
+}
+
+type conv struct {
+	ID, Kind, Role, Author string
+	ReplyTo, Station       *string
 }
 
 type keptInspection struct {
@@ -375,10 +384,15 @@ func (m *mem) Submit(_ context.Context, itemID string, sub Submission, build fun
 		return Record{}, ErrNotAccepting
 	}
 	state.StationID = locked
+	taking := locked == nil && sub.Take != nil
+	dest := state.StationID
+	if taking {
+		dest = sub.Take
+	}
 	latest := 0
-	if state.StationID != nil {
+	if dest != nil {
 		for _, row := range m.rows {
-			if row.ItemID == state.ID && row.StationID == *state.StationID && row.Version > latest {
+			if row.ItemID == state.ID && row.StationID == *dest && row.Version > latest {
 				latest = row.Version
 			}
 		}
@@ -387,16 +401,37 @@ func (m *mem) Submit(_ context.Context, itemID string, sub Submission, build fun
 	if err != nil {
 		return Record{}, err
 	}
+	if taking && claims.HeldByOther(m.claim, claims.State{ID: state.ID, Status: state.Status, StationID: dest}, "builder", rec.UserID, time.Now()) {
+		return Record{}, ErrAlreadyClaimed
+	}
 	for i := range m.rows {
 		if m.rows[i].ItemID == rec.ItemID && m.rows[i].StationID == rec.StationID && m.rows[i].Status == StatusCurrent {
 			m.rows[i].Status = StatusSuperseded
 		}
 	}
 	m.rows = append(m.rows, rec)
+	if taking {
+		id := *dest
+		state.StationID = &id
+		for i := range m.msgs {
+			if m.msgs[i].Station == nil {
+				sid := id
+				m.msgs[i].Station = &sid
+			}
+		}
+		m.claim = nil
+	}
 	state.Status = sub.Status
 	m.statusAt = rec.CreatedAt
 	m.items[itemID] = state
 	return rec, nil
+}
+
+func (m *mem) Line(context.Context) ([]string, error) {
+	if m.lineErr != nil {
+		return nil, m.lineErr
+	}
+	return append([]string(nil), m.line...), nil
 }
 
 func (m *mem) Inspect(_ context.Context, itemID string, version int, build func(Locked) (Plan, error)) (Record, []InspectionRecord, error) {

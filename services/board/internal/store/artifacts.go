@@ -127,11 +127,16 @@ func (a *Artifacts) Submit(ctx context.Context, itemID string, sub artifacts.Sub
 	if !sameStation(state.StationID, sub.StationID) {
 		return artifacts.Record{}, artifacts.ErrNotAccepting
 	}
+	taking := state.StationID == nil && sub.Take != nil
+	versionAt := state.StationID
+	if taking {
+		versionAt = sub.Take
+	}
 	latest := 0
-	if state.StationID != nil {
+	if versionAt != nil {
 		version, err := q.MaxArtifactVersion(ctx, MaxArtifactVersionParams{
 			ItemID:    state.ID,
-			StationID: *state.StationID,
+			StationID: *versionAt,
 		})
 		if err != nil {
 			return artifacts.Record{}, err
@@ -142,7 +147,11 @@ func (a *Artifacts) Submit(ctx context.Context, itemID string, sub artifacts.Sub
 	if err != nil {
 		return artifacts.Record{}, err
 	}
-	if err := rejectOtherClaim(ctx, q, state.ID, state.Status, state.StationID, "builder", rec.UserID); err != nil {
+	claimAt := state.StationID
+	if taking {
+		claimAt = sub.Take
+	}
+	if err := rejectOtherClaim(ctx, q, state.ID, state.Status, claimAt, "builder", rec.UserID); err != nil {
 		return artifacts.Record{}, err
 	}
 	if err := q.SupersedeArtifacts(ctx, SupersedeArtifactsParams{
@@ -165,7 +174,22 @@ func (a *Artifacts) Submit(ctx context.Context, itemID string, sub artifacts.Sub
 	}); err != nil {
 		return artifacts.Record{}, err
 	}
-	if err := q.SetItemStatus(ctx, SetItemStatusParams{
+	if taking {
+		if err := q.MoveItem(ctx, MoveItemParams{
+			StationID:       sql.NullString{String: *sub.Take, Valid: true},
+			Status:          sub.Status,
+			StatusChangedAt: rec.CreatedAt,
+			ID:              rec.ItemID,
+		}); err != nil {
+			return artifacts.Record{}, err
+		}
+		if err := q.AssignInboxMessages(ctx, AssignInboxMessagesParams{
+			StationID: sql.NullString{String: *sub.Take, Valid: true},
+			ItemID:    rec.ItemID,
+		}); err != nil {
+			return artifacts.Record{}, err
+		}
+	} else if err := q.SetItemStatus(ctx, SetItemStatusParams{
 		Status:          sub.Status,
 		StatusChangedAt: rec.CreatedAt,
 		ID:              rec.ItemID,
@@ -175,7 +199,11 @@ func (a *Artifacts) Submit(ctx context.Context, itemID string, sub artifacts.Sub
 	if err := q.DeleteClaim(ctx, rec.ItemID); err != nil {
 		return artifacts.Record{}, err
 	}
-	if err := recordChanges(ctx, q, itemChanged(rec.ItemID, state.StationID, rec.CreatedAt)); err != nil {
+	changed := state.StationID
+	if taking {
+		changed = sub.Take
+	}
+	if err := recordChanges(ctx, q, itemChanged(rec.ItemID, changed, rec.CreatedAt)); err != nil {
 		return artifacts.Record{}, err
 	}
 	if err := tx.Commit(); err != nil {

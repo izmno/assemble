@@ -45,10 +45,15 @@ type Entry struct {
 // Store reads waiting items, the current artifact, its inspections, and the conversation.
 type Store interface {
 	ListBuilder(ctx context.Context, stationID string) ([]items.Record, error)
+	ListInbox(ctx context.Context) ([]items.Record, error)
 	ListInspector(ctx context.Context, stationID string) ([]items.Record, error)
 	Current(ctx context.Context, itemID, stationID string) (artifacts.Record, bool, error)
 	Inspections(ctx context.Context, itemID, stationID string, version int) ([]artifacts.InspectionRecord, error)
 	Messages(ctx context.Context, itemID, stationID string) ([]messages.Record, error)
+	// InboxMessages returns the Inbox conversation, oldest first.
+	// An Inbox item stays there until its first artifact is submitted, so its
+	// open questions are not yet stored at the station the work list reports.
+	InboxMessages(ctx context.Context, itemID string) ([]messages.Record, error)
 }
 
 // Stations reads the line and one station's configuration.
@@ -81,6 +86,7 @@ type candidate struct {
 	art     *artifacts.Record
 	insps   []artifacts.InspectionRecord
 	fb      []messages.Record
+	inbox   bool
 }
 
 // List returns waiting items. An empty stationID means every station. Parameter errors are *Invalid.
@@ -121,12 +127,11 @@ func (s *Service) pick(ctx context.Context, role, stationID, userID string) ([]c
 	for _, st := range line {
 		known[st.ID] = st
 	}
-	var rows []items.Record
-	if role == RoleBuilder {
-		rows, err = s.store.ListBuilder(ctx, stationID)
-	} else {
-		rows, err = s.store.ListInspector(ctx, stationID)
+	var first string
+	if len(line) > 0 {
+		first = line[0].ID
 	}
+	rows, inboxIDs, err := s.waiting(ctx, role, stationID, first)
 	if err != nil {
 		return nil, err
 	}
@@ -168,13 +173,63 @@ func (s *Service) pick(ctx context.Context, role, stationID, userID string) ([]c
 		if role == RoleInspector && (!found || inspected(insps, userID)) {
 			continue
 		}
-		got := candidate{row: row, station: st, cfg: cfg, insps: insps}
+		_, fromInbox := inboxIDs[row.ID]
+		got := candidate{row: row, station: st, cfg: cfg, insps: insps, inbox: fromInbox}
 		if found {
 			got.art = &art
 		}
 		out = append(out, got)
 	}
 	return out, nil
+}
+
+func (s *Service) waiting(ctx context.Context, role, stationID, first string) ([]items.Record, map[string]struct{}, error) {
+	var rows []items.Record
+	var err error
+	if role == RoleBuilder {
+		rows, err = s.store.ListBuilder(ctx, stationID)
+	} else {
+		rows, err = s.store.ListInspector(ctx, stationID)
+	}
+	if err != nil || role != RoleBuilder || first == "" || (stationID != "" && !strings.EqualFold(stationID, first)) {
+		return rows, nil, err
+	}
+	inbox, err := s.store.ListInbox(ctx)
+	if err != nil || len(inbox) == 0 {
+		return rows, nil, err
+	}
+	placed, ids := placeInbox(rows, inbox, first)
+	return placed, ids, nil
+}
+
+// placeInbox reports Inbox items at the first station, after that station's own items.
+// The returned set is those Inbox item ids. Their station is rewritten for the
+// list, and the conversation is still the Inbox until the first artifact lands.
+func placeInbox(rows, inbox []items.Record, first string) ([]items.Record, map[string]struct{}) {
+	placed := make([]items.Record, len(inbox))
+	ids := make(map[string]struct{}, len(inbox))
+	for i, row := range inbox {
+		ids[row.ID] = struct{}{}
+		row.StationID = new(string)
+		*row.StationID = first
+		placed[i] = row
+	}
+	at := 0
+	kept := make([]items.Record, 0, len(rows))
+	for _, row := range rows {
+		if row.StationID == nil {
+			continue
+		}
+		kept = append(kept, row)
+		if *row.StationID == first {
+			at = len(kept)
+		}
+	}
+	out := make([]items.Record, 0, len(kept)+len(placed))
+	out = append(out, kept[:at]...)
+	out = append(out, placed...)
+	out = append(out, kept[at:]...)
+	return out, ids
 }
 
 func inspected(rows []artifacts.InspectionRecord, userID string) bool {
@@ -196,7 +251,13 @@ func (s *Service) assemble(ctx context.Context, role string, picked []candidate)
 		for _, ins := range c.insps {
 			ids = append(ids, ins.UserID)
 		}
-		msgs, err := s.store.Messages(ctx, c.row.ID, *c.row.StationID)
+		var msgs []messages.Record
+		var err error
+		if c.inbox {
+			msgs, err = s.store.InboxMessages(ctx, c.row.ID)
+		} else {
+			msgs, err = s.store.Messages(ctx, c.row.ID, *c.row.StationID)
+		}
 		if err != nil {
 			return nil, err
 		}

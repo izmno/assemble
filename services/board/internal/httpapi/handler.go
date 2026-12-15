@@ -544,6 +544,10 @@ func (h *Server) writeArtifactError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "already_claimed", "item is claimed by someone else")
 		return
 	}
+	if errors.Is(err, artifacts.ErrNoStations) {
+		writeError(w, http.StatusConflict, "no_stations", "the line has no stations")
+		return
+	}
 	h.log.Error("artifact", "err", err)
 	writeError(w, http.StatusInternalServerError, "internal", "internal error")
 }
@@ -795,6 +799,8 @@ func (h *Server) writeClaimError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "already_claimed", "item is claimed by someone else")
 	case errors.Is(err, claims.ErrNotClaimable):
 		writeError(w, http.StatusConflict, "not_claimable", "item has no work for that role")
+	case errors.Is(err, claims.ErrNoStations):
+		writeError(w, http.StatusConflict, "no_stations", "the line has no stations")
 	default:
 		h.log.Error("claim", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")

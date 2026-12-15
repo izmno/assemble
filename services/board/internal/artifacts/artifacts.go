@@ -3,8 +3,10 @@
 // A version belongs to the item's current station. Submitting a version
 // supersedes the current version at that station. The item status becomes
 // inspecting when that station's inspector is enabled, and awaiting_review
-// otherwise. The item accepts a version only while it is at a station and
-// its status is in_progress or changes_requested.
+// otherwise. The item accepts a version while it is at a station and its
+// status is in_progress or changes_requested. An Inbox item with status
+// in_progress is accepted as well: version 1 is stored at the first station
+// on the line, and the item moves there.
 package artifacts
 
 import (
@@ -58,11 +60,14 @@ var ErrNotFound = errors.New("artifact not found")
 // ErrUnknownUser means accounts has no user with that id.
 var ErrUnknownUser = errors.New("unknown user")
 
-// ErrNotAccepting means the item is not at a station in a status that takes an artifact.
+// ErrNotAccepting means the item is not in a status that takes an artifact.
 var ErrNotAccepting = errors.New("item is not accepting an artifact")
 
 // ErrAlreadyClaimed means another user holds the active claim for this role.
 var ErrAlreadyClaimed = errors.New("item is claimed by someone else")
+
+// ErrNoStations means the assembly line has no stations.
+var ErrNoStations = errors.New("the line has no stations")
 
 // Artifact is a stored version with the submitter's display name.
 // CreatedBy is that name at submit time. Note is nil when the version has none.
@@ -109,9 +114,12 @@ type Record struct {
 }
 
 // Submission is the station read before the submit lock and the status to store.
+// Take is the first station when the item was in the Inbox. The store writes
+// version 1 there, moves the item, and moves Inbox messages in that transaction.
 type Submission struct {
 	StationID *string
 	Status    string
+	Take      *string
 }
 
 // Store is the persistence used by Service.
@@ -123,9 +131,12 @@ type Submission struct {
 // Get returns one version, including content. A missing version is ErrNotFound.
 // ListInspections returns the active inspections of one version, oldest first.
 // Submit runs build inside a transaction that locks the item. The locked
-// station must still be sub.StationID. latest is the highest version at
-// that station, or 0 when it has no station or no versions. The item status
-// becomes sub.Status. An error from build stores nothing.
+// station must still be sub.StationID. latest is the highest version at the
+// destination station (sub.Take when the item is in the Inbox, otherwise the
+// item's station), or 0 when that station has no versions. The item status
+// becomes sub.Status. When sub.Take is set and the item is still in the
+// Inbox, the item and its Inbox messages move to that station. An error
+// from build stores nothing.
 // Inspect runs build inside a transaction that locks the item. An error
 // from build is returned unchanged and nothing is stored.
 type Store interface {
@@ -139,9 +150,11 @@ type Store interface {
 }
 
 // inspectors is the stations client. A nil client means the inspector is off.
-// Callers must not store a typed nil *stations.Client in this interface.
+// Line returns station ids in position order. Callers must not store a typed
+// nil *stations.Client in this interface.
 type inspectors interface {
 	Inspector(ctx context.Context, stationID string) (stations.Inspector, error)
+	Line(ctx context.Context) ([]string, error)
 }
 
 // Service submits artifact versions and reads them back.
@@ -178,7 +191,7 @@ func (s *Service) SetStations(line inspectors) {
 // item exists, the user exists, then the item's station and status under the
 // row lock. An unknown item is ErrItemNotFound. An unknown user is
 // ErrUnknownUser. An item that is not accepting a version is ErrNotAccepting.
-// A bad field is *item.Invalid.
+// An Inbox item on an empty line is ErrNoStations. A bad field is *item.Invalid.
 func (s *Service) Create(ctx context.Context, itemID string, in Input) (Artifact, error) {
 	norm, err := normalize(in)
 	if err != nil {
@@ -195,26 +208,31 @@ func (s *Service) Create(ctx context.Context, itemID string, in Input) (Artifact
 	if err != nil {
 		return Artifact{}, err
 	}
-	status, err := s.nextStatus(ctx, stationID)
+	place := stationID
+	var take *string
+	if stationID == nil {
+		first, err := s.firstStation(ctx)
+		if err != nil {
+			return Artifact{}, err
+		}
+		place = &first
+		take = place
+	}
+	status, err := s.nextStatus(ctx, place)
 	if err != nil {
 		return Artifact{}, err
 	}
-	rec, err := s.store.Submit(ctx, itemID, Submission{StationID: stationID, Status: status}, func(state ItemState, latest int) (Record, error) {
+	rec, err := s.store.Submit(ctx, itemID, Submission{StationID: stationID, Status: status, Take: take}, func(state ItemState, latest int) (Record, error) {
+		if take != nil {
+			if state.StationID != nil || state.Status != statusInProgress {
+				return Record{}, ErrNotAccepting
+			}
+			return s.version(state, *take, latest+1, norm), nil
+		}
 		if !accepting(state) {
 			return Record{}, ErrNotAccepting
 		}
-		return Record{
-			ID:        uuid.NewString(),
-			ItemID:    state.ID,
-			StationID: *state.StationID,
-			Version:   latest + 1,
-			Type:      norm.typ,
-			Status:    StatusCurrent,
-			Content:   norm.content,
-			Note:      norm.note,
-			UserID:    norm.userID,
-			CreatedAt: s.now().UTC().Truncate(time.Microsecond),
-		}, nil
+		return s.version(state, *state.StationID, latest+1, norm), nil
 	})
 	if err != nil {
 		return Artifact{}, err
@@ -330,6 +348,35 @@ func canonicalUUID(s string) bool {
 
 func hexDigit(c byte) bool {
 	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
+func (s *Service) firstStation(ctx context.Context) (string, error) {
+	if s.stations == nil {
+		return "", errors.New("stations client is not configured")
+	}
+	ids, err := s.stations.Line(ctx)
+	if err != nil {
+		return "", err
+	}
+	if len(ids) == 0 {
+		return "", ErrNoStations
+	}
+	return ids[0], nil
+}
+
+func (s *Service) version(state ItemState, stationID string, version int, norm normalized) Record {
+	return Record{
+		ID:        uuid.NewString(),
+		ItemID:    state.ID,
+		StationID: stationID,
+		Version:   version,
+		Type:      norm.typ,
+		Status:    StatusCurrent,
+		Content:   norm.content,
+		Note:      norm.note,
+		UserID:    norm.userID,
+		CreatedAt: s.now().UTC().Truncate(time.Microsecond),
+	}
 }
 
 func accepting(state ItemState) bool {

@@ -27,6 +27,8 @@ var (
 	ErrAlreadyClaimed = errors.New("item is claimed by someone else")
 	// ErrNotClaimable means the item has no work for the requested role.
 	ErrNotClaimable = errors.New("item has no work for that role")
+	// ErrNoStations means the assembly line has no stations.
+	ErrNoStations = errors.New("the line has no stations")
 )
 
 // Invalid is a parameter check the handler returns as 400.
@@ -64,8 +66,10 @@ type Users interface {
 	DisplayNames(ctx context.Context, ids []string) (map[string]string, error)
 }
 
-// Stations reads whether a station's inspector is enabled.
+// Stations reads the assembly line and whether a station's inspector is enabled.
+// Line returns station ids in position order. The first id is the first station.
 type Stations interface {
+	Line(ctx context.Context) ([]string, error)
 	Inspector(ctx context.Context, stationID string) (stations.Inspector, error)
 }
 
@@ -129,7 +133,11 @@ func (s *Service) Release(ctx context.Context, itemID, userID string) error {
 		return &Invalid{Message: "user is required"}
 	}
 	return s.store.Mutate(ctx, itemID, func(st State, cur *Row) (*Row, error) {
-		if cur != nil && active(cur, st, s.now()) && cur.UserID != userID {
+		home, err := s.claimHome(ctx, st)
+		if err != nil {
+			return nil, err
+		}
+		if cur != nil && active(cur, home, s.now()) && cur.UserID != userID {
 			return nil, ErrAlreadyClaimed
 		}
 		return nil, nil
@@ -152,11 +160,15 @@ func (s *Service) Active(ctx context.Context, states []State) (map[string]Claim,
 	if err != nil {
 		return nil, err
 	}
+	first, err := s.inboxFirst(ctx, states)
+	if err != nil {
+		return nil, err
+	}
 	now := s.now()
 	var users []string
 	var live []Row
 	for _, row := range rows {
-		if !active(&row, byID[row.ItemID], now) {
+		if !active(&row, claimView(byID[row.ItemID], first), now) {
 			continue
 		}
 		live = append(live, row)
@@ -184,6 +196,9 @@ func HeldByOther(row *Row, st State, role, userID string, now time.Time) bool {
 }
 
 func (s *Service) decide(ctx context.Context, st State, cur *Row, role, userID string) (*Row, error) {
+	if st.StationID == nil {
+		return s.decideInbox(ctx, st, cur, role, userID)
+	}
 	if !eligible(st, role) {
 		return nil, ErrNotClaimable
 	}
@@ -200,6 +215,81 @@ func (s *Service) decide(ctx context.Context, st State, cur *Row, role, userID s
 		ItemID: st.ID, StationID: *st.StationID, Role: role, UserID: userID,
 		ClaimedAt: now, ExpiresAt: now.Add(Lease),
 	}, nil
+}
+
+// decideInbox leases a builder claim for the current first station.
+// The item stays in the Inbox. An inspector claim is not claimable.
+func (s *Service) decideInbox(ctx context.Context, st State, cur *Row, role, userID string) (*Row, error) {
+	if role != RoleBuilder || (st.Status != "in_progress" && st.Status != "changes_requested") {
+		return nil, ErrNotClaimable
+	}
+	first, err := s.firstStation(ctx)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now().UTC().Truncate(time.Microsecond)
+	if cur != nil && active(cur, claimView(st, first), now) && (cur.UserID != userID || cur.Role != role) {
+		return nil, ErrAlreadyClaimed
+	}
+	return &Row{
+		ItemID: st.ID, StationID: first, Role: role, UserID: userID,
+		ClaimedAt: now, ExpiresAt: now.Add(Lease),
+	}, nil
+}
+
+func (s *Service) firstStation(ctx context.Context) (string, error) {
+	if s.line == nil {
+		return "", errors.New("stations client is not configured")
+	}
+	ids, err := s.line.Line(ctx)
+	if err != nil {
+		return "", err
+	}
+	if len(ids) == 0 {
+		return "", ErrNoStations
+	}
+	return ids[0], nil
+}
+
+// claimHome is the station a claim is judged against. An Inbox item uses the
+// current first station. An empty line leaves the item unclaimed.
+func (s *Service) claimHome(ctx context.Context, st State) (State, error) {
+	if st.StationID != nil || (st.Status != "in_progress" && st.Status != "changes_requested") {
+		return st, nil
+	}
+	first, err := s.firstStation(ctx)
+	if errors.Is(err, ErrNoStations) {
+		return st, nil
+	}
+	if err != nil {
+		return State{}, err
+	}
+	return claimView(st, first), nil
+}
+
+func (s *Service) inboxFirst(ctx context.Context, states []State) (string, error) {
+	for _, st := range states {
+		if st.StationID != nil || s.line == nil {
+			continue
+		}
+		ids, err := s.line.Line(ctx)
+		if err != nil {
+			return "", err
+		}
+		if len(ids) == 0 {
+			return "", nil
+		}
+		return ids[0], nil
+	}
+	return "", nil
+}
+
+func claimView(st State, first string) State {
+	if st.StationID != nil || first == "" {
+		return st
+	}
+	st.StationID = &first
+	return st
 }
 
 func (s *Service) inspectorOn(ctx context.Context, stationID string) error {

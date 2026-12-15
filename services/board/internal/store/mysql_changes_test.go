@@ -77,7 +77,8 @@ func TestMySQLChangeFeed(t *testing.T) {
 	if _, err := itemsSvc.List(ctx, items.Filter{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := arts.Create(ctx, created.ID, artifacts.Input{UserID: "user-ada", Content: "no"}); !errors.Is(err, artifacts.ErrNotAccepting) || len(feedAll(ctx, t, feed)) != 2 {
+	arts.SetStations(staticLine{})
+	if _, err := arts.Create(ctx, created.ID, artifacts.Input{UserID: "user-ada", Content: "no"}); !errors.Is(err, artifacts.ErrNoStations) || len(feedAll(ctx, t, feed)) != 2 {
 		t.Fatal(err)
 	}
 	if _, err := db.ExecContext(ctx, `UPDATE board_items SET station_id = ?, status = 'in_progress' WHERE id = ?`, revA, created.ID); err != nil {

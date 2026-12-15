@@ -134,6 +134,10 @@ func rows(ctx context.Context, t *testing.T, db *sql.DB, query, id string) int {
 
 type onStations struct{}
 
+func (onStations) Line(context.Context) ([]string, error) {
+	return []string{"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}, nil
+}
+
 func (onStations) Inspector(context.Context, string) (stations.Inspector, error) {
 	return stations.Inspector{Enabled: true}, nil
 }

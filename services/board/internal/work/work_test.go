@@ -63,6 +63,13 @@ func TestWorkList(t *testing.T) {
 	b.insp["i-uma/"+s1+"/1"] = []artifacts.InspectionRecord{{UserID: uma, Kind: "human", Verdict: "pass", At: at(8)}}
 	b.insp["i-back/"+s1+"/2"] = []artifacts.InspectionRecord{{UserID: vera, Kind: "human", Verdict: "pass", At: at(9)}}
 	b.insp["i-agent/"+s1+"/1"] = []artifacts.InspectionRecord{{UserID: uma, Kind: "agent", Verdict: "pass", Findings: nil, At: at(12)}}
+	b.msg["inbox/inbox"] = []messages.Record{
+		{ID: "iq", ItemID: "inbox", Kind: "question", Role: "human", CreatedBy: ada, Body: "which limit?", CreatedAt: at(0)},
+		{ID: "iaq", ItemID: "inbox", Kind: "question", Role: "human", CreatedBy: ada, Body: "answered", HasReply: true, CreatedAt: at(0)},
+	}
+	b.msg["inbox/"+s1] = []messages.Record{
+		{ID: "wrong", ItemID: "inbox", StationID: p(s1), Kind: "question", Role: "human", CreatedBy: ada, Body: "at the station", CreatedAt: at(0)},
+	}
 	b.msg["b-none/"+s1] = []messages.Record{
 		{ID: "c1", ItemID: "b-none", StationID: p(s1), Kind: "comment", Role: "human", CreatedBy: ada, Body: "note", CreatedAt: at(1)},
 		{ID: "q1", ItemID: "b-none", StationID: p(s1), Kind: "question", Role: "human", CreatedBy: "user-nope", Body: "why", CreatedAt: at(1).Add(time.Minute)},
@@ -80,7 +87,7 @@ func TestWorkList(t *testing.T) {
 	svc := work.New(b, b, b)
 	ctx := context.Background()
 	builders, err := svc.List(ctx, work.RoleBuilder, "", uma)
-	if err != nil || join(builders) != "b-none,b-feed,b-s2" || b.users != 1 || b.configs[s1] != 1 || b.configs[s2] != 1 || b.configs[gone] != 0 {
+	if err != nil || join(builders) != "b-none,b-feed,inbox,b-s2" || b.users != 1 || b.configs[s1] != 1 || b.configs[s2] != 1 || b.configs[gone] != 0 {
 		t.Fatalf("builder %v %s users %d cfg %v", err, join(builders), b.users, b.configs)
 	}
 	none := find(builders, "b-none")
@@ -96,8 +103,16 @@ func TestWorkList(t *testing.T) {
 	}
 	b.users = 0
 	only, err := svc.List(ctx, work.RoleBuilder, strings.ToUpper(s1), "")
-	if err != nil || join(only) != "b-none,b-feed" {
+	if err != nil || join(only) != "b-none,b-feed,inbox" {
 		t.Fatalf("filter %v %s", err, join(only))
+	}
+	inbox := find(builders, "inbox")
+	if inbox.Item.StationID == nil || *inbox.Item.StationID != s1 || inbox.Station.ID != s1 || inbox.Station.Name != "Spec" || len(inbox.Feedback) != 1 || inbox.Feedback[0].Body != "which limit?" || inbox.Feedback[0].StationID != nil {
+		t.Fatalf("inbox %+v %+v", inbox.Item, inbox.Station)
+	}
+	s2only, err := svc.List(ctx, work.RoleBuilder, s2, "")
+	if err != nil || join(s2only) != "b-s2" {
+		t.Fatalf("s2 %v %s", err, join(s2only))
 	}
 	umaList, err := svc.List(ctx, work.RoleInspector, "", uma)
 	veraList, err2 := svc.List(ctx, work.RoleInspector, "", vera)
@@ -119,6 +134,30 @@ func TestWorkList(t *testing.T) {
 	status, raw := workGET(t, httpapi.Router(httpapi.New(nil, nil, nil, nil, nil, nil, slog.Default()).WithWork(svc)), "/v1/work?role=builder")
 	if status != http.StatusOK || !strings.Contains(raw, `"title":"Dark mode"`) || !strings.Contains(raw, `"currentArtifact":null`) || !strings.Contains(raw, `"name":"Spec"`) || !strings.Contains(raw, `"guidelines":"Be clear"`) || !strings.Contains(raw, `"feedback":[`) {
 		t.Fatalf("json %d %s", status, raw)
+	}
+}
+
+func TestInboxWorkOmitted(t *testing.T) {
+	at := time.Date(2026, 12, 13, 8, 0, 0, 0, time.UTC)
+	b := &box{
+		names: map[string]string{ada: "Ada"},
+		line:  []stations.Station{{ID: s1, Name: "Spec", Artifact: "Page"}, {ID: s2, Name: "Build", Artifact: "Code"}},
+		cfg:   map[string]stations.Config{s1: {BuilderInstructions: "Write"}, s2: {BuilderInstructions: "Implement"}},
+	}
+	b.add(items.Record{ID: "inbox", Title: "inbox", UserID: ada, Status: "in_progress", StatusChangedAt: at, CreatedAt: at})
+	got, err := work.New(b, b, b).List(context.Background(), work.RoleBuilder, s2, "")
+	if err != nil || len(got) != 0 {
+		t.Fatalf("s2 %v %d", err, len(got))
+	}
+	insp, err := work.New(b, b, b).List(context.Background(), work.RoleInspector, "", ada)
+	if err != nil || len(insp) != 0 {
+		t.Fatalf("inspector %v %d", err, len(insp))
+	}
+	empty := &box{names: map[string]string{ada: "Ada"}}
+	empty.add(items.Record{ID: "inbox", Title: "inbox", UserID: ada, Status: "in_progress", StatusChangedAt: at, CreatedAt: at})
+	got, err = work.New(empty, empty, empty).List(context.Background(), work.RoleBuilder, "", "")
+	if err != nil || len(got) != 0 {
+		t.Fatalf("empty line %v %d", err, len(got))
 	}
 }
 
@@ -275,6 +314,20 @@ func (b *box) add(it items.Record) {
 func (b *box) ListBuilder(_ context.Context, station string) ([]items.Record, error) {
 	return b.pick(station, "in_progress", "changes_requested")
 }
+
+func (b *box) ListInbox(context.Context) ([]items.Record, error) {
+	b.store++
+	if b.storeErr != nil {
+		return nil, b.storeErr
+	}
+	var out []items.Record
+	for _, it := range b.items {
+		if it.StationID == nil && it.Status == "in_progress" {
+			out = append(out, it)
+		}
+	}
+	return out, nil
+}
 func (b *box) ListInspector(_ context.Context, station string) ([]items.Record, error) {
 	return b.pick(station, "inspecting", "awaiting_review")
 }
@@ -307,6 +360,10 @@ func (b *box) Inspections(_ context.Context, itemID, stationID string, version i
 }
 func (b *box) Messages(_ context.Context, itemID, stationID string) ([]messages.Record, error) {
 	return b.msg[itemID+"/"+stationID], nil
+}
+
+func (b *box) InboxMessages(_ context.Context, itemID string) ([]messages.Record, error) {
+	return b.msg[itemID+"/inbox"], nil
 }
 
 func (b *box) Stations(context.Context) ([]stations.Station, error) {
