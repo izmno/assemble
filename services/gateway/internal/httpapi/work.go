@@ -83,8 +83,16 @@ func (h *Server) writeWorkError(w http.ResponseWriter, op string, err error) {
 			writeError(w, http.StatusNotFound, "not_found", "item not found")
 			return
 		case http.StatusConflict:
-			if api.Code == "already_claimed" || api.Code == "not_claimable" {
+			switch api.Code {
+			case "already_claimed", "not_claimable":
 				writeError(w, http.StatusConflict, api.Code, api.Message)
+				return
+			case "no_stations":
+				message := api.Message
+				if message == "" {
+					message = "the line has no stations"
+				}
+				writeError(w, http.StatusConflict, "no_stations", message)
 				return
 			}
 		}

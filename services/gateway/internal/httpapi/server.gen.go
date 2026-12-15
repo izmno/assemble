@@ -701,7 +701,11 @@ type CreateApiKeyRequest struct {
 type CreateItemRequest struct {
 	Description *string `json:"description"`
 	Source      *string `json:"source"`
-	Title       string  `json:"title"`
+
+	// StationId Station the item starts at. Omit it, or send null, to leave the
+	// item in the Inbox. The station must be on the line.
+	StationId *string `json:"stationId"`
+	Title     string  `json:"title"`
 }
 
 // CreateMessageRequest defines model for CreateMessageRequest.
@@ -788,9 +792,11 @@ type ErrorBody struct {
 	// configuration save uses a stale revision, `station_not_empty`
 	// when a station still has items (409, message "the station still
 	// has items"), `limit_reached` when the user already holds ten
-	// active API keys (409), `not_accepting_artifact` when the item is
-	// in the Inbox or its status is not in_progress or changes_requested
-	// (409), `not_reviewable` when the item is not awaiting review or is
+	// active API keys (409),             `not_accepting_artifact` when the item's status is not
+	// in_progress or changes_requested, or an Inbox item is not
+	// in_progress (409), `no_stations` when an Inbox item is claimed
+	// or submitted on a line with no stations (409, message "the line
+	// has no stations"), `not_reviewable` when the item is not awaiting review or is
 	// not at a station on the line (409), `open_questions` when approve
 	// is blocked by an unanswered question (409), `inspection_blocking`
 	// when a major inspection finding blocks approval (409),

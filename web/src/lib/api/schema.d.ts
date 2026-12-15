@@ -402,6 +402,10 @@ export interface paths {
          * @description Cookie session or API key. role is builder or inspector. stationId
          *     is optional. An unknown station id is an empty list. Oldest status
          *     change first, at most 200. Claimed items stay listed with their claim.
+         *     A builder list with no station, or with the first station, includes
+         *     Inbox items in progress, reported at the first station after that
+         *     station's items. A builder list for any other station, the inspector
+         *     list, and an empty line do not include them.
          */
         get: operations["listWork"];
         put?: never;
@@ -428,8 +432,11 @@ export interface paths {
          * Lease an item for one role.
          * @description Cookie callers send `X-Requested-With: assemble`. role is builder or
          *     inspector. The lease is 30 minutes. Claiming the same role again
-         *     renews it. An unknown item is 404. already_claimed and not_claimable
-         *     are 409.
+         *     renews it. A builder may claim an Inbox item. That claim is for the
+         *     first station and the item stays in the Inbox. An inspector claim
+         *     on an Inbox item is not_claimable. An unknown item is 404.
+         *     already_claimed, not_claimable, and no_stations are 409. no_stations
+         *     means the line has no stations.
          */
         post: operations["claimWork"];
         /**
@@ -459,7 +466,14 @@ export interface paths {
          */
         get: operations["listItems"];
         put?: never;
-        /** Add a board item. */
+        /**
+         * Add a board item.
+         * @description Cookie callers send `X-Requested-With: assemble`. API key callers do
+         *     not. The item is created for the signed-in user. Omit stationId, or
+         *     send null, to leave the item in the Inbox. A stationId on the line
+         *     starts the item there with status in_progress. Any other stationId
+         *     is 400 invalid_request.
+         */
         post: operations["createItem"];
         delete?: never;
         options?: never;
@@ -594,10 +608,13 @@ export interface paths {
         put?: never;
         /**
          * Submit the next artifact version for an item.
-         * @description Stores the next version on the item's current station. Cookie callers
-         *     send `X-Requested-With: assemble`. API key callers do not. An unknown
-         *     item is 404. An item in the Inbox, or whose status is not in_progress
-         *     or changes_requested, is 409 not_accepting_artifact.
+         * @description Stores the next version on the item's current station. An Inbox item
+         *     in progress is stored as version 1 at the first station and the item
+         *     moves there. Cookie callers send `X-Requested-With: assemble`. API
+         *     key callers do not. An unknown item is 404. An item whose status is
+         *     not in_progress or changes_requested, or an Inbox item that is not
+         *     in_progress, is 409 not_accepting_artifact. An empty line is 409
+         *     no_stations.
          */
         post: operations["submitArtifact"];
         delete?: never;
@@ -935,6 +952,11 @@ export interface components {
             description?: string | null;
             /** Format: uri */
             source?: string | null;
+            /**
+             * @description Station the item starts at. Omit it, or send null, to leave the
+             *     item in the Inbox. The station must be on the line.
+             */
+            stationId?: string | null;
         };
         /**
          * @description Current status of the item. inspecting while the station's inspector
@@ -1238,9 +1260,11 @@ export interface components {
              *     configuration save uses a stale revision, `station_not_empty`
              *     when a station still has items (409, message "the station still
              *     has items"), `limit_reached` when the user already holds ten
-             *     active API keys (409), `not_accepting_artifact` when the item is
-             *     in the Inbox or its status is not in_progress or changes_requested
-             *     (409), `not_reviewable` when the item is not awaiting review or is
+             *     active API keys (409),             `not_accepting_artifact` when the item's status is not
+             *     in_progress or changes_requested, or an Inbox item is not
+             *     in_progress (409), `no_stations` when an Inbox item is claimed
+             *     or submitted on a line with no stations (409, message "the line
+             *     has no stations"), `not_reviewable` when the item is not awaiting review or is
              *     not at a station on the line (409), `open_questions` when approve
              *     is blocked by an unanswered question (409), `inspection_blocking`
              *     when a major inspection finding blocks approval (409),

@@ -59,11 +59,13 @@ type WorkEntry struct {
 }
 
 // NewItem is the create body. UserID is the accounts user id.
+// A nil StationID is left out of the board body, which leaves the item in the Inbox.
 type NewItem struct {
 	UserID      string
 	Title       string
 	Description *string
 	Source      *string
+	StationID   *string
 }
 
 // NewArtifact is the submission forwarded to the board.
@@ -242,6 +244,9 @@ func (c *Client) Create(ctx context.Context, in NewItem) (Item, error) {
 		"title":       in.Title,
 		"description": in.Description,
 		"source":      in.Source,
+	}
+	if in.StationID != nil {
+		body["stationId"] = *in.StationID
 	}
 	var out Item
 	if err := c.do(ctx, http.MethodPost, "/v1/items", body, http.StatusCreated, &out); err != nil {
