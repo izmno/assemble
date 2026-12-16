@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/Izmno/assemble/services/board/internal/flags"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/messages" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/review"   // pragma: allowlist secret
 )
@@ -34,8 +35,8 @@ func (r *Reviews) GetItem(ctx context.Context, id string) (review.ItemRecord, er
 
 // Decide implements review.Store. It locks the item, passes that row to build,
 // then inserts the decision and a comment, outdates the planned stations, and
-// moves the item. An error from build is returned unchanged and the
-// transaction rolls back.
+// moves the item. A send-back flags every item that depends on this one.
+// An error from build is returned unchanged and the transaction rolls back.
 func (r *Reviews) Decide(ctx context.Context, itemID string, build func(review.State) (review.Plan, error)) (review.ItemRecord, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -89,6 +90,12 @@ func (r *Reviews) Decide(ctx context.Context, itemID string, build func(review.S
 		messageCreated(plan.ItemID, stationPtr(plan.MessageStationID), plan.At),
 	); err != nil {
 		return review.ItemRecord{}, err
+	}
+	// Only a send-back plan has a target station.
+	if plan.TargetStationID != nil {
+		if err := raiseFlags(ctx, q, row.ID, flags.ReasonSentBack, `"`+row.Title+`" was sent back`, plan.At); err != nil {
+			return review.ItemRecord{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return review.ItemRecord{}, err

@@ -18,5 +18,8 @@
 // more than 5,000 characters. An item's properties are named values, one
 // row per key. A link is a depends_on or derived_from edge from one item
 // to another, indexed from both ends. Deleting an item removes its links
-// and writes item.changed for the other item.
+// and writes item.changed for the other item. A flag is a notice on an item,
+// at most one per item, kind, and source item. A new version at the same
+// station or a send-back writes one on every item that depends on the
+// changed item, in the same transaction.
 package store

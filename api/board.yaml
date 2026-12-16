@@ -136,6 +136,13 @@ info:
     derivedFrom, and derivedInto. Each is a list of item ids, oldest
     first, and empty when there are none. Item lists omit links.
 
+    Every item response includes flags, oldest first, [] when there are
+    none. A flag never blocks a claim, submit, or review. upstream_changed
+    is raised on every item that depends on another, directly or through
+    depends_on links, when that item gets version 2 or later at the same
+    station or is sent back; one flag per source item, updated in place.
+    DELETE /v1/items/{itemId}/flags/{flagId} clears one flag.
+
     Errors use `{ "error": { "code": string, "message": string } }`.
     invalid_request is 400. cursor_expired is 410. not_found is 404. not_accepting_artifact,
     not_reviewable, open_questions, send_back_not_allowed, not_inspectable,
@@ -473,6 +480,42 @@ paths:
       responses:
         "204":
           description: The link was removed.
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/items/{itemId}/flags/{flagId}:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        description: Item id.
+        schema:
+          type: string
+      - name: flagId
+        in: path
+        required: true
+        description: Flag id.
+        schema:
+          type: string
+    delete:
+      operationId: deleteItemFlag
+      summary: Clear one flag on this item.
+      description: |
+        Posts "Cleared: " and the message as a human comment by userId at the
+        item's station, or the Inbox, and writes one item.changed entry. A
+        missing or unknown userId is 400. An unknown item or flag, or a flag
+        of another item, is 404.
+      parameters:
+        - name: userId
+          in: query
+          required: false
+          description: Required. Accounts user id of the user clearing the flag.
+          schema:
+            type: string
+      responses:
+        "204":
+          description: The flag was cleared.
         "400":
           $ref: "#/components/responses/Error"
         "404":
@@ -1107,6 +1150,7 @@ components:
         - claim
         - revision
         - properties
+        - flags
       properties:
         id:
           type: string
@@ -1191,6 +1235,45 @@ components:
             Item lists omit this field. Each array is oldest first and
             empty when there are none.
           $ref: "#/components/schemas/ItemLinks"
+        flags:
+          type: array
+          description: Notices on the item, oldest first. Empty when there are none.
+          items:
+            $ref: "#/components/schemas/ItemFlag"
+    ItemFlag:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - kind
+        - message
+        - sourceItemId
+        - reason
+        - at
+      properties:
+        id:
+          type: string
+          description: Flag id (UUID). Kept when the flag is updated.
+        kind:
+          type: string
+          description: Clients show a kind they do not know by its message.
+          enum:
+            - upstream_changed
+        message:
+          type: string
+          description: Such as "Spec" has a new version (v3), or "Spec" was sent back.
+        sourceItemId:
+          type: string
+          description: The item that changed.
+        reason:
+          type: string
+          enum:
+            - new_version
+            - sent_back
+        at:
+          type: string
+          format: date-time
+          description: When the flag was raised or last updated. RFC3339 timestamp.
     ItemLinks:
       type: object
       additionalProperties: false
