@@ -36,6 +36,9 @@ type itemAPI interface {
 	UpdateItem(ctx context.Context, itemID string, in board.ItemEdit) (board.Item, error)
 	SetProperties(ctx context.Context, itemID string, in board.ItemProperties) (board.Item, error)
 	ListItemRevisions(ctx context.Context, itemID string) ([]board.ItemRevision, error)
+	CreateLink(ctx context.Context, itemID string, in board.NewLink) (board.Link, error)
+	DeleteLink(ctx context.Context, itemID, linkType, targetID, userID string) error
+	ClearFlag(ctx context.Context, itemID, flagID, userID string) error
 }
 
 // ListItems implements ServerInterface.
@@ -404,7 +407,24 @@ func toItem(it board.Item) Item {
 		Claim:           toClaimPtr(it.Claim),
 		Revision:        revisionPtr(it.Revision),
 		Properties:      itemProperties(it.Properties),
+		Flags:           itemFlags(it.Flags),
 	}
+}
+
+// itemFlags returns the board's flags, [] when there are none.
+func itemFlags(in []board.ItemFlag) *[]ItemFlag {
+	out := make([]ItemFlag, 0, len(in))
+	for _, f := range in {
+		out = append(out, ItemFlag{
+			Id:           f.ID,
+			Kind:         f.Kind,
+			Message:      f.Message,
+			SourceItemId: f.SourceItemID,
+			Reason:       f.Reason,
+			At:           f.At.UTC(),
+		})
+	}
+	return &out
 }
 
 func numberPtr(n int64) *int64 {

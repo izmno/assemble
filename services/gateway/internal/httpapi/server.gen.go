@@ -148,6 +148,24 @@ func (e ItemDecisionDecision) Valid() bool {
 	}
 }
 
+// Defines values for ItemLinkType.
+const (
+	DependsOn   ItemLinkType = "depends_on"
+	DerivedFrom ItemLinkType = "derived_from"
+)
+
+// Valid indicates whether the value is a known member of the ItemLinkType enum.
+func (e ItemLinkType) Valid() bool {
+	switch e {
+	case DependsOn:
+		return true
+	case DerivedFrom:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ItemStatus.
 const (
 	AwaitingReview   ItemStatus = "awaiting_review"
@@ -397,6 +415,51 @@ const (
 func (e RecordInspectionParamsXRequestedWith) Valid() bool {
 	switch e {
 	case RecordInspectionParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DeleteItemFlagParamsXRequestedWith.
+const (
+	DeleteItemFlagParamsXRequestedWithAssemble DeleteItemFlagParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the DeleteItemFlagParamsXRequestedWith enum.
+func (e DeleteItemFlagParamsXRequestedWith) Valid() bool {
+	switch e {
+	case DeleteItemFlagParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateItemLinkParamsXRequestedWith.
+const (
+	CreateItemLinkParamsXRequestedWithAssemble CreateItemLinkParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the CreateItemLinkParamsXRequestedWith enum.
+func (e CreateItemLinkParamsXRequestedWith) Valid() bool {
+	switch e {
+	case CreateItemLinkParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DeleteItemLinkParamsXRequestedWith.
+const (
+	DeleteItemLinkParamsXRequestedWithAssemble DeleteItemLinkParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the DeleteItemLinkParamsXRequestedWith enum.
+func (e DeleteItemLinkParamsXRequestedWith) Valid() bool {
+	switch e {
+	case DeleteItemLinkParamsXRequestedWithAssemble:
 		return true
 	default:
 		return false
@@ -796,6 +859,12 @@ type CreateApiKeyRequest struct {
 	Name string `json:"name"`
 }
 
+// CreateItemLinkRequest defines model for CreateItemLinkRequest.
+type CreateItemLinkRequest struct {
+	TargetId string       `json:"targetId"`
+	Type     ItemLinkType `json:"type"`
+}
+
 // CreateItemRequest defines model for CreateItemRequest.
 type CreateItemRequest struct {
 	Description *string `json:"description"`
@@ -978,8 +1047,15 @@ type Item struct {
 	CreatedBy   string  `json:"createdBy"`
 	Description *string `json:"description"`
 
+	// Flags Notices on the item, oldest first. [] when there are none.
+	Flags *[]ItemFlag `json:"flags"`
+
 	// Id Item id (UUID).
 	Id string `json:"id"`
+
+	// Links Linked item ids, oldest first. Set on GET /api/items/{itemId},
+	// null in every other item response.
+	Links *ItemLinks `json:"links"`
 
 	// Number Readable number of this item. Assigned when the item is stored.
 	// Unique to the item, unchanged for its life, and never reused.
@@ -1043,6 +1119,44 @@ type ItemDecisionList struct {
 
 	// NextCursor Cursor for the next page, or null on the last page.
 	NextCursor *string `json:"nextCursor"`
+}
+
+// ItemFlag defines model for ItemFlag.
+type ItemFlag struct {
+	// At When the flag was raised or last updated.
+	At time.Time `json:"at"`
+	Id string    `json:"id"`
+
+	// Kind Such as upstream_changed. Show an unknown kind by its message.
+	Kind    string `json:"kind"`
+	Message string `json:"message"`
+
+	// Reason Such as new_version or sent_back.
+	Reason string `json:"reason"`
+
+	// SourceItemId The item that changed.
+	SourceItemId string `json:"sourceItemId"`
+}
+
+// ItemIdList defines model for ItemIdList.
+type ItemIdList = []string
+
+// ItemLink defines model for ItemLink.
+type ItemLink struct {
+	CreatedAt time.Time    `json:"createdAt"`
+	TargetId  string       `json:"targetId"`
+	Type      ItemLinkType `json:"type"`
+}
+
+// ItemLinkType defines model for ItemLinkType.
+type ItemLinkType string
+
+// ItemLinks defines model for ItemLinks.
+type ItemLinks struct {
+	DependedOnBy ItemIdList `json:"dependedOnBy"`
+	DependsOn    ItemIdList `json:"dependsOn"`
+	DerivedFrom  ItemIdList `json:"derivedFrom"`
+	DerivedInto  ItemIdList `json:"derivedInto"`
 }
 
 // ItemList defines model for ItemList.
@@ -1542,6 +1656,33 @@ type ListItemDecisionsParams struct {
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// DeleteItemFlagParams defines parameters for DeleteItemFlag.
+type DeleteItemFlagParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *DeleteItemFlagParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// DeleteItemFlagParamsXRequestedWith defines parameters for DeleteItemFlag.
+type DeleteItemFlagParamsXRequestedWith string
+
+// CreateItemLinkParams defines parameters for CreateItemLink.
+type CreateItemLinkParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *CreateItemLinkParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// CreateItemLinkParamsXRequestedWith defines parameters for CreateItemLink.
+type CreateItemLinkParamsXRequestedWith string
+
+// DeleteItemLinkParams defines parameters for DeleteItemLink.
+type DeleteItemLinkParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *DeleteItemLinkParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// DeleteItemLinkParamsXRequestedWith defines parameters for DeleteItemLink.
+type DeleteItemLinkParamsXRequestedWith string
+
 // ListMessagesParams defines parameters for ListMessages.
 type ListMessagesParams struct {
 	// StationId A station id, or inbox. Omit the parameter to use the item's
@@ -1746,6 +1887,9 @@ type SubmitArtifactJSONRequestBody = SubmitArtifactRequest
 // RecordInspectionJSONRequestBody defines body for RecordInspection for application/json ContentType.
 type RecordInspectionJSONRequestBody = RecordInspectionRequest
 
+// CreateItemLinkJSONRequestBody defines body for CreateItemLink for application/json ContentType.
+type CreateItemLinkJSONRequestBody = CreateItemLinkRequest
+
 // CreateMessageJSONRequestBody defines body for CreateMessage for application/json ContentType.
 type CreateMessageJSONRequestBody = CreateMessageRequest
 
@@ -1811,6 +1955,15 @@ type ServerInterface interface {
 	// ListItemDecisions List one item's review decisions, newest first, 100 per page.
 	// (GET /api/items/{itemId}/decisions)
 	ListItemDecisions(w http.ResponseWriter, r *http.Request, itemId ItemId, params ListItemDecisionsParams)
+	// DeleteItemFlag Clear one flag on this item.
+	// (DELETE /api/items/{itemId}/flags/{flagId})
+	DeleteItemFlag(w http.ResponseWriter, r *http.Request, itemId ItemId, flagId string, params DeleteItemFlagParams)
+	// CreateItemLink Link this item to another item.
+	// (POST /api/items/{itemId}/links)
+	CreateItemLink(w http.ResponseWriter, r *http.Request, itemId ItemId, params CreateItemLinkParams)
+	// DeleteItemLink Remove one link from this item.
+	// (DELETE /api/items/{itemId}/links/{type}/{targetId})
+	DeleteItemLink(w http.ResponseWriter, r *http.Request, itemId ItemId, pType string, targetId string, params DeleteItemLinkParams)
 	// ListMessages List one conversation of an item, oldest first.
 	// (GET /api/items/{itemId}/messages)
 	ListMessages(w http.ResponseWriter, r *http.Request, itemId ItemId, params ListMessagesParams)
@@ -1972,6 +2125,24 @@ func (_ Unimplemented) RecordInspection(w http.ResponseWriter, r *http.Request, 
 // ListItemDecisions List one item's review decisions, newest first, 100 per page.
 // (GET /api/items/{itemId}/decisions)
 func (_ Unimplemented) ListItemDecisions(w http.ResponseWriter, r *http.Request, itemId ItemId, params ListItemDecisionsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteItemFlag Clear one flag on this item.
+// (DELETE /api/items/{itemId}/flags/{flagId})
+func (_ Unimplemented) DeleteItemFlag(w http.ResponseWriter, r *http.Request, itemId ItemId, flagId string, params DeleteItemFlagParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateItemLink Link this item to another item.
+// (POST /api/items/{itemId}/links)
+func (_ Unimplemented) CreateItemLink(w http.ResponseWriter, r *http.Request, itemId ItemId, params CreateItemLinkParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteItemLink Remove one link from this item.
+// (DELETE /api/items/{itemId}/links/{type}/{targetId})
+func (_ Unimplemented) DeleteItemLink(w http.ResponseWriter, r *http.Request, itemId ItemId, pType string, targetId string, params DeleteItemLinkParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2655,6 +2826,183 @@ func (siw *ServerInterfaceWrapper) ListItemDecisions(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListItemDecisions(w, r, itemId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteItemFlag operation middleware
+func (siw *ServerInterfaceWrapper) DeleteItemFlag(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "flagId" -------------
+	var flagId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "flagId", chi.URLParam(r, "flagId"), &flagId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "flagId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteItemFlagParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith DeleteItemFlagParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteItemFlag(w, r, itemId, flagId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateItemLink operation middleware
+func (siw *ServerInterfaceWrapper) CreateItemLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateItemLinkParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith CreateItemLinkParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateItemLink(w, r, itemId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteItemLink operation middleware
+func (siw *ServerInterfaceWrapper) DeleteItemLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "type" -------------
+	var pType string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "type", chi.URLParam(r, "type"), &pType, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "type", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "targetId" -------------
+	var targetId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "targetId", chi.URLParam(r, "targetId"), &targetId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "targetId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteItemLinkParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith DeleteItemLinkParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteItemLink(w, r, itemId, pType, targetId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4102,6 +4450,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/api/items/{itemId}/properties", wrapper.PutItemProperties)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/items/{itemId}/links", wrapper.CreateItemLink)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/items/{itemId}/links/{type}/{targetId}", wrapper.DeleteItemLink)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/items/{itemId}/flags/{flagId}", wrapper.DeleteItemFlag)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/items/{itemId}/reject", wrapper.RejectItem)

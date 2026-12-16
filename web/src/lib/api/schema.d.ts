@@ -559,6 +559,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/items/{itemId}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link this item to another item.
+         * @description Cookie callers send `X-Requested-With: assemble`. The signed-in user
+         *     is sent to the board; a userId field is 400. depends_on means this
+         *     item depends on targetId; derived_from means it was derived from
+         *     targetId (at most one parent). A link to itself is 400. An unknown
+         *     item or target is 404. A cycle is 409 link_cycle. A duplicate link
+         *     or a second parent is 409 link_exists.
+         */
+        post: operations["createItemLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/items/{itemId}/links/{type}/{targetId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove one link from this item.
+         * @description Cookie callers send `X-Requested-With: assemble`. The signed-in user
+         *     is sent to the board. An unknown type is 400. An unknown item or
+         *     target, or a link that is not stored, is 404.
+         */
+        delete: operations["deleteItemLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/items/{itemId}/flags/{flagId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Clear one flag on this item.
+         * @description Cookie callers send `X-Requested-With: assemble`. The signed-in user
+         *     is sent to the board, which posts "Cleared: " and the flag's message
+         *     as that user's comment. Any kind can be cleared. An unknown item or
+         *     flag, or a flag of another item, is 404.
+         */
+        delete: operations["deleteItemFlag"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/items/{itemId}/reject": {
         parameters: {
             query?: never;
@@ -1203,7 +1273,48 @@ export interface components {
             properties?: {
                 [key: string]: unknown;
             };
+            /**
+             * @description Linked item ids, oldest first. Set on GET /api/items/{itemId},
+             *     null in every other item response.
+             */
+            links?: components["schemas"]["ItemLinks"] | null;
+            /** @description Notices on the item, oldest first. [] when there are none. */
+            flags?: components["schemas"]["ItemFlag"][];
         };
+        ItemLinks: {
+            dependsOn: components["schemas"]["ItemIdList"];
+            dependedOnBy: components["schemas"]["ItemIdList"];
+            derivedFrom: components["schemas"]["ItemIdList"];
+            derivedInto: components["schemas"]["ItemIdList"];
+        };
+        ItemIdList: string[];
+        ItemFlag: {
+            id: string;
+            /** @description Such as upstream_changed. Show an unknown kind by its message. */
+            kind: string;
+            message: string;
+            /** @description The item that changed. */
+            sourceItemId: string;
+            /** @description Such as new_version or sent_back. */
+            reason: string;
+            /**
+             * Format: date-time
+             * @description When the flag was raised or last updated.
+             */
+            at: string;
+        };
+        CreateItemLinkRequest: {
+            type: components["schemas"]["ItemLinkType"];
+            targetId: string;
+        };
+        ItemLink: {
+            type: components["schemas"]["ItemLinkType"];
+            targetId: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        /** @enum {string} */
+        ItemLinkType: "depends_on" | "derived_from";
         ItemList: {
             items: components["schemas"]["Item"][];
             /**
@@ -2432,6 +2543,103 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Item"];
                 };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createItemLink: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateItemLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored link. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemLink"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    deleteItemLink: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+                /** @description depends_on or derived_from. */
+                type: string;
+                /** @description The other item. */
+                targetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The link was removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    deleteItemFlag: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+                /** @description Flag id. */
+                flagId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The flag was cleared. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];

@@ -37,6 +37,41 @@ type Item struct {
 	Claim           *Claim                     `json:"claim"`
 	Revision        int                        `json:"revision"`
 	Properties      map[string]json.RawMessage `json:"properties"`
+	Links           *ItemLinks                 `json:"links"`
+	Flags           []ItemFlag                 `json:"flags"`
+}
+
+// ItemLinks are the ids of linked items, sent on the single-item read only.
+// The field order matches the gateway's generated type so it converts directly.
+type ItemLinks struct {
+	DependedOnBy []string `json:"dependedOnBy"`
+	DependsOn    []string `json:"dependsOn"`
+	DerivedFrom  []string `json:"derivedFrom"`
+	DerivedInto  []string `json:"derivedInto"`
+}
+
+// ItemFlag is a notice on an item. Kind and Reason are open strings.
+type ItemFlag struct {
+	ID           string    `json:"id"`
+	Kind         string    `json:"kind"`
+	Message      string    `json:"message"`
+	SourceItemID string    `json:"sourceItemId"`
+	Reason       string    `json:"reason"`
+	At           time.Time `json:"at"`
+}
+
+// NewLink is a link forwarded to the board. UserID is the signed-in user.
+type NewLink struct {
+	UserID   string
+	Type     string
+	TargetID string
+}
+
+// Link is a stored link from an item to TargetID.
+type Link struct {
+	Type      string    `json:"type"`
+	TargetID  string    `json:"targetId"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // WorkStation is the station shown on a work entry.
@@ -492,6 +527,36 @@ func (c *Client) DeleteItem(ctx context.Context, itemID, userID string) error {
 	q.Set("userId", userID)
 	path := "/v1/items/" + url.PathEscape(itemID) + "?" + q.Encode()
 	return c.do(ctx, http.MethodDelete, path, nil, http.StatusNoContent, nil)
+}
+
+// CreateLink links itemID to in.TargetID as in.UserID and returns the link.
+func (c *Client) CreateLink(ctx context.Context, itemID string, in NewLink) (Link, error) {
+	body := map[string]string{
+		"userId":   in.UserID,
+		"type":     in.Type,
+		"targetId": in.TargetID,
+	}
+	var out Link
+	path := "/v1/items/" + url.PathEscape(itemID) + "/links"
+	if err := c.do(ctx, http.MethodPost, path, body, http.StatusCreated, &out); err != nil {
+		return Link{}, err
+	}
+	return out, nil
+}
+
+// DeleteLink removes the linkType link from itemID to targetID as userID.
+func (c *Client) DeleteLink(ctx context.Context, itemID, linkType, targetID, userID string) error {
+	return c.deleteAs(ctx, "/v1/items/"+url.PathEscape(itemID)+"/links/"+url.PathEscape(linkType)+"/"+url.PathEscape(targetID), userID)
+}
+
+// ClearFlag clears flagID on itemID as userID.
+func (c *Client) ClearFlag(ctx context.Context, itemID, flagID, userID string) error {
+	return c.deleteAs(ctx, "/v1/items/"+url.PathEscape(itemID)+"/flags/"+url.PathEscape(flagID), userID)
+}
+
+func (c *Client) deleteAs(ctx context.Context, path, userID string) error {
+	q := url.Values{"userId": {userID}}
+	return c.do(ctx, http.MethodDelete, path+"?"+q.Encode(), nil, http.StatusNoContent, nil)
 }
 
 // SetProperties sets named values on itemID as in.UserID and returns the item.
