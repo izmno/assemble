@@ -36,3 +36,5 @@ export type McpSessionList = components["schemas"]["McpSessionList"];
 export type ReviewRequest = components["schemas"]["ReviewRequest"];
 export type ItemDecision = components["schemas"]["ItemDecision"];
 export type ItemDecisionList = components["schemas"]["ItemDecisionList"];
+export type ItemFlag = components["schemas"]["ItemFlag"];
+export type ItemLinkType = components["schemas"]["ItemLinkType"];

@@ -59,7 +59,9 @@ test("edits an item title and description", async ({ page }) => {
   await editor.getByLabel("Description").fill("Updated note.");
   await editor.getByRole("button", { name: "Save" }).click();
 
-  await expect(page.getByRole("heading", { name: "B" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "B" }),
+  ).toBeVisible();
   await expect(page.getByText("Updated note.")).toBeVisible();
   await expect(page.getByText("Too many tries.")).toHaveCount(0);
   await page.getByRole("link", { name: "Back to Board" }).click();

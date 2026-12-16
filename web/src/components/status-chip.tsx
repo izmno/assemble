@@ -18,6 +18,10 @@ export function InboxChip() {
   return <span className={`${chipClass} ${neutral}`}>Inbox</span>;
 }
 
+export function statusLabel(status: Item["status"]): string {
+  return chips[status ?? "in_progress"][0];
+}
+
 export function StatusChip({ status }: { status: Item["status"] }) {
   const [label, tone] = chips[status ?? "in_progress"];
   return <span className={`${chipClass} ${tone}`}>{label}</span>;

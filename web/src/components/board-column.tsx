@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ClaimBadge } from "@/components/claim-badge";
+import { FlagBadge } from "@/components/item-flags";
 import { ItemNumber } from "@/components/item-number";
 import { InboxChip, StatusChip } from "@/components/status-chip";
 import { WipMarker } from "@/components/wip-marker";
@@ -70,6 +71,7 @@ export function BoardColumn({
                   <SentBackLine item={item} />
                 ) : null}
                 <ClaimBadge claim={item.claim} />
+                <FlagBadge flags={item.flags} />
                 <span className="text-sm text-muted-foreground">
                   {item.createdBy} -{" "}
                   {formatRelativeTime(item.statusChangedAt ?? item.createdAt)}
