@@ -28,6 +28,9 @@ info:
     PATCH /api/items/{itemId},
     PUT /api/items/{itemId}/properties,
     DELETE /api/items/{itemId},
+    POST /api/items/{itemId}/links,
+    DELETE /api/items/{itemId}/links/{type}/{targetId},
+    DELETE /api/items/{itemId}/flags/{flagId},
     POST /api/work/{itemId}/claim, and
     DELETE /api/work/{itemId}/claim).
     API key callers do not.
@@ -907,6 +910,106 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Item"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/items/{itemId}/links:
+    post:
+      operationId: createItemLink
+      summary: Link this item to another item.
+      description: |
+        Cookie callers send `X-Requested-With: assemble`. The signed-in user
+        is sent to the board; a userId field is 400. depends_on means this
+        item depends on targetId; derived_from means it was derived from
+        targetId (at most one parent). A link to itself is 400. An unknown
+        item or target is 404. A cycle is 409 link_cycle. A duplicate link
+        or a second parent is 409 link_exists.
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateItemLinkRequest"
+      responses:
+        "201":
+          description: The stored link.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemLink"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/items/{itemId}/links/{type}/{targetId}:
+    delete:
+      operationId: deleteItemLink
+      summary: Remove one link from this item.
+      description: |
+        Cookie callers send `X-Requested-With: assemble`. The signed-in user
+        is sent to the board. An unknown type is 400. An unknown item or
+        target, or a link that is not stored, is 404.
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+        - name: type
+          in: path
+          required: true
+          description: depends_on or derived_from.
+          schema:
+            type: string
+        - name: targetId
+          in: path
+          required: true
+          description: The other item.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/SessionCSRF"
+      responses:
+        "204":
+          description: The link was removed.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/items/{itemId}/flags/{flagId}:
+    delete:
+      operationId: deleteItemFlag
+      summary: Clear one flag on this item.
+      description: |
+        Cookie callers send `X-Requested-With: assemble`. The signed-in user
+        is sent to the board, which posts "Cleared: " and the flag's message
+        as that user's comment. Any kind can be cleared. An unknown item or
+        flag, or a flag of another item, is 404.
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+        - name: flagId
+          in: path
+          required: true
+          description: Flag id.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/SessionCSRF"
+      responses:
+        "204":
+          description: The flag was cleared.
         "400":
           $ref: "#/components/responses/Error"
         "401":
@@ -2026,6 +2129,101 @@ components:
             A value is a string of 1 to 500 characters, a finite number,
             a boolean, or {"url": an absolute http or https URL of at most
             2,000 characters}.
+        links:
+          description: |
+            Linked item ids, oldest first. Set on GET /api/items/{itemId},
+            null in every other item response.
+          x-omitempty: false
+          anyOf:
+            - $ref: "#/components/schemas/ItemLinks"
+            - type: "null"
+        flags:
+          type: array
+          x-omitempty: false
+          description: Notices on the item, oldest first. [] when there are none.
+          items:
+            $ref: "#/components/schemas/ItemFlag"
+    ItemLinks:
+      type: object
+      additionalProperties: false
+      required:
+        - dependsOn
+        - dependedOnBy
+        - derivedFrom
+        - derivedInto
+      properties:
+        dependsOn:
+          $ref: "#/components/schemas/ItemIdList"
+        dependedOnBy:
+          $ref: "#/components/schemas/ItemIdList"
+        derivedFrom:
+          $ref: "#/components/schemas/ItemIdList"
+        derivedInto:
+          $ref: "#/components/schemas/ItemIdList"
+    ItemIdList:
+      type: array
+      items:
+        type: string
+    ItemFlag:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - kind
+        - message
+        - sourceItemId
+        - reason
+        - at
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          description: Such as upstream_changed. Show an unknown kind by its message.
+        message:
+          type: string
+        sourceItemId:
+          type: string
+          description: The item that changed.
+        reason:
+          type: string
+          description: Such as new_version or sent_back.
+        at:
+          type: string
+          format: date-time
+          description: When the flag was raised or last updated.
+    CreateItemLinkRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - targetId
+      properties:
+        type:
+          $ref: "#/components/schemas/ItemLinkType"
+        targetId:
+          type: string
+          minLength: 1
+    ItemLink:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - targetId
+        - createdAt
+      properties:
+        type:
+          $ref: "#/components/schemas/ItemLinkType"
+        targetId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    ItemLinkType:
+      type: string
+      enum:
+        - depends_on
+        - derived_from
     ItemList:
       type: object
       additionalProperties: false

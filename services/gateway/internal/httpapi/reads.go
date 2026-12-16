@@ -10,6 +10,7 @@ import (
 // GetItem implements ServerInterface.
 // The path may be an id or a number. It is forwarded to the board, which
 // accepts a number only on this read, and the board's answer is returned.
+// Links are set only here; every other item response has links null.
 func (h *Server) GetItem(w http.ResponseWriter, r *http.Request, itemID string) {
 	if _, ok := h.currentUser(w, r); !ok {
 		return
@@ -19,7 +20,9 @@ func (h *Server) GetItem(w http.ResponseWriter, r *http.Request, itemID string) 
 		h.writeArtifactReadError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toItem(got))
+	out := toItem(got)
+	out.Links = itemLinks(got.Links)
+	writeJSON(w, http.StatusOK, out)
 }
 
 // ListItemRevisions implements ServerInterface.

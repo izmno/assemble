@@ -629,6 +629,8 @@ type fakeBoard struct {
 	pageQueries  []board.ItemQuery
 	pageNext     *string
 	pageErr      error
+	linkCalls    []linkCall
+	linkErr      error
 }
 
 type decisionCall struct {
