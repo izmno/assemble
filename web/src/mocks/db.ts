@@ -2,6 +2,7 @@ import type {
   ApiKey,
   Artifact,
   Item,
+  ItemDecision,
   SendBackEntry,
   Station,
   StationConfig,
@@ -69,6 +70,8 @@ export type MockSendBack = {
   at: string;
 };
 
+export type MockDecision = ItemDecision & { itemId: string };
+
 const SESSION_KEY = "assemble.mock.authenticated";
 const USER_KEY = "assemble.mock.user";
 const STATIONS_KEY = "assemble.mock.stations";
@@ -98,6 +101,7 @@ let memoryMessages: Record<string, MockMessage[]> = {};
 let memoryApiKeys: ApiKey[] = [];
 let memoryMcpSessions: MockMcpSession[] = [];
 let memorySendBacks: MockSendBack[] = [];
+let memoryDecisions: MockDecision[] = [];
 
 function storage(): Storage | undefined {
   return typeof sessionStorage === "undefined" ? undefined : sessionStorage;
@@ -220,6 +224,12 @@ export const db = {
   set sendBacks(value: MockSendBack[]) {
     memorySendBacks = value.map((row) => ({ ...row }));
   },
+  get decisions(): MockDecision[] {
+    return memoryDecisions.map((row) => ({ ...row }));
+  },
+  set decisions(value: MockDecision[]) {
+    memoryDecisions = value.map((row) => ({ ...row }));
+  },
 };
 
 export function resetMockDb() {
@@ -236,6 +246,7 @@ export function resetMockDb() {
   memoryApiKeys = [];
   memoryMcpSessions = [];
   memorySendBacks = [];
+  memoryDecisions = [];
   const store = storage();
   store?.removeItem(SESSION_KEY);
   store?.removeItem(USER_KEY);
