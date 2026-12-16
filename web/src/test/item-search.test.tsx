@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw/http";
 import { afterEach, describe, expect, it } from "vitest";
@@ -254,5 +254,117 @@ describe("items page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "invalid status",
     );
+  });
+});
+
+// renderApp drops the app's staleTime; these put it back, since the lists
+// must refresh after a change even while still fresh.
+function renderFresh(path: string) {
+  const view = renderApp(path);
+  view.queryClient.setDefaultOptions({
+    queries: { retry: false, staleTime: 30_000 },
+  });
+  return view;
+}
+
+function go(view: ReturnType<typeof renderApp>, to: string) {
+  act(() => {
+    void view.router.navigate({ to });
+  });
+}
+
+describe("items list after changes", () => {
+  it("shows an item added on the Board when returning to Items", async () => {
+    db.authenticated = true;
+    db.items = [item(1, "Edit")];
+    const user = userEvent.setup();
+    const view = renderFresh("/items");
+    await waitFor(() => expect(tableRows()).toHaveLength(1));
+
+    go(view, "/board");
+    await user.click(await screen.findByRole("button", { name: "Add item" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add item" });
+    await user.type(within(dialog).getByLabelText("Title"), "Rate-limit login");
+    await user.click(within(dialog).getByRole("button", { name: "Add item" }));
+    await screen.findByRole("link", { name: /Rate-limit login/ });
+
+    go(view, "/items");
+    await waitFor(() => expect(tableRows()).toHaveLength(2));
+    expect(tableRows()[0]).toHaveTextContent("Rate-limit login");
+  });
+
+  it("drops a deleted item from Items", async () => {
+    db.authenticated = true;
+    db.items = [item(2, "Rate-limit login"), item(1, "Edit")];
+    const user = userEvent.setup();
+    const view = renderFresh("/items");
+    await waitFor(() => expect(tableRows()).toHaveLength(2));
+
+    go(view, "/items/item-2");
+    const actions = await screen.findByRole("button", {
+      name: "Actions for Rate-limit login",
+    });
+    actions.focus();
+    await user.keyboard("{Enter}");
+    await user.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Delete this item?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await screen.findByRole("heading", { name: /^Inbox/ });
+
+    go(view, "/items");
+    await waitFor(() => expect(tableRows()).toHaveLength(1));
+    expect(tableRows()[0]).toHaveTextContent("Edit");
+  });
+
+  it("hides Load more until a changed filter has loaded", async () => {
+    db.authenticated = true;
+    db.items = Array.from({ length: 60 }, (_, index) =>
+      item(60 - index, `Item ${60 - index}`, { status: "in_progress" }),
+    );
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/api/items", async ({ request }) => {
+        if (new URL(request.url).searchParams.has("status")) await gate;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderFresh("/items");
+    await user.click(await screen.findByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(tableRows()).toHaveLength(60));
+
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Status" }),
+      "in_progress",
+    );
+
+    expect(tableRows()).toHaveLength(60);
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+    release();
+    expect(
+      await screen.findByRole("button", { name: "Load more" }),
+    ).toBeInTheDocument();
+    expect(tableRows()).toHaveLength(50);
+  });
+
+  it("keeps one status when the URL names several", async () => {
+    db.authenticated = true;
+    db.items = [
+      item(2, "Shipped", { status: "done" }),
+      item(1, "Dropped", { status: "rejected" }),
+    ];
+    const { router } = renderFresh("/items?status=done,rejected");
+
+    await waitFor(() => expect(tableRows()).toHaveLength(1));
+    expect(tableRows()[0]).toHaveTextContent("Shipped");
+    expect(screen.getByRole("combobox", { name: "Status" })).toHaveValue(
+      "done",
+    );
+    expect(router.state.location.search).toEqual({ status: "done" });
   });
 });

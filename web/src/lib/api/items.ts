@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  type QueryClient,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -10,6 +11,13 @@ import { ApiError, toApiError } from "./errors";
 import type { CreateItemRequest, Item, ItemList } from "./types";
 
 export const itemsQueryKey = ["items"] as const;
+// Filtered lists and the paged list live under their own prefix, so a
+// change can refresh every list without refetching each item detail.
+export const itemListsQueryKey = ["items", "list"] as const;
+
+export function invalidateItemLists(queryClient: QueryClient) {
+  return queryClient.invalidateQueries({ queryKey: itemListsQueryKey });
+}
 
 export type ItemFilters = {
   q?: string;
@@ -45,7 +53,7 @@ export async function listItems(filters: ItemFilters = {}): Promise<Item[]> {
 export function useItems(filters: ItemFilters = {}) {
   const filtered = hasFilters(filters);
   return useQuery({
-    queryKey: filtered ? [...itemsQueryKey, filters] : itemsQueryKey,
+    queryKey: filtered ? [...itemListsQueryKey, filters] : itemsQueryKey,
     queryFn: () => listItems(filters),
     placeholderData: filtered ? keepPreviousData : undefined,
   });
@@ -53,7 +61,7 @@ export function useItems(filters: ItemFilters = {}) {
 
 export function useItemPages(filters: ItemFilters) {
   return useInfiniteQuery({
-    queryKey: [...itemsQueryKey, "pages", filters],
+    queryKey: [...itemListsQueryKey, "pages", filters],
     queryFn: ({ pageParam }) =>
       fetchItems({
         ...filters,
@@ -97,6 +105,7 @@ export function useCreateItem() {
           200,
         );
       });
+      await invalidateItemLists(queryClient);
     },
   });
 }

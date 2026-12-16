@@ -6,13 +6,20 @@ import { Button } from "@/components/ui/button";
 import { useItemPages } from "@/lib/api/items";
 import { useStations } from "@/lib/api/stations";
 import type { Item, Station } from "@/lib/api/types";
-import { type ItemSearchParams, parseItemSearch } from "@/lib/item-search";
+import {
+  type ItemSearchParams,
+  parseItemSearch,
+  parseStatuses,
+} from "@/lib/item-search";
 import { formatRelativeTime } from "@/lib/relative-time";
 
 export const Route = createFileRoute("/_authenticated/items/")({
   staticData: { title: "Items" },
-  validateSearch: (search: Record<string, unknown>): ItemSearchParams =>
-    parseItemSearch(search),
+  // The page filters by one status at a time, so only the first is kept.
+  validateSearch: (search: Record<string, unknown>): ItemSearchParams => ({
+    ...parseItemSearch(search),
+    status: parseStatuses(search.status)[0],
+  }),
   component: ItemsPage,
 });
 
@@ -63,9 +70,6 @@ function ItemsPage() {
   const rows = pages.data?.pages.flatMap((page) => page.items) ?? [];
   const update = (patch: ItemSearchParams) =>
     navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
-  const singleStatus = statusOptions.some((o) => o.value === search.status)
-    ? (search.status ?? "")
-    : "";
 
   return (
     <div className="flex w-full flex-col gap-6">
@@ -86,7 +90,7 @@ function ItemsPage() {
         />
         <FilterSelect
           label="Status"
-          value={singleStatus}
+          value={search.status ?? ""}
           options={statusOptions}
           onChange={(status) => update({ status })}
         />
@@ -153,7 +157,7 @@ function ItemsPage() {
           </table>
         </div>
       ) : null}
-      {pages.hasNextPage ? (
+      {pages.hasNextPage && !pages.isPlaceholderData ? (
         <Button
           type="button"
           variant="outline"
