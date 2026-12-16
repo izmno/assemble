@@ -14,6 +14,7 @@ import (
 type itemAPI interface {
 	Create(ctx context.Context, in board.NewItem) (board.Item, error)
 	List(ctx context.Context) ([]board.Item, error)
+	ListPage(ctx context.Context, in board.ItemQuery) (board.ItemPage, error)
 	ListDecisions(ctx context.Context, decision string, since time.Time, cursor *string) (board.DecisionPage, error)
 	ListAtStation(ctx context.Context, stationID string) ([]board.Item, error)
 	Ready(ctx context.Context) error
@@ -37,27 +38,27 @@ type itemAPI interface {
 }
 
 // ListItems implements ServerInterface.
+// The query is sent to the board as given, and the board checks it.
 func (h *Server) ListItems(w http.ResponseWriter, r *http.Request, params ListItemsParams) {
 	if _, ok := h.currentUser(w, r); !ok {
 		return
 	}
-	var (
-		list []board.Item
-		err  error
-	)
-	if params.StationId != nil {
-		list, err = h.items.ListAtStation(r.Context(), *params.StationId)
-	} else {
-		list, err = h.items.List(r.Context())
-	}
+	page, err := h.items.ListPage(r.Context(), board.ItemQuery{
+		StationID: params.StationId,
+		Q:         params.Q,
+		Status:    params.Status,
+		Limit:     params.Limit,
+		Cursor:    params.Cursor,
+	})
 	if err != nil {
 		h.writeBoardError(w, "list items", err)
 		return
 	}
+	list := page.Items
 	if len(list) > 200 {
 		list = list[:200]
 	}
-	writeJSON(w, http.StatusOK, ItemList{Items: toItems(list)})
+	writeJSON(w, http.StatusOK, ItemList{Items: toItems(list), NextCursor: page.NextCursor})
 }
 
 // CreateItem implements ServerInterface.

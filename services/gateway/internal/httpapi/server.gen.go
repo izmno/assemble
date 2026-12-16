@@ -997,6 +997,10 @@ type Item struct {
 // ItemList defines model for ItemList.
 type ItemList struct {
 	Items []Item `json:"items"`
+
+	// NextCursor Opaque cursor for the next page. Null on the last page and when
+	// the request did not ask for a page.
+	NextCursor *string `json:"nextCursor"`
 }
 
 // ItemRevision defines model for ItemRevision.
@@ -1413,6 +1417,21 @@ type Error = ErrorResponse
 type ListItemsParams struct {
 	// StationId A station id, or `inbox` for items with no station.
 	StationId *string `form:"stationId,omitempty" json:"stationId,omitempty"`
+
+	// Q Case-insensitive substring of the title or description. Trimmed.
+	// Empty means no text filter. At most 200 characters. Digits also
+	// match that item number.
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// Status Comma-separated statuses. An unknown value is 400.
+	Status *string `form:"status,omitempty" json:"status,omitempty"`
+
+	// Limit Page size from 1 to 200. A cursor without limit uses 200.
+	Limit *string `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque nextCursor from the previous page. A value that cannot
+	// be decoded is 400.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // CreateItemParams defines parameters for CreateItem.
@@ -1705,7 +1724,7 @@ type ServerInterface interface {
 	// StreamEvents Stream live board and station events.
 	// (GET /api/events)
 	StreamEvents(w http.ResponseWriter, r *http.Request)
-	// ListItems List board items, newest first, at most 200.
+	// ListItems List board items, newest first.
 	// (GET /api/items)
 	ListItems(w http.ResponseWriter, r *http.Request, params ListItemsParams)
 	// CreateItem Add a board item.
@@ -1836,7 +1855,7 @@ func (_ Unimplemented) StreamEvents(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListItems List board items, newest first, at most 200.
+// ListItems List board items, newest first.
 // (GET /api/items)
 func (_ Unimplemented) ListItems(w http.ResponseWriter, r *http.Request, params ListItemsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -2117,6 +2136,58 @@ func (siw *ServerInterfaceWrapper) ListItems(w http.ResponseWriter, r *http.Requ
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stationId"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
 		}
 		return
 	}

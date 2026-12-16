@@ -460,9 +460,18 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List board items, newest first, at most 200.
+         * List board items, newest first.
          * @description Omit stationId to list every item. inbox lists items with no station.
          *     A station id lists that station. Anything else is 400.
+         *
+         *     stationId, q, and status narrow the list and combine. They are sent
+         *     to the board as given, and a value the board rejects is 400
+         *     invalid_request with the board's message.
+         *
+         *     Omit limit and cursor for the newest 200 matching items and
+         *     nextCursor null. limit or cursor reads one page. Send nextCursor
+         *     back as cursor for the next page. nextCursor is null on the last
+         *     page.
          */
         get: operations["listItems"];
         put?: never;
@@ -1171,6 +1180,11 @@ export interface components {
         };
         ItemList: {
             items: components["schemas"]["Item"][];
+            /**
+             * @description Opaque cursor for the next page. Null on the last page and when
+             *     the request did not ask for a page.
+             */
+            nextCursor: string | null;
         };
         ItemRevision: {
             /** @description The revision number this text had before it was replaced. */
@@ -2188,6 +2202,21 @@ export interface operations {
             query?: {
                 /** @description A station id, or `inbox` for items with no station. */
                 stationId?: string;
+                /**
+                 * @description Case-insensitive substring of the title or description. Trimmed.
+                 *     Empty means no text filter. At most 200 characters. Digits also
+                 *     match that item number.
+                 */
+                q?: string;
+                /** @description Comma-separated statuses. An unknown value is 400. */
+                status?: string;
+                /** @description Page size from 1 to 200. A cursor without limit uses 200. */
+                limit?: string;
+                /**
+                 * @description Opaque nextCursor from the previous page. A value that cannot
+                 *     be decoded is 400.
+                 */
+                cursor?: string;
             };
             header?: never;
             path?: never;

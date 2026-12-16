@@ -231,6 +231,23 @@ type DecisionPage struct {
 	NextCursor *string    `json:"nextCursor"`
 }
 
+// ItemQuery narrows an item list. A nil field is not sent; any other value
+// is sent unchanged, and the board checks it.
+type ItemQuery struct {
+	StationID *string
+	Q         *string
+	Status    *string
+	Limit     *string
+	Cursor    *string
+}
+
+// ItemPage is one item list. NextCursor is nil on the last page and when
+// the query asked for no page.
+type ItemPage struct {
+	Items      []Item  `json:"items"`
+	NextCursor *string `json:"nextCursor"`
+}
+
 // Change is one board feed entry. StationID is nil for the Inbox.
 type Change struct {
 	Seq       int64     `json:"seq"`
@@ -643,6 +660,31 @@ func (c *Client) List(ctx context.Context) ([]Item, error) {
 		out.Items = []Item{}
 	}
 	return out.Items, nil
+}
+
+// ListPage returns the items that match in, newest first.
+func (c *Client) ListPage(ctx context.Context, in ItemQuery) (ItemPage, error) {
+	q := url.Values{}
+	for _, p := range []struct {
+		name  string
+		value *string
+	}{{"stationId", in.StationID}, {"q", in.Q}, {"status", in.Status}, {"limit", in.Limit}, {"cursor", in.Cursor}} {
+		if p.value != nil {
+			q.Set(p.name, *p.value)
+		}
+	}
+	path := "/v1/items"
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	var out ItemPage
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return ItemPage{}, err
+	}
+	if out.Items == nil {
+		out.Items = []Item{}
+	}
+	return out, nil
 }
 
 // ListDecisions returns one page of recorded decisions, newest first.

@@ -317,3 +317,7 @@ func (*lineBoard) SetProperties(context.Context, string, board.ItemProperties) (
 func (*lineBoard) ListItemRevisions(context.Context, string) ([]board.ItemRevision, error) {
 	return nil, nil
 }
+
+func (*lineBoard) ListPage(context.Context, board.ItemQuery) (board.ItemPage, error) {
+	return board.ItemPage{Items: []board.Item{}}, nil
+}
