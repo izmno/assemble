@@ -106,7 +106,11 @@ test("shows a column for each station", async ({ page }) => {
   await expect(card.getByText("Inbox", { exact: true })).toBeVisible();
   await expect(card.getByText("In progress")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Add item" }).focus();
+  await page
+    .getByRole("group", { name: "Status" })
+    .getByRole("button")
+    .last()
+    .focus();
   await page.keyboard.press("Tab");
   await expect(card).toBeFocused();
   await page.keyboard.press("Enter");

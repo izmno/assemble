@@ -1,20 +1,68 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { api, csrfHeader } from "./client";
 import { ApiError, toApiError } from "./errors";
-import type { CreateItemRequest, Item } from "./types";
+import type { CreateItemRequest, Item, ItemList } from "./types";
 
 export const itemsQueryKey = ["items"] as const;
 
-export async function listItems(): Promise<Item[]> {
-  const { data, error, response } = await api.GET("/api/items");
-  if (!response.ok || !data) throw toApiError(response.status, error);
-  return data.items;
+export type ItemFilters = {
+  q?: string;
+  status?: string;
+  stationId?: string;
+};
+
+export const itemsPageSize = 50;
+
+function hasFilters(filters: ItemFilters): boolean {
+  return Boolean(filters.q || filters.status || filters.stationId);
 }
 
-export function useItems() {
+async function fetchItems(
+  filters: ItemFilters & { limit?: string; cursor?: string },
+): Promise<ItemList> {
+  const query = Object.fromEntries(
+    Object.entries(filters).filter(([, value]) => value),
+  );
+  const { data, error, response } = await api.GET("/api/items", {
+    params: { query },
+  });
+  if (!response.ok || !data) throw toApiError(response.status, error);
+  return data;
+}
+
+export async function listItems(filters: ItemFilters = {}): Promise<Item[]> {
+  return (await fetchItems(filters)).items;
+}
+
+// Without filters the list keeps the plain items key, which the item
+// actions update in place.
+export function useItems(filters: ItemFilters = {}) {
+  const filtered = hasFilters(filters);
   return useQuery({
-    queryKey: itemsQueryKey,
-    queryFn: listItems,
+    queryKey: filtered ? [...itemsQueryKey, filters] : itemsQueryKey,
+    queryFn: () => listItems(filters),
+    placeholderData: filtered ? keepPreviousData : undefined,
+  });
+}
+
+export function useItemPages(filters: ItemFilters) {
+  return useInfiniteQuery({
+    queryKey: [...itemsQueryKey, "pages", filters],
+    queryFn: ({ pageParam }) =>
+      fetchItems({
+        ...filters,
+        limit: String(itemsPageSize),
+        cursor: pageParam,
+      }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    placeholderData: keepPreviousData,
   });
 }
 

@@ -22,3 +22,9 @@ export function StatusChip({ status }: { status: Item["status"] }) {
   const [label, tone] = chips[status ?? "in_progress"];
   return <span className={`${chipClass} ${tone}`}>{label}</span>;
 }
+
+export type ItemStatus = keyof typeof chips;
+
+export const statusOptions = (
+  Object.entries(chips) as [ItemStatus, (typeof chips)[ItemStatus]][]
+).map(([value, [label]]) => ({ value, label }));

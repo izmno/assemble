@@ -1,5 +1,10 @@
 import { Link } from "@tanstack/react-router";
-import { Columns3Icon, SettingsIcon, WaypointsIcon } from "lucide-react";
+import {
+  Columns3Icon,
+  ListIcon,
+  SettingsIcon,
+  WaypointsIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { Logo } from "@/components/logo";
 import { UserMenu } from "@/components/user-menu";
@@ -8,6 +13,7 @@ import type { User } from "@/lib/api/types";
 const links = [
   { to: "/line", label: "Line", icon: WaypointsIcon },
   { to: "/board", label: "Board", icon: Columns3Icon },
+  { to: "/items", label: "Items", icon: ListIcon },
   { to: "/settings", label: "Settings", icon: SettingsIcon },
 ] as const;
 

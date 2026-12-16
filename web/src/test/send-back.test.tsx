@@ -393,7 +393,7 @@ describe("send back", () => {
     server.use(http.get("/api/items/:itemId/send-backs", () => HttpResponse.json({ error: { code: "internal", message: "nope" } }, { status: 500 })));
     renderApp("/board");
     const broken = await screen.findByRole("link", { name: /Broken card/ });
-    await screen.findByText("Changes requested");
+    await screen.findByText("Changes requested", { selector: "span" });
     expect(within(broken).queryByText("Sent back to")).not.toBeInTheDocument();
   });
 

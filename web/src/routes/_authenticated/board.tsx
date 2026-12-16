@@ -3,11 +3,19 @@ import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { AddItemDialog } from "@/components/add-item-dialog";
 import { BoardColumn } from "@/components/board-column";
+import { ItemSearch } from "@/components/item-search";
+import { statusOptions } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
 import { useItems } from "@/lib/api/items";
 import { useStations } from "@/lib/api/stations";
 import type { Item, Station } from "@/lib/api/types";
 import { buildColumns } from "@/lib/board-columns";
+import {
+  type ItemSearchParams,
+  joinStatuses,
+  parseItemSearch,
+  parseStatuses,
+} from "@/lib/item-search";
 
 const showRejectedKey = "assemble.board.showRejected";
 
@@ -32,7 +40,7 @@ function withoutRejected(items: Item[], showRejected: boolean): Item[] {
   return items.filter((item) => item.status !== "rejected");
 }
 
-type BoardSearch = { stationId?: string };
+type BoardSearch = ItemSearchParams;
 
 type BoardColumnModel = {
   key: string;
@@ -76,13 +84,8 @@ function inboxColumn(items: Item[]): BoardColumnModel {
 
 export const Route = createFileRoute("/_authenticated/board")({
   staticData: { title: "Board" },
-  validateSearch: (search: Record<string, unknown>): BoardSearch => {
-    const stationId = search.stationId;
-    if (typeof stationId === "string" && stationId.length > 0) {
-      return { stationId };
-    }
-    return { stationId: undefined };
-  },
+  validateSearch: (search: Record<string, unknown>): BoardSearch =>
+    parseItemSearch(search),
   component: BoardPage,
 });
 
@@ -114,16 +117,57 @@ function filterLabel(stationRows: Station[] | null, stationId?: string) {
     : "That station is not on the line.";
 }
 
+function StatusChips({
+  selected,
+  onChange,
+}: {
+  selected: string[];
+  onChange: (statuses: string[]) => void;
+}) {
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a row of toggle buttons, not a form fieldset
+    <div role="group" aria-label="Status" className="flex flex-wrap gap-2">
+      {statusOptions.map((option) => {
+        const pressed = selected.includes(option.value);
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={pressed}
+            onClick={() =>
+              onChange(
+                pressed
+                  ? selected.filter((status) => status !== option.value)
+                  : [...selected, option.value],
+              )
+            }
+            className={`rounded-full px-3 py-1 text-xs font-medium ring-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
+              pressed
+                ? "bg-primary text-primary-foreground ring-primary"
+                : "bg-background text-muted-foreground ring-foreground/15 hover:bg-muted"
+            }`}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function BoardPage() {
-  const searchId = Route.useSearch().stationId;
-  const stationId =
-    typeof searchId === "string" && searchId.length > 0 ? searchId : undefined;
-  const items = useItems();
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const { stationId, q, status } = search;
+  const statuses = parseStatuses(status);
+  const items = useItems({ q, status });
   const stations = useStations();
   const [addOpen, setAddOpen] = useState(false);
   const [showRejected, setShowRejected] = useState(readShowRejected);
+  const filtered = Boolean(q || status);
+  // Picking statuses shows exactly those, rejected included.
   const list = items.isSuccess
-    ? withoutRejected(items.data, showRejected)
+    ? withoutRejected(items.data, showRejected || statuses.length > 0)
     : null;
   const stationRows = stations.isSuccess ? stations.data.stations : null;
   const ready = !items.isPending && !stations.isPending;
@@ -172,12 +216,32 @@ function BoardPage() {
             : "Could not load the stations."}
         </p>
       ) : null}
+      <div className="flex flex-wrap items-center gap-4">
+        <ItemSearch
+          value={q ?? ""}
+          onSearch={(next) =>
+            navigate({
+              search: (prev) => ({ ...prev, q: next || undefined }),
+              replace: true,
+            })
+          }
+        />
+        <StatusChips
+          selected={statuses}
+          onChange={(next) =>
+            navigate({
+              search: (prev) => ({ ...prev, status: joinStatuses(next) }),
+              replace: true,
+            })
+          }
+        />
+      </div>
       {chip ? (
         <div className="flex w-fit flex-wrap items-center gap-3 rounded-full bg-muted px-3 py-1 text-sm">
           <span>{chip}</span>
           <Link
             to="/board"
-            search={{}}
+            search={(prev) => ({ ...prev, stationId: undefined })}
             className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             Show all stations
@@ -195,7 +259,9 @@ function BoardPage() {
             headingId="inbox-heading"
             title="Inbox"
             items={list}
-            emptyText="No items yet. Add the first one."
+            emptyText={
+              filtered ? "No items match" : "No items yet. Add the first one."
+            }
           />
         </>
       ) : null}
@@ -212,7 +278,7 @@ function BoardPage() {
               headingId={column.headingId}
               title={column.title}
               items={column.items}
-              emptyText={column.emptyText}
+              emptyText={filtered ? "No items match" : column.emptyText}
               wipLimit={column.wipLimit}
               inbox={column.inbox}
             />
