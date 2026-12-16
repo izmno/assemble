@@ -538,9 +538,18 @@ type DecisionList struct {
 
 // DecisionRecord defines model for DecisionRecord.
 type DecisionRecord struct {
+	// ArtifactVersion Artifact version the decision was made on.
+	ArtifactVersion int `json:"artifactVersion"`
+
 	// At RFC 3339 UTC, microsecond precision.
-	At       time.Time              `json:"at"`
-	Decision DecisionRecordDecision `json:"decision"`
+	At time.Time `json:"at"`
+
+	// Comment The reviewer's comment. Null when none was given.
+	Comment *string `json:"comment"`
+
+	// DecidedBy The decider's current display name. Empty when accounts no longer knows the user.
+	DecidedBy string                 `json:"decidedBy"`
+	Decision  DecisionRecordDecision `json:"decision"`
 
 	// ItemId Item id (UUID).
 	ItemId string `json:"itemId"`
@@ -882,6 +891,8 @@ type ListChangesParams struct {
 
 // ListDecisionsParams defines parameters for ListDecisions.
 type ListDecisionsParams struct {
+	// ItemId Only this item's decisions. Must be a UUID.
+	ItemId   *string `form:"itemId,omitempty" json:"itemId,omitempty"`
 	Decision *string `form:"decision,omitempty" json:"decision,omitempty"`
 	Since    *string `form:"since,omitempty" json:"since,omitempty"`
 	Cursor   *string `form:"cursor,omitempty" json:"cursor,omitempty"`
@@ -1309,6 +1320,19 @@ func (siw *ServerInterfaceWrapper) ListDecisions(w http.ResponseWriter, r *http.
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params ListDecisionsParams
+
+	// ------------- Optional query parameter "itemId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "itemId", r.URL.Query(), &params.ItemId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "itemId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		}
+		return
+	}
 
 	// ------------- Optional query parameter "decision" -------------
 

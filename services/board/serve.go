@@ -121,7 +121,7 @@ func setup(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, co
 		arts.SetStations(line)
 	}
 	revs := review.New(store.NewReviews(db), users, line)
-	decs := decisions.New(store.NewDecisions(db))
+	decs := decisions.New(store.NewDecisions(db), users)
 	// A missing stations client is an untyped nil. A typed nil would panic.
 	var catalog work.Stations
 	if src, ok := line.(work.Stations); ok {

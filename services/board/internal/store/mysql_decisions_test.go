@@ -21,7 +21,7 @@ func TestMySQLListDecisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	seedDecisionItem(ctx, t, db)
-	svc := decisions.New(store.NewDecisions(db))
+	svc := decisions.New(store.NewDecisions(db), &directory{})
 
 	stA := "9b000000-0000-4000-8000-000000000003"
 	stB := "9b000000-0000-4000-8000-000000000004"
@@ -123,7 +123,7 @@ func TestMigrateDecisionListIndex(t *testing.T) {
 	if version, dirty := migrationVersion(ctx, t, db); version != 16 || dirty || decisionIndex(ctx, t, db) != "decision,created_at,seq" || decisionCount(ctx, t, db) != 1 {
 		t.Fatalf("up %d dirty %v index %q rows %d", version, dirty, decisionIndex(ctx, t, db), decisionCount(ctx, t, db))
 	}
-	page, err := decisions.New(store.NewDecisions(db)).List(ctx, decisions.Query{})
+	page, err := decisions.New(store.NewDecisions(db), &directory{}).List(ctx, decisions.Query{})
 	if err != nil || len(page.Decisions) != 1 || page.Decisions[0].Decision != decisions.DecisionApprove || page.Decisions[0].TargetStationID != nil || page.Next != nil {
 		t.Fatalf("%v %+v", err, page.Decisions)
 	}
@@ -204,4 +204,83 @@ func decisionIndex(ctx context.Context, t *testing.T, db *sql.DB) string {
 		t.Fatal(err)
 	}
 	return cols.String
+}
+
+func TestMySQLListDecisionsByItem(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	db := emptyDB(ctx, t)
+	if err := store.Migrate(testDSN); err != nil {
+		t.Fatal(err)
+	}
+	seedDecisionItem(ctx, t, db)
+	other := "9a3e1f00-0000-4000-8000-000000000002"
+	if _, err := db.ExecContext(ctx, `INSERT INTO board_items
+		(id, title, created_by, created_at, station_id, status, status_changed_at)
+		SELECT ?, 'Other item', created_by, created_at, station_id, status, status_changed_at
+		FROM board_items WHERE id = ?`, other, decisionItem); err != nil {
+		t.Fatal(err)
+	}
+	users := &directory{names: map[string]string{"user-ada": "Ada Lovelace"}}
+	svc := decisions.New(store.NewDecisions(db), users)
+
+	base := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	const n = 105
+	for i := 0; i < n; i++ {
+		at := base.Add(time.Duration(i/3) * time.Second)
+		insertItemDecision(ctx, t, db, 100+i, decisionItem, stationN(i), "approved", nil, "user-ada", at)
+		insertItemDecision(ctx, t, db, 300+i, other, stationN(i), "approved", nil, "user-ada", at)
+	}
+	split := "Split it"
+	last := base.Add(time.Hour)
+	insertItemDecision(ctx, t, db, 500, decisionItem, stationN(500), "sent_back", &split, "user-ada", last)
+	insertItemDecision(ctx, t, db, 501, decisionItem, stationN(501), "approved", nil, "user-gone", last.Add(time.Second))
+
+	id := decisionItem
+	got := listDecisions(ctx, t, svc, decisions.Query{ItemID: &id})
+	if len(got) != n+2 {
+		t.Fatalf("len %d", len(got))
+	}
+	gone, asked := got[0], got[1]
+	if gone.StationID != stationN(501) || gone.DecidedBy != "" || gone.Comment != nil || gone.ArtifactVersion != 2 {
+		t.Fatalf("removed decider %+v", gone)
+	}
+	if asked.Decision != decisions.DecisionSendBack || asked.Comment == nil || *asked.Comment != "Split it" || asked.DecidedBy != "Ada Lovelace" || asked.ArtifactVersion != 2 {
+		t.Fatalf("commented %+v", asked)
+	}
+	for i, d := range got[2:] {
+		if d.ItemID != decisionItem || d.StationID != stationN(n-1-i) {
+			t.Fatalf("pos %d got %+v", i, d)
+		}
+	}
+
+	back := decisions.DecisionSendBack
+	got = listDecisions(ctx, t, svc, decisions.Query{ItemID: &id, Decision: &back})
+	if len(got) != 1 || got[0].StationID != stationN(500) {
+		t.Fatalf("item and decision %+v", got)
+	}
+	since := last.Format(time.RFC3339Nano)
+	got = listDecisions(ctx, t, svc, decisions.Query{ItemID: &id, Since: &since})
+	if len(got) != 2 {
+		t.Fatalf("item and since %+v", got)
+	}
+	unknown := "9a3e1f00-0000-4000-8000-0000000000ff"
+	page, err := svc.List(ctx, decisions.Query{ItemID: &unknown})
+	if err != nil || page.Decisions == nil || len(page.Decisions) != 0 || page.Next != nil {
+		t.Fatalf("unknown %+v %v", page, err)
+	}
+}
+
+func insertItemDecision(ctx context.Context, t *testing.T, db *sql.DB, n int, itemID, station, decision string, comment *string, by string, at time.Time) {
+	t.Helper()
+	var text any
+	if comment != nil {
+		text = *comment
+	}
+	id := fmt.Sprintf("d0000000-0000-4000-8000-%012x", n)
+	if _, err := db.ExecContext(ctx, `INSERT INTO board_decisions
+		(id, item_id, station_id, artifact_version, decision, comment, decided_by, created_at)
+		VALUES (?, ?, ?, 2, ?, ?, ?, ?)`, id, itemID, station, decision, text, by, at); err != nil {
+		t.Fatal(err)
+	}
 }

@@ -1000,7 +1000,7 @@ func (q *Queries) ListClaims(ctx context.Context, itemIds []string) ([]BoardClai
 }
 
 const listDecisions = `-- name: ListDecisions :many
-SELECT item_id, station_id, decision, target_station_id, created_at, seq
+SELECT item_id, station_id, artifact_version, decision, target_station_id, comment, decided_by, created_at, seq
 FROM board_decisions
 WHERE created_at >= ?
     AND (created_at < ? OR (created_at = ? AND seq < ?))
@@ -1017,8 +1017,11 @@ type ListDecisionsParams struct {
 type ListDecisionsRow struct {
 	ItemID          string
 	StationID       string
+	ArtifactVersion uint32
 	Decision        string
 	TargetStationID sql.NullString
+	Comment         sql.NullString
+	DecidedBy       string
 	CreatedAt       time.Time
 	Seq             uint64
 }
@@ -1040,8 +1043,83 @@ func (q *Queries) ListDecisions(ctx context.Context, arg ListDecisionsParams) ([
 		if err := rows.Scan(
 			&i.ItemID,
 			&i.StationID,
+			&i.ArtifactVersion,
 			&i.Decision,
 			&i.TargetStationID,
+			&i.Comment,
+			&i.DecidedBy,
+			&i.CreatedAt,
+			&i.Seq,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDecisionsByItem = `-- name: ListDecisionsByItem :many
+SELECT item_id, station_id, artifact_version, decision, target_station_id, comment, decided_by, created_at, seq
+FROM board_decisions
+WHERE item_id = ?
+    AND (? = '' OR decision = ?)
+    AND created_at >= ?
+    AND (created_at < ? OR (created_at = ? AND seq < ?))
+ORDER BY created_at DESC, seq DESC
+LIMIT 101
+`
+
+type ListDecisionsByItemParams struct {
+	ItemID    string
+	Decision  string
+	Since     time.Time
+	BeforeAt  time.Time
+	BeforeSeq uint64
+}
+
+type ListDecisionsByItemRow struct {
+	ItemID          string
+	StationID       string
+	ArtifactVersion uint32
+	Decision        string
+	TargetStationID sql.NullString
+	Comment         sql.NullString
+	DecidedBy       string
+	CreatedAt       time.Time
+	Seq             uint64
+}
+
+func (q *Queries) ListDecisionsByItem(ctx context.Context, arg ListDecisionsByItemParams) ([]ListDecisionsByItemRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDecisionsByItem,
+		arg.ItemID,
+		arg.Decision,
+		arg.Decision,
+		arg.Since,
+		arg.BeforeAt,
+		arg.BeforeAt,
+		arg.BeforeSeq,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDecisionsByItemRow{}
+	for rows.Next() {
+		var i ListDecisionsByItemRow
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.StationID,
+			&i.ArtifactVersion,
+			&i.Decision,
+			&i.TargetStationID,
+			&i.Comment,
+			&i.DecidedBy,
 			&i.CreatedAt,
 			&i.Seq,
 		); err != nil {
@@ -1059,7 +1137,7 @@ func (q *Queries) ListDecisions(ctx context.Context, arg ListDecisionsParams) ([
 }
 
 const listDecisionsByType = `-- name: ListDecisionsByType :many
-SELECT item_id, station_id, decision, target_station_id, created_at, seq
+SELECT item_id, station_id, artifact_version, decision, target_station_id, comment, decided_by, created_at, seq
 FROM board_decisions
 WHERE decision = ?
     AND created_at >= ?
@@ -1078,8 +1156,11 @@ type ListDecisionsByTypeParams struct {
 type ListDecisionsByTypeRow struct {
 	ItemID          string
 	StationID       string
+	ArtifactVersion uint32
 	Decision        string
 	TargetStationID sql.NullString
+	Comment         sql.NullString
+	DecidedBy       string
 	CreatedAt       time.Time
 	Seq             uint64
 }
@@ -1102,8 +1183,11 @@ func (q *Queries) ListDecisionsByType(ctx context.Context, arg ListDecisionsByTy
 		if err := rows.Scan(
 			&i.ItemID,
 			&i.StationID,
+			&i.ArtifactVersion,
 			&i.Decision,
 			&i.TargetStationID,
+			&i.Comment,
+			&i.DecidedBy,
 			&i.CreatedAt,
 			&i.Seq,
 		); err != nil {
