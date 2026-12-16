@@ -3,6 +3,7 @@ import type {
   Artifact,
   Item,
   ItemDecision,
+  ItemLinkType,
   SendBackEntry,
   Station,
   StationConfig,
@@ -72,6 +73,13 @@ export type MockSendBack = {
 
 export type MockDecision = ItemDecision & { itemId: string };
 
+export type MockLink = {
+  itemId: string;
+  type: ItemLinkType;
+  targetId: string;
+  createdAt: string;
+};
+
 const SESSION_KEY = "assemble.mock.authenticated";
 const USER_KEY = "assemble.mock.user";
 const STATIONS_KEY = "assemble.mock.stations";
@@ -102,6 +110,7 @@ let memoryApiKeys: ApiKey[] = [];
 let memoryMcpSessions: MockMcpSession[] = [];
 let memorySendBacks: MockSendBack[] = [];
 let memoryDecisions: MockDecision[] = [];
+let memoryLinks: MockLink[] = [];
 
 function storage(): Storage | undefined {
   return typeof sessionStorage === "undefined" ? undefined : sessionStorage;
@@ -230,6 +239,12 @@ export const db = {
   set decisions(value: MockDecision[]) {
     memoryDecisions = value.map((row) => ({ ...row }));
   },
+  get links(): MockLink[] {
+    return memoryLinks.map((row) => ({ ...row }));
+  },
+  set links(value: MockLink[]) {
+    memoryLinks = value.map((row) => ({ ...row }));
+  },
 };
 
 export function resetMockDb() {
@@ -247,6 +262,7 @@ export function resetMockDb() {
   memoryMcpSessions = [];
   memorySendBacks = [];
   memoryDecisions = [];
+  memoryLinks = [];
   const store = storage();
   store?.removeItem(SESSION_KEY);
   store?.removeItem(USER_KEY);

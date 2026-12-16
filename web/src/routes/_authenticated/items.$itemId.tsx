@@ -2,8 +2,10 @@ import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { ArtifactPane } from "@/components/artifact-pane";
 import { ConversationRegion } from "@/components/conversation-region";
+import { ItemFlags } from "@/components/item-flags";
 import { ItemHeader } from "@/components/item-header";
 import { ItemHistory } from "@/components/item-history";
+import { ItemLinks } from "@/components/item-links";
 import { ItemProperties } from "@/components/item-properties";
 import { LineageStrip } from "@/components/lineage-strip";
 import { Button } from "@/components/ui/button";
@@ -99,6 +101,7 @@ function ItemView({ item }: { item: Item }) {
   return (
     <div className="flex w-full flex-col gap-6 pb-16 sm:pb-0">
       <ItemHeader item={item} />
+      <ItemFlags item={item} />
       <ItemProperties item={item} />
       <LineageStrip
         item={item}
@@ -143,6 +146,7 @@ function ItemView({ item }: { item: Item }) {
           }}
         />
       </div>
+      <ItemLinks item={item} />
       <ItemHistory item={item} />
     </div>
   );

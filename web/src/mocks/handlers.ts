@@ -16,6 +16,12 @@ import {
   type MockMessage,
 } from "./db";
 import { decisionHandlers, recordDecision } from "./decisions";
+import {
+  forgetLinks,
+  linkHandlers,
+  raiseUpstreamChanged,
+  withLinks,
+} from "./links";
 
 const maxStations = 20;
 const maxApiKeys = 10;
@@ -508,7 +514,7 @@ export const handlers = [
     const end = start + limit;
     return HttpResponse.json({
       items: matches.slice(start, end).map((item) => ({
-        ...item,
+        ...withLinks(item, false),
         createdBy: db.user.displayName,
       })),
       nextCursor: paged && end < matches.length ? String(end) : null,
@@ -632,7 +638,10 @@ export const handlers = [
     }
     const item = itemByRouteKey(key);
     if (!item) return error(404, "not_found", "item not found");
-    return HttpResponse.json({ ...item, createdBy: db.user.displayName });
+    return HttpResponse.json({
+      ...withLinks(item, true),
+      createdBy: db.user.displayName,
+    });
   }),
 
   http.put("/api/items/:itemId/properties", async ({ params, request }) => {
@@ -945,6 +954,7 @@ export const handlers = [
           }
         : row,
     );
+    raiseUpstreamChanged(itemId, stored.version);
     return HttpResponse.json(toArtifact(stored), { status: 201 });
   }),
 
@@ -1190,6 +1200,7 @@ export const handlers = [
   }),
 
   ...decisionHandlers,
+  ...linkHandlers,
 ];
 
 function emptyCounts(): LineCounts {
@@ -1913,6 +1924,7 @@ function forgetItem(itemId: string) {
   delete prior[itemId];
   db.priorStatus = prior;
   db.sendBacks = db.sendBacks.filter((row) => row.itemId !== itemId);
+  forgetLinks(itemId);
 }
 
 function parseConfig(
