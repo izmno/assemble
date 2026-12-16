@@ -23,7 +23,7 @@ func TestMySQLClaims(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -7); err != nil {
+	if err := store.Steps(testDSN, -8); err != nil {
 		t.Fatal(err)
 	}
 	if schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'board_claims'`) != 0 {
