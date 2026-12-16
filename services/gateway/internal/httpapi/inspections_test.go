@@ -247,3 +247,7 @@ func (*lineBoard) RecordInspection(context.Context, string, int, board.NewInspec
 func (*lineBoard) ListDecisions(context.Context, string, time.Time, *string) (board.DecisionPage, error) {
 	return board.DecisionPage{Decisions: []board.Decision{}}, nil
 }
+
+func (*lineBoard) ListItemDecisions(context.Context, string, *string) (board.DecisionPage, error) {
+	return board.DecisionPage{Decisions: []board.Decision{}}, nil
+}

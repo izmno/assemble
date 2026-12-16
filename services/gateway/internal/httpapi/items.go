@@ -16,6 +16,7 @@ type itemAPI interface {
 	List(ctx context.Context) ([]board.Item, error)
 	ListPage(ctx context.Context, in board.ItemQuery) (board.ItemPage, error)
 	ListDecisions(ctx context.Context, decision string, since time.Time, cursor *string) (board.DecisionPage, error)
+	ListItemDecisions(ctx context.Context, itemID string, cursor *string) (board.DecisionPage, error)
 	ListAtStation(ctx context.Context, stationID string) ([]board.Item, error)
 	Ready(ctx context.Context) error
 	SubmitArtifact(ctx context.Context, itemID string, in board.NewArtifact) (board.Artifact, error)

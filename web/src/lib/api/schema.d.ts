@@ -653,6 +653,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/items/{itemId}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List one item's review decisions, newest first, 100 per page.
+         * @description Cookie session or API key. No CSRF header. The item's recorded
+         *     decisions, newest first, at most 100 per page. artifactVersion is
+         *     the version the decision was made on. comment is null when none was
+         *     given. decidedBy is the decider's current display name, empty when
+         *     the user is no longer known. nextCursor is null on the last page;
+         *     pass it as cursor to read the next page. [] when there are none. An
+         *     unknown item is 404, and its decisions are not read.
+         */
+        get: operations["listItemDecisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/items/{itemId}/messages": {
         parameters: {
             query?: never;
@@ -1450,6 +1476,26 @@ export interface components {
         ItemSendBack: {
             fromStationId: string;
             targetStationId: string;
+            /** Format: date-time */
+            at: string;
+        };
+        ItemDecisionList: {
+            decisions: components["schemas"]["ItemDecision"][];
+            /** @description Cursor for the next page, or null on the last page. */
+            nextCursor: string | null;
+        };
+        ItemDecision: {
+            /** @enum {string} */
+            decision: "approve" | "request_changes" | "send_back";
+            /** @description Station where the decision was made. */
+            stationId: string;
+            /** @description Station the item was sent back to. Null unless send_back. */
+            targetStationId: string | null;
+            artifactVersion: number;
+            /** @description The reviewer's comment, or null when none was given. */
+            comment: string | null;
+            /** @description The decider's current display name. Empty when unknown. */
+            decidedBy: string;
             /** Format: date-time */
             at: string;
         };
@@ -2502,6 +2548,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ItemSendBackList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    listItemDecisions: {
+        parameters: {
+            query?: {
+                /** @description nextCursor from the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Item id. */
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the item's decisions, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemDecisionList"];
                 };
             };
             400: components["responses"]["Error"];

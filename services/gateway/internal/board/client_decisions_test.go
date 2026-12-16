@@ -74,3 +74,45 @@ func TestListDecisionsClient(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestListItemDecisionsClient(t *testing.T) {
+	var path, rawQuery string
+	reply := `{"decisions":[{"itemId":"item-1","decision":"request_changes","stationId":"s-1","targetStationId":null,"artifactVersion":4,"comment":"Add a test","decidedBy":"Grace Hopper","at":"2026-12-12T08:00:00Z"},{"itemId":"item-1","decision":"approve","stationId":"s-1","targetStationId":null,"artifactVersion":2,"comment":null,"decidedBy":"","at":"2026-12-11T08:00:00Z"}],"nextCursor":"next/1"}`
+	status := http.StatusOK
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("method %s", r.Method)
+		}
+		path, rawQuery = r.URL.EscapedPath(), r.URL.RawQuery
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, reply)
+	})
+	c := board.NewWithClient(inproc.BaseURL, inproc.Client(h))
+	page, err := c.ListItemDecisions(context.Background(), "item 1", nil)
+	if err != nil || path != "/v1/decisions" || rawQuery != "itemId=item+1" {
+		t.Fatalf("%s %q %v", path, rawQuery, err)
+	}
+	if len(page.Decisions) != 2 || page.NextCursor == nil || *page.NextCursor != "next/1" {
+		t.Fatalf("%+v", page)
+	}
+	first, second := page.Decisions[0], page.Decisions[1]
+	if first.ArtifactVersion != 4 || first.Comment == nil || *first.Comment != "Add a test" || first.DecidedBy != "Grace Hopper" || first.Decision != "request_changes" {
+		t.Fatalf("first %+v", first)
+	}
+	if second.ArtifactVersion != 2 || second.Comment != nil || second.DecidedBy != "" || !second.At.Equal(time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC)) {
+		t.Fatalf("second %+v", second)
+	}
+
+	cursor := "next/1"
+	reply = `{"decisions":null,"nextCursor":null}`
+	page, err = c.ListItemDecisions(context.Background(), "item-1", &cursor)
+	if err != nil || rawQuery != "cursor=next%2F1&itemId=item-1" || page.Decisions == nil || len(page.Decisions) != 0 || page.NextCursor != nil {
+		t.Fatalf("%q %v %+v", rawQuery, err, page)
+	}
+
+	status, reply = http.StatusBadRequest, `{"error":{"code":"invalid_request","message":"cursor is not valid"}}`
+	if _, err = c.ListItemDecisions(context.Background(), "item-1", &cursor); !board.IsStatus(err, http.StatusBadRequest) {
+		t.Fatal(err)
+	}
+}
