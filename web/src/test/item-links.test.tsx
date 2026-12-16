@@ -17,33 +17,41 @@ const impl = "55555555-5555-4555-8555-555555555555";
 const at = "2026-12-14T10:00:00.000Z";
 const upstream = '"Board stations" has a new version (v3)';
 
-// biome-ignore format: the fixture is one record per line
+const base = { description: null, source: null, createdAt: at };
+const row = (id: string, number: number, title: string, status: string) =>
+  ({ ...base, id, number, title, status, stationId: impl }) as const;
+
 function seed() {
   setViewportWidth(1280);
   db.authenticated = true;
-  db.stations = [{ id: impl, name: "Implementation", artifact: "Code", position: 1, createdAt: at }];
+  db.stations = [
+    {
+      id: impl,
+      name: "Implementation",
+      artifact: "Code",
+      position: 1,
+      createdAt: at,
+    },
+  ];
   db.items = [
-    { id: a, number: 1, title: "Rate-limit login", description: null, source: null, createdAt: at, stationId: impl, status: "in_progress" },
-    { id: b, number: 8, title: "Board stations", description: null, source: null, createdAt: at, stationId: impl, status: "done" },
-    { id: c, number: 9, title: "Edit", description: null, source: null, createdAt: at, stationId: null, status: "in_progress" },
-    { id: d, number: 23, title: "Audit log", description: null, source: null, createdAt: at, stationId: impl, status: "awaiting_review" },
+    row(a, 1, "Rate-limit login", "in_progress"),
+    row(b, 8, "Board stations", "done"),
+    { ...row(c, 9, "Edit", "in_progress"), stationId: null },
+    row(d, 23, "Audit log", "awaiting_review"),
   ];
 }
 
 const link = (itemId: string, type: MockLink["type"], targetId: string) =>
   ({ itemId, type, targetId, createdAt: at }) satisfies MockLink;
 
-function flag(id: string, kind: string, time = at): ItemFlag {
-  const message = kind === "upstream_changed" ? upstream : "Claim is stale";
-  return {
-    id,
-    kind,
-    message,
-    sourceItemId: b,
-    reason: "new_version",
-    at: time,
-  };
-}
+const flag = (id: string, kind: string, time = at): ItemFlag => ({
+  id,
+  kind,
+  message: kind === "upstream_changed" ? upstream : "Claim is stale",
+  sourceItemId: b,
+  reason: "new_version",
+  at: time,
+});
 
 function setFlags(itemId: string, flags: ItemFlag[]) {
   db.items = db.items.map((row) =>
@@ -54,6 +62,7 @@ function setFlags(itemId: string, flags: ItemFlag[]) {
 const section = () => screen.findByRole("region", { name: "Links" });
 const list = async (name: string) =>
   within(await section()).findByRole("list", { name });
+const shows = async (text: string) => within(await section()).findByText(text);
 
 async function openPicker(name: string) {
   const user = userEvent.setup();
@@ -108,10 +117,6 @@ describe("item links", () => {
   });
 
   it("adds a dependency from the picker", async () => {
-    let posted: unknown = null;
-    server.events.on("request:start", async ({ request }) => {
-      if (request.method === "POST") posted = await request.clone().json();
-    });
     renderApp(`/items/${a}`);
 
     const { user, links, box } = await openPicker("+ Add dependency");
@@ -119,7 +124,9 @@ describe("item links", () => {
     await user.click(within(links).getByRole("option", { name: /Board/ }));
 
     await within(await list("Depends on")).findByText("Board stations");
-    expect(posted).toEqual({ type: "depends_on", targetId: b });
+    expect(db.links).toEqual([
+      expect.objectContaining({ itemId: a, type: "depends_on", targetId: b }),
+    ]);
     expect(within(links).queryByRole("combobox")).toBeNull();
   });
 
@@ -142,37 +149,27 @@ describe("item links", () => {
     expect(within(links).getByText("No matching items.")).toBeVisible();
   });
 
-  it("keeps the picker open with the loop message on a cycle", async () => {
-    db.links = [link(b, "depends_on", a)];
-    renderApp(`/items/${a}`);
-
-    const { user, links, box } = await openPicker("+ Add dependency");
-    await user.type(box, "8{Enter}");
-
-    expect(await within(links).findByRole("alert")).toHaveTextContent(
-      "This would create a dependency loop.",
-    );
-    expect(box).toBeVisible();
-    expect(within(links).getByText("No dependencies.")).toBeVisible();
-  });
-
-  it("shows the board's message for an existing link", async () => {
+  it.each([
+    ["link_cycle", "This would create a dependency loop."],
+    ["link_exists", "Already linked."],
+  ])("keeps the picker open with the message for %s", async (code, text) => {
+    const body = { error: { code, message: "Already linked." } };
     server.use(
       http.post("/api/items/:itemId/links", () =>
-        HttpResponse.json(
-          { error: { code: "link_exists", message: "Already linked." } },
-          { status: 409 },
-        ),
+        HttpResponse.json(body, { status: 409 }),
       ),
     );
     renderApp(`/items/${a}`);
 
     const { user, links, box } = await openPicker("+ Add dependency");
-    await user.type(box, "Edit{Enter}");
-    expect(await within(links).findByRole("alert")).toHaveTextContent(
-      "Already linked.",
-    );
+    await user.type(box, "8{Enter}");
+    expect(await within(links).findByRole("alert")).toHaveTextContent(text);
     expect(box).toBeVisible();
+    expect(within(links).getByText("No dependencies.")).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(
+      within(links).getByRole("button", { name: "+ Add dependency" }),
+    ).toHaveFocus();
   });
 
   it("sets derived from and then hides the action", async () => {
@@ -190,12 +187,7 @@ describe("item links", () => {
 
   it("removes a dependency with its [x]", async () => {
     const user = userEvent.setup();
-    db.links = [link(a, "depends_on", b)];
-    const deleted: string[] = [];
-    server.events.on("request:start", ({ request }) => {
-      if (request.method === "DELETE")
-        deleted.push(new URL(request.url).pathname);
-    });
+    db.links = [link(a, "depends_on", b), link(d, "depends_on", a)];
     renderApp(`/items/${a}`);
 
     await user.click(
@@ -203,8 +195,24 @@ describe("item links", () => {
         name: "Remove link to Board stations",
       }),
     );
-    await within(await section()).findByText("No dependencies.");
-    expect(deleted).toEqual([`/api/items/${a}/links/depends_on/${b}`]);
+    await shows("No dependencies.");
+    expect(db.links).toEqual([link(d, "depends_on", a)]);
+  });
+
+  it.each([404, 500])("handles a linked item answering %i", async (status) => {
+    const user = userEvent.setup();
+    db.links = [link(a, "derived_from", c)];
+    db.items = db.items.filter((item) => item.id !== c);
+    server.use(
+      http.get(`/api/items/${c}`, () => new HttpResponse(null, { status })),
+    );
+    renderApp(`/items/${a}`);
+
+    const parent = await list("Derived from");
+    await within(parent).findByText("Could not load this item.");
+    await user.click(within(parent).getByRole("button", { name: /this item/ }));
+    await shows("Not derived from another item.");
+    expect(db.links).toEqual([]);
   });
 
   it("keeps the lists when an action stores an item without links", async () => {
@@ -229,7 +237,7 @@ describe("item links", () => {
     globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
     renderApp(`/items/${a}`);
 
-    await within(await section()).findByText("No dependencies.");
+    await shows("No dependencies.");
     db.links = [link(a, "depends_on", b)];
     act(() => {
       listeners.get("item.changed")?.(

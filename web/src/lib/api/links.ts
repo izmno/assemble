@@ -39,6 +39,8 @@ export function createItemLink(itemId: string, body: LinkChange) {
   );
 }
 
+// For both deletes a 404 means it is already gone, which is what the caller
+// wants.
 export function deleteItemLink(itemId: string, link: LinkChange) {
   return send(
     () =>
@@ -46,10 +48,10 @@ export function deleteItemLink(itemId: string, link: LinkChange) {
         params: { path: { itemId, ...link }, header: csrfHeader },
       }),
     "remove the link",
+    404,
   );
 }
 
-// A 404 means the flag is already cleared, which is what the caller wants.
 export function clearItemFlag(itemId: string, flagId: string) {
   return send(
     () =>
@@ -96,9 +98,16 @@ export function useRemoveItemLink(itemId: string) {
 
 export function useClearItemFlag(itemId: string) {
   const refresh = useRefresh();
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (flagId: string) => clearItemFlag(itemId, flagId),
-    onSettled: () => refresh(itemId),
+    onSettled: () =>
+      Promise.all([
+        refresh(itemId),
+        queryClient.invalidateQueries({
+          queryKey: [...itemQueryKey(itemId), "messages"],
+        }),
+      ]),
   });
 }
 
@@ -130,7 +139,7 @@ export function useItemLinks(item: Item) {
 }
 
 // Linked items come from the Board list when present, otherwise each is read
-// by id and cached under its item key.
+// by id and cached under its item key. failed holds the ids whose read failed.
 export function useLinkedItems(ids: string[]) {
   const board = useItems();
   const found = new Map((board.data ?? []).map((row) => [row.id, row]));
@@ -142,9 +151,11 @@ export function useLinkedItems(ids: string[]) {
       retry: false,
     })),
   });
+  const failed = new Set<string>();
   missing.forEach((id, index) => {
-    const read = reads[index]?.data;
-    if (read) found.set(id, read);
+    const read = reads[index];
+    if (read?.data) found.set(id, read.data);
+    else if (read?.isError) failed.add(id);
   });
-  return { board: board.data ?? [], found };
+  return { board: board.data ?? [], found, failed };
 }

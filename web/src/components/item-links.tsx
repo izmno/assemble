@@ -25,60 +25,67 @@ export function matches(item: Item, query: string): boolean {
   return item.title.toLowerCase().includes(text);
 }
 
-type Group = {
-  title: string;
-  ids: string[];
-  empty: string;
-  type?: ItemLinkType;
-  action?: string;
-};
+// Each group: title, links key, empty text and, for links set here, the type.
+const groups = [
+  ["Depends on", "dependsOn", "No dependencies.", "depends_on"],
+  ["Depended on by", "dependedOnBy", "Nothing depends on this item."],
+  [
+    "Derived from",
+    "derivedFrom",
+    "Not derived from another item.",
+    "derived_from",
+  ],
+  ["Derived into", "derivedInto", "No items derived from it."],
+] as const;
 
 export function ItemLinks({ item }: { item: Item }) {
   const links = useItemLinks(item);
-  const { board, found } = useLinkedItems([
+  const { board, found, failed } = useLinkedItems([
     ...new Set(Object.values(links).flat()),
   ]);
   const stations = useStations();
   const remove = useRemoveItemLink(item.id);
   const [picker, setPicker] = useState<ItemLinkType | null>(null);
+  // The action button to focus once the picker that replaced it closes.
+  const refocus = useRef<ItemLinkType | null>(null);
   const names = new Map(
     (stations.data?.stations ?? []).map((row) => [row.id, row.name]),
   );
   const headingId = `links-${item.id}`;
-  // biome-ignore format: one list per line
-  const groups: Group[] = [
-    { title: "Depends on", ids: links.dependsOn, empty: "No dependencies.", type: "depends_on", action: "Add dependency" },
-    { title: "Depended on by", ids: links.dependedOnBy, empty: "Nothing depends on this item." },
-    { title: "Derived from", ids: links.derivedFrom, empty: "Not derived from another item.", type: "derived_from", action: links.derivedFrom.length === 0 ? "Set derived from" : undefined },
-    { title: "Derived into", ids: links.derivedInto, empty: "No items derived from it." },
-  ];
 
   const entry = (id: string, type?: ItemLinkType) => {
     const row = found.get(id);
-    if (!row) return <span className="text-muted-foreground">Loading…</span>;
     const place =
-      row.stationId == null
+      row?.stationId == null
         ? "Inbox"
         : (names.get(row.stationId) ?? "Unknown station");
     return (
       <>
-        <Link
-          to="/items/$itemId"
-          params={{ itemId: row.id }}
-          className={linkClass}
-        >
-          <ItemNumber number={row.number} />
-          {row.title}
-        </Link>
-        <span className="text-muted-foreground">
-          {place} · {statusLabel(row.status)}
-        </span>
+        {row ? (
+          <>
+            <Link
+              to="/items/$itemId"
+              params={{ itemId: row.id }}
+              className={linkClass}
+            >
+              <ItemNumber number={row.number} />
+              {row.title}
+            </Link>
+            <span className="text-muted-foreground">
+              {place} · {statusLabel(row.status)}
+            </span>
+          </>
+        ) : (
+          <span className="text-muted-foreground">
+            {failed.has(id) ? "Could not load this item." : "Loading…"}
+          </span>
+        )}
         {type ? (
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            aria-label={`Remove link to ${row.title}`}
+            aria-label={`Remove link to ${row?.title ?? "this item"}`}
             disabled={remove.isPending}
             onClick={() => remove.mutate({ type, targetId: id })}
           >
@@ -94,10 +101,17 @@ export function ItemLinks({ item }: { item: Item }) {
       <h2 id={headingId} className="text-lg font-medium tracking-tight">
         Links
       </h2>
-      {groups.map(({ title, ids, empty, type, action }) => {
-        const id = `${headingId}-${title.replaceAll(" ", "-")}`;
+      {groups.map(([title, key, empty, type]) => {
+        const ids = links[key];
+        const id = `${headingId}-${key}`;
+        const action =
+          type === "depends_on"
+            ? "Add dependency"
+            : type && ids.length === 0
+              ? "Set derived from"
+              : undefined;
         return (
-          <div key={title} className="flex flex-col gap-1">
+          <div key={key} className="flex flex-col gap-1">
             <h3 id={id} className="text-sm font-medium">
               {title}
             </h3>
@@ -123,10 +137,19 @@ export function ItemLinks({ item }: { item: Item }) {
                 candidates={board.filter(
                   (row) => row.id !== item.id && !ids.includes(row.id),
                 )}
-                onClose={() => setPicker(null)}
+                onClose={() => {
+                  refocus.current = type;
+                  setPicker(null);
+                }}
               />
             ) : type && action ? (
               <Button
+                ref={(button) => {
+                  if (button && refocus.current === type) {
+                    refocus.current = null;
+                    button.focus();
+                  }
+                }}
                 type="button"
                 variant="outline"
                 size="sm"
@@ -196,7 +219,7 @@ function LinkPicker({
           id={`${id}-input`}
           role="combobox"
           aria-expanded={options.length > 0}
-          aria-controls={`${id}-list`}
+          aria-controls={options.length > 0 ? `${id}-list` : undefined}
           aria-autocomplete="list"
           aria-activedescendant={
             current >= 0 ? `${id}-option-${current}` : undefined

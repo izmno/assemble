@@ -6,8 +6,8 @@ import { formatLastSaved } from "@/lib/format";
 
 const upstream = "upstream_changed";
 
-function flagLabel(flag: ItemFlag) {
-  return flag.kind === upstream ? "Upstream changed" : "Flagged";
+function flagLabel(flag?: ItemFlag) {
+  return flag?.kind === upstream ? "Upstream changed" : "Flagged";
 }
 
 function oldestFirst(flags: ItemFlag[] | undefined) {
@@ -17,16 +17,13 @@ function oldestFirst(flags: ItemFlag[] | undefined) {
 export function FlagBadge({ flags }: { flags: Item["flags"] }) {
   const rows = oldestFirst(flags);
   if (rows.length === 0) return null;
-  const label = rows.some((flag) => flag.kind === upstream)
-    ? "Upstream changed"
-    : "Flagged";
   return (
     <span
       title={rows.map((flag) => flag.message).join("\n")}
       className="inline-flex w-fit items-center rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive"
     >
       <span aria-hidden="true">⚠ </span>
-      {label}
+      {flagLabel(rows.find((flag) => flag.kind === upstream))}
     </span>
   );
 }
