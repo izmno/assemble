@@ -34,3 +34,5 @@ export type CreatedApiKey = components["schemas"]["CreatedApiKey"];
 export type McpSession = components["schemas"]["McpSession"];
 export type McpSessionList = components["schemas"]["McpSessionList"];
 export type ReviewRequest = components["schemas"]["ReviewRequest"];
+export type ItemDecision = components["schemas"]["ItemDecision"];
+export type ItemDecisionList = components["schemas"]["ItemDecisionList"];

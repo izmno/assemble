@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ArtifactPane } from "@/components/artifact-pane";
 import { ConversationRegion } from "@/components/conversation-region";
 import { ItemHeader } from "@/components/item-header";
+import { ItemHistory } from "@/components/item-history";
 import { ItemProperties } from "@/components/item-properties";
 import { LineageStrip } from "@/components/lineage-strip";
 import { Button } from "@/components/ui/button";
@@ -142,6 +143,7 @@ function ItemView({ item }: { item: Item }) {
           }}
         />
       </div>
+      <ItemHistory item={item} />
     </div>
   );
 }

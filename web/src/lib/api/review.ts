@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { itemQueryKey } from "./artifacts";
 import { api, csrfHeader } from "./client";
+import { itemDecisionsQueryKey } from "./decisions";
 import { ApiError, toApiError } from "./errors";
 import { itemsQueryKey } from "./items";
 import { itemSendBacksQueryKey } from "./send-backs";
@@ -46,6 +47,9 @@ export function useReviewItem(itemId: string) {
         queryClient.invalidateQueries({ queryKey: ["line"] }),
         queryClient.invalidateQueries({
           queryKey: itemSendBacksQueryKey(itemId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: itemDecisionsQueryKey(itemId),
         }),
       ]);
     },

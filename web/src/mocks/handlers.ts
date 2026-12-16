@@ -15,6 +15,7 @@ import {
   type MockMcpSession,
   type MockMessage,
 } from "./db";
+import { decisionHandlers, recordDecision } from "./decisions";
 
 const maxStations = 20;
 const maxApiKeys = 10;
@@ -1071,6 +1072,14 @@ export const handlers = [
       statusChangedAt: now,
     };
     db.items = db.items.map((row) => (row.id === itemId ? updated : row));
+    recordDecision(itemId, {
+      decision: parsed.decision,
+      stationId,
+      targetStationId: null,
+      artifactVersion: version,
+      comment: parsed.comment || null,
+      at: now,
+    });
     const lead =
       parsed.decision === "approve"
         ? `Approved v${version}.`
@@ -1138,6 +1147,8 @@ export const handlers = [
       ),
     });
   }),
+
+  ...decisionHandlers,
 ];
 
 function emptyCounts(): LineCounts {
@@ -1364,6 +1375,14 @@ function applySendBack(
     statusChangedAt: now,
   };
   db.items = db.items.map((row) => (row.id === itemId ? updated : row));
+  recordDecision(itemId, {
+    decision: "send_back",
+    stationId: fromStationId,
+    targetStationId,
+    artifactVersion: version,
+    comment: comment || null,
+    at: now,
+  });
   const note: MockMessage = {
     id: crypto.randomUUID(),
     stationId: targetStationId,
