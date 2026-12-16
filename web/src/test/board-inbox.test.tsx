@@ -160,7 +160,9 @@ describe("board inbox column", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Item A/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Item B/ })).toBeInTheDocument();
-    expect(screen.getAllByText("In progress")).toHaveLength(2);
+    expect(
+      screen.getAllByText("In progress", { selector: "span" }),
+    ).toHaveLength(2);
     expect(
       screen.queryByRole("region", { name: "Board columns" }),
     ).not.toBeInTheDocument();

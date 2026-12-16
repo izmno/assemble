@@ -25,6 +25,14 @@ import {
 
 const maxStations = 20;
 const maxApiKeys = 10;
+const itemStatuses = new Set([
+  "in_progress",
+  "inspecting",
+  "awaiting_review",
+  "changes_requested",
+  "done",
+  "rejected",
+]);
 
 let reviewGate: Promise<void> | null = null;
 
@@ -468,15 +476,48 @@ export const handlers = [
     },
   ),
 
-  http.get("/api/items", () => {
+  http.get("/api/items", ({ request }) => {
     if (!db.authenticated) {
       return error(401, "unauthenticated", "Sign in required");
     }
+    const params = new URL(request.url).searchParams;
+    const q = (params.get("q") ?? "").trim().toLowerCase();
+    const statuses = (params.get("status") ?? "").split(",").filter(Boolean);
+    if (statuses.some((status) => !itemStatuses.has(status))) {
+      return error(400, "invalid_request", "invalid status");
+    }
+    const stationId = params.get("stationId");
+    const matches = db.items.filter((item) => {
+      if (stationId === "inbox" && item.stationId != null) return false;
+      if (stationId && stationId !== "inbox" && item.stationId !== stationId) {
+        return false;
+      }
+      if (
+        statuses.length > 0 &&
+        !statuses.includes(item.status ?? "in_progress")
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      const text = `${item.title}\n${item.description ?? ""}`.toLowerCase();
+      return text.includes(q) || (/^\d+$/.test(q) && String(item.number) === q);
+    });
+    const paged = params.has("limit") || params.has("cursor");
+    const limit = Number(params.get("limit") ?? 200);
+    const start = Number(params.get("cursor") ?? 0);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+      return error(400, "invalid_request", "invalid limit");
+    }
+    if (!Number.isInteger(start) || start < 0) {
+      return error(400, "invalid_request", "invalid cursor");
+    }
+    const end = start + limit;
     return HttpResponse.json({
-      items: db.items.map((item) => ({
+      items: matches.slice(start, end).map((item) => ({
         ...withLinks(item, false),
         createdBy: db.user.displayName,
       })),
+      nextCursor: paged && end < matches.length ? String(end) : null,
     });
   }),
 

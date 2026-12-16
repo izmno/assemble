@@ -296,4 +296,12 @@ describe("item flags", () => {
     const plain = screen.getByRole("link", { name: /Rate-limit login/ });
     expect(within(plain).queryByText(/Flagged|Upstream/)).toBeNull();
   });
+
+  it("shows the badge on a filtered Board too", async () => {
+    setFlags(c, [flag("f3", "stale_claim")]);
+    renderApp("/board?q=edit");
+
+    const card = await screen.findByRole("link", { name: /Edit/ });
+    expect(within(card).getByText("Flagged")).toBeVisible();
+  });
 });

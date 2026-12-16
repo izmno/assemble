@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { getItem, itemQueryKey } from "./artifacts";
 import { api, csrfHeader } from "./client";
 import { ApiError, toApiError } from "./errors";
-import { itemsQueryKey, useItems } from "./items";
+import { invalidateItemLists, itemsQueryKey, useItems } from "./items";
 import type { Item, ItemLinkType } from "./types";
 
 type Sent = Promise<{ error?: unknown; response: Response }>;
@@ -62,7 +62,7 @@ export function clearItemFlag(itemId: string, flagId: string) {
 }
 
 // Refreshes the given items (a link changes the reverse lists of the other
-// item too) and the Board list.
+// item too), the Board list and the filtered lists.
 function useRefresh() {
   const queryClient = useQueryClient();
   return (...ids: string[]) =>
@@ -74,6 +74,7 @@ function useRefresh() {
         }),
       ),
       queryClient.invalidateQueries({ queryKey: itemsQueryKey, exact: true }),
+      invalidateItemLists(queryClient),
     ]);
 }
 
