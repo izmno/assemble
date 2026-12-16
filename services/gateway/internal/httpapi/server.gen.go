@@ -127,6 +127,27 @@ func (e InspectionVerdict) Valid() bool {
 	}
 }
 
+// Defines values for ItemDecisionDecision.
+const (
+	ItemDecisionDecisionApprove        ItemDecisionDecision = "approve"
+	ItemDecisionDecisionRequestChanges ItemDecisionDecision = "request_changes"
+	ItemDecisionDecisionSendBack       ItemDecisionDecision = "send_back"
+)
+
+// Valid indicates whether the value is a known member of the ItemDecisionDecision enum.
+func (e ItemDecisionDecision) Valid() bool {
+	switch e {
+	case ItemDecisionDecisionApprove:
+		return true
+	case ItemDecisionDecisionRequestChanges:
+		return true
+	case ItemDecisionDecisionSendBack:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ItemStatus.
 const (
 	AwaitingReview   ItemStatus = "awaiting_review"
@@ -219,19 +240,19 @@ func (e MessageRole) Valid() bool {
 
 // Defines values for ReviewRequestDecision.
 const (
-	Approve          ReviewRequestDecision = "approve"
-	DecisionSendBack ReviewRequestDecision = "send_back"
-	RequestChanges   ReviewRequestDecision = "request_changes"
+	ReviewRequestDecisionApprove          ReviewRequestDecision = "approve"
+	ReviewRequestDecisionDecisionSendBack ReviewRequestDecision = "send_back"
+	ReviewRequestDecisionRequestChanges   ReviewRequestDecision = "request_changes"
 )
 
 // Valid indicates whether the value is a known member of the ReviewRequestDecision enum.
 func (e ReviewRequestDecision) Valid() bool {
 	switch e {
-	case Approve:
+	case ReviewRequestDecisionApprove:
 		return true
-	case DecisionSendBack:
+	case ReviewRequestDecisionDecisionSendBack:
 		return true
-	case RequestChanges:
+	case ReviewRequestDecisionRequestChanges:
 		return true
 	default:
 		return false
@@ -994,6 +1015,36 @@ type Item struct {
 	Title           string     `json:"title"`
 }
 
+// ItemDecision defines model for ItemDecision.
+type ItemDecision struct {
+	ArtifactVersion int       `json:"artifactVersion"`
+	At              time.Time `json:"at"`
+
+	// Comment The reviewer's comment, or null when none was given.
+	Comment *string `json:"comment"`
+
+	// DecidedBy The decider's current display name. Empty when unknown.
+	DecidedBy string               `json:"decidedBy"`
+	Decision  ItemDecisionDecision `json:"decision"`
+
+	// StationId Station where the decision was made.
+	StationId string `json:"stationId"`
+
+	// TargetStationId Station the item was sent back to. Null unless send_back.
+	TargetStationId *string `json:"targetStationId"`
+}
+
+// ItemDecisionDecision defines model for ItemDecision.Decision.
+type ItemDecisionDecision string
+
+// ItemDecisionList defines model for ItemDecisionList.
+type ItemDecisionList struct {
+	Decisions []ItemDecision `json:"decisions"`
+
+	// NextCursor Cursor for the next page, or null on the last page.
+	NextCursor *string `json:"nextCursor"`
+}
+
 // ItemList defines model for ItemList.
 type ItemList struct {
 	Items []Item `json:"items"`
@@ -1466,6 +1517,12 @@ type RecordInspectionParams struct {
 // RecordInspectionParamsXRequestedWith defines parameters for RecordInspection.
 type RecordInspectionParamsXRequestedWith string
 
+// ListItemDecisionsParams defines parameters for ListItemDecisions.
+type ListItemDecisionsParams struct {
+	// Cursor nextCursor from the previous page.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // ListMessagesParams defines parameters for ListMessages.
 type ListMessagesParams struct {
 	// StationId A station id, or inbox. Omit the parameter to use the item's
@@ -1732,6 +1789,9 @@ type ServerInterface interface {
 	// RecordInspection Record an inspection of the current artifact version.
 	// (POST /api/items/{itemId}/artifacts/{version}/inspection)
 	RecordInspection(w http.ResponseWriter, r *http.Request, itemId ItemId, version Version, params RecordInspectionParams)
+	// ListItemDecisions List one item's review decisions, newest first, 100 per page.
+	// (GET /api/items/{itemId}/decisions)
+	ListItemDecisions(w http.ResponseWriter, r *http.Request, itemId ItemId, params ListItemDecisionsParams)
 	// ListMessages List one conversation of an item, oldest first.
 	// (GET /api/items/{itemId}/messages)
 	ListMessages(w http.ResponseWriter, r *http.Request, itemId ItemId, params ListMessagesParams)
@@ -1887,6 +1947,12 @@ func (_ Unimplemented) GetArtifact(w http.ResponseWriter, r *http.Request, itemI
 // RecordInspection Record an inspection of the current artifact version.
 // (POST /api/items/{itemId}/artifacts/{version}/inspection)
 func (_ Unimplemented) RecordInspection(w http.ResponseWriter, r *http.Request, itemId ItemId, version Version, params RecordInspectionParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListItemDecisions List one item's review decisions, newest first, 100 per page.
+// (GET /api/items/{itemId}/decisions)
+func (_ Unimplemented) ListItemDecisions(w http.ResponseWriter, r *http.Request, itemId ItemId, params ListItemDecisionsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2476,6 +2542,48 @@ func (siw *ServerInterfaceWrapper) RecordInspection(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RecordInspection(w, r, itemId, version, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListItemDecisions operation middleware
+func (siw *ServerInterfaceWrapper) ListItemDecisions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "itemId" -------------
+	var itemId ItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "itemId", chi.URLParam(r, "itemId"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "itemId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListItemDecisionsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListItemDecisions(w, r, itemId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3935,6 +4043,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/items/{itemId}/send-backs", wrapper.ListItemSendBacks)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/items/{itemId}/decisions", wrapper.ListItemDecisions)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/items/{itemId}/messages", wrapper.ListMessages)

@@ -217,11 +217,16 @@ type ReviewDecision struct {
 
 // Decision is one recorded review decision.
 // TargetStationID is set for a send-back and nil otherwise.
+// Comment is nil when none was given. DecidedBy is the decider's current
+// display name, empty when accounts no longer knows the user.
 type Decision struct {
 	ItemID          string    `json:"itemId"`
 	Decision        string    `json:"decision"`
 	StationID       string    `json:"stationId"`
 	TargetStationID *string   `json:"targetStationId"`
+	ArtifactVersion int       `json:"artifactVersion"`
+	Comment         *string   `json:"comment"`
+	DecidedBy       string    `json:"decidedBy"`
 	At              time.Time `json:"at"`
 }
 
@@ -654,6 +659,21 @@ func (c *Client) ListDecisions(ctx context.Context, decision string, since time.
 	if cursor != nil {
 		q.Set("cursor", *cursor)
 	}
+	return c.listDecisions(ctx, q)
+}
+
+// ListItemDecisions returns one page of one item's decisions, of every kind,
+// newest first. A nil cursor requests the first page.
+func (c *Client) ListItemDecisions(ctx context.Context, itemID string, cursor *string) (DecisionPage, error) {
+	q := url.Values{}
+	q.Set("itemId", itemID)
+	if cursor != nil {
+		q.Set("cursor", *cursor)
+	}
+	return c.listDecisions(ctx, q)
+}
+
+func (c *Client) listDecisions(ctx context.Context, q url.Values) (DecisionPage, error) {
 	var out DecisionPage
 	if err := c.do(ctx, http.MethodGet, "/v1/decisions?"+q.Encode(), nil, http.StatusOK, &out); err != nil {
 		return DecisionPage{}, err

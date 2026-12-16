@@ -629,6 +629,7 @@ type fakeBoard struct {
 }
 
 type decisionCall struct {
+	ItemID   string
 	Decision string
 	Since    time.Time
 	Cursor   *string
@@ -983,9 +984,16 @@ func (f *fakeBoard) RecordInspection(_ context.Context, itemID string, version i
 }
 
 func (f *fakeBoard) ListDecisions(_ context.Context, decision string, since time.Time, cursor *string) (board.DecisionPage, error) {
+	return f.decisionPage(decisionCall{Decision: decision, Since: since}, cursor)
+}
+
+func (f *fakeBoard) ListItemDecisions(_ context.Context, itemID string, cursor *string) (board.DecisionPage, error) {
+	return f.decisionPage(decisionCall{ItemID: itemID}, cursor)
+}
+
+func (f *fakeBoard) decisionPage(call decisionCall, cursor *string) (board.DecisionPage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	call := decisionCall{Decision: decision, Since: since}
 	if cursor != nil {
 		copied := *cursor
 		call.Cursor = &copied

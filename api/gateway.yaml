@@ -987,6 +987,41 @@ paths:
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
+  /api/items/{itemId}/decisions:
+    get:
+      operationId: listItemDecisions
+      summary: List one item's review decisions, newest first, 100 per page.
+      description: |
+        Cookie session or API key. No CSRF header. The item's recorded
+        decisions, newest first, at most 100 per page. artifactVersion is
+        the version the decision was made on. comment is null when none was
+        given. decidedBy is the decider's current display name, empty when
+        the user is no longer known. nextCursor is null on the last page;
+        pass it as cursor to read the next page. [] when there are none. An
+        unknown item is 404, and its decisions are not read.
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+        - name: cursor
+          in: query
+          required: false
+          description: nextCursor from the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of the item's decisions, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemDecisionList"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
   /api/items/{itemId}/messages:
     parameters:
       - $ref: "#/components/parameters/ItemId"
@@ -2559,6 +2594,62 @@ components:
         fromStationId:
           type: string
         targetStationId:
+          type: string
+        at:
+          type: string
+          format: date-time
+    ItemDecisionList:
+      type: object
+      additionalProperties: false
+      required:
+        - decisions
+        - nextCursor
+      properties:
+        decisions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ItemDecision"
+        nextCursor:
+          description: Cursor for the next page, or null on the last page.
+          type:
+            - string
+            - "null"
+    ItemDecision:
+      type: object
+      additionalProperties: false
+      required:
+        - decision
+        - stationId
+        - targetStationId
+        - artifactVersion
+        - comment
+        - decidedBy
+        - at
+      properties:
+        decision:
+          type: string
+          enum:
+            - approve
+            - request_changes
+            - send_back
+        stationId:
+          description: Station where the decision was made.
+          type: string
+        targetStationId:
+          description: Station the item was sent back to. Null unless send_back.
+          type:
+            - string
+            - "null"
+        artifactVersion:
+          type: integer
+          minimum: 1
+        comment:
+          description: The reviewer's comment, or null when none was given.
+          type:
+            - string
+            - "null"
+        decidedBy:
+          description: The decider's current display name. Empty when unknown.
           type: string
         at:
           type: string
