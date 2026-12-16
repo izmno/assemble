@@ -106,10 +106,10 @@ func TestMigrateDecisionListIndex(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 17 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 18 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
-	if err := store.Steps(testDSN, -9); err != nil {
+	if err := store.Steps(testDSN, -10); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 8 || dirty || decisionIndex(ctx, t, db) != "" {
@@ -120,19 +120,56 @@ func TestMigrateDecisionListIndex(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 17 || dirty || decisionIndex(ctx, t, db) != "decision,created_at,seq" || decisionCount(ctx, t, db) != 1 {
+	if version, dirty := migrationVersion(ctx, t, db); version != 18 || dirty || decisionIndex(ctx, t, db) != "decision,created_at,seq" || decisionCount(ctx, t, db) != 1 {
 		t.Fatalf("up %d dirty %v index %q rows %d", version, dirty, decisionIndex(ctx, t, db), decisionCount(ctx, t, db))
 	}
 	page, err := decisions.New(store.NewDecisions(db), &directory{}).List(ctx, decisions.Query{})
 	if err != nil || len(page.Decisions) != 1 || page.Decisions[0].Decision != decisions.DecisionApprove || page.Decisions[0].TargetStationID != nil || page.Next != nil {
 		t.Fatalf("%v %+v", err, page.Decisions)
 	}
-	if err := store.Steps(testDSN, -9); err != nil {
+	if err := store.Steps(testDSN, -10); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 8 || dirty || decisionIndex(ctx, t, db) != "" || decisionCount(ctx, t, db) != 1 {
 		t.Fatalf("down %d dirty %v index %q rows %d", version, dirty, decisionIndex(ctx, t, db), decisionCount(ctx, t, db))
 	}
+}
+
+func TestMigrateDecisionWidth(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	db := emptyDB(ctx, t)
+	if err := store.Migrate(testDSN); err != nil {
+		t.Fatal(err)
+	}
+	if got := decisionColumn(ctx, t, db); got != "varchar(32)|NO|none|utf8mb4|utf8mb4_unicode_ci" {
+		t.Fatalf("up %s", got)
+	}
+	seedDecisionItem(ctx, t, db)
+	insertDecision(ctx, t, db, 1, "9b000000-0000-4000-8000-000000000003", "approved", 1, nil, time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC))
+	if err := store.Steps(testDSN, -1); err != nil {
+		t.Fatal(err)
+	}
+	if version, dirty := migrationVersion(ctx, t, db); version != 17 || dirty || decisionColumn(ctx, t, db) != "varchar(16)|NO|none|utf8mb4|utf8mb4_unicode_ci" || decisionCount(ctx, t, db) != 1 {
+		t.Fatalf("down %d dirty %v column %s", version, dirty, decisionColumn(ctx, t, db))
+	}
+	if err := store.Migrate(testDSN); err != nil {
+		t.Fatal(err)
+	}
+	insertDecision(ctx, t, db, 2, "9b000000-0000-4000-8000-000000000003", "changes_requested", 2, nil, time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC))
+	if err := store.Steps(testDSN, -1); err == nil {
+		t.Fatal("down kept a changes_requested row in 16 characters")
+	}
+}
+
+func decisionColumn(ctx context.Context, t *testing.T, db *sql.DB) string {
+	t.Helper()
+	var got string
+	if err := db.QueryRowContext(ctx, `SELECT CONCAT(column_type,'|',is_nullable,'|',IFNULL(column_default,'none'),'|',character_set_name,'|',collation_name)
+		FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'board_decisions' AND column_name = 'decision'`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	return got
 }
 
 func seedDecisionItem(ctx context.Context, t *testing.T, db *sql.DB) {
