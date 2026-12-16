@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { itemQueryKey } from "@/lib/api/artifacts";
-import { itemsQueryKey } from "@/lib/api/items";
+import { itemListsQueryKey, itemsQueryKey } from "@/lib/api/items";
 import { stationsQueryKey } from "@/lib/api/stations";
 
 const streamUrl = "/api/events";
@@ -61,6 +61,7 @@ function invalidationsFor(name: string, data: string): Invalidation[] | null {
   return [
     { queryKey: itemQueryKey(itemId), exact: false },
     { queryKey: itemsQueryKey, exact: true },
+    { queryKey: itemListsQueryKey, exact: false },
     { queryKey: ["line"], exact: false },
   ];
 }

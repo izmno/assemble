@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { getItem, itemQueryKey } from "@/lib/api/artifacts";
 import { ApiError } from "@/lib/api/errors";
 import { itemRevisionsQueryKey, useUpdateItem } from "@/lib/api/item-actions";
-import { itemsQueryKey } from "@/lib/api/items";
+import { invalidateItemLists, itemsQueryKey } from "@/lib/api/items";
 import type { Item } from "@/lib/api/types";
 
 const descriptionLimit = 50_000;
@@ -65,6 +65,7 @@ export function ItemEditForm({
       queryClient.setQueryData<Item[]>(itemsQueryKey, (current) =>
         current?.map((row) => (row.id === next.id ? next : row)),
       );
+      void invalidateItemLists(queryClient);
       void queryClient.invalidateQueries({
         queryKey: itemRevisionsQueryKey(item.id),
       });

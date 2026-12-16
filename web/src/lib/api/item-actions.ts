@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { itemQueryKey } from "./artifacts";
 import { api, csrfHeader } from "./client";
 import { ApiError, toApiError } from "./errors";
-import { itemsQueryKey } from "./items";
+import { invalidateItemLists, itemsQueryKey } from "./items";
 import type { Item, ItemRevision } from "./types";
 
 export type ItemTextUpdate = {
@@ -84,10 +84,10 @@ function useRefreshItem(itemId: string) {
       queryClient.setQueryData<Item[]>(itemsQueryKey, (current) =>
         current?.map((row) => (row.id === item.id ? item : row)),
       );
-      return queryClient.invalidateQueries({
-        queryKey: itemsQueryKey,
-        exact: true,
-      });
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: itemsQueryKey, exact: true }),
+        invalidateItemLists(queryClient),
+      ]);
     },
   };
 }
@@ -209,10 +209,10 @@ export function useDeleteItem(itemId: string) {
       queryClient.setQueryData<Item[]>(itemsQueryKey, (current) =>
         current?.filter((row) => row.id !== itemId),
       );
-      await queryClient.invalidateQueries({
-        queryKey: itemsQueryKey,
-        exact: true,
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: itemsQueryKey, exact: true }),
+        invalidateItemLists(queryClient),
+      ]);
     },
     onError: refresh,
   });

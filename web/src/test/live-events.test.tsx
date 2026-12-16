@@ -132,7 +132,7 @@ describe("live events", () => {
     expect(FakeEventSource.instances).toHaveLength(1);
   });
 
-  it("invalidates the item, the list and the line, and not me", async () => {
+  it("invalidates the item, the lists and the line, and not me", async () => {
     const { queryClient } = await renderSignedIn();
     const spy = watch(queryClient);
     useTimers();
@@ -141,6 +141,7 @@ describe("live events", () => {
     expect(calls(spy)).toEqual([
       { queryKey: ["items", itemId], exact: false },
       { queryKey: ["items"], exact: true },
+      { queryKey: ["items", "list"], exact: false },
       { queryKey: ["line"], exact: false },
     ]);
   });
@@ -200,6 +201,7 @@ describe("live events", () => {
     expect(calls(spy)).toEqual([
       { queryKey: ["items", itemId], exact: false },
       { queryKey: ["items"], exact: true },
+      { queryKey: ["items", "list"], exact: false },
       { queryKey: ["line"], exact: false },
       { queryKey: ["items", otherId], exact: false },
       { queryKey: ["items", itemId, "messages"], exact: false },

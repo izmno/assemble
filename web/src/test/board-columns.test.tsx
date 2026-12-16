@@ -239,19 +239,17 @@ describe("board columns", () => {
     const moved = await screen.findByRole("link", { name: /Moved along/ });
     expect(moved).toHaveTextContent("Ada Lovelace - 5 min ago");
     expect(moved).not.toHaveTextContent("2 days ago");
-    expect(screen.getByText("Awaiting review")).toHaveClass(
-      "bg-accent",
-      "text-accent-foreground",
-    );
-    expect(screen.getByText("Changes requested")).toHaveClass(
-      "bg-destructive/10",
-      "text-destructive",
-    );
-    expect(screen.getByText("Done")).toHaveClass(
+    expect(
+      screen.getByText("Awaiting review", { selector: "span" }),
+    ).toHaveClass("bg-accent", "text-accent-foreground");
+    expect(
+      screen.getByText("Changes requested", { selector: "span" }),
+    ).toHaveClass("bg-destructive/10", "text-destructive");
+    expect(screen.getByText("Done", { selector: "span" })).toHaveClass(
       "bg-primary/10",
       "text-primary",
     );
-    const inProgress = screen.getAllByText("In progress");
+    const inProgress = screen.getAllByText("In progress", { selector: "span" });
     expect(inProgress).toHaveLength(2);
     for (const chip of inProgress) {
       expect(chip).toHaveClass("bg-muted", "text-muted-foreground");
