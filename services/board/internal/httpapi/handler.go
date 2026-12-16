@@ -224,7 +224,8 @@ func (h *Server) ListItems(w http.ResponseWriter, r *http.Request, params ListIt
 
 // ListDecisions implements ServerInterface.
 func (h *Server) ListDecisions(w http.ResponseWriter, r *http.Request, params ListDecisionsParams) {
-	if len(r.URL.Query()["decision"]) > 1 || len(r.URL.Query()["since"]) > 1 || len(r.URL.Query()["cursor"]) > 1 {
+	query := r.URL.Query()
+	if len(query["itemId"]) > 1 || len(query["decision"]) > 1 || len(query["since"]) > 1 || len(query["cursor"]) > 1 {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
@@ -234,6 +235,7 @@ func (h *Server) ListDecisions(w http.ResponseWriter, r *http.Request, params Li
 		return
 	}
 	page, err := h.decisions.List(r.Context(), decisions.Query{
+		ItemID:   params.ItemId,
 		Decision: params.Decision,
 		Since:    params.Since,
 		Cursor:   params.Cursor,
@@ -779,6 +781,9 @@ func toDecisionRecords(list []decisions.Decision) []DecisionRecord {
 			Decision:        DecisionRecordDecision(row.Decision),
 			StationId:       row.StationID,
 			TargetStationId: row.TargetStationID,
+			ArtifactVersion: row.ArtifactVersion,
+			Comment:         row.Comment,
+			DecidedBy:       row.DecidedBy,
 			At:              row.At,
 		})
 	}
