@@ -131,6 +131,13 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 
+  http.get("/api/version", () => {
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    return HttpResponse.json({ version: "v0.1.5" });
+  }),
+
   http.get("/api/me", () => {
     if (!db.authenticated) {
       return error(401, "unauthenticated", "Sign in required");
