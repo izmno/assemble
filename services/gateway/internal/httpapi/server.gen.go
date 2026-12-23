@@ -1508,6 +1508,14 @@ type User struct {
 	Id string `json:"id"`
 }
 
+// VersionResponse defines model for VersionResponse.
+type VersionResponse struct {
+	// Version Running Assemble version.
+	//
+	// Examples: v0.1.5
+	Version string `json:"version"`
+}
+
 // WorkClaimRequest defines model for WorkClaimRequest.
 type WorkClaimRequest struct {
 	Role WorkClaimRequestRole `json:"role"`
@@ -2039,6 +2047,9 @@ type ServerInterface interface {
 	// GetStationConfigRevision Read one saved configuration revision.
 	// (GET /api/stations/{stationId}/config/history/{revision})
 	GetStationConfigRevision(w http.ResponseWriter, r *http.Request, stationId StationId, revision Revision)
+	// GetVersion Return the running Assemble version.
+	// (GET /api/version)
+	GetVersion(w http.ResponseWriter, r *http.Request)
 	// ListWork List items waiting for a builder or one inspector.
 	// (GET /api/work)
 	ListWork(w http.ResponseWriter, r *http.Request, params ListWorkParams)
@@ -2293,6 +2304,12 @@ func (_ Unimplemented) ListStationConfigRevisions(w http.ResponseWriter, r *http
 // GetStationConfigRevision Read one saved configuration revision.
 // (GET /api/stations/{stationId}/config/history/{revision})
 func (_ Unimplemented) GetStationConfigRevision(w http.ResponseWriter, r *http.Request, stationId StationId, revision Revision) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetVersion Return the running Assemble version.
+// (GET /api/version)
+func (_ Unimplemented) GetVersion(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3964,6 +3981,20 @@ func (siw *ServerInterfaceWrapper) GetStationConfigRevision(w http.ResponseWrite
 	handler.ServeHTTP(w, r)
 }
 
+// GetVersion operation middleware
+func (siw *ServerInterfaceWrapper) GetVersion(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetVersion(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListWork operation middleware
 func (siw *ServerInterfaceWrapper) ListWork(w http.ResponseWriter, r *http.Request) {
 
@@ -4369,6 +4400,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/auth/logout", wrapper.Logout)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/version", wrapper.GetVersion)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/me", wrapper.GetMe)

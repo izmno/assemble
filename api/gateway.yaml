@@ -113,6 +113,32 @@ paths:
           description: Session cleared. Missing sessions also return 204.
         "403":
           $ref: "#/components/responses/Error"
+  /api/version:
+    get:
+      operationId: getVersion
+      summary: Return the running Assemble version.
+      description: |
+        Cookie session or API key. The version is `ASSEMBLE_VERSION` after
+        leading and trailing whitespace is removed. When that value is empty,
+        the version is the main module version from the Go build information,
+        or `(devel)` when that is empty.
+      responses:
+        "200":
+          description: The running Assemble version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VersionResponse"
+              example:
+                version: v0.1.5
+        "401":
+          $ref: "#/components/responses/Error"
+        "405":
+          description: Method not allowed. Allow is GET.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/me:
     get:
       operationId: getMe
@@ -1487,6 +1513,17 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
   schemas:
+    VersionResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - version
+      properties:
+        version:
+          type: string
+          description: Running Assemble version.
+          examples:
+            - v0.1.5
     User:
       type: object
       additionalProperties: false

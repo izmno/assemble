@@ -344,6 +344,7 @@ The binary and the image pick services up from `cmd/assemble/registry.go`. No Do
 - `GET /auth/callback` → sets the session cookie and `302`s to that path. Failures `302` to `/?error=login_failed`.
 - `POST /auth/logout` → `204`. Requires `X-Requested-With: assemble`.
 - `GET /api/me` → `200` user or `401`.
+- `GET /api/version` → `200` `{ "version": "..." }`. Cookie session or API key. `401` unauthenticated.
 - A refused API key is `401` with message `invalid API key`.
 - `PATCH /api/me` with `{ "displayName": "..." }` → `200` user. Same header.
 - `GET /api/me/api-keys` → `200` `{ "apiKeys": [...] }`, newest first, or `401`. Needs a browser session.

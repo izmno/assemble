@@ -7,6 +7,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -249,6 +251,27 @@ func (h *Server) GetMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, toUser(user))
+}
+
+// GetVersion implements ServerInterface.
+func (h *Server) GetVersion(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.currentUser(w, r); !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, VersionResponse{Version: assembleVersion()})
+}
+
+// assembleVersion is ASSEMBLE_VERSION with surrounding whitespace removed.
+// An unset or blank value falls back to the main module version from the
+// Go build information, or "(devel)" when that is empty.
+func assembleVersion() string {
+	if v := strings.TrimSpace(os.Getenv("ASSEMBLE_VERSION")); v != "" {
+		return v
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+		return info.Main.Version
+	}
+	return "(devel)"
 }
 
 // UpdateMe implements ServerInterface.
