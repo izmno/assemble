@@ -29,3 +29,57 @@ test("signs in, edits the display name, and logs out", async ({ page }) => {
   await page.getByRole("menuitem", { name: "Log out" }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 });
+
+test("shows the Assemble version on signed-in pages", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Line" }).click();
+
+  await expect(page.getByText("Assemble v0.1.5")).toBeVisible();
+});
+
+test("places the version at the bottom of the sidebar on a wide screen", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/board");
+  await page.getByRole("link", { name: "Sign in" }).click();
+
+  const settings = page.getByRole("link", { name: "Settings" });
+  const label = page.getByText("Assemble v0.1.5");
+  await expect(label).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Board" })).toBeVisible();
+
+  const settingsBox = await settings.boundingBox();
+  const labelBox = await label.boundingBox();
+  if (!settingsBox || !labelBox) {
+    throw new Error(
+      "expected the settings link and version label to be visible",
+    );
+  }
+  expect(labelBox.y).toBeGreaterThan(settingsBox.y + settingsBox.height);
+  expect(labelBox.x).toBeLessThan(240);
+});
+
+test("places the version at the end of the top bar on a small screen", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/line");
+  await page.getByRole("link", { name: "Sign in" }).click();
+
+  const settings = page.getByRole("link", { name: "Settings" });
+  const label = page.getByText("Assemble v0.1.5");
+  await expect(label).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Line" })).toBeVisible();
+
+  const settingsBox = await settings.boundingBox();
+  const labelBox = await label.boundingBox();
+  if (!settingsBox || !labelBox) {
+    throw new Error(
+      "expected the settings link and version label to be visible",
+    );
+  }
+  expect(labelBox.x).toBeGreaterThan(settingsBox.x);
+  expect(labelBox.y).toBeLessThan(160);
+});
