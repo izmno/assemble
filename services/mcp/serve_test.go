@@ -25,6 +25,36 @@ func TestMountDisabledOpensNoListener(t *testing.T) {
 	}
 }
 
+// TestMountReportsServerVersion covers MCP-VER-05 and the assemble all
+// half of MCP-VER-07: Mount is the listener assemble all starts.
+func TestMountReportsServerVersion(t *testing.T) {
+	idp, err := oidctest.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(idp.Close)
+	const subject = "user-1"
+	accounts := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if r.URL.Path != "/v1/users" || q.Get("issuer") != idp.URL || q.Get("subject") != subject {
+			http.Error(w, "bad lookup", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"11111111-1111-4111-8111-111111111111","email":"ada@example.com","displayName":"Ada"}`)
+	})
+	t.Setenv("ASSEMBLE_VERSION", "v0.1.5")
+	t.Setenv("MCP_OIDC_ISSUER", idp.URL)
+	t.Setenv("MCP_ACCOUNTS_BASE_URL", "http://127.0.0.1:1")
+	a := mount(t, "https://assemble.example.com/mcp", accounts)
+	stop := apptest.Start(t, a)
+	defer stop()
+	status, raw := postDiscover(t, listenerAddr(t, a), idp.Token(subject, "https://assemble.example.com/mcp"))
+	if status != http.StatusOK || !strings.Contains(raw, `"name":"assemble"`) || !strings.Contains(raw, `"version":"v0.1.5"`) {
+		t.Fatalf("status %d %s", status, raw)
+	}
+}
+
 func TestMountDiscover(t *testing.T) {
 	idp, err := oidctest.Start()
 	if err != nil {
