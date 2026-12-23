@@ -19,7 +19,9 @@ package tools
 import (
 	"fmt"
 	"log/slog"
+	"os"
 	"runtime/debug"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -67,7 +69,14 @@ func newServer(list []Tool, version string, log *slog.Logger, withWhoami bool) (
 	return s, nil
 }
 
+// version is the server version reported to MCP clients.
+// ASSEMBLE_VERSION is used when it is set and not blank after trimming.
+// Otherwise the main module version from the Go build information is used,
+// or "(devel)" when that is empty.
 func version() string {
+	if v := strings.TrimSpace(os.Getenv("ASSEMBLE_VERSION")); v != "" {
+		return v
+	}
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
 		return info.Main.Version
 	}

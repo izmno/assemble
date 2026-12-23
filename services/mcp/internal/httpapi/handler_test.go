@@ -113,6 +113,34 @@ func TestInvalidBody(t *testing.T) {
 	}
 }
 
+// TestServerVersion covers MCP-VER-01, MCP-VER-05, and the assemble mcp
+// half of MCP-VER-07: Run serves this same HTTP handler.
+func TestServerVersion(t *testing.T) {
+	t.Setenv("ASSEMBLE_VERSION", "v0.1.5")
+	rg := newRig(t, nil)
+	tok := rg.token(t)
+
+	hdr := authHdr(tok)
+	hdr["Mcp-Method"] = "server/discover"
+	rec := call(rg.h, http.MethodPost, "/mcp", hdr, rpcBody("server/discover", 1, map[string]any{"_meta": protocolMeta("test", "v0")}))
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, `"name":"assemble"`) || !strings.Contains(body, `"version":"v0.1.5"`) {
+		t.Fatalf("discover %d %s", rec.Code, body)
+	}
+
+	initHdr := map[string]string{
+		"Authorization":        "Bearer " + tok,
+		"Content-Type":         "application/json",
+		"Accept":               "application/json, text/event-stream",
+		"MCP-Protocol-Version": "2025-06-18",
+	}
+	rec = call(rg.h, http.MethodPost, "/mcp", initHdr, `{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"Legacy","version":"1.2"}}}`)
+	body = rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, `"serverInfo"`) || !strings.Contains(body, `"name":"assemble"`) || !strings.Contains(body, `"version":"v0.1.5"`) {
+		t.Fatalf("initialize %d %s", rec.Code, body)
+	}
+}
+
 func TestDispatch(t *testing.T) {
 	rg := newRig(t, nil)
 	for _, tc := range []struct {
