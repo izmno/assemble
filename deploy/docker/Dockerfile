@@ -29,6 +29,8 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
 
 # base (not static) so the image has CA certificates for the HTTPS issuer.
 FROM gcr.io/distroless/base-debian12:nonroot
+ARG ASSEMBLE_VERSION=dev
+ENV ASSEMBLE_VERSION=$ASSEMBLE_VERSION
 COPY --from=build /out/assemble /assemble
 USER nonroot:nonroot
 EXPOSE 8080

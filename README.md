@@ -267,6 +267,8 @@ Users are keyed by `(issuer, subject)`. Sessions are random UUIDs.
 
 Published to `ghcr.io/izmno/assemble` (the name is lowercase). <!-- pragma: allowlist secret -->
 
+The image carries `ASSEMBLE_VERSION`: the release tag, `main-` plus the first 12 characters of the commit, or `dev`.
+
 | Push | Tags |
 | --- | --- |
 | `main` | `edge`, `main`, and the full git commit SHA |
