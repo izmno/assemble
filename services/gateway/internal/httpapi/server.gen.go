@@ -196,6 +196,24 @@ func (e ItemStatus) Valid() bool {
 	}
 }
 
+// Defines values for LineWorkerRole.
+const (
+	LineWorkerRoleBuilder   LineWorkerRole = "builder"
+	LineWorkerRoleInspector LineWorkerRole = "inspector"
+)
+
+// Valid indicates whether the value is a known member of the LineWorkerRole enum.
+func (e LineWorkerRole) Valid() bool {
+	switch e {
+	case LineWorkerRoleBuilder:
+		return true
+	case LineWorkerRoleInspector:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for McpSessionStatus.
 const (
 	Active McpSessionStatus = "active"
@@ -1215,17 +1233,37 @@ type LineCounts struct {
 	Inspecting       int `json:"inspecting"`
 }
 
+// LineInboxSummary defines model for LineInboxSummary.
+type LineInboxSummary struct {
+	Waiting int `json:"waiting"`
+}
+
 // LineStationSummary defines model for LineStationSummary.
 type LineStationSummary struct {
-	Counts    LineCounts `json:"counts"`
-	StationId string     `json:"stationId"`
+	Counts    LineCounts   `json:"counts"`
+	StationId string       `json:"stationId"`
+	Working   []LineWorker `json:"working"`
 }
 
 // LineSummary defines model for LineSummary.
 type LineSummary struct {
+	Inbox     LineInboxSummary     `json:"inbox"`
 	SendBacks []SendBackCount      `json:"sendBacks"`
 	Stations  []LineStationSummary `json:"stations"`
 }
+
+// LineWorker defines model for LineWorker.
+type LineWorker struct {
+	// By Display name of the claimer, or an empty string when accounts no longer knows that user.
+	By         string         `json:"by"`
+	ExpiresAt  time.Time      `json:"expiresAt"`
+	ItemId     string         `json:"itemId"`
+	ItemNumber int64          `json:"itemNumber"`
+	Role       LineWorkerRole `json:"role"`
+}
+
+// LineWorkerRole defines model for LineWorker.Role.
+type LineWorkerRole string
 
 // McpSession defines model for McpSession.
 type McpSession struct {

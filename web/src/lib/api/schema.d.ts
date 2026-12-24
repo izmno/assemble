@@ -367,15 +367,21 @@ export interface paths {
          * Summarize items per station and recent send-backs.
          * @description Cookie session or API key. No CSRF header. days is optional, an
          *     integer from 1 to 30, and defaults to 7. The window starts at now
-         *     minus that many 24-hour periods. stations follows the line and
-         *     includes every current station. counts is how many items sit at
-         *     that station in each status. A station with no items is included
-         *     with every count 0. Inbox items and items at stations that are not
-         *     on the line are omitted. A status other than the five known ones
-         *     counts as in_progress. sendBacks counts send-backs in the window
-         *     whose two stations are both on the line, ordered by the from
-         *     station's position, then the to station's position. Pairs with
-         *     count 0 are omitted.
+         *     minus that many 24-hour periods. inbox.waiting is how many
+         *     non-rejected Inbox items have no active claim. When the line has
+         *     no stations, every non-rejected Inbox item is waiting. stations
+         *     follows the line and includes every current station. counts is how
+         *     many items sit at that station in each status, over the newest 200
+         *     items. A station with no items is included with every count 0.
+         *     working lists active claims on items at that station, ordered by
+         *     item number. A claimed Inbox item appears in the first station's
+         *     working list and is not added to that station's counts. Items at
+         *     stations that are not on the line are omitted from counts and
+         *     working. A status other than the five known ones counts as
+         *     in_progress. sendBacks counts send-backs in the window whose two
+         *     stations are both on the line, ordered by the from station's
+         *     position, then the to station's position. Pairs with count 0 are
+         *     omitted.
          */
         get: operations["getLineSummary"];
         put?: never;
@@ -1582,12 +1588,28 @@ export interface components {
             summary?: string | null;
         };
         LineSummary: {
+            inbox: components["schemas"]["LineInboxSummary"];
             stations: components["schemas"]["LineStationSummary"][];
             sendBacks: components["schemas"]["SendBackCount"][];
+        };
+        LineInboxSummary: {
+            waiting: number;
         };
         LineStationSummary: {
             stationId: string;
             counts: components["schemas"]["LineCounts"];
+            working: components["schemas"]["LineWorker"][];
+        };
+        LineWorker: {
+            itemId: string;
+            /** Format: int64 */
+            itemNumber: number;
+            /** @description Display name of the claimer, or an empty string when accounts no longer knows that user. */
+            by: string;
+            /** @enum {string} */
+            role: "builder" | "inspector";
+            /** Format: date-time */
+            expiresAt: string;
         };
         LineCounts: {
             in_progress: number;
