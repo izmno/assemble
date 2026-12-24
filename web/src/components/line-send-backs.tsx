@@ -1,10 +1,4 @@
-import {
-  type RefObject,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useRef } from "react";
 import { StatusChip } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,47 +14,31 @@ import type { SendBackCount, SendBackEntry, Station } from "@/lib/api/types";
 import { formatLastSaved } from "@/lib/format";
 
 const windowSelectId = "line-window";
-const drop = 28;
-const pitch = 40;
-const arrow = 6;
 
 export type SendBackSelection = {
   fromStationId: string;
   toStationId: string;
 };
 
-type SendBackArc = SendBackSelection & {
+type SendBackPair = SendBackSelection & {
   fromName: string;
   toName: string;
   count: number;
 };
 
-type DrawnArc = {
-  fromStationId: string;
-  toStationId: string;
-  d: string;
-  labelX: number;
-  labelY: number;
-};
-
-type Layout = {
-  depth: number;
-  arcs: DrawnArc[];
-};
-
 export function visibleSendBacks(
   stations: Station[],
   sendBacks: SendBackCount[],
-): SendBackArc[] {
+): SendBackPair[] {
   const byId = new Map(stations.map((station) => [station.id, station]));
-  const arcs: SendBackArc[] = [];
+  const pairs: SendBackPair[] = [];
   for (const entry of sendBacks) {
     if (entry.count < 1) continue;
     if (entry.fromStationId === entry.toStationId) continue;
     const from = byId.get(entry.fromStationId);
     const to = byId.get(entry.toStationId);
     if (!from || !to) continue;
-    arcs.push({
+    pairs.push({
       fromStationId: from.id,
       toStationId: to.id,
       fromName: from.name,
@@ -68,105 +46,76 @@ export function visibleSendBacks(
       count: entry.count,
     });
   }
-  return arcs;
+  return pairs;
 }
 
-export function LineSendBackArcs({
+export function outgoingSendBacks(
+  stations: Station[],
+  sendBacks: SendBackCount[],
+  fromStationId: string,
+): SendBackPair[] {
+  const position = new Map(
+    stations.map((station) => [station.id, station.position]),
+  );
+  return visibleSendBacks(stations, sendBacks)
+    .filter((entry) => entry.fromStationId === fromStationId)
+    .sort(
+      (left, right) =>
+        (position.get(left.toStationId) ?? 0) -
+        (position.get(right.toStationId) ?? 0),
+    );
+}
+
+export function LineStationSendBacks({
+  station,
   stations,
   sendBacks,
   days,
-  openArc,
+  openPair,
   onOpen,
 }: {
+  station: Station;
   stations: Station[];
   sendBacks: SendBackCount[];
   days: number;
-  openArc: SendBackSelection | null;
-  onOpen: (arc: SendBackSelection) => void;
+  openPair: SendBackSelection | null;
+  onOpen: (pair: SendBackSelection) => void;
 }) {
-  const arcs = useMemo(
-    () => visibleSendBacks(stations, sendBacks),
-    [stations, sendBacks],
-  );
-  const layerRef = useRef<HTMLDivElement>(null);
-  const layout = useArcLayout(layerRef, arcs);
-  const depth = arcs.length === 0 ? 0 : layout.depth;
-  const drawn = layout.arcs.flatMap((item) => {
-    const arc = arcs.find(
-      (entry) =>
-        entry.fromStationId === item.fromStationId &&
-        entry.toStationId === item.toStationId,
-    );
-    return arc ? [{ ...arc, ...item }] : [];
-  });
-
+  const outgoing = outgoingSendBacks(stations, sendBacks, station.id);
+  if (outgoing.length === 0) return null;
   return (
-    <div ref={layerRef} data-send-backs style={{ height: depth }}>
-      {drawn.length > 0 ? (
-        <svg
-          className="pointer-events-none absolute top-0 left-0 z-0 h-full w-full overflow-visible text-primary"
-          aria-hidden="true"
-          focusable="false"
-        >
-          {drawn.map((arc) => {
-            const { stroke, tier } = thickness(arc.count);
-            return (
-              <g key={`${arc.fromStationId}-${arc.toStationId}`}>
-                {/* biome-ignore lint/a11y/noStaticElementInteractions: the labelled button is the accessible control; this stroke is only a pointer target */}
-                <path
-                  d={arc.d}
-                  fill="none"
-                  stroke="transparent"
-                  strokeWidth={16}
-                  style={{ pointerEvents: "stroke", cursor: "pointer" }}
-                  onClick={() =>
-                    onOpen({
-                      fromStationId: arc.fromStationId,
-                      toStationId: arc.toStationId,
-                    })
-                  }
-                />
-                <path
-                  d={arc.d}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={stroke}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  data-thickness={tier}
-                />
-              </g>
-            );
-          })}
-        </svg>
-      ) : null}
-      {drawn.map((arc) => {
-        const expanded =
-          openArc?.fromStationId === arc.fromStationId &&
-          openArc?.toStationId === arc.toStationId;
-        return (
-          <Button
-            key={`${arc.fromStationId}-${arc.toStationId}`}
-            type="button"
-            id={arcButtonId(arc.fromStationId, arc.toStationId)}
-            variant="outline"
-            size="sm"
-            className="absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded-full bg-background"
-            style={{ left: arc.labelX, top: arc.labelY }}
-            aria-label={arcName(arc, days)}
-            aria-haspopup="dialog"
-            aria-expanded={expanded}
-            onClick={() =>
-              onOpen({
-                fromStationId: arc.fromStationId,
-                toStationId: arc.toStationId,
-              })
-            }
-          >
-            {arcLabel(arc.count, days)}
-          </Button>
-        );
-      })}
+    <div className="mt-2 flex flex-col gap-1">
+      <p className="text-xs font-medium text-muted-foreground">Sent back to</p>
+      <ul className="flex flex-col gap-1">
+        {outgoing.map((entry) => {
+          const expanded =
+            openPair?.fromStationId === entry.fromStationId &&
+            openPair?.toStationId === entry.toStationId;
+          return (
+            <li key={entry.toStationId}>
+              <Button
+                type="button"
+                id={sendBackButtonId(entry.fromStationId, entry.toStationId)}
+                variant="outline"
+                size="sm"
+                className="h-auto w-full justify-between gap-2 whitespace-normal py-1 text-left"
+                aria-label={sendBackName(entry, days)}
+                aria-haspopup="dialog"
+                aria-expanded={expanded}
+                onClick={() =>
+                  onOpen({
+                    fromStationId: entry.fromStationId,
+                    toStationId: entry.toStationId,
+                  })
+                }
+              >
+                <span className="min-w-0 break-words">{entry.toName}</span>
+                <span className="shrink-0 tabular-nums">{entry.count}</span>
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -246,7 +195,7 @@ export function LineSendBackDialog({
           if (!current) return;
           event.preventDefault();
           const button = document.getElementById(
-            arcButtonId(current.fromStationId, current.toStationId),
+            sendBackButtonId(current.fromStationId, current.toStationId),
           );
           if (button instanceof HTMLElement) {
             button.focus();
@@ -344,161 +293,12 @@ function sendBackEntryKey(entry: SendBackEntry, seen: Map<string, number>) {
   return count === 0 ? base : `${base}:${count}`;
 }
 
-function useArcLayout(
-  layerRef: RefObject<HTMLDivElement | null>,
-  arcs: SendBackArc[],
-) {
-  const [layout, setLayout] = useState<Layout>({ depth: 0, arcs: [] });
-  const signatureRef = useRef("");
-  const depthRef = useRef(0);
-
-  useLayoutEffect(() => {
-    const layer = layerRef.current;
-    const root = layer?.parentElement;
-    if (!layer || !root) return;
-
-    const measure = () => {
-      const current = arcs;
-      const rootRect = root.getBoundingClientRect();
-      const points = new Map<string, { x: number; y: number }>();
-      for (const arc of current) {
-        for (const id of [arc.fromStationId, arc.toStationId]) {
-          if (points.has(id)) continue;
-          const card = document.getElementById(`station-${id}`);
-          if (!card) continue;
-          const rect = card.getBoundingClientRect();
-          points.set(id, {
-            x: rect.left + rect.width / 2 - rootRect.left,
-            y: rect.bottom - rootRect.top,
-          });
-        }
-      }
-      const measured = current.flatMap((arc) => {
-        const from = points.get(arc.fromStationId);
-        const to = points.get(arc.toStationId);
-        if (!from || !to) return [];
-        return [{ arc, from, to }];
-      });
-      const lanes = assignLanes(
-        measured.map(({ from, to }) => ({
-          left: Math.min(from.x, to.x),
-          right: Math.max(from.x, to.x),
-        })),
-      );
-      const drawn: DrawnArc[] = measured.map(({ arc, from, to }, index) => {
-        const lane = lanes[index] ?? 0;
-        const laneY = Math.max(from.y, to.y) + drop + lane * pitch;
-        return {
-          fromStationId: arc.fromStationId,
-          toStationId: arc.toStationId,
-          d: arcPath(from.x, from.y, to.x, to.y, laneY),
-          labelX: (from.x + to.x) / 2,
-          labelY: laneY,
-        };
-      });
-      let lowest = 0;
-      for (const arc of drawn) {
-        lowest = Math.max(lowest, arc.labelY + 20);
-      }
-      const contentBottom = root.clientHeight - depthRef.current;
-      const depth =
-        drawn.length === 0
-          ? 0
-          : Math.max(0, Math.ceil(lowest + 8 - contentBottom));
-      const signature = `${depth}|${drawn
-        .map(
-          (arc) =>
-            `${arc.fromStationId}:${arc.toStationId}:${arc.d}:${arc.labelX}:${arc.labelY}`,
-        )
-        .join(";")}`;
-      if (signature === signatureRef.current) return;
-      signatureRef.current = signature;
-      depthRef.current = depth;
-      setLayout({ depth, arcs: drawn });
-    };
-
-    measure();
-    const observer =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(() => measure());
-    observer?.observe(root);
-    for (const arc of arcs) {
-      const from = document.getElementById(`station-${arc.fromStationId}`);
-      const to = document.getElementById(`station-${arc.toStationId}`);
-      if (from) observer?.observe(from);
-      if (to) observer?.observe(to);
-    }
-    window.addEventListener("resize", measure);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [layerRef, arcs]);
-
-  return layout;
-}
-
-function assignLanes(spans: { left: number; right: number }[]) {
-  const lanes: { left: number; right: number }[][] = [];
-  return spans.map((span) => {
-    let lane = 0;
-    for (; lane < lanes.length; lane += 1) {
-      const row = lanes[lane] ?? [];
-      const blocked = row.some(
-        (other) => span.left <= other.right && other.left <= span.right,
-      );
-      if (!blocked) break;
-    }
-    if (!lanes[lane]) lanes.push([]);
-    lanes[lane]?.push(span);
-    return lane;
-  });
-}
-
-function arcPath(
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  laneY: number,
-) {
-  const tip = y2 + arrow;
-  return [
-    `M ${coord(x1)} ${coord(y1)}`,
-    `L ${coord(x1)} ${coord(laneY)}`,
-    `L ${coord(x2)} ${coord(laneY)}`,
-    `L ${coord(x2)} ${coord(tip)}`,
-    `M ${coord(x2 - arrow)} ${coord(tip)}`,
-    `L ${coord(x2)} ${coord(y2)}`,
-    `L ${coord(x2 + arrow)} ${coord(tip)}`,
-  ].join(" ");
-}
-
-function coord(value: number) {
-  return String(Math.round(value * 10) / 10);
-}
-
-function thickness(count: number): {
-  stroke: number;
-  tier: "thin" | "medium" | "thick";
-} {
-  if (count >= 5) return { stroke: 4, tier: "thick" };
-  if (count >= 2) return { stroke: 2.5, tier: "medium" };
-  return { stroke: 1.5, tier: "thin" };
-}
-
-function arcButtonId(fromStationId: string, toStationId: string) {
+function sendBackButtonId(fromStationId: string, toStationId: string) {
   return `send-back-${fromStationId}-${toStationId}`;
 }
 
-function arcLabel(count: number, days: number) {
-  return `${count} sent back, ${days} ${days === 1 ? "day" : "days"}`;
-}
-
-function arcName(arc: SendBackArc, days: number) {
-  const items = arc.count === 1 ? "item" : "items";
-  return `${arc.count} ${items} sent back from ${arc.fromName} to ${arc.toName} in the last ${days} ${daysWord(days)}`;
+function sendBackName(pair: SendBackPair, days: number) {
+  return `${pair.fromName} sent back to ${pair.toName}: ${pair.count} in the last ${days} ${daysWord(days)}`;
 }
 
 function daysWord(days: number) {

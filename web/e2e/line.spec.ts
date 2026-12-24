@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 test("adds a station from the empty line", async ({ page }) => {
   await page.goto("/");
@@ -322,4 +322,308 @@ test("picks a send-back window once the line has stations", async ({
   await summary;
   await expect(windowPicker).toHaveValue("14");
   await expect(page.getByRole("button", { name: /sent back/ })).toHaveCount(0);
+});
+
+const createdAt = "2026-01-15T09:00:00.000Z";
+const proposalId = "11111111-1111-4111-8111-111111111111";
+const specId = "22222222-2222-4222-8222-222222222222";
+const implementationId = "33333333-3333-4333-8333-333333333333";
+
+const lineStations = [
+  {
+    id: proposalId,
+    name: "Proposal",
+    artifact: "Proposal",
+    position: 1,
+    createdAt,
+  },
+  { id: specId, name: "Spec", artifact: "Spec", position: 2, createdAt },
+  {
+    id: implementationId,
+    name: "Implementation",
+    artifact: "Implementation",
+    position: 3,
+    createdAt,
+  },
+];
+
+const zeroCounts = {
+  in_progress: 0,
+  changes_requested: 0,
+  inspecting: 0,
+  awaiting_review: 0,
+  done: 0,
+};
+
+async function stubLineSendBacks(
+  page: Page,
+  options: {
+    sendBacks?: {
+      fromStationId: string;
+      toStationId: string;
+      count: number;
+    }[];
+    oneDaySendBacks?: {
+      fromStationId: string;
+      toStationId: string;
+      count: number;
+    }[];
+    items?: { itemId: string; title: string; status: string; at: string }[];
+    delayMs?: number;
+    fail?: boolean;
+  } = {},
+) {
+  await page.addInitScript(
+    ({ stations, counts, options: stub }) => {
+      const original = globalThis.fetch.bind(globalThis);
+      globalThis.fetch = async (input, init) => {
+        const raw =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.href
+              : input.url;
+        let url: URL;
+        try {
+          url = new URL(raw);
+        } catch {
+          return original(input, init);
+        }
+        if (url.pathname === "/api/line/summary") {
+          if (stub.fail) {
+            return Response.json(
+              { error: { code: "internal", message: "down" } },
+              { status: 500 },
+            );
+          }
+          if (stub.delayMs) {
+            await new Promise((resolve) => {
+              setTimeout(resolve, stub.delayMs);
+            });
+          }
+          const days = url.searchParams.get("days") ?? "7";
+          const sendBacks =
+            days === "1" && stub.oneDaySendBacks
+              ? stub.oneDaySendBacks
+              : (stub.sendBacks ?? []);
+          return Response.json({
+            stations: stations.map((station) => ({
+              stationId: station.id,
+              counts,
+            })),
+            sendBacks,
+          });
+        }
+        if (url.pathname === "/api/line/send-backs") {
+          return Response.json({ sendBacks: stub.items ?? [] });
+        }
+        return original(input, init);
+      };
+    },
+    {
+      stations: lineStations,
+      counts: zeroCounts,
+      options,
+    },
+  );
+}
+
+async function openLineWithStations(page: Page) {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.evaluate((rows) => {
+    sessionStorage.setItem("assemble.mock.stations", JSON.stringify(rows));
+  }, lineStations);
+  await page.getByRole("link", { name: "Line" }).click();
+  await expect(
+    page.getByRole("article", { name: "Implementation" }),
+  ).toBeVisible();
+}
+
+test("shows send-backs as a list on the sending station", async ({ page }) => {
+  await stubLineSendBacks(page, {
+    sendBacks: [
+      {
+        fromStationId: implementationId,
+        toStationId: specId,
+        count: 2,
+      },
+      {
+        fromStationId: implementationId,
+        toStationId: proposalId,
+        count: 1,
+      },
+    ],
+    items: [
+      {
+        itemId: "item-1",
+        title: "Draft",
+        status: "changes_requested",
+        at: "2026-12-12T09:14:03.000Z",
+      },
+    ],
+  });
+  await openLineWithStations(page);
+
+  const region = page.getByRole("region", { name: "Assembly line" });
+  await expect(region.locator("svg")).toHaveCount(0);
+  await expect(region.locator("[data-send-backs]")).toHaveCount(0);
+
+  const implementation = page.getByRole("article", { name: "Implementation" });
+  await expect(implementation.getByText("Sent back to")).toBeVisible();
+  const lines = implementation.getByRole("button", { name: /sent back to/ });
+  await expect(lines).toHaveCount(2);
+  await expect(lines.nth(0)).toHaveText(/Proposal/);
+  await expect(lines.nth(0)).toHaveText(/1/);
+  await expect(lines.nth(1)).toHaveText(/Spec/);
+  await expect(lines.nth(1)).toHaveText(/2/);
+  await expect(lines.nth(0)).toHaveAccessibleName(
+    "Implementation sent back to Proposal: 1 in the last 7 days",
+  );
+  await expect(lines.nth(1)).toHaveAccessibleName(
+    "Implementation sent back to Spec: 2 in the last 7 days",
+  );
+
+  await expect(
+    page.getByRole("article", { name: "Proposal" }).getByText("Sent back to"),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("article", { name: "Spec" }).getByText("Sent back to"),
+  ).toHaveCount(0);
+
+  const windowPicker = page.getByLabel("Window");
+  await expect(windowPicker).toBeVisible();
+  await expect(windowPicker).toHaveValue("7");
+  await expect(windowPicker.locator("option")).toHaveCount(30);
+  await expect(
+    implementation.getByRole("button", { name: "Configure" }),
+  ).toBeVisible();
+  await expect(
+    implementation.getByRole("button", { name: "Actions for Implementation" }),
+  ).toBeVisible();
+
+  await lines.nth(1).click();
+  const dialog = page.getByRole("dialog", {
+    name: "Sent back from Implementation to Spec",
+  });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Draft")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(lines.nth(1)).toBeFocused();
+});
+
+test("hides send-back lists while counts load or fail", async ({ page }) => {
+  await stubLineSendBacks(page, {
+    delayMs: 1500,
+    sendBacks: [
+      {
+        fromStationId: implementationId,
+        toStationId: specId,
+        count: 2,
+      },
+    ],
+  });
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.evaluate((rows) => {
+    sessionStorage.setItem("assemble.mock.stations", JSON.stringify(rows));
+  }, lineStations);
+  await page.getByRole("link", { name: "Line" }).click();
+  await expect(
+    page.getByRole("article", { name: "Implementation" }),
+  ).toBeVisible();
+  await expect(page.getByText("Sent back to")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", {
+      name: "Implementation sent back to Spec: 2 in the last 7 days",
+    }),
+  ).toBeVisible();
+});
+
+test("hides send-back lists after a summary error", async ({ page }) => {
+  await stubLineSendBacks(page, { fail: true });
+  await openLineWithStations(page);
+  await expect(page.getByRole("alert")).toHaveText(
+    "Could not load the counts.",
+  );
+  await expect(page.getByText("Sent back to")).toHaveCount(0);
+  await expect(page.getByLabel("Window")).toBeVisible();
+});
+
+test("closes the send-back dialog when the pair leaves the window", async ({
+  page,
+}) => {
+  await stubLineSendBacks(page, {
+    sendBacks: [
+      {
+        fromStationId: implementationId,
+        toStationId: specId,
+        count: 1,
+      },
+    ],
+    oneDaySendBacks: [],
+    items: [
+      {
+        itemId: "item-1",
+        title: "Draft",
+        status: "in_progress",
+        at: "2026-12-12T09:14:03.000Z",
+      },
+    ],
+  });
+  await openLineWithStations(page);
+
+  const line = page.getByRole("button", {
+    name: "Implementation sent back to Spec: 1 in the last 7 days",
+  });
+  await line.click();
+  await expect(
+    page.getByRole("dialog", {
+      name: "Sent back from Implementation to Spec",
+    }),
+  ).toBeVisible();
+  await page.getByLabel("Window").selectOption("1");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByLabel("Window")).toBeFocused();
+  await expect(page.getByText("Sent back to")).toHaveCount(0);
+});
+
+test("keeps send-back lists usable on a phone-width line", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await stubLineSendBacks(page, {
+    sendBacks: [
+      {
+        fromStationId: implementationId,
+        toStationId: specId,
+        count: 2,
+      },
+    ],
+  });
+  await openLineWithStations(page);
+
+  const region = page.getByRole("region", { name: "Assembly line" });
+  const implementation = page.getByRole("article", { name: "Implementation" });
+  await expect(implementation.getByText("Sent back to")).toBeVisible();
+  const line = implementation.getByRole("button", {
+    name: "Implementation sent back to Spec: 2 in the last 7 days",
+  });
+  await expect(line).toBeVisible();
+  const layout = await region.evaluate((element) => {
+    const view = element.ownerDocument.defaultView;
+    const list = element.querySelector("ol");
+    if (!view || !list) throw new Error("line layout is missing");
+    return {
+      overflowX: view.getComputedStyle(element).overflowX,
+      wrap: view.getComputedStyle(list).flexWrap,
+    };
+  });
+  expect(layout.overflowX).toBe("auto");
+  expect(layout.wrap).toBe("nowrap");
+  await line.click();
+  await expect(
+    page.getByRole("dialog", {
+      name: "Sent back from Implementation to Spec",
+    }),
+  ).toBeVisible();
 });
