@@ -136,7 +136,7 @@ func TestWorkClient(t *testing.T) {
 
 func TestWorkClientWorker(t *testing.T) {
 	var reply string
-	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, reply)
