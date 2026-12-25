@@ -55,6 +55,19 @@ ingress:
 YAML
 render two-hosts -f "$out/values/two-hosts.yaml"
 render service-name --set mode=split --set ingress.enabled=true --set ingress.serviceName=custom-gateway
+render artifacts-endpoint --set artifacts.s3.endpoint=https://s3.example.com
+render artifacts-limit --set artifacts.limits.maxArtifactBytes=20971520
+render artifacts-override --set-string all.env.ARTIFACTS_MAX_ARTIFACT_BYTES=4096 --set-string all.env.GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES=8192
+render split-artifacts --set mode=split --set services.artifacts.args[0]=artifacts
+mkdir -p "$out/values"
+cat > "$out/values/split-artifacts.yaml" <<'YAML'
+mode: split
+services:
+  artifacts:
+    args:
+      - artifacts
+YAML
+render split-artifacts-file -f "$out/values/split-artifacts.yaml"
 
 python3 -c 'import yaml' 2>/dev/null || pip3 install --user pyyaml
 
@@ -306,8 +319,188 @@ assert ref["valueFrom"]["secretKeyRef"]["name"] == "assemble-existing"
 mcp_ref = next(e for e in dep["spec"]["template"]["spec"]["containers"][0]["env"] if e["name"] == "MCP_DB_DSN")
 assert mcp_ref["valueFrom"]["secretKeyRef"]["name"] == "assemble-existing"
 assert mcp_ref["valueFrom"]["secretKeyRef"]["key"] == "MCP_DB_DSN"
+
+plain_all = [
+    "ARTIFACTS_S3_ENDPOINT",
+    "ARTIFACTS_S3_BUCKET",
+    "ARTIFACTS_S3_REGION",
+    "ARTIFACTS_S3_PATH_STYLE",
+    "ARTIFACTS_MAX_ARTIFACT_BYTES",
+    "ARTIFACTS_MAX_TYPE_BYTES",
+    "GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES",
+]
+cred_keys = ["ARTIFACTS_S3_ACCESS_KEY", "ARTIFACTS_S3_SECRET_KEY"]
+baseline_all = [
+    "ACCOUNTS_LOG_LEVEL", "ACCOUNTS_SESSION_TTL", "GATEWAY_HTTP_ADDR", "GATEWAY_LOG_LEVEL",
+    "GATEWAY_OIDC_CLIENT_ID", "GATEWAY_OIDC_ISSUER", "GATEWAY_OIDC_REDIRECT_URL",
+    "GATEWAY_SESSION_SECURE", "STATIONS_LOG_LEVEL", "MCP_HTTP_ADDR", "MCP_LOG_LEVEL",
+    "MCP_PUBLIC_URL", "MCP_OIDC_ISSUER", "GATEWAY_OIDC_CLIENT_SECRET", "GATEWAY_SESSION_SECRET",
+    "ACCOUNTS_DB_DSN", "STATIONS_DB_DSN", "BOARD_DB_DSN", "MCP_DB_DSN",
+]
+baseline_gateway = [
+    "GATEWAY_HTTP_ADDR", "GATEWAY_LOG_LEVEL", "GATEWAY_OIDC_CLIENT_ID", "GATEWAY_OIDC_ISSUER",
+    "GATEWAY_OIDC_REDIRECT_URL", "GATEWAY_SESSION_SECURE", "GATEWAY_ACCOUNTS_BASE_URL",
+    "GATEWAY_STATIONS_BASE_URL", "GATEWAY_BOARD_BASE_URL", "GATEWAY_OIDC_CLIENT_SECRET",
+    "GATEWAY_SESSION_SECRET",
+]
+
+def assert_plain(env, name, value):
+    assert env[name] == value, (name, env.get(name), value)
+    assert isinstance(env[name], str), (name, type(env[name]), env[name])
+
+def assert_cred(env, name, secret, optional=True):
+    ref = env[name]["valueFrom"]["secretKeyRef"]
+    assert ref["name"] == secret, ref
+    assert ref["key"] == name, ref
+    if optional:
+        assert ref.get("optional") is True, ref
+    else:
+        assert "optional" not in ref, ref
+    assert "value" not in env[name]
+
+def assert_digits(value):
+    assert isinstance(value, str) and value.isdigit(), value
+    assert "e+" not in value.lower() and "." not in value
+
+all_env = env_map(next(d for d in docs("all.yaml") if d["kind"] == "Deployment")["spec"]["template"]["spec"]["containers"][0])
+for name in baseline_all:
+    assert name in all_env, name
+assert_plain(all_env, "ARTIFACTS_S3_ENDPOINT", "")
+assert_plain(all_env, "ARTIFACTS_S3_BUCKET", "assemble-artifacts")
+assert_plain(all_env, "ARTIFACTS_S3_REGION", "us-east-1")
+assert_plain(all_env, "ARTIFACTS_S3_PATH_STYLE", "true")
+assert_plain(all_env, "ARTIFACTS_MAX_ARTIFACT_BYTES", "10485760")
+assert_plain(all_env, "ARTIFACTS_MAX_TYPE_BYTES", "1048576")
+assert_plain(all_env, "GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES", "10485760")
+assert_digits(all_env["ARTIFACTS_MAX_ARTIFACT_BYTES"])
+assert_digits(all_env["ARTIFACTS_MAX_TYPE_BYTES"])
+assert_digits(all_env["GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES"])
+assert all_env["ARTIFACTS_MAX_ARTIFACT_BYTES"] == all_env["GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES"]
+for key in cred_keys:
+    assert_cred(all_env, key, "assemble")
+    assert all_env[key]["valueFrom"]["secretKeyRef"].get("optional") is True
+secret = next(d for d in docs("all.yaml") if d["kind"] == "Secret")
+assert secret["stringData"]["ARTIFACTS_S3_ACCESS_KEY"] == ""
+assert secret["stringData"]["ARTIFACTS_S3_SECRET_KEY"] == ""
+for key in ["GATEWAY_OIDC_CLIENT_SECRET", "GATEWAY_SESSION_SECRET", "ACCOUNTS_DB_DSN", "STATIONS_DB_DSN", "BOARD_DB_DSN", "MCP_DB_DSN"]:
+    assert key in secret["stringData"]
+    ref = all_env[key]["valueFrom"]["secretKeyRef"]
+    assert "optional" not in ref, (key, ref)
+
+endpoint_env = env_map(next(d for d in docs("artifacts-endpoint.yaml") if d["kind"] == "Deployment")["spec"]["template"]["spec"]["containers"][0])
+assert_plain(endpoint_env, "ARTIFACTS_S3_ENDPOINT", "https://s3.example.com")
+assert_plain(endpoint_env, "ARTIFACTS_S3_BUCKET", "assemble-artifacts")
+assert_plain(endpoint_env, "ARTIFACTS_S3_REGION", "us-east-1")
+assert_plain(endpoint_env, "ARTIFACTS_S3_PATH_STYLE", "true")
+assert_plain(endpoint_env, "ARTIFACTS_MAX_ARTIFACT_BYTES", "10485760")
+assert_plain(endpoint_env, "ARTIFACTS_MAX_TYPE_BYTES", "1048576")
+assert_plain(endpoint_env, "GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES", "10485760")
+
+limit_env = env_map(next(d for d in docs("artifacts-limit.yaml") if d["kind"] == "Deployment")["spec"]["template"]["spec"]["containers"][0])
+assert_plain(limit_env, "ARTIFACTS_MAX_ARTIFACT_BYTES", "20971520")
+assert_plain(limit_env, "GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES", "20971520")
+assert_digits(limit_env["ARTIFACTS_MAX_ARTIFACT_BYTES"])
+
+override_env = env_map(next(d for d in docs("artifacts-override.yaml") if d["kind"] == "Deployment")["spec"]["template"]["spec"]["containers"][0])
+assert_plain(override_env, "ARTIFACTS_MAX_ARTIFACT_BYTES", "4096")
+assert_plain(override_env, "GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES", "8192")
+assert [e["name"] for e in next(d for d in docs("artifacts-override.yaml") if d["kind"] == "Deployment")["spec"]["template"]["spec"]["containers"][0]["env"]].count("ARTIFACTS_MAX_ARTIFACT_BYTES") == 1
+
+split = docs("split.yaml")
+gw = next(d for d in split if d["kind"] == "Deployment" and d["metadata"]["name"].endswith("-gateway"))
+gw_map = env_map(gw["spec"]["template"]["spec"]["containers"][0])
+assert_plain(gw_map, "GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES", "10485760")
+assert_digits(gw_map["GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES"])
+for name in baseline_gateway:
+    assert name in gw_map, name
+for d in split:
+    if d["kind"] != "Deployment":
+        continue
+    env = env_map(d["spec"]["template"]["spec"]["containers"][0])
+    artifacts_names = [n for n in env if n.startswith("ARTIFACTS_")]
+    if d["metadata"]["name"].endswith("-gateway"):
+        assert artifacts_names == [], artifacts_names
+    else:
+        assert artifacts_names == [], (d["metadata"]["name"], artifacts_names)
+        assert "GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES" not in env
+
+for render_name in ("split-artifacts.yaml", "split-artifacts-file.yaml"):
+    art = next(d for d in docs(render_name) if d["kind"] == "Deployment" and d["metadata"]["name"].endswith("-artifacts"))
+    art_env = env_map(art["spec"]["template"]["spec"]["containers"][0])
+    for name in [
+        "ARTIFACTS_S3_ENDPOINT", "ARTIFACTS_S3_BUCKET", "ARTIFACTS_S3_REGION", "ARTIFACTS_S3_PATH_STYLE",
+        "ARTIFACTS_MAX_ARTIFACT_BYTES", "ARTIFACTS_MAX_TYPE_BYTES",
+    ]:
+        assert name in art_env, (render_name, name)
+        assert isinstance(art_env[name], str)
+    assert_plain(art_env, "ARTIFACTS_S3_ENDPOINT", "")
+    assert_plain(art_env, "ARTIFACTS_MAX_ARTIFACT_BYTES", "10485760")
+    assert_plain(art_env, "ARTIFACTS_MAX_TYPE_BYTES", "1048576")
+    assert_digits(art_env["ARTIFACTS_MAX_ARTIFACT_BYTES"])
+    for key in cred_keys:
+        assert_cred(art_env, key, "assemble")
+    assert "GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES" not in art_env
+    assert sum(1 for n in art_env if n.startswith("ARTIFACTS_")) == 8
+
+ex = docs("existing.yaml")
+dep = next(d for d in ex if d["kind"] == "Deployment")
+ex_env = env_map(dep["spec"]["template"]["spec"]["containers"][0])
+for key in cred_keys:
+    assert_cred(ex_env, key, "assemble-existing")
+for key in ["GATEWAY_OIDC_CLIENT_SECRET", "GATEWAY_SESSION_SECRET", "ACCOUNTS_DB_DSN", "STATIONS_DB_DSN", "BOARD_DB_DSN", "MCP_DB_DSN"]:
+    ref = ex_env[key]["valueFrom"]["secretKeyRef"]
+    assert ref["name"] == "assemble-existing"
+    assert "optional" not in ref, (key, ref)
+    assert "value" not in ex_env[key]
+for container_env in (all_env, endpoint_env, ex_env):
+    dumped = str(container_env)
+    assert "assemble-dev-secret" not in dumped
+
 print("helm render checks passed")
 PY
+
+fail_render() {
+  local label="$1"
+  local needle="$2"
+  shift 2
+  local err
+  if err="$(helm template assemble "$chart" --namespace assemble "$@" 2>&1)"; then
+    echo "helm template succeeded for $label" >&2
+    exit 1
+  fi
+  printf '%s\n' "$err" | grep -F -q "$needle" || {
+    echo "helm template error for $label did not name $needle:" >&2
+    printf '%s\n' "$err" >&2
+    exit 1
+  }
+  if helm install assemble "$chart" --namespace assemble --dry-run=client >/dev/null 2>&1; then
+    if err="$(helm install assemble "$chart" --namespace assemble --dry-run=client "$@" 2>&1)"; then
+      echo "helm install succeeded for $label" >&2
+      exit 1
+    fi
+    printf '%s\n' "$err" | grep -F -q "$needle" || {
+      echo "helm install error for $label did not name $needle:" >&2
+      printf '%s\n' "$err" >&2
+      exit 1
+    }
+  fi
+  if err="$(helm lint "$chart" "$@" 2>&1)"; then
+    echo "helm lint succeeded for $label" >&2
+    exit 1
+  fi
+  printf '%s\n' "$err" | grep -F -q "$needle" || {
+    echo "helm lint error for $label did not name $needle:" >&2
+    printf '%s\n' "$err" >&2
+    exit 1
+  }
+}
+
+fail_render maxTypeBytes-zero maxTypeBytes --set artifacts.limits.maxTypeBytes=0
+fail_render maxArtifactBytes-zero maxArtifactBytes --set artifacts.limits.maxArtifactBytes=0
+fail_render maxTypeBytes-text maxTypeBytes --set-string artifacts.limits.maxTypeBytes=1048576
+fail_render unknown-artifacts-key unknown --set artifacts.unknown=1
+fail_render unknown-s3-key endpointTypo --set artifacts.s3.endpointTypo=http://s3.example.com
+fail_render pathStyle-text pathStyle --set-string artifacts.s3.pathStyle=true
 
 if command -v kubeconform >/dev/null 2>&1; then
   for f in "$out"/*.yaml; do

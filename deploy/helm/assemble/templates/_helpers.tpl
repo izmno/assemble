@@ -153,3 +153,21 @@ for this mode, so the two cannot drift.
 {{- index .Values.all.env "GATEWAY_OIDC_ISSUER" | default "https://auth.example.com" -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Byte limit as decimal digits. Helm can otherwise print large integers in
+scientific notation.
+*/}}
+{{- define "assemble.artifactBytes" -}}
+{{- printf "%d" (int64 .) -}}
+{{- end -}}
+
+{{/*
+True when this workload reads ARTIFACTS_* storage settings.
+mode all is the all-in-one container. In split mode that is services.artifacts.
+*/}}
+{{- define "assemble.artifactsWorkload" -}}
+{{- if or (eq .name "all") (eq .name "artifacts") -}}
+true
+{{- end -}}
+{{- end -}}
