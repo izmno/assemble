@@ -499,9 +499,14 @@ export const handlers = [
       return error(400, "invalid_request", "invalid status");
     }
     const stationId = params.get("stationId");
+    const projectId = params.get("projectId");
     const matches = db.items.filter((item) => {
       if (stationId === "inbox" && item.stationId != null) return false;
       if (stationId && stationId !== "inbox" && item.stationId !== stationId) {
+        return false;
+      }
+      if (projectId === "none" && item.project) return false;
+      if (projectId && projectId !== "none" && item.project?.id !== projectId) {
         return false;
       }
       if (

@@ -18,7 +18,11 @@ export function InboxRow({
       <h2 className="text-base font-medium">Inbox</h2>
       {waiting === null ? null : <p className="text-sm">{waiting} waiting</p>}
       {takes ? <p className="text-sm">{takes} takes these.</p> : null}
-      <Link to="/board" search={{ stationId: "inbox" }} className={inboxLink}>
+      <Link
+        to="/board"
+        search={{ stationId: "inbox", project: "all" }}
+        className={inboxLink}
+      >
         Open Inbox
       </Link>
     </section>

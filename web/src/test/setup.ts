@@ -12,6 +12,11 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   resetMockDb();
+  try {
+    localStorage.removeItem("assemble.projectFilter");
+  } catch {
+    // Storage can be blocked in some environments.
+  }
 });
 
 afterAll(() => {

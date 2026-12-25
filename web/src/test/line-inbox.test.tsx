@@ -104,7 +104,7 @@ describe("line inbox and workers", () => {
       within(inbox).getByText("Proposal takes these."),
     ).toBeInTheDocument();
     const open = within(inbox).getByRole("link", { name: "Open Inbox" });
-    expect(open).toHaveAttribute("href", "/board?stationId=inbox");
+    expect(open).toHaveAttribute("href", "/board?stationId=inbox&project=all");
 
     const proposal = screen.getByRole("article", { name: "Proposal" });
     expect(
@@ -142,7 +142,7 @@ describe("line inbox and workers", () => {
     expect(within(inbox).queryByText(/takes these/)).not.toBeInTheDocument();
     expect(
       within(inbox).getByRole("link", { name: "Open Inbox" }),
-    ).toHaveAttribute("href", "/board?stationId=inbox");
+    ).toHaveAttribute("href", "/board?stationId=inbox&project=all");
     const add = screen.getByRole("button", { name: "Add your first station" });
     expect(
       inbox.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING,
