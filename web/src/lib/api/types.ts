@@ -4,6 +4,12 @@ export type User = components["schemas"]["User"];
 export type ErrorResponse = components["schemas"]["ErrorResponse"];
 export type Station = components["schemas"]["Station"];
 export type StationList = components["schemas"]["StationList"];
+export type Project = components["schemas"]["Project"];
+export type ProjectList = components["schemas"]["ProjectList"];
+export type CreateProjectRequest =
+  components["schemas"]["CreateProjectRequest"];
+export type UpdateProjectRequest =
+  components["schemas"]["UpdateProjectRequest"];
 export type StationConfig = components["schemas"]["StationConfig"];
 export type StationConfigUpdate = components["schemas"]["StationConfigUpdate"];
 export type ConfigRevision = components["schemas"]["ConfigRevision"];
