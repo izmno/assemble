@@ -89,8 +89,9 @@ func TestMySQLWorkerHistoryAtomicity(t *testing.T) {
 	if _, err := svc.Update(ctx, spec.ID, line.UpdateStation{HasWorkerID: true, WorkerID: sp(writer.ID)}); err != nil {
 		t.Fatal(err)
 	}
-	mustExec(t, db, `CREATE TRIGGER stations_history_fail BEFORE INSERT ON stations_config_revisions FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'history failed'`)
-	t.Cleanup(func() { _, _ = db.Exec(`DROP TRIGGER IF EXISTS stations_history_fail`) })
+	// Occupy the next revision so the history insert fails without a trigger,
+	// which the testcontainer user cannot create.
+	mustExec(t, db, `INSERT INTO stations_config_revisions (station_id, revision, guidelines, builder_instructions, inspector_enabled, inspector_instructions, inspector_blocks_approval, send_back, saved_by, saved_at, changed) VALUES (?, 2, '', 'blocked', 0, '', 0, 'none', NULL, UTC_TIMESTAMP(6), 'builder')`, spec.ID)
 
 	if _, err := named.Update(ctx, writer.ID, agents.Patch{Revision: 1, HasInstructions: true, Instructions: sp("new")}); err == nil {
 		t.Fatal("expected history failure")
@@ -104,9 +105,11 @@ func TestMySQLWorkerHistoryAtomicity(t *testing.T) {
 		t.Fatalf("station rolled back %+v %v", cfg, err)
 	}
 	var n int
+	var blocked string
 	mustScan(t, db, `SELECT COUNT(*) FROM stations_config_revisions WHERE station_id = ?`, []any{&n}, spec.ID)
-	if n != 1 {
-		t.Fatalf("history rows %d", n)
+	mustScan(t, db, `SELECT builder_instructions FROM stations_config_revisions WHERE station_id = ? AND revision = 2`, []any{&blocked}, spec.ID)
+	if n != 2 || blocked != "blocked" {
+		t.Fatalf("history rows %d blocked %s", n, blocked)
 	}
 
 	if _, err := svc.Update(ctx, spec.ID, line.UpdateStation{HasWorkerID: true}); err == nil {
