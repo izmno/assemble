@@ -10,14 +10,14 @@ import (
 	"github.com/google/uuid"
 )
 
-// Memory is an in-memory Store. Create holds a lock for the whole write,
-// so concurrent creates keep the 100-agent cap and unique names the same
-// way the MySQL store does.
 // HistorySink records station history after an agent's instructions change.
 type HistorySink interface {
 	RecordAgentBuilderChange(agentID, text string, savedBy *string, now time.Time)
 }
 
+// Memory is an in-memory Store. Create holds a lock for the whole write,
+// so concurrent creates keep the 100-agent cap and unique names the same
+// way the MySQL store does.
 type Memory struct {
 	mu      sync.Mutex
 	rows    []Agent

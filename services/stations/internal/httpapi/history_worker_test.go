@@ -232,7 +232,7 @@ func TestWorkerHistoryOmitsSavedByAndKeepsCap(t *testing.T) {
 	}
 	status, raw = callPath(t, http.MethodGet, srv.URL+"/v1/stations/"+id+"/config/history", "", nil)
 	newest = asJSON(t, raw)["revisions"].([]any)[0].(map[string]any)
-	if newest["savedBy"] != nil || newest["revision"] != 107.0 {
-		t.Fatalf("blank savedBy %#v", newest)
+	if status != http.StatusOK || newest["savedBy"] != nil || newest["revision"] != 107.0 {
+		t.Fatalf("blank savedBy %d %#v", status, newest)
 	}
 }
