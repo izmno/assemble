@@ -46,6 +46,16 @@ type BoardClaim struct {
 	ExpiresAt time.Time
 }
 
+type BoardItemFlag struct {
+	ID           string
+	ItemID       string
+	Kind         string
+	Message      string
+	SourceItemID string
+	Reason       string
+	RaisedAt     time.Time
+}
+
 type BoardItemRevision struct {
 	ItemID      string
 	Revision    int32
@@ -56,17 +66,28 @@ type BoardItemRevision struct {
 	EditedAt    time.Time
 }
 
+type BoardProject struct {
+	ID          string
+	Name        string
+	Description sql.NullString
+	CreatedAt   time.Time
+}
+
+type BoardProjectLock struct {
+	ID int8
+}
+
 type Decision struct {
 	ID              string
 	ItemID          string
 	StationID       string
 	ArtifactVersion uint32
-	Decision        string
 	Comment         sql.NullString
 	DecidedBy       string
 	CreatedAt       time.Time
 	Seq             uint64
 	TargetStationID sql.NullString
+	Decision        string
 }
 
 type Inspection struct {
@@ -99,6 +120,7 @@ type Item struct {
 	Description        sql.NullString
 	StatusBeforeReject sql.NullString
 	RejectedAt         sql.NullTime
+	ProjectID          sql.NullString
 }
 
 type ItemLink struct {

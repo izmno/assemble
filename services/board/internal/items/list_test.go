@@ -124,8 +124,16 @@ func TestListRejectsBadParameters(t *testing.T) {
 		{cursor: sp(""), msg: msgCursor},
 		{q: &long, msg: msgQuery},
 	}
+	for _, raw := range []string{"", "NONE", "bad", "not-a-uuid"} {
+		project := raw
+		_, err := svc.ListPage(context.Background(), nil, nil, nil, nil, nil, &project)
+		var invalid *item.Invalid
+		if !errors.As(err, &invalid) || invalid.Message != msgProject {
+			t.Fatalf("projectId %q got %v", raw, err)
+		}
+	}
 	for _, tc := range cases {
-		_, err := svc.ListPage(context.Background(), nil, tc.q, tc.status, tc.limit, tc.cursor)
+		_, err := svc.ListPage(context.Background(), nil, tc.q, tc.status, tc.limit, tc.cursor, nil)
 		var invalid *item.Invalid
 		if !errors.As(err, &invalid) || invalid.Message != tc.msg {
 			t.Fatalf("%q got %v", tc.msg, err)
@@ -182,7 +190,7 @@ func setPlace(store *memStore, id string, station *string, status string) {
 
 func mustPage(t *testing.T, svc *Service, station, q, status, limit, cursor *string) Page {
 	t.Helper()
-	page, err := svc.ListPage(context.Background(), station, q, status, limit, cursor)
+	page, err := svc.ListPage(context.Background(), station, q, status, limit, cursor, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

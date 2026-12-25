@@ -49,7 +49,7 @@ type itemAPI interface {
 	CreateIn(ctx context.Context, userID string, in item.Input, stationID, projectID *string) (items.Item, error)
 	Get(ctx context.Context, id string) (items.Item, error)
 	Read(ctx context.Context, ref string) (items.Item, error)
-	ListPage(ctx context.Context, stationID, q, status, limit, cursor *string) (items.Page, error)
+	ListPage(ctx context.Context, stationID, q, status, limit, cursor, projectID *string) (items.Page, error)
 	Edit(ctx context.Context, id string, in items.Edit) (items.Item, error)
 	Revisions(ctx context.Context, id string) ([]items.Revision, error)
 	Reject(ctx context.Context, id, userID, reason string) (items.Item, error)
@@ -80,7 +80,7 @@ type decisionAPI interface {
 }
 
 type workAPI interface {
-	List(ctx context.Context, role, stationID, userID string) ([]work.Entry, error)
+	List(ctx context.Context, role, stationID, userID string, projectID *string) ([]work.Entry, error)
 }
 
 type claimAPI interface {
@@ -204,11 +204,11 @@ func (h *Server) Readyz(w http.ResponseWriter, r *http.Request) {
 // ListItems implements ServerInterface.
 func (h *Server) ListItems(w http.ResponseWriter, r *http.Request, params ListItemsParams) {
 	q := r.URL.Query()
-	if len(q["stationId"]) > 1 || len(q["q"]) > 1 || len(q["status"]) > 1 || len(q["limit"]) > 1 || len(q["cursor"]) > 1 {
+	if len(q["stationId"]) > 1 || len(q["q"]) > 1 || len(q["status"]) > 1 || len(q["limit"]) > 1 || len(q["cursor"]) > 1 || len(q["projectId"]) > 1 {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
-	page, err := h.items.ListPage(r.Context(), params.StationId, params.Q, params.Status, params.Limit, params.Cursor)
+	page, err := h.items.ListPage(r.Context(), params.StationId, params.Q, params.Status, params.Limit, params.Cursor, params.ProjectId)
 	if err != nil {
 		var invalid *item.Invalid
 		if !errors.As(err, &invalid) {
@@ -306,7 +306,7 @@ func toChanges(in []changes.Entry) []Change {
 // ListWork implements ServerInterface.
 func (h *Server) ListWork(w http.ResponseWriter, r *http.Request, params ListWorkParams) {
 	q := r.URL.Query()
-	if len(q["role"]) > 1 || len(q["stationId"]) > 1 || len(q["userId"]) > 1 {
+	if len(q["role"]) > 1 || len(q["stationId"]) > 1 || len(q["userId"]) > 1 || len(q["projectId"]) > 1 {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
@@ -315,7 +315,7 @@ func (h *Server) ListWork(w http.ResponseWriter, r *http.Request, params ListWor
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
-	list, err := h.work.List(r.Context(), queryString(params.Role), queryString(params.StationId), queryString(params.UserId))
+	list, err := h.work.List(r.Context(), queryString(params.Role), queryString(params.StationId), queryString(params.UserId), params.ProjectId)
 	if err != nil {
 		var invalid *work.Invalid
 		if errors.As(err, &invalid) && invalid != nil && invalid.Message != "" {

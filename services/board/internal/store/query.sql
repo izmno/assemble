@@ -16,8 +16,9 @@ INSERT INTO board_items (
 
 -- name: ListItems :many
 -- Newest first. scope is all, inbox, or station. An empty q skips text
--- match. has_status 0 skips the status list. before_at and before_seq are
--- the exclusive cursor; a before_at past any row is the first page.
+-- match. has_status 0 skips the status list. project_scope is all, none,
+-- or id. before_at and before_seq are the exclusive cursor; a before_at
+-- past any row is the first page.
 SELECT
     id,
     title,
@@ -46,6 +47,11 @@ WHERE (
         OR LOCATE(LOWER(sqlc.arg(q)), LOWER(title)) > 0
         OR LOCATE(LOWER(sqlc.arg(q)), LOWER(COALESCE(description, ''))) > 0
         OR (sqlc.arg(has_number) = 1 AND seq = sqlc.arg(item_number))
+    )
+    AND (
+        sqlc.arg(project_scope) = 'all'
+        OR (sqlc.arg(project_scope) = 'none' AND project_id IS NULL)
+        OR (sqlc.arg(project_scope) = 'id' AND project_id = sqlc.arg(project_id))
     )
     AND (
         created_at < sqlc.arg(before_at)

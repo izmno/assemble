@@ -1037,6 +1037,11 @@ type ListItemsParams struct {
 	// Cursor Opaque nextCursor from the previous page. A value that cannot
 	// be decoded is 400.
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// ProjectId A project id, or none for items without a project. Omit the
+	// parameter to list items across all projects. An unknown project id
+	// returns an empty list. Anything else is 400 invalid_request.
+	ProjectId *string `form:"projectId,omitempty" json:"projectId,omitempty"`
 }
 
 // DeleteItemParams defines parameters for DeleteItem.
@@ -1080,6 +1085,12 @@ type ListWorkParams struct {
 
 	// UserId Inspector's accounts user id. Required when role is inspector.
 	UserId *string `form:"userId,omitempty" json:"userId,omitempty"`
+
+	// ProjectId A project id, or none for items without a project. Omit the
+	// parameter to list waiting work across all projects. An unknown
+	// project id returns an empty list. Anything else is 400
+	// invalid_request.
+	ProjectId *string `form:"projectId,omitempty" json:"projectId,omitempty"`
 }
 
 // ReleaseWorkParams defines parameters for ReleaseWork.
@@ -1620,6 +1631,19 @@ func (siw *ServerInterfaceWrapper) ListItems(w http.ResponseWriter, r *http.Requ
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "projectId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "projectId", r.URL.Query(), &params.ProjectId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "projectId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectId", Err: err})
 		}
 		return
 	}
@@ -2314,6 +2338,19 @@ func (siw *ServerInterfaceWrapper) ListWork(w http.ResponseWriter, r *http.Reque
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "userId"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "projectId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "projectId", r.URL.Query(), &params.ProjectId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "projectId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectId", Err: err})
 		}
 		return
 	}

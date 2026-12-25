@@ -100,6 +100,10 @@ func TestListItemsBadParameters(t *testing.T) {
 		{"limit=abc", "limit must be an integer from 1 to 200"},
 		{"cursor=" + url.QueryEscape("@@@"), "invalid cursor"},
 		{"q=" + long, "q must be at most 200 characters"},
+		{"projectId=", "projectId must be a project id or none"},
+		{"projectId=NONE", "projectId must be a project id or none"},
+		{"projectId=bad", "projectId must be a project id or none"},
+		{"projectId=not-a-uuid", "projectId must be a project id or none"},
 	}
 	for _, tc := range cases {
 		resp, err := http.Get(srv.URL + "/v1/items?" + tc.query)

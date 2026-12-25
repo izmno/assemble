@@ -1558,6 +1558,11 @@ WHERE (
         OR (? = 1 AND seq = ?)
     )
     AND (
+        ? = 'all'
+        OR (? = 'none' AND project_id IS NULL)
+        OR (? = 'id' AND project_id = ?)
+    )
+    AND (
         created_at < ?
         OR (created_at = ? AND seq < ?)
     )
@@ -1566,16 +1571,18 @@ LIMIT ?
 `
 
 type ListItemsParams struct {
-	Scope      interface{}
-	StationID  sql.NullString
-	HasStatus  interface{}
-	Statuses   []string
-	Q          string
-	HasNumber  interface{}
-	ItemNumber uint64
-	BeforeAt   time.Time
-	BeforeSeq  uint64
-	Limit      int32
+	Scope        interface{}
+	StationID    sql.NullString
+	HasStatus    interface{}
+	Statuses     []string
+	Q            string
+	HasNumber    interface{}
+	ItemNumber   uint64
+	ProjectScope interface{}
+	ProjectID    sql.NullString
+	BeforeAt     time.Time
+	BeforeSeq    uint64
+	Limit        int32
 }
 
 type ListItemsRow struct {
@@ -1594,8 +1601,9 @@ type ListItemsRow struct {
 }
 
 // Newest first. scope is all, inbox, or station. An empty q skips text
-// match. has_status 0 skips the status list. before_at and before_seq are
-// the exclusive cursor; a before_at past any row is the first page.
+// match. has_status 0 skips the status list. project_scope is all, none,
+// or id. before_at and before_seq are the exclusive cursor; a before_at
+// past any row is the first page.
 func (q *Queries) ListItems(ctx context.Context, arg ListItemsParams) ([]ListItemsRow, error) {
 	query := listItems
 	var queryParams []interface{}
@@ -1617,6 +1625,10 @@ func (q *Queries) ListItems(ctx context.Context, arg ListItemsParams) ([]ListIte
 	queryParams = append(queryParams, arg.Q)
 	queryParams = append(queryParams, arg.HasNumber)
 	queryParams = append(queryParams, arg.ItemNumber)
+	queryParams = append(queryParams, arg.ProjectScope)
+	queryParams = append(queryParams, arg.ProjectScope)
+	queryParams = append(queryParams, arg.ProjectScope)
+	queryParams = append(queryParams, arg.ProjectID)
 	queryParams = append(queryParams, arg.BeforeAt)
 	queryParams = append(queryParams, arg.BeforeAt)
 	queryParams = append(queryParams, arg.BeforeSeq)

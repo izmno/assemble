@@ -66,6 +66,10 @@ sql:
       - services/board/internal/store/migrations/000014_item_rejection.up.sql
       - services/board/internal/store/migrations/000015_item_properties.up.sql
       - services/board/internal/store/migrations/000016_item_links.up.sql
+      - services/board/internal/store/migrations/000017_item_flags.up.sql
+      - services/board/internal/store/migrations/000018_decision_width.up.sql
+      - services/board/internal/store/migrations/000019_projects.up.sql
+      - services/board/internal/store/migrations/000020_item_project.up.sql
     queries: services/board/internal/store/query.sql
     gen:
       go:

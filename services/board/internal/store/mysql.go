@@ -301,17 +301,28 @@ func listParams(sel items.Selection) ListItemsParams {
 	if limit > items.MaxList+1 {
 		limit = items.MaxList + 1
 	}
+	projectScope := "all"
+	projectID := sql.NullString{}
+	switch {
+	case sel.ProjectNone:
+		projectScope = "none"
+	case sel.ProjectID != "":
+		projectScope = "id"
+		projectID = sql.NullString{String: sel.ProjectID, Valid: true}
+	}
 	return ListItemsParams{
-		Scope:      scope,
-		StationID:  stationID,
-		HasStatus:  hasStatus,
-		Statuses:   sel.Statuses,
-		Q:          sel.Text,
-		HasNumber:  hasNumber,
-		ItemNumber: uint64(sel.Number),
-		BeforeAt:   beforeAt,
-		BeforeSeq:  beforeSeq,
-		Limit:      int32(limit),
+		Scope:        scope,
+		StationID:    stationID,
+		HasStatus:    hasStatus,
+		Statuses:     sel.Statuses,
+		Q:            sel.Text,
+		HasNumber:    hasNumber,
+		ItemNumber:   uint64(sel.Number),
+		ProjectScope: projectScope,
+		ProjectID:    projectID,
+		BeforeAt:     beforeAt,
+		BeforeSeq:    beforeSeq,
+		Limit:        int32(limit),
 	}
 }
 
