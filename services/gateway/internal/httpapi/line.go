@@ -117,7 +117,7 @@ func summarizeLine(rows []stations.Station, items []board.Item, decisions []boar
 		out.Stations = append(out.Stations, LineStationSummary{StationId: row.ID, Working: []LineWorker{}})
 	}
 	for _, it := range items {
-		if it.StationID == nil {
+		if it.StationID == nil || rejectedItem(it) {
 			continue
 		}
 		i, ok := index[*it.StationID]
