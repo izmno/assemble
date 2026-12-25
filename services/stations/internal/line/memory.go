@@ -320,11 +320,15 @@ func (t *memTx) workerText(idx int) string {
 	return t.mem.local[id].instructions
 }
 
+// Lock holds the line mutex. Agent updates take this before the agent mutex.
+func (m *Memory) Lock() { m.mu.Lock() }
+
+// Unlock releases the line mutex.
+func (m *Memory) Unlock() { m.mu.Unlock() }
+
 // RecordAgentBuilderChange appends a builder revision on every active station
-// assigned to agentID. Memory HTTP tests wire this after an agent edit.
+// assigned to agentID. The caller must hold Lock.
 func (m *Memory) RecordAgentBuilderChange(agentID, text string, savedBy *string, now time.Time) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.propagateBuilderHistory(agentID, "", text, savedBy, now)
 }
 

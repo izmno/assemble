@@ -11,7 +11,10 @@ import (
 )
 
 // HistorySink records station history after an agent's instructions change.
+// Lock is taken before the agent mutex so memory updates share one lock order.
 type HistorySink interface {
+	Lock()
+	Unlock()
 	RecordAgentBuilderChange(agentID, text string, savedBy *string, now time.Time)
 }
 
@@ -62,6 +65,13 @@ func (m *Memory) Update(ctx context.Context, id string, in Patch) (Agent, error)
 		return Agent{}, err
 	}
 	m.mu.Lock()
+	history := m.history
+	m.mu.Unlock()
+	if history != nil {
+		history.Lock()
+		defer history.Unlock()
+	}
+	m.mu.Lock()
 	defer m.mu.Unlock()
 	idx := -1
 	for i, row := range m.rows {
@@ -95,14 +105,9 @@ func (m *Memory) Update(ctx context.Context, id string, in Patch) (Agent, error)
 	cur.Revision++
 	cur.UpdatedAt = time.Now().UTC().Truncate(time.Microsecond)
 	m.rows[idx] = cur
-	history := m.history
-	savedBy := in.SavedBy
-	now := cur.UpdatedAt
-	m.mu.Unlock()
 	if changed && history != nil {
-		history.RecordAgentBuilderChange(id, instructions, savedBy, now)
+		history.RecordAgentBuilderChange(id, instructions, in.SavedBy, cur.UpdatedAt)
 	}
-	m.mu.Lock()
 	return cur, nil
 }
 

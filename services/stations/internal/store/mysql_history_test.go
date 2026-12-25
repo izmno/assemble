@@ -191,6 +191,60 @@ func TestMySQLSharedWorkerSaveConflictAndLocks(t *testing.T) {
 	}
 }
 
+func TestMySQLAssignAndAgentEditSerialize(t *testing.T) {
+	db := reset(t)
+	svc := line.New(NewMySQL(db))
+	named := agents.New(NewAgents(db))
+	ctx := context.Background()
+	for i := 0; i < 20; i++ {
+		spec, err := svc.Add(ctx, line.Create{Name: fmt.Sprintf("Spec%d", i), Artifact: "page"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		writer, err := named.Create(ctx, fmt.Sprintf("Writer%d", i), "old")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		errs := make([]error, 2)
+		start := make(chan struct{})
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, errs[0] = svc.Update(ctx, spec.ID, line.UpdateStation{HasWorkerID: true, WorkerID: sp(writer.ID)})
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			_, errs[1] = named.Update(ctx, writer.ID, agents.Patch{Revision: 1, HasInstructions: true, Instructions: sp("new")})
+		}()
+		close(start)
+		wg.Wait()
+		if errs[0] != nil || errs[1] != nil {
+			t.Fatalf("race %d assign %v edit %v", i, errs[0], errs[1])
+		}
+		cfg, err := svc.Config(ctx, spec.ID)
+		if err != nil || cfg.Builder.Instructions != "new" {
+			t.Fatalf("config %d %+v %v", i, cfg, err)
+		}
+		hist, err := svc.History(ctx, spec.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(hist) == 0 {
+			t.Fatalf("missing history %d", i)
+		}
+		snap, err := svc.ConfigAt(ctx, spec.ID, hist[0].Number)
+		if err != nil || snap.Builder.Instructions != "new" {
+			t.Fatalf("history %d %+v %+v %v", i, hist, snap, err)
+		}
+		if err := svc.Remove(ctx, spec.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestMySQLNeverSavedWorkerAssignInitializesConfig(t *testing.T) {
 	db := reset(t)
 	svc := line.New(NewMySQL(db))

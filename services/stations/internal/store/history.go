@@ -95,12 +95,44 @@ func activeStationsForWorker(ctx context.Context, tx *sql.Tx, workerID, exceptID
 	return ids, rows.Err()
 }
 
+func lockAgentLock(ctx context.Context, tx *sql.Tx) error {
+	var lockID int
+	return tx.QueryRowContext(ctx, `SELECT id FROM stations_agent_lock WHERE id = 1 FOR UPDATE`).Scan(&lockID)
+}
+
+func lockWorkers(ctx context.Context, tx *sql.Tx, ids ...sql.NullString) error {
+	seen := map[string]struct{}{}
+	ordered := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if !id.Valid || id.String == "" {
+			continue
+		}
+		if _, ok := seen[id.String]; ok {
+			continue
+		}
+		seen[id.String] = struct{}{}
+		ordered = append(ordered, id.String)
+	}
+	sort.Strings(ordered)
+	for _, id := range ordered {
+		var locked string
+		err := tx.QueryRowContext(ctx, `SELECT id FROM stations_agents WHERE id = ? FOR UPDATE`, id).Scan(&locked)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func workerInstructions(ctx context.Context, tx *sql.Tx, workerID sql.NullString) (string, error) {
 	if !workerID.Valid {
 		return "", nil
 	}
 	var text string
-	err := tx.QueryRowContext(ctx, `SELECT instructions FROM stations_agents WHERE id = ?`, workerID.String).Scan(&text)
+	err := tx.QueryRowContext(ctx, `SELECT instructions FROM stations_agents WHERE id = ? FOR UPDATE`, workerID.String).Scan(&text)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

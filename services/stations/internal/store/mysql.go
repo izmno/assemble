@@ -87,23 +87,30 @@ func (m *MySQL) List(ctx context.Context) ([]line.Station, error) {
 	return out, nil
 }
 
-// Update implements line.Store. The stations_line_lock row is locked for the whole
-// callback so concurrent changes run one after another.
+// Update implements line.Store. stations_agent_lock is taken before
+// stations_line_lock so worker assignment and agent edits share one lock order.
+// The line lock is held for the whole callback so concurrent changes run one
+// after another.
 func (m *MySQL) Update(ctx context.Context, fn func(line.Tx) error) error {
-	tx, err := m.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
+	return retryDeadlock(func() error {
+		tx, err := m.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
 
-	var lockID int
-	if err := tx.QueryRowContext(ctx, "SELECT id FROM stations_line_lock WHERE id = 1 FOR UPDATE").Scan(&lockID); err != nil {
-		return fmt.Errorf("lock line: %w", err)
-	}
-	if err := fn(&mysqlTx{q: New(tx), tx: tx}); err != nil {
-		return err
-	}
-	return tx.Commit()
+		if err := lockAgentLock(ctx, tx); err != nil {
+			return fmt.Errorf("lock agents: %w", err)
+		}
+		var lockID int
+		if err := tx.QueryRowContext(ctx, "SELECT id FROM stations_line_lock WHERE id = 1 FOR UPDATE").Scan(&lockID); err != nil {
+			return fmt.Errorf("lock line: %w", err)
+		}
+		if err := fn(&mysqlTx{q: New(tx), tx: tx}); err != nil {
+			return err
+		}
+		return tx.Commit()
+	})
 }
 
 type mysqlTx struct {
@@ -147,6 +154,13 @@ func (t *mysqlTx) Update(ctx context.Context, id string, in line.UpdateStation) 
 		if err != nil {
 			return err
 		}
+		newWorker := sql.NullString{}
+		if in.WorkerID != nil {
+			newWorker = sql.NullString{String: *in.WorkerID, Valid: true}
+		}
+		if err := lockWorkers(ctx, t.tx, oldWorker, newWorker); err != nil {
+			return err
+		}
 		oldText, err := workerInstructions(ctx, t.tx, oldWorker)
 		if err != nil {
 			return err
@@ -154,7 +168,7 @@ func (t *mysqlTx) Update(ctx context.Context, id string, in line.UpdateStation) 
 		if err := t.setWorker(ctx, id, in.WorkerID); err != nil {
 			return err
 		}
-		newWorker, err := stationWorkerID(ctx, t.tx, id)
+		newWorker, err = stationWorkerID(ctx, t.tx, id)
 		if err != nil {
 			return err
 		}
@@ -396,10 +410,10 @@ func (m *MySQL) ReadConfig(ctx context.Context, id string) (line.Config, bool, e
 	return cfg, true, nil
 }
 
-// SaveConfig implements line.Store. The station row is locked so two saves of
-// the same revision cannot both succeed. Agent creates and instruction writes
-// take stations_agent_lock after the station row. The revision row is inserted
-// in the same transaction, so a rejected save stores nothing.
+// SaveConfig implements line.Store. stations_agent_lock and the worker row are
+// locked before station rows, matching agent updates. Station rows are locked
+// in ascending id order. The revision row is inserted in the same transaction,
+// so a rejected save stores nothing.
 func (m *MySQL) SaveConfig(ctx context.Context, id string, expectedRevision int, next line.Config, savedBy *string) error {
 	if next.UpdatedAt == nil {
 		return errors.New("station config is missing updatedAt")
@@ -424,6 +438,12 @@ func (m *MySQL) saveConfigTx(ctx context.Context, id string, expectedRevision in
 	if err != nil {
 		return err
 	}
+	if err := lockAgentLock(ctx, tx); err != nil {
+		return err
+	}
+	if err := lockWorkers(ctx, tx, peekedWorker); err != nil {
+		return err
+	}
 	lockIDs := []string{id}
 	if peekedWorker.Valid {
 		siblings, err := activeStationsForWorker(ctx, tx, peekedWorker.String, id)
@@ -445,17 +465,14 @@ func (m *MySQL) saveConfigTx(ctx context.Context, id string, expectedRevision in
 		return err
 	}
 	if workerID.Valid && (!peekedWorker.Valid || workerID.String != peekedWorker.String) {
+		if err := lockWorkers(ctx, tx, workerID); err != nil {
+			return err
+		}
 		siblings, err := activeStationsForWorker(ctx, tx, workerID.String, id)
 		if err != nil {
 			return err
 		}
 		if err := lockStations(ctx, tx, siblings); err != nil {
-			return err
-		}
-	}
-	if workerID.Valid || next.Builder.Instructions != "" {
-		var lockID int
-		if err := tx.QueryRowContext(ctx, `SELECT id FROM stations_agent_lock WHERE id = 1 FOR UPDATE`).Scan(&lockID); err != nil {
 			return err
 		}
 	}
