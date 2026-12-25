@@ -210,6 +210,8 @@ Do not add a permissive CORS policy later without keeping this header check, and
 | `GATEWAY_ACCOUNTS_BASE_URL` | gateway only | ignored by `assemble all` |
 | `GATEWAY_STATIONS_BASE_URL` | gateway only | ignored by `assemble all` |
 | `GATEWAY_BOARD_BASE_URL` | gateway only | ignored by `assemble all` |
+| `GATEWAY_ARTIFACTS_BASE_URL` | | not used yet |
+| `GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES` | | `10485760`; not used yet |
 | `GATEWAY_OIDC_ISSUER` | yes | |
 | `GATEWAY_OIDC_CLIENT_ID` | yes | |
 | `GATEWAY_OIDC_CLIENT_SECRET` | yes | |
