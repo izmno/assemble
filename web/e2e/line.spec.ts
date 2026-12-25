@@ -1,5 +1,72 @@
 import { expect, type Page, test } from "@playwright/test";
 
+async function addStation(
+  page: Page,
+  name: string,
+  artifact: string,
+  first = false,
+) {
+  await page
+    .getByRole("button", {
+      name: first ? "Add your first station" : "Add station",
+      exact: !first,
+    })
+    .click();
+  const add = page.getByRole("dialog", { name: "Add station" });
+  await add.getByLabel("Name").fill(name);
+  await add.getByLabel("Artifact").fill(artifact);
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(add).toBeHidden();
+}
+
+async function partBox(page: Page, station: string, label: string) {
+  const box = await page
+    .getByRole("article", { name: station })
+    .getByRole("heading", { name: label })
+    .boundingBox();
+  if (!box) throw new Error(`${label} is missing on ${station}`);
+  return box;
+}
+
+test("WEB-ROW-11 stacks the four parts on a phone and places them in columns on desktop", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Line" }).click();
+  await addStation(page, "Proposal", "Change proposal", true);
+  await addStation(page, "Spec", "Spec document");
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const desktopTakes = await partBox(page, "Proposal", "TAKES");
+  const desktopWorker = await partBox(page, "Proposal", "WORKER");
+  const desktopMakes = await partBox(page, "Proposal", "MAKES");
+  const desktopReviewed = await partBox(page, "Proposal", "REVIEWED BY");
+  expect(Math.abs(desktopTakes.y - desktopWorker.y)).toBeLessThan(8);
+  expect(Math.abs(desktopWorker.y - desktopMakes.y)).toBeLessThan(8);
+  expect(Math.abs(desktopMakes.y - desktopReviewed.y)).toBeLessThan(8);
+  expect(desktopTakes.x).toBeLessThan(desktopWorker.x);
+  expect(desktopWorker.x).toBeLessThan(desktopMakes.x);
+  expect(desktopMakes.x).toBeLessThan(desktopReviewed.x);
+
+  await page.setViewportSize({ width: 375, height: 800 });
+  const phoneTakes = await partBox(page, "Proposal", "TAKES");
+  const phoneWorker = await partBox(page, "Proposal", "WORKER");
+  const phoneMakes = await partBox(page, "Proposal", "MAKES");
+  const phoneReviewed = await partBox(page, "Proposal", "REVIEWED BY");
+  expect(phoneWorker.y).toBeGreaterThan(phoneTakes.y);
+  expect(phoneMakes.y).toBeGreaterThan(phoneWorker.y);
+  expect(phoneReviewed.y).toBeGreaterThan(phoneMakes.y);
+  expect(Math.abs(phoneTakes.x - phoneWorker.x)).toBeLessThan(8);
+  const overflow = await page
+    .getByRole("region", { name: "Assembly line" })
+    .evaluate((element) => {
+      const root = element.ownerDocument.documentElement;
+      return root.scrollWidth > root.clientWidth;
+    });
+  expect(overflow).toBe(false);
+});
+
 test("adds a station from the empty line", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Sign in" }).click();
@@ -164,7 +231,7 @@ test("renames, moves, and removes stations from the card menu", async ({
   );
 
   await page.getByRole("button", { name: "Actions for Specification" }).click();
-  await page.getByRole("menuitem", { name: "Move right" }).click();
+  await page.getByRole("menuitem", { name: "Move down" }).click();
   await expect(page.getByRole("article").first()).toContainText("Input");
   await expect(renamed).toBeFocused();
 
@@ -218,23 +285,25 @@ test("opens a station's board from a line count", async ({ page }) => {
   await expect(panel).toBeHidden();
 
   await expect(
-    page.getByRole("link", { name: "Building at Input: 0" }),
+    page.getByRole("link", { name: "0 building at Input" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Building at Spec: 0" }),
+    page.getByRole("link", { name: "0 building at Spec" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Inspecting after Spec: 0" }),
+    page.getByRole("link", { name: "0 inspecting at Spec" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Awaiting review after Spec: 0" }),
+    page.getByRole("link", { name: "0 to review at Spec" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Inspecting after Input: 0" }),
+    page.getByRole("link", { name: "0 inspecting at Input" }),
   ).toHaveCount(0);
-  await expect(page.getByText("changes req.")).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: /changes requested/ }),
+  ).toHaveCount(0);
 
-  await page.getByRole("link", { name: "Building at Spec: 0" }).click();
+  await page.getByRole("link", { name: "0 building at Spec" }).click();
   await expect(page.getByText("Showing Spec")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Spec - 0" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Input - 0" })).toHaveCount(0);
@@ -244,7 +313,7 @@ test("opens a station's board from a line count", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Spec - 0" })).toBeVisible();
 });
 
-test("scrolls twenty stations sideways in a narrow window", async ({
+test("WEB-ROW-01 stacks twenty stations vertically in a narrow window", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 600, height: 800 });
@@ -271,24 +340,21 @@ test("scrolls twenty stations sideways in a narrow window", async ({
 
   const region = page.getByRole("region", { name: "Assembly line" });
   await expect(region.getByRole("article")).toHaveCount(20);
-  const scrolls = await region.evaluate((element) => {
-    const view = element.ownerDocument.defaultView;
-    const list = element.querySelector("ol");
-    if (!view || !list) throw new Error("line layout is missing");
-    return {
-      overflowX: view.getComputedStyle(element).overflowX,
-      wrap: view.getComputedStyle(list).flexWrap,
-      canScroll: element.scrollWidth > element.clientWidth,
-    };
+  const first = page.getByRole("article", { name: "Station 1", exact: true });
+  const second = page.getByRole("article", { name: "Station 2", exact: true });
+  const firstBox = await first.boundingBox();
+  const secondBox = await second.boundingBox();
+  expect(firstBox && secondBox && secondBox.y > firstBox.y).toBe(true);
+  const overflow = await region.evaluate((element) => {
+    const root = element.ownerDocument.documentElement;
+    return root.scrollWidth > root.clientWidth;
   });
-  expect(scrolls.overflowX).toBe("auto");
-  expect(scrolls.wrap).toBe("nowrap");
-  expect(scrolls.canScroll).toBe(true);
-  await region.evaluate((element) => {
-    element.scrollLeft = element.scrollWidth;
-  });
+  expect(overflow).toBe(false);
+  await page
+    .getByRole("article", { name: "Station 20", exact: true })
+    .scrollIntoViewIfNeeded();
   await expect(
-    page.getByRole("article", { name: "Station 20" }),
+    page.getByRole("article", { name: "Station 20", exact: true }),
   ).toBeInViewport();
 });
 
@@ -602,24 +668,17 @@ test("keeps send-back lists usable on a phone-width line", async ({ page }) => {
   });
   await openLineWithStations(page);
 
-  const region = page.getByRole("region", { name: "Assembly line" });
   const implementation = page.getByRole("article", { name: "Implementation" });
   await expect(implementation.getByText("Sent back to")).toBeVisible();
   const line = implementation.getByRole("button", {
     name: "Implementation sent back to Spec: 2 in the last 7 days",
   });
   await expect(line).toBeVisible();
-  const layout = await region.evaluate((element) => {
-    const view = element.ownerDocument.defaultView;
-    const list = element.querySelector("ol");
-    if (!view || !list) throw new Error("line layout is missing");
-    return {
-      overflowX: view.getComputedStyle(element).overflowX,
-      wrap: view.getComputedStyle(list).flexWrap,
-    };
+  const overflow = await implementation.evaluate((element) => {
+    const root = element.ownerDocument.documentElement;
+    return root.scrollWidth > root.clientWidth;
   });
-  expect(layout.overflowX).toBe("auto");
-  expect(layout.wrap).toBe("nowrap");
+  expect(overflow).toBe(false);
   await line.click();
   await expect(
     page.getByRole("dialog", {

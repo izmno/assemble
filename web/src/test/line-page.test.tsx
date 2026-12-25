@@ -9,14 +9,6 @@ import { renderApp } from "./render-app";
 
 const createdAt = "2026-12-11T21:00:00.000Z";
 
-function cardLines(cards: HTMLElement[]) {
-  return cards.map((card) =>
-    [...card.querySelectorAll("p, h2")]
-      .map((node) => node.textContent)
-      .join(" "),
-  );
-}
-
 function station(position: number, name: string, artifact: string): Station {
   return {
     id: `station-${position}`,
@@ -25,6 +17,18 @@ function station(position: number, name: string, artifact: string): Station {
     position,
     createdAt,
   };
+}
+
+function partLabels(card: HTMLElement) {
+  return within(card)
+    .getAllByRole("heading", { level: 3 })
+    .map((node) => node.textContent);
+}
+
+function stationNames() {
+  return screen
+    .getAllByRole("article")
+    .map((card) => within(card).getByRole("heading", { level: 2 }).textContent);
 }
 
 describe("line page", () => {
@@ -45,25 +49,154 @@ describe("line page", () => {
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
   });
 
-  it("shows station cards, arrows, and add controls in position order", async () => {
+  it("WEB-ROW-01 shows vertical station rows and insert buttons without arrows", async () => {
     db.authenticated = true;
     db.stations = [
-      station(1, "Input", "Input entry"),
-      station(2, "Proposed change", "change"),
-      station(3, "Spec", "Spec page"),
+      station(1, "Proposal", "Change proposal"),
+      station(2, "Spec", "Spec document"),
     ];
     renderApp("/line");
 
-    const cards = await screen.findAllByRole("article");
-    expect(cardLines(cards)).toEqual([
-      "1 Input Input entry",
-      "2 Proposed change change",
-      "3 Spec Spec page",
-    ]);
-    expect(screen.getAllByText("→")).toHaveLength(2);
+    const proposal = await screen.findByRole("article", { name: "Proposal" });
+    const spec = screen.getByRole("article", { name: "Spec" });
+    expect(stationNames()).toEqual(["Proposal", "Spec"]);
+    expect(
+      proposal.compareDocumentPosition(spec) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.queryByText("→")).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /^Add station$/ }),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Add station at position 1" }),
+    ).not.toBeInTheDocument();
+    const insertBetween = screen.getByRole("button", {
+      name: "Add station at position 2",
+    });
+    const insertAfter = screen.getByRole("button", {
+      name: "Add station at position 3",
+    });
+    expect(
+      proposal.compareDocumentPosition(insertBetween) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      insertBetween.compareDocumentPosition(spec) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      spec.compareDocumentPosition(insertAfter) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const list = screen.getByRole("region", { name: "Assembly line" });
+    expect(within(list).getByRole("list").className).toContain("flex-col");
+  });
+
+  it("WEB-ROW-02 shows position, name, WIP marker, Configure, and the actions menu", async () => {
+    db.authenticated = true;
+    db.stations = [
+      {
+        ...station(1, "Proposal", "Change proposal"),
+        wipLimit: 2,
+      },
+    ];
+    db.items = [
+      {
+        id: "one",
+        title: "one",
+        description: null,
+        source: null,
+        createdAt,
+        stationId: "station-1",
+        statusChangedAt: createdAt,
+        status: "in_progress",
+      },
+      {
+        id: "two",
+        title: "two",
+        description: null,
+        source: null,
+        createdAt,
+        stationId: "station-1",
+        statusChangedAt: createdAt,
+        status: "in_progress",
+      },
+    ];
+    renderApp("/line");
+
+    const card = await screen.findByRole("article", { name: "Proposal" });
+    const header = card.firstElementChild;
+    expect(header).toBeInstanceOf(HTMLElement);
+    const rowHeader = header as HTMLElement;
+    expect(await within(rowHeader).findByText("(!)")).toBeInTheDocument();
+    expect(within(rowHeader).getByText("1")).toBeInTheDocument();
+    expect(
+      within(rowHeader).getByRole("heading", { level: 2, name: "Proposal" }),
+    ).toBeInTheDocument();
+    expect(
+      within(rowHeader).getByRole("button", { name: "Configure" }),
+    ).toBeInTheDocument();
+    expect(
+      within(rowHeader).getByRole("button", { name: "Actions for Proposal" }),
+    ).toBeInTheDocument();
+  });
+
+  it("WEB-ROW-03 renders TAKES, WORKER, MAKES, and REVIEWED BY in order", async () => {
+    db.authenticated = true;
+    db.stations = [station(1, "Proposal", "Change proposal")];
+    renderApp("/line");
+
+    const card = await screen.findByRole("article", { name: "Proposal" });
+    expect(partLabels(card)).toEqual([
+      "TAKES",
+      "WORKER",
+      "MAKES",
+      "REVIEWED BY",
+    ]);
+  });
+
+  it("WEB-ROW-04 shows Inbox item then the previous station artifact in TAKES", async () => {
+    db.authenticated = true;
+    db.stations = [
+      station(1, "Proposal", "Change proposal"),
+      station(2, "Spec", "Spec document"),
+    ];
+    renderApp("/line");
+
+    const proposal = await screen.findByRole("article", { name: "Proposal" });
+    const spec = screen.getByRole("article", { name: "Spec" });
+    const proposalTakes = within(proposal).getByRole("heading", {
+      name: "TAKES",
+    }).parentElement;
+    const specTakes = within(spec).getByRole("heading", {
+      name: "TAKES",
+    }).parentElement;
+    expect(proposalTakes).toHaveTextContent("Inbox item");
+    expect(specTakes).toHaveTextContent("Change proposal");
+  });
+
+  it("WEB-ROW-05 shows the station artifact in MAKES", async () => {
+    db.authenticated = true;
+    db.stations = [station(1, "Proposal", "Change proposal")];
+    renderApp("/line");
+
+    const card = await screen.findByRole("article", { name: "Proposal" });
+    const makes = within(card).getByRole("heading", {
+      name: "MAKES",
+    }).parentElement;
+    expect(makes).toHaveTextContent("Change proposal");
+  });
+
+  it("WEB-ROW-01 WEB-ROW-04 WEB-ROW-10 covers a single station on the line", async () => {
+    db.authenticated = true;
+    db.stations = [station(1, "Proposal", "Change proposal")];
+    const user = userEvent.setup();
+    renderApp("/line");
+
+    const card = await screen.findByRole("article", { name: "Proposal" });
+    expect(
+      within(card).getByRole("heading", { name: "TAKES" }).parentElement,
+    ).toHaveTextContent("Inbox item");
     expect(
       screen.queryByRole("button", { name: "Add station at position 1" }),
     ).not.toBeInTheDocument();
@@ -71,34 +204,44 @@ describe("line page", () => {
       screen.getByRole("button", { name: "Add station at position 2" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Add station at position 3" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Add station at position 4" }),
-    ).toBeInTheDocument();
+      screen.getAllByRole("button", { name: /Add station at position/ }),
+    ).toHaveLength(1);
 
-    const spec = screen.getByRole("article", { name: "Spec" });
-    expect(spec).toHaveTextContent("3");
-    expect(spec).toHaveTextContent("Spec page");
-    expect(spec.textContent).not.toMatch(/builder|inspector|review/i);
+    await user.click(
+      screen.getByRole("button", { name: "Actions for Proposal" }),
+    );
+    const menu = await screen.findByRole("menu");
+    expect(
+      within(menu).getByRole("menuitem", { name: "Move up" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      within(menu).getByRole("menuitem", { name: "Move down" }),
+    ).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("keeps every card on one sideways-scrolling row", async () => {
+  it("WEB-ROW-11 stacks the four parts in one column below the md breakpoint", async () => {
     db.authenticated = true;
-    Object.defineProperty(window, "innerWidth", {
-      configurable: true,
-      value: 600,
-    });
+    db.stations = [station(1, "Proposal", "Change proposal")];
+    renderApp("/line");
+
+    const card = await screen.findByRole("article", { name: "Proposal" });
+    const body = within(card).getByRole("heading", { name: "TAKES" })
+      .parentElement?.parentElement;
+    expect(body?.className).toContain("grid-cols-1");
+    expect(body?.className).toContain("md:grid-cols-4");
+  });
+
+  it("keeps every station in a vertical list", async () => {
+    db.authenticated = true;
     db.stations = Array.from({ length: 20 }, (_, index) =>
       station(index + 1, `Station ${index + 1}`, `Artifact ${index + 1}`),
     );
     renderApp("/line");
 
     const region = await screen.findByRole("region", { name: "Assembly line" });
-    expect(region).toHaveClass("overflow-x-auto");
     const list = within(region).getByRole("list");
-    expect(list).toHaveClass("flex-nowrap");
-    expect(list.className).not.toMatch(/\bflex-wrap\b/);
+    expect(list.className).toContain("flex-col");
+    expect(list.className).not.toMatch(/\bflex-nowrap\b/);
     const cards = within(region).getAllByRole("article");
     expect(cards).toHaveLength(20);
     expect(cards[19]).toHaveTextContent("20");
@@ -106,7 +249,7 @@ describe("line page", () => {
     expect(cards[19]).toHaveTextContent("Artifact 20");
   });
 
-  it("prefills position from Add station and from a plus between cards", async () => {
+  it("prefills position from Add station and from a plus between rows", async () => {
     db.authenticated = true;
     db.stations = [
       station(1, "Input", "Input entry"),
@@ -184,13 +327,17 @@ describe("line page", () => {
     const card = await screen.findByRole("article", { name: "Implementation" });
     await waitFor(() => expect(card).toHaveFocus());
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    const cards = screen.getAllByRole("article");
-    expect(cardLines(cards)).toEqual([
-      "1 Input Input entry",
-      "2 Implementation Pull request",
-      "3 Proposed change change",
-      "4 Spec Spec page",
+    expect(stationNames()).toEqual([
+      "Input",
+      "Implementation",
+      "Proposed change",
+      "Spec",
     ]);
+    expect(
+      within(screen.getByRole("article", { name: "Implementation" })).getByText(
+        "2",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("keeps the dialog open and shows a duplicate-name error", async () => {

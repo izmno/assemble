@@ -26,6 +26,8 @@ export type LineCountRow = {
   station: Station;
   counts: LineCounts;
   inspector: boolean;
+  inspectorKnown: boolean;
+  inspectorEnabled: boolean;
 };
 
 function countsFor(
@@ -57,10 +59,15 @@ export function useLineCounts(stations: Station[], days: number) {
     (summary.isSuccess || summary.isPlaceholderData);
   const rows: LineCountRow[] = stations.map((station, index) => {
     const counts = countsFor(summary.data?.stations, station.id);
+    const query = configs[index];
+    const inspectorKnown = query?.status === "success";
     return {
       station,
       counts,
-      inspector: ready && inspectorShown(configs[index], counts.inspecting),
+      inspector: ready && inspectorShown(query, counts.inspecting),
+      inspectorKnown,
+      inspectorEnabled:
+        inspectorKnown && query?.data?.inspector.enabled === true,
     };
   });
   const failed =
@@ -111,86 +118,59 @@ export function WorkOnTheLine({ rows }: { rows: LineCountRow[] }) {
   );
 }
 
-function Marker({ letter, circle }: { letter: string; circle?: boolean }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={`inline-flex shrink-0 items-center justify-center bg-muted font-mono text-xs text-muted-foreground ${circle ? "size-6 rounded-full" : "size-5 rounded-sm"}`}
-    >
-      {letter}
-    </span>
-  );
+export function reviewPolicyText(row: LineCountRow) {
+  if (!row.inspectorKnown) return null;
+  return row.inspectorEnabled ? "Inspector, then a person" : "A person";
 }
 
-export function BuilderCounts({ row }: { row: LineCountRow }) {
+export function WorkerCounts({ row }: { row: LineCountRow }) {
   const { station, counts } = row;
   return (
-    <div className="mt-2 flex flex-col gap-1">
+    <div className="flex flex-col gap-1">
       <Link
         to="/board"
         search={{ stationId: station.id }}
-        aria-label={`Building at ${station.name}: ${counts.in_progress}`}
+        aria-label={`${counts.in_progress} building at ${station.name}`}
         className={countLink}
       >
-        <Marker letter="B" />
-        building {counts.in_progress}
+        {counts.in_progress} building
       </Link>
       {counts.changes_requested > 0 ? (
         <Link
           to="/board"
           search={{ stationId: station.id }}
-          aria-label={`Changes requested at ${station.name}: ${counts.changes_requested}`}
-          className={`${countLink} pl-7`}
+          aria-label={`${counts.changes_requested} changes requested at ${station.name}`}
+          className={countLink}
         >
-          +{counts.changes_requested} changes req.
+          {counts.changes_requested} changes requested
         </Link>
       ) : null}
     </div>
   );
 }
 
-function GateLink({
-  stationId,
-  label,
-  letter,
-  count,
-}: {
-  stationId: string;
-  label: string;
-  letter: string;
-  count: number;
-}) {
-  return (
-    <Link
-      to="/board"
-      search={{ stationId }}
-      aria-label={label}
-      className={`${countLink} shrink-0`}
-    >
-      <Marker letter={letter} circle />
-      {count}
-    </Link>
-  );
-}
-
-export function GateCounts({ row }: { row: LineCountRow }) {
+export function ReviewedByCounts({ row }: { row: LineCountRow }) {
   const { station, counts, inspector } = row;
   return (
-    <div className="flex shrink-0 items-center gap-2">
+    <div className="flex flex-col gap-1">
       {inspector ? (
-        <GateLink
-          stationId={station.id}
-          label={`Inspecting after ${station.name}: ${counts.inspecting}`}
-          letter="I"
-          count={counts.inspecting}
-        />
+        <Link
+          to="/board"
+          search={{ stationId: station.id }}
+          aria-label={`${counts.inspecting} inspecting at ${station.name}`}
+          className={countLink}
+        >
+          {counts.inspecting} inspecting
+        </Link>
       ) : null}
-      <GateLink
-        stationId={station.id}
-        label={`Awaiting review after ${station.name}: ${counts.awaiting_review}`}
-        letter="H"
-        count={counts.awaiting_review}
-      />
+      <Link
+        to="/board"
+        search={{ stationId: station.id }}
+        aria-label={`${counts.awaiting_review} to review at ${station.name}`}
+        className={countLink}
+      >
+        {counts.awaiting_review} to review
+      </Link>
     </div>
   );
 }

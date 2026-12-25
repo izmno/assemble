@@ -73,7 +73,7 @@ function sendBackButton(from: string, to: string, count: number, days = 7) {
 }
 
 describe("send-back lists", () => {
-  it("shows each outgoing pair on the sending station in line order", async () => {
+  it("WEB-ROW-09 shows each outgoing pair inside REVIEWED BY on the sending station", async () => {
     threeStations();
     server.use(
       http.get("/api/line/summary", () =>
@@ -101,9 +101,13 @@ describe("send-back lists", () => {
     const implementation = await screen.findByRole("article", {
       name: "Implementation",
     });
+    const reviewed = within(implementation).getByRole("heading", {
+      name: "REVIEWED BY",
+    }).parentElement as HTMLElement;
     expect(
-      await within(implementation).findByText("Sent back to"),
+      await within(reviewed).findByText("Sent back to"),
     ).toBeInTheDocument();
+    expect(within(reviewed).getByText("Proposal")).toBeInTheDocument();
     const lines = within(implementation).getAllByRole("button", {
       name: /sent back to/,
     });
@@ -174,7 +178,7 @@ describe("send-back lists", () => {
     renderApp("/line");
 
     expect(
-      await screen.findByRole("link", { name: "Building at Spec: 0" }),
+      await screen.findByRole("link", { name: "0 building at Spec" }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Sent back to")).not.toBeInTheDocument();
     expect(
@@ -205,7 +209,7 @@ describe("send-back lists", () => {
     renderApp("/line");
 
     const button = await sendBackButton("Spec", "Input", 1);
-    screen.getByRole("link", { name: "Building at Spec: 0" }).focus();
+    screen.getByRole("link", { name: "0 to review at Spec" }).focus();
     await user.tab();
     expect(button).toHaveFocus();
     await user.keyboard("{Enter}");
@@ -395,15 +399,15 @@ describe("send-back window", () => {
     renderApp("/line");
 
     expect(
-      await screen.findByRole("link", { name: "Building at Spec: 2" }),
+      await screen.findByRole("link", { name: "2 building at Spec" }),
     ).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("Window"), "2");
     expect(
-      screen.getByRole("link", { name: "Building at Spec: 2" }),
+      screen.getByRole("link", { name: "2 building at Spec" }),
     ).toBeInTheDocument();
     release();
     expect(
-      await screen.findByRole("link", { name: "Building at Spec: 4" }),
+      await screen.findByRole("link", { name: "4 building at Spec" }),
     ).toBeInTheDocument();
   });
 });

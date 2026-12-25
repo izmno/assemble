@@ -9,11 +9,12 @@ import {
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import {
-  BuilderCounts,
   CountsAlert,
-  GateCounts,
   type LineCountRow,
+  ReviewedByCounts,
+  reviewPolicyText,
   useLineCounts,
+  WorkerCounts,
   WorkOnTheLine,
 } from "@/components/line-counts";
 import {
@@ -193,30 +194,24 @@ function LinePage() {
           </div>
           {line.failed ? <CountsAlert onRetry={line.retry} /> : null}
           {line.ready ? <WorkOnTheLine rows={line.rows} /> : null}
-          <section aria-label="Assembly line" className="overflow-x-auto pb-2">
-            <ol className="flex w-max min-w-full flex-nowrap items-center gap-3">
+          <section aria-label="Assembly line" className="min-w-0">
+            <ol className="flex flex-col gap-3">
               {rows.map((station, index) => {
-                const work = line.ready ? line.rows[index] : undefined;
+                const work = line.rows[index];
                 const countsReady = line.ready && !line.failed;
+                const previous = index > 0 ? rows[index - 1] : undefined;
                 return (
-                  <li key={station.id} className="flex items-center gap-3">
+                  <li key={station.id} className="flex flex-col gap-3">
                     {index > 0 ? (
-                      <>
-                        <span
-                          aria-hidden="true"
-                          className="text-muted-foreground"
-                        >
-                          →
-                        </span>
-                        <InsertButton
-                          position={station.position}
-                          onAdd={openAt}
-                        />
-                      </>
+                      <InsertButton
+                        position={station.position}
+                        onAdd={openAt}
+                      />
                     ) : null}
-                    <StationCard
+                    <StationRow
                       station={station}
                       stations={rows}
+                      takes={previous ? previous.artifact : "Inbox item"}
                       work={work}
                       countsReady={countsReady}
                       sendBacks={countsReady ? line.sendBacks : []}
@@ -231,14 +226,13 @@ function LinePage() {
                         remember(station);
                         setEditing(station);
                       }}
-                      onMoveLeft={() => moveTo(station, station.position - 1)}
-                      onMoveRight={() => moveTo(station, station.position + 1)}
+                      onMoveUp={() => moveTo(station, station.position - 1)}
+                      onMoveDown={() => moveTo(station, station.position + 1)}
                       onRemove={() => {
                         remember(station);
                         setRemoving(station);
                       }}
                     />
-                    {work ? <GateCounts row={work} /> : null}
                   </li>
                 );
               })}
@@ -311,21 +305,32 @@ function InsertButton({
   onAdd: (position: number) => void;
 }) {
   return (
-    <Button
-      type="button"
-      variant="outline"
-      size="icon"
-      aria-label={`Add station at position ${position}`}
-      onClick={() => onAdd(position)}
-    >
-      <span aria-hidden="true">+</span>
-    </Button>
+    <div className="flex justify-center">
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        aria-label={`Add station at position ${position}`}
+        onClick={() => onAdd(position)}
+      >
+        <span aria-hidden="true">+</span>
+      </Button>
+    </div>
   );
 }
 
-function StationCard({
+function PartLabel({ children }: { children: string }) {
+  return (
+    <h3 className="font-mono text-xs tracking-[0.14em] text-muted-foreground uppercase">
+      {children}
+    </h3>
+  );
+}
+
+function StationRow({
   station,
   stations,
+  takes,
   work,
   countsReady,
   sendBacks,
@@ -337,12 +342,13 @@ function StationCard({
   selected,
   onConfigure,
   onEdit,
-  onMoveLeft,
-  onMoveRight,
+  onMoveUp,
+  onMoveDown,
   onRemove,
 }: {
   station: Station;
   stations: Station[];
+  takes: string;
   work?: LineCountRow;
   countsReady: boolean;
   sendBacks: SendBackCount[];
@@ -354,66 +360,85 @@ function StationCard({
   selected: boolean;
   onConfigure: (button: HTMLElement) => void;
   onEdit: () => void;
-  onMoveLeft: () => void;
-  onMoveRight: () => void;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
   onRemove: () => void;
 }) {
   const titleId = `station-${station.id}-name`;
   const openWork = countsReady && work ? wipFromLineCounts(work.counts) : null;
+  const policy = work ? reviewPolicyText(work) : null;
   return (
     <article
       id={`station-${station.id}`}
       tabIndex={-1}
       aria-labelledby={titleId}
-      className={`flex w-56 shrink-0 flex-col gap-1 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10 focus:ring-2 focus:ring-ring focus:outline-none ${selected ? "ring-2 ring-ring" : ""}`}
+      className={`flex w-full min-w-0 flex-col gap-4 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10 focus:ring-2 focus:ring-ring focus:outline-none ${selected ? "ring-2 ring-ring" : ""}`}
     >
-      <div className="flex items-start justify-between gap-2">
-        <p className="font-mono text-xs text-muted-foreground">
-          {station.position}
-        </p>
-        <StationCardMenu
-          name={station.name}
-          actionsId={`station-actions-${station.id}`}
-          isFirst={isFirst}
-          isLast={isLast}
-          onEdit={onEdit}
-          onMoveLeft={onMoveLeft}
-          onMoveRight={onMoveRight}
-          onRemove={onRemove}
-        />
-      </div>
-      <div className="flex items-center gap-1.5">
-        <h2 id={titleId} className="text-base font-medium">
-          {station.name}
-        </h2>
-        {openWork === null ? null : (
-          <WipMarker
-            count={openWork}
-            limit={station.wipLimit}
-            state={wipState(openWork, station.wipLimit)}
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <p className="font-mono text-xs text-muted-foreground">
+            {station.position}
+          </p>
+          <h2 id={titleId} className="text-base font-medium">
+            {station.name}
+          </h2>
+          {openWork === null ? null : (
+            <WipMarker
+              count={openWork}
+              limit={station.wipLimit}
+              state={wipState(openWork, station.wipLimit)}
+            />
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={(event) => onConfigure(event.currentTarget)}
+          >
+            Configure
+          </Button>
+          <StationCardMenu
+            name={station.name}
+            actionsId={`station-actions-${station.id}`}
+            isFirst={isFirst}
+            isLast={isLast}
+            onEdit={onEdit}
+            onMoveUp={onMoveUp}
+            onMoveDown={onMoveDown}
+            onRemove={onRemove}
           />
-        )}
+        </div>
       </div>
-      <p className="text-sm text-muted-foreground">{station.artifact}</p>
-      {work ? <BuilderCounts row={work} /> : null}
-      {countsReady ? (
-        <LineStationSendBacks
-          station={station}
-          stations={stations}
-          sendBacks={sendBacks}
-          days={days}
-          openPair={openPair}
-          onOpen={onOpenSendBack}
-        />
-      ) : null}
-      <Button
-        type="button"
-        variant="outline"
-        className="mt-3"
-        onClick={(event) => onConfigure(event.currentTarget)}
-      >
-        Configure
-      </Button>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+        <div className="flex min-w-0 flex-col gap-1">
+          <PartLabel>TAKES</PartLabel>
+          <p className="text-sm">{takes}</p>
+        </div>
+        <div className="flex min-w-0 flex-col gap-1">
+          <PartLabel>WORKER</PartLabel>
+          {countsReady && work ? <WorkerCounts row={work} /> : null}
+        </div>
+        <div className="flex min-w-0 flex-col gap-1">
+          <PartLabel>MAKES</PartLabel>
+          <p className="text-sm">{station.artifact}</p>
+        </div>
+        <div className="flex min-w-0 flex-col gap-1">
+          <PartLabel>REVIEWED BY</PartLabel>
+          {policy ? <p className="text-sm">{policy}</p> : null}
+          {countsReady && work ? <ReviewedByCounts row={work} /> : null}
+          {countsReady ? (
+            <LineStationSendBacks
+              station={station}
+              stations={stations}
+              sendBacks={sendBacks}
+              days={days}
+              openPair={openPair}
+              onOpen={onOpenSendBack}
+            />
+          ) : null}
+        </div>
+      </div>
     </article>
   );
 }

@@ -74,63 +74,153 @@ function failure(status: number, code: string, message: string) {
 }
 
 describe("line counts", () => {
-  it("shows builder counts and gates, and never shows done", async () => {
+  it("WEB-ROW-06 shows building and changes-requested links in WORKER", async () => {
+    db.authenticated = true;
+    db.stations = [station("spec", "Spec", 1), station("input", "Input", 2)];
+    db.items = [
+      ...many("build", "spec", "in_progress", 2),
+      item("change", "spec", "changes_requested"),
+    ];
+    renderApp("/line");
+
+    const spec = await screen.findByRole("article", { name: "Spec" });
+    const worker = within(spec).getByRole("heading", {
+      name: "WORKER",
+    }).parentElement as HTMLElement;
+    const building = await within(worker).findByRole("link", {
+      name: "2 building at Spec",
+    });
+    expect(building).toHaveAttribute("href", "/board?stationId=spec");
+    expect(building).toHaveTextContent("2 building");
+    expect(
+      within(worker).getByRole("link", {
+        name: "1 changes requested at Spec",
+      }),
+    ).toHaveTextContent("1 changes requested");
+
+    const input = screen.getByRole("article", { name: "Input" });
+    const inputWorker = within(input).getByRole("heading", {
+      name: "WORKER",
+    }).parentElement as HTMLElement;
+    expect(
+      await within(inputWorker).findByRole("link", {
+        name: "0 building at Input",
+      }),
+    ).toHaveTextContent("0 building");
+    expect(
+      within(inputWorker).queryByRole("link", {
+        name: /changes requested/,
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("WEB-ROW-07 shows review policy text once the station config is known", async () => {
+    db.authenticated = true;
+    db.stations = [
+      station("proposal", "Proposal", 1),
+      station("spec", "Spec", 2),
+      station("implementation", "Implementation", 3),
+    ];
+    db.configs = { proposal: config(true), spec: config(false) };
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/api/stations/:stationId/config", async ({ params }) => {
+        if (String(params.stationId) === "implementation") await pending;
+        const enabled = String(params.stationId) === "proposal";
+        return HttpResponse.json(config(enabled));
+      }),
+    );
+    renderApp("/line");
+
+    const proposal = await screen.findByRole("article", { name: "Proposal" });
+    expect(
+      await within(proposal).findByText("Inspector, then a person"),
+    ).toBeInTheDocument();
+    const spec = screen.getByRole("article", { name: "Spec" });
+    expect(await within(spec).findByText("A person")).toBeInTheDocument();
+    const implementation = screen.getByRole("article", {
+      name: "Implementation",
+    });
+    expect(
+      within(implementation).queryByText("Inspector, then a person"),
+    ).not.toBeInTheDocument();
+    expect(
+      within(implementation).queryByText("A person"),
+    ).not.toBeInTheDocument();
+    release();
+    expect(
+      await within(implementation).findByText("A person"),
+    ).toBeInTheDocument();
+  });
+
+  it("WEB-ROW-08 keeps inspecting visible when the inspector is off and work remains", async () => {
+    db.authenticated = true;
+    db.stations = [station("spec", "Spec", 1)];
+    db.configs = { spec: config(false) };
+    db.items = [
+      item("look", "spec", "inspecting"),
+      ...many("review", "spec", "awaiting_review", 2),
+    ];
+    renderApp("/line");
+
+    const spec = await screen.findByRole("article", { name: "Spec" });
+    const reviewed = within(spec).getByRole("heading", {
+      name: "REVIEWED BY",
+    }).parentElement as HTMLElement;
+    expect(await within(reviewed).findByText("A person")).toBeInTheDocument();
+    expect(
+      within(reviewed).getByRole("link", { name: "1 inspecting at Spec" }),
+    ).toHaveAttribute("href", "/board?stationId=spec");
+    expect(
+      within(reviewed).getByRole("link", { name: "2 to review at Spec" }),
+    ).toHaveTextContent("2 to review");
+  });
+
+  it("shows worker counts and review counts, and never shows done", async () => {
     lineWithWork();
     const user = userEvent.setup();
     renderApp("/line");
 
     const building = await screen.findByRole("link", {
-      name: "Building at Spec: 2",
+      name: "2 building at Spec",
     });
     expect(building).toHaveAttribute("href", "/board?stationId=spec");
     expect(building).toHaveClass("focus-visible:outline-2");
-    expect(within(building).getByText("B")).toHaveAttribute(
-      "aria-hidden",
-      "true",
-    );
-    expect(screen.getByText("building 2")).toBeInTheDocument();
-    expect(screen.getByText("+1 changes req.")).toBeInTheDocument();
+    expect(building).toHaveTextContent("2 building");
+    expect(screen.getByText("1 changes requested")).toBeInTheDocument();
     expect(
-      screen.queryByRole("link", { name: "Changes requested at Input: 0" }),
+      screen.queryByRole("link", { name: /changes requested at Input/ }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByText(/\+0 changes req/)).not.toBeInTheDocument();
 
     const inspecting = await screen.findByRole("link", {
-      name: "Inspecting after Spec: 0",
+      name: "0 inspecting at Spec",
     });
-    expect(within(inspecting).getByText("I")).toHaveAttribute(
-      "aria-hidden",
-      "true",
-    );
-    expect(inspecting).toHaveTextContent("0");
+    expect(inspecting).toHaveTextContent("0 inspecting");
     expect(
-      screen.queryByRole("link", { name: /Inspecting after Input/ }),
+      screen.queryByRole("link", { name: /inspecting at Input/ }),
     ).not.toBeInTheDocument();
     const review = screen.getByRole("link", {
-      name: "Awaiting review after Input: 0",
+      name: "0 to review at Input",
     });
-    expect(within(review).getByText("H")).toHaveAttribute(
-      "aria-hidden",
-      "true",
-    );
-    expect(review).toHaveTextContent("0");
+    expect(review).toHaveTextContent("0 to review");
     expect(
-      screen.getByRole("link", { name: "Awaiting review after Spec: 3" }),
+      screen.getByRole("link", { name: "3 to review at Spec" }),
     ).toBeInTheDocument();
 
     const region = screen.getByRole("region", { name: "Assembly line" });
-    expect(region).toHaveTextContent("building 2");
+    expect(region).toHaveTextContent("2 building");
     expect(region.textContent).not.toMatch(/done/i);
     expect(region.textContent).not.toMatch(/\b7\b/);
-    const specGate = screen.getByRole("link", {
-      name: "Awaiting review after Spec: 3",
-    });
+    const spec = screen.getByRole("article", { name: "Spec" });
     const inputCard = screen.getByRole("article", { name: "Input" });
     const addEnd = screen.getByRole("button", {
       name: "Add station at position 3",
     });
     expect(
-      specGate.compareDocumentPosition(screen.getByText("→")) &
+      spec.compareDocumentPosition(inputCard) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
@@ -153,17 +243,17 @@ describe("line counts", () => {
     ]);
 
     for (const name of [
-      "Building at Spec: 2",
-      "Changes requested at Spec: 1",
-      "Inspecting after Spec: 0",
-      "Awaiting review after Input: 0",
+      "2 building at Spec",
+      "1 changes requested at Spec",
+      "0 inspecting at Spec",
+      "0 to review at Input",
     ]) {
       await user.click(screen.getByRole("link", { name }));
       expect(
         await screen.findByText(/Showing (Spec|Input)/),
       ).toBeInTheDocument();
       await user.click(screen.getByRole("link", { name: "Line" }));
-      await screen.findByRole("link", { name: "Building at Spec: 2" });
+      await screen.findByRole("link", { name: "2 building at Spec" });
     }
   });
 
@@ -194,16 +284,16 @@ describe("line counts", () => {
     renderApp("/line");
 
     expect(
-      await screen.findByRole("link", { name: "Building at Spec: 0" }),
+      await screen.findByRole("link", { name: "0 building at Spec" }),
     ).toBeInTheDocument();
-    const name = `Inspecting after Spec: ${inspecting}`;
+    const name = `${inspecting} inspecting at Spec`;
     if (shown) {
       expect(await screen.findByRole("link", { name })).toBeInTheDocument();
     } else {
       await expect(
         screen.findByRole(
           "link",
-          { name: /Inspecting after Spec/ },
+          { name: /inspecting at Spec/ },
           { timeout: 400 },
         ),
       ).rejects.toThrow();
@@ -227,13 +317,13 @@ describe("line counts", () => {
     renderApp("/line");
 
     expect(
-      await screen.findByRole("link", { name: "Building at Alpha: 0" }),
+      await screen.findByRole("link", { name: "0 building at Alpha" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("link", { name: /Inspecting after Alpha/ }),
+      screen.queryByRole("link", { name: /inspecting at Alpha/ }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "Inspecting after Beta: 2" }),
+      screen.getByRole("link", { name: "2 inspecting at Beta" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("list", { name: "Work on the line" }),
@@ -243,7 +333,7 @@ describe("line counts", () => {
 
     release();
     expect(
-      await screen.findByRole("link", { name: "Inspecting after Alpha: 0" }),
+      await screen.findByRole("link", { name: "0 inspecting at Alpha" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("list", { name: "Work on the line" }),
@@ -265,13 +355,17 @@ describe("line counts", () => {
     renderApp("/line");
 
     expect(
-      await screen.findByRole("link", { name: "Inspecting after Beta: 2" }),
+      await screen.findByRole("link", { name: "2 inspecting at Beta" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("link", { name: /Inspecting after Alpha/ }),
+      screen.queryByRole("link", { name: /inspecting at Alpha/ }),
     ).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByText("nope")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Inspector, then a person"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("A person")).not.toBeInTheDocument();
   });
 
   it("treats a station missing from the summary as zeros", async () => {
@@ -302,23 +396,23 @@ describe("line counts", () => {
     renderApp("/line");
 
     expect(
-      await screen.findByRole("link", { name: "Building at Alpha: 1" }),
+      await screen.findByRole("link", { name: "1 building at Alpha" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("+2 changes req.")).toBeInTheDocument();
+    expect(screen.getByText("2 changes requested")).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "Inspecting after Alpha: 3" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "Awaiting review after Alpha: 4" }),
+      screen.getByRole("link", { name: "3 inspecting at Alpha" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "Building at Beta: 0" }),
+      screen.getByRole("link", { name: "4 to review at Alpha" }),
     ).toBeInTheDocument();
     expect(
-      await screen.findByRole("link", { name: "Inspecting after Beta: 0" }),
+      screen.getByRole("link", { name: "0 building at Beta" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "Awaiting review after Beta: 0" }),
+      await screen.findByRole("link", { name: "0 inspecting at Beta" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "0 to review at Beta" }),
     ).toBeInTheDocument();
     const region = screen.getByRole("region", { name: "Assembly line" });
     expect(
@@ -355,8 +449,39 @@ describe("line counts", () => {
     ).not.toBeInTheDocument();
     release();
     expect(
-      await screen.findByRole("link", { name: "Building at Spec: 0" }),
+      await screen.findByRole("link", { name: "0 building at Spec" }),
     ).toBeInTheDocument();
+  });
+
+  it("WEB-ROW-12 keeps station rows and Retry when the summary fails", async () => {
+    db.authenticated = true;
+    db.stations = [
+      {
+        ...station("proposal", "Proposal", 1),
+        artifact: "Change proposal",
+        wipLimit: 1,
+      },
+    ];
+    db.configs = { proposal: config(true) };
+    db.items = [item("one", "proposal", "in_progress")];
+    server.use(
+      http.get("/api/line/summary", () => failure(500, "internal", "down")),
+    );
+    renderApp("/line");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load the counts.",
+    );
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    const card = screen.getByRole("article", { name: "Proposal" });
+    expect(within(card).getByText("Inbox item")).toBeInTheDocument();
+    expect(within(card).getByText("Change proposal")).toBeInTheDocument();
+    expect(
+      await within(card).findByText("Inspector, then a person"),
+    ).toBeInTheDocument();
+    expect(within(card).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(card).queryByText("(!)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Sent back to")).not.toBeInTheDocument();
   });
 
   it("shows an alert and retry restores the counts", async () => {
@@ -377,7 +502,7 @@ describe("line counts", () => {
     server.resetHandlers();
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(
-      await screen.findByRole("link", { name: "Building at Spec: 1" }),
+      await screen.findByRole("link", { name: "1 building at Spec" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -389,7 +514,7 @@ describe("line counts", () => {
     const { queryClient } = renderApp("/line");
 
     expect(
-      await screen.findByRole("link", { name: "Building at Spec: 1" }),
+      await screen.findByRole("link", { name: "1 building at Spec" }),
     ).toBeInTheDocument();
     queryClient.setQueryData(
       lineSummaryQueryKey(7),
@@ -402,7 +527,7 @@ describe("line counts", () => {
     ];
     window.dispatchEvent(new Event("visibilitychange"));
     expect(
-      await screen.findByRole("link", { name: "Building at Spec: 2" }),
+      await screen.findByRole("link", { name: "2 building at Spec" }),
     ).toBeInTheDocument();
   });
 

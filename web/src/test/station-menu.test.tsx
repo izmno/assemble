@@ -82,7 +82,7 @@ async function pressRemove(user: UserEvent) {
 }
 
 describe("station card menu", () => {
-  it("opens from the keyboard and disables moves at the ends", async () => {
+  it("WEB-ROW-10 opens from the keyboard and disables moves at the ends", async () => {
     seed();
     const user = userEvent.setup();
     renderApp("/line");
@@ -98,14 +98,14 @@ describe("station card menu", () => {
     ];
     expect(labels.map((node) => node.textContent || "---")).toEqual([
       "Edit",
-      "Move left",
-      "Move right",
+      "Move up",
+      "Move down",
       "---",
       "Remove station",
     ]);
     await user.keyboard("{ArrowDown}{ArrowDown}");
     expect(
-      within(menu).getByRole("menuitem", { name: "Move right" }),
+      within(menu).getByRole("menuitem", { name: "Move down" }),
     ).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(spec).toHaveFocus();
@@ -115,7 +115,7 @@ describe("station card menu", () => {
     await user.click(screen.getByRole("button", { name: "Actions for Input" }));
     expect(
       within(await screen.findByRole("menu")).getByRole("menuitem", {
-        name: "Move left",
+        name: "Move up",
       }),
     ).toHaveAttribute("aria-disabled", "true");
     await user.keyboard("{Escape}");
@@ -124,7 +124,7 @@ describe("station card menu", () => {
     );
     expect(
       within(await screen.findByRole("menu")).getByRole("menuitem", {
-        name: "Move right",
+        name: "Move down",
       }),
     ).toHaveAttribute("aria-disabled", "true");
   });
@@ -212,6 +212,16 @@ describe("station card menu", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("WEB-ROW-10 moves a station down from the menu", async () => {
+    seed();
+    renderApp("/line");
+    await pick("Input", "Move down");
+    await waitFor(() =>
+      expect(screen.getAllByRole("article")[1]).toHaveTextContent("Input"),
+    );
+    expect(screen.getByRole("article", { name: "Input" })).toHaveFocus();
+  });
+
   it("moves optimistically, rolls back failures, and toasts a missing station", async () => {
     seed();
     const bodies: unknown[] = [];
@@ -233,7 +243,7 @@ describe("station card menu", () => {
       }),
     );
     renderApp("/line");
-    await pick("Spec", "Move right");
+    await pick("Spec", "Move down");
     await waitFor(() => expect(cards()[2]).toContain("Spec"));
     expect(bodies).toEqual([{ position: 3 }]);
     release?.();
@@ -250,7 +260,7 @@ describe("station card menu", () => {
         return problem(500, "internal", "internal error");
       }),
     );
-    await pick("Spec", "Move left");
+    await pick("Spec", "Move up");
     await waitFor(() => expect(cards()[1]).toContain("Spec"));
     fail?.();
     await waitFor(() => expect(cards()[2]).toContain("Spec"));
