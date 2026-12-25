@@ -356,6 +356,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List agents by name, ignoring case.
+         * @description Cookie session or API key. agents is sorted by name ascending
+         *     ignoring case, and [] when there are none.
+         */
+        get: operations["listAgents"];
+        put?: never;
+        /**
+         * Store a named agent.
+         * @description name is required, trimmed, and 1 to 80 characters. instructions is
+         *     optional; omitted or null is stored as an empty string, and at most
+         *     10000 characters. A name that matches another agent ignoring case is
+         *     409 name_taken. Unknown fields and invalid JSON are 400.
+         */
+        post: operations["createAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents/{agentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Agent id from the agents list. */
+                agentId: components["parameters"]["AgentId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change an agent's name, instructions, or both.
+         * @description revision is required and must equal the stored revision. Omitted
+         *     name keeps the current name. Omitted instructions keeps the
+         *     current instructions. Null instructions clears them to an empty
+         *     string. Null name is 400. A matching revision with no field
+         *     change returns the agent unchanged. A mismatched revision is 409
+         *     revision_conflict. A name that matches another agent ignoring
+         *     case is 409 name_taken. An unknown agentId is 404.
+         */
+        patch: operations["updateAgent"];
+        trace?: never;
+    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -1198,6 +1255,39 @@ export interface components {
         StationList: {
             stations: components["schemas"]["Station"][];
         };
+        Agent: {
+            /** @description Agent id (UUID). */
+            id: string;
+            /** @description Trimmed agent name, unique ignoring case. */
+            name: string;
+            /** @description Free-text instructions. Empty when none were given. */
+            instructions: string;
+            /** @description Starts at 1. */
+            revision: number;
+            /**
+             * Format: date-time
+             * @description RFC 3339 UTC timestamp.
+             */
+            updatedAt: string;
+        };
+        AgentList: {
+            /** @description Agents sorted by name ascending ignoring case. Empty when there are none. */
+            agents: components["schemas"]["Agent"][];
+        };
+        CreateAgentRequest: {
+            /** @description Agent name. Trimmed, 1 to 80 characters, unique ignoring case. */
+            name: string;
+            /** @description Optional. Omitted or null is stored as an empty string. At most 10000 characters. */
+            instructions?: string | null;
+        };
+        UpdateAgentRequest: {
+            /** @description Expected current revision. */
+            revision: number;
+            /** @description Optional. Trimmed, 1 to 80 characters, unique ignoring case. Null is invalid. */
+            name?: string;
+            /** @description Optional. Omitted leaves instructions unchanged. Null clears them to an empty string. At most 10000 characters. */
+            instructions?: string | null;
+        };
         Project: {
             id: string;
             name: string;
@@ -1878,6 +1968,8 @@ export interface components {
         SessionCSRF: "assemble";
         /** @description Station id from the stations list. */
         StationId: string;
+        /** @description Agent id from the agents list. */
+        AgentId: string;
         ProjectId: string;
         /** @description Item id. */
         ItemId: string;
@@ -2445,6 +2537,96 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    listAgents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The agents. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    createAgent: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAgentRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored agent. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Agent"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    updateAgent: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Agent id from the agents list. */
+                agentId: components["parameters"]["AgentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAgentRequest"];
+            };
+        };
+        responses: {
+            /** @description The agent after the change, or unchanged when nothing differed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Agent"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
         };
     };
     listProjects: {

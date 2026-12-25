@@ -364,6 +364,36 @@ func (e SessionCSRF) Valid() bool {
 	}
 }
 
+// Defines values for CreateAgentParamsXRequestedWith.
+const (
+	CreateAgentParamsXRequestedWithAssemble CreateAgentParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the CreateAgentParamsXRequestedWith enum.
+func (e CreateAgentParamsXRequestedWith) Valid() bool {
+	switch e {
+	case CreateAgentParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpdateAgentParamsXRequestedWith.
+const (
+	UpdateAgentParamsXRequestedWithAssemble UpdateAgentParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the UpdateAgentParamsXRequestedWith enum.
+func (e UpdateAgentParamsXRequestedWith) Valid() bool {
+	switch e {
+	case UpdateAgentParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateItemParamsXRequestedWith.
 const (
 	CreateItemParamsXRequestedWithAssemble CreateItemParamsXRequestedWith = "assemble"
@@ -769,6 +799,30 @@ func (e LogoutParamsXRequestedWith) Valid() bool {
 	}
 }
 
+// Agent defines model for Agent.
+type Agent struct {
+	// Id Agent id (UUID).
+	Id string `json:"id"`
+
+	// Instructions Free-text instructions. Empty when none were given.
+	Instructions string `json:"instructions"`
+
+	// Name Trimmed agent name, unique ignoring case.
+	Name string `json:"name"`
+
+	// Revision Starts at 1.
+	Revision int `json:"revision"`
+
+	// UpdatedAt RFC 3339 UTC timestamp.
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// AgentList defines model for AgentList.
+type AgentList struct {
+	// Agents Agents sorted by name ascending ignoring case. Empty when there are none.
+	Agents []Agent `json:"agents"`
+}
+
 // ApiKey defines model for ApiKey.
 type ApiKey struct {
 	// CreatedAt RFC3339 timestamp.
@@ -912,6 +966,15 @@ type ConfigRevision struct {
 type ConfigRevisionList struct {
 	// Revisions Newest first.
 	Revisions []ConfigRevision `json:"revisions"`
+}
+
+// CreateAgentRequest defines model for CreateAgentRequest.
+type CreateAgentRequest struct {
+	// Instructions Optional. Omitted or null is stored as an empty string. At most 10000 characters.
+	Instructions *string `json:"instructions"`
+
+	// Name Agent name. Trimmed, 1 to 80 characters, unique ignoring case.
+	Name string `json:"name"`
 }
 
 // CreateApiKeyRequest defines model for CreateApiKeyRequest.
@@ -1584,6 +1647,18 @@ type SubmitArtifactRequest struct {
 	Type *string `json:"type,omitempty"`
 }
 
+// UpdateAgentRequest defines model for UpdateAgentRequest.
+type UpdateAgentRequest struct {
+	// Instructions Optional. Omitted leaves instructions unchanged. Null clears them to an empty string. At most 10000 characters.
+	Instructions *string `json:"instructions"`
+
+	// Name Optional. Trimmed, 1 to 80 characters, unique ignoring case. Null is invalid.
+	Name *string `json:"name,omitempty"`
+
+	// Revision Expected current revision.
+	Revision int `json:"revision"`
+}
+
 // UpdateItemRequest defines model for UpdateItemRequest.
 type UpdateItemRequest struct {
 	// Description Replaces the description. Null or an empty string clears it. Omit it to keep the current one.
@@ -1730,6 +1805,9 @@ type WorkerRef struct {
 	Name string `json:"name"`
 }
 
+// AgentId defines model for AgentId.
+type AgentId = string
+
 // CSRF defines model for CSRF.
 type CSRF string
 
@@ -1759,6 +1837,24 @@ type Version = int
 
 // Error defines model for Error.
 type Error = ErrorResponse
+
+// CreateAgentParams defines parameters for CreateAgent.
+type CreateAgentParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *CreateAgentParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// CreateAgentParamsXRequestedWith defines parameters for CreateAgent.
+type CreateAgentParamsXRequestedWith string
+
+// UpdateAgentParams defines parameters for UpdateAgent.
+type UpdateAgentParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *UpdateAgentParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// UpdateAgentParamsXRequestedWith defines parameters for UpdateAgent.
+type UpdateAgentParamsXRequestedWith string
 
 // ListItemsParams defines parameters for ListItems.
 type ListItemsParams struct {
@@ -2091,6 +2187,12 @@ type LogoutParams struct {
 // LogoutParamsXRequestedWith defines parameters for Logout.
 type LogoutParamsXRequestedWith string
 
+// CreateAgentJSONRequestBody defines body for CreateAgent for application/json ContentType.
+type CreateAgentJSONRequestBody = CreateAgentRequest
+
+// UpdateAgentJSONRequestBody defines body for UpdateAgent for application/json ContentType.
+type UpdateAgentJSONRequestBody = UpdateAgentRequest
+
 // CreateItemJSONRequestBody defines body for CreateItem for application/json ContentType.
 type CreateItemJSONRequestBody = CreateItemRequest
 
@@ -2147,6 +2249,15 @@ type ClaimWorkJSONRequestBody = WorkClaimRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListAgents List agents by name, ignoring case.
+	// (GET /api/agents)
+	ListAgents(w http.ResponseWriter, r *http.Request)
+	// CreateAgent Store a named agent.
+	// (POST /api/agents)
+	CreateAgent(w http.ResponseWriter, r *http.Request, params CreateAgentParams)
+	// UpdateAgent Change an agent's name, instructions, or both.
+	// (PATCH /api/agents/{agentId})
+	UpdateAgent(w http.ResponseWriter, r *http.Request, agentId AgentId, params UpdateAgentParams)
 	// StreamEvents Stream live board and station events.
 	// (GET /api/events)
 	StreamEvents(w http.ResponseWriter, r *http.Request)
@@ -2304,6 +2415,24 @@ type ServerInterface interface {
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 type Unimplemented struct{}
+
+// ListAgents List agents by name, ignoring case.
+// (GET /api/agents)
+func (_ Unimplemented) ListAgents(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateAgent Store a named agent.
+// (POST /api/agents)
+func (_ Unimplemented) CreateAgent(w http.ResponseWriter, r *http.Request, params CreateAgentParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateAgent Change an agent's name, instructions, or both.
+// (PATCH /api/agents/{agentId})
+func (_ Unimplemented) UpdateAgent(w http.ResponseWriter, r *http.Request, agentId AgentId, params UpdateAgentParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
 
 // StreamEvents Stream live board and station events.
 // (GET /api/events)
@@ -2619,6 +2748,111 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ListAgents operation middleware
+func (siw *ServerInterfaceWrapper) ListAgents(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAgents(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateAgent operation middleware
+func (siw *ServerInterfaceWrapper) CreateAgent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateAgentParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith CreateAgentParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateAgent(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAgent operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAgent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "agentId" -------------
+	var agentId AgentId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "agentId", chi.URLParam(r, "agentId"), &agentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "agentId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateAgentParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith UpdateAgentParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAgent(w, r, agentId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // StreamEvents operation middleware
 func (siw *ServerInterfaceWrapper) StreamEvents(w http.ResponseWriter, r *http.Request) {
@@ -4920,6 +5154,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/stations/{stationId}/config/history/{revision}", wrapper.GetStationConfigRevision)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/agents", wrapper.ListAgents)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/agents", wrapper.CreateAgent)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/api/agents/{agentId}", wrapper.UpdateAgent)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/projects", wrapper.ListProjects)

@@ -18,7 +18,8 @@ info:
     DELETE /api/me/api-keys/{keyId},
     DELETE /api/me/mcp-sessions/{sessionId}, POST /api/stations,
     PATCH /api/stations/{stationId}, DELETE /api/stations/{stationId},
-    PUT /api/stations/{stationId}/config, POST /api/projects,
+    PUT /api/stations/{stationId}/config, POST /api/agents,
+    PATCH /api/agents/{agentId}, POST /api/projects,
     PATCH /api/projects/{projectId}, PUT /api/projects/{projectId}/rules,
     POST /api/items,
     POST /api/items/{itemId}/artifacts,
@@ -538,6 +539,98 @@ paths:
         "401":
           $ref: "#/components/responses/Error"
         "404":
+          $ref: "#/components/responses/Error"
+  /api/agents:
+    get:
+      operationId: listAgents
+      summary: List agents by name, ignoring case.
+      description: |
+        Cookie session or API key. agents is sorted by name ascending
+        ignoring case, and [] when there are none.
+      responses:
+        "200":
+          description: The agents.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentList"
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createAgent
+      summary: Store a named agent.
+      description: |
+        name is required, trimmed, and 1 to 80 characters. instructions is
+        optional; omitted or null is stored as an empty string, and at most
+        10000 characters. A name that matches another agent ignoring case is
+        409 name_taken. Unknown fields and invalid JSON are 400.
+      parameters:
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAgentRequest"
+      responses:
+        "201":
+          description: The stored agent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/agents/{agentId}:
+    parameters:
+      - $ref: "#/components/parameters/AgentId"
+    patch:
+      operationId: updateAgent
+      summary: Change an agent's name, instructions, or both.
+      description: |
+        revision is required and must equal the stored revision. Omitted
+        name keeps the current name. Omitted instructions keeps the
+        current instructions. Null instructions clears them to an empty
+        string. Null name is 400. A matching revision with no field
+        change returns the agent unchanged. A mismatched revision is 409
+        revision_conflict. A name that matches another agent ignoring
+        case is 409 name_taken. An unknown agentId is 404.
+      parameters:
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAgentRequest"
+      responses:
+        "200":
+          description: The agent after the change, or unchanged when nothing differed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
           $ref: "#/components/responses/Error"
   /api/projects:
     get:
@@ -1633,6 +1726,13 @@ components:
       description: Station id from the stations list.
       schema:
         type: string
+    AgentId:
+      name: agentId
+      in: path
+      required: true
+      description: Agent id from the agents list.
+      schema:
+        type: string
     ProjectId:
       name: projectId
       in: path
@@ -1973,6 +2073,76 @@ components:
           maxItems: 20
           items:
             $ref: "#/components/schemas/Station"
+    Agent:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - instructions
+        - revision
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: Agent id (UUID).
+        name:
+          type: string
+          description: Trimmed agent name, unique ignoring case.
+        instructions:
+          type: string
+          description: Free-text instructions. Empty when none were given.
+        revision:
+          type: integer
+          minimum: 1
+          description: Starts at 1.
+        updatedAt:
+          type: string
+          format: date-time
+          description: RFC 3339 UTC timestamp.
+    AgentList:
+      type: object
+      additionalProperties: false
+      required:
+        - agents
+      properties:
+        agents:
+          type: array
+          description: Agents sorted by name ascending ignoring case. Empty when there are none.
+          items:
+            $ref: "#/components/schemas/Agent"
+    CreateAgentRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          description: Agent name. Trimmed, 1 to 80 characters, unique ignoring case.
+        instructions:
+          type:
+            - string
+            - "null"
+          description: Optional. Omitted or null is stored as an empty string. At most 10000 characters.
+    UpdateAgentRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - revision
+      properties:
+        revision:
+          type: integer
+          minimum: 1
+          description: Expected current revision.
+        name:
+          type: string
+          description: Optional. Trimmed, 1 to 80 characters, unique ignoring case. Null is invalid.
+        instructions:
+          type:
+            - string
+            - "null"
+          description: Optional. Omitted leaves instructions unchanged. Null clears them to an empty string. At most 10000 characters.
     Project:
       type: object
       additionalProperties: false
