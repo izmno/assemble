@@ -17,15 +17,17 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/Izmno/assemble/services/stations/internal/line" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/stations/internal/agents" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/stations/internal/line"   // pragma: allowlist secret
 )
 
 // Server serves the stations API.
 type Server struct {
-	line  lineAPI
-	db    *sql.DB
-	ready func() bool
-	log   *slog.Logger
+	line   lineAPI
+	agents agentsAPI
+	db     *sql.DB
+	ready  func() bool
+	log    *slog.Logger
 }
 
 type lineAPI interface {
@@ -39,13 +41,18 @@ type lineAPI interface {
 	ConfigAt(ctx context.Context, id string, revision int) (line.Config, error)
 }
 
+type agentsAPI interface {
+	Create(ctx context.Context, name, instructions string) (agents.Agent, error)
+	List(ctx context.Context) ([]agents.Agent, error)
+}
+
 // New builds the handler. ready reports whether the process should take
 // traffic; a nil ready func is treated as ready. db is pinged by /readyz.
-func New(stations lineAPI, db *sql.DB, ready func() bool, log *slog.Logger) *Server {
+func New(stations lineAPI, named agentsAPI, db *sql.DB, ready func() bool, log *slog.Logger) *Server {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Server{line: stations, db: db, ready: ready, log: log}
+	return &Server{line: stations, agents: named, db: db, ready: ready, log: log}
 }
 
 // Router is the HTTP handler, including logging and panic recovery.

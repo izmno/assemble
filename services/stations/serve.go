@@ -17,6 +17,7 @@ import (
 
 	"github.com/Izmno/assemble/pkg/httpsvc"                        // pragma: allowlist secret
 	"github.com/Izmno/assemble/pkg/runtime"                        // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/stations/internal/agents"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/stations/internal/config"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/stations/internal/httpapi" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/stations/internal/line"    // pragma: allowlist secret
@@ -74,8 +75,9 @@ func Healthcheck() error {
 // to exercise the gateway against the real stations rules without MySQL.
 func MemoryHandler() http.Handler {
 	svc := line.New(line.NewMemory())
+	named := agents.New(agents.NewMemory())
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return httpapi.Router(httpapi.New(svc, nil, func() bool { return true }, log))
+	return httpapi.Router(httpapi.New(svc, named, nil, func() bool { return true }, log))
 }
 
 func setup(ctx context.Context, a *app.App) (http.Handler, config.Config, error) {
@@ -97,7 +99,8 @@ func setup(ctx context.Context, a *app.App) (http.Handler, config.Config, error)
 		return nil, config.Config{}, err
 	}
 	svc := line.New(store.NewMySQL(db))
-	handler := httpapi.Router(httpapi.New(svc, db, func() bool {
+	named := agents.New(store.NewAgents(db))
+	handler := httpapi.Router(httpapi.New(svc, named, db, func() bool {
 		return a.State() == app.StateRunning
 	}, log))
 	// The pool is registered before HTTP so it stops last, after requests drain.

@@ -25,6 +25,12 @@ info:
     newest first and contains at most 100 revisions. A station that has
     never been saved has an empty history.
 
+    Named agents are stored with a trimmed name of 1 to 80 characters,
+    unique ignoring case. instructions is optional free text of at most
+    10000 characters; omitted or null is stored as an empty string. At
+    most 100 agents are stored. GET /v1/agents lists them by name
+    ignoring case.
+
     Errors use `{ "error": { "code": string, "message": string } }`.
 servers:
   - url: /
@@ -192,6 +198,51 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /v1/agents:
+    post:
+      operationId: createAgent
+      summary: Store a named agent.
+      description: |
+        name is required, trimmed, and 1 to 80 characters. instructions is
+        optional; omitted or null is stored as an empty string, and at most
+        10000 characters. A name that matches another agent ignoring case is
+        409 name_taken. While 100 agents are stored the answer is 400
+        invalid_request, including when the name is also taken. Unknown
+        fields and invalid JSON are 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAgentRequest"
+      responses:
+        "201":
+          description: The stored agent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+        "400":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: Another agent already has this name, ignoring case.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    get:
+      operationId: listAgents
+      summary: List agents by name, ignoring case.
+      description: |
+        agents is sorted by name ascending ignoring case, and [] when
+        there are none.
+      responses:
+        "200":
+          description: The agents.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentList"
 components:
   parameters:
     StationId:
@@ -415,6 +466,58 @@ components:
         - any_earlier
         - previous_only
         - none
+    Agent:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - instructions
+        - revision
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: Agent id (UUID).
+        name:
+          type: string
+          description: Trimmed agent name, unique ignoring case.
+        instructions:
+          type: string
+          description: Free-text instructions. Empty when none were given.
+        revision:
+          type: integer
+          minimum: 1
+          description: Starts at 1.
+        updatedAt:
+          type: string
+          format: date-time
+          description: RFC 3339 UTC timestamp.
+    AgentList:
+      type: object
+      additionalProperties: false
+      required:
+        - agents
+      properties:
+        agents:
+          type: array
+          description: Agents sorted by name ascending ignoring case. Empty when there are none.
+          items:
+            $ref: "#/components/schemas/Agent"
+    CreateAgentRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          description: Agent name. Trimmed, 1 to 80 characters, unique ignoring case.
+        instructions:
+          type:
+            - string
+            - "null"
+          description: Optional. Omitted or null is stored as an empty string. At most 10000 characters.
     ErrorResponse:
       type: object
       additionalProperties: false
