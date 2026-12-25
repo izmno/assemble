@@ -157,15 +157,16 @@ func TestEmptyListAndMethodNotAllowed(t *testing.T) {
 
 // apiStore is both the item store and the accounts directory.
 type apiStore struct {
-	mu      sync.Mutex
-	users   map[string]string
-	rows    []items.Record
-	seq     int64
-	revs    []apiRevision
-	prior   map[string]string
-	history map[string]bool
-	userErr error
-	getErr  error
+	mu       sync.Mutex
+	users    map[string]string
+	rows     []items.Record
+	seq      int64
+	revs     []apiRevision
+	prior    map[string]string
+	history  map[string]bool
+	userErr  error
+	getErr   error
+	projects map[string]string
 }
 
 type apiRevision struct {
@@ -174,12 +175,38 @@ type apiRevision struct {
 }
 
 func newAPIStore() *apiStore {
-	return &apiStore{users: map[string]string{}}
+	return &apiStore{users: map[string]string{}, projects: map[string]string{}}
+}
+
+func (s *apiStore) fillProject(rec items.Record) items.Record {
+	rec.Project = nil
+	if rec.ProjectID == nil {
+		return rec
+	}
+	if name, ok := s.projects[*rec.ProjectID]; ok {
+		rec.Project = &items.ProjectRef{ID: *rec.ProjectID, Name: name}
+	}
+	return rec
+}
+
+func (s *apiStore) LookupProject(_ context.Context, id string) (items.ProjectRef, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	name, ok := s.projects[id]
+	if !ok {
+		return items.ProjectRef{}, false, nil
+	}
+	return items.ProjectRef{ID: id, Name: name}, true, nil
 }
 
 func (s *apiStore) Insert(_ context.Context, rec items.Record) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if rec.ProjectID != nil {
+		if _, ok := s.projects[*rec.ProjectID]; !ok {
+			return 0, &item.Invalid{Message: "projectId must name a stored project"}
+		}
+	}
 	s.seq++
 	rec.Number = s.seq
 	s.rows = append(s.rows, rec)
@@ -194,7 +221,7 @@ func (s *apiStore) Get(_ context.Context, id string) (items.Record, error) {
 	}
 	for i := len(s.rows) - 1; i >= 0; i-- {
 		if s.rows[i].ID == id {
-			return s.rows[i], nil
+			return s.fillProject(s.rows[i]), nil
 		}
 	}
 	return items.Record{}, items.ErrItemNotFound
@@ -205,13 +232,13 @@ func (s *apiStore) GetByNumber(_ context.Context, number int64) (items.Record, e
 	defer s.mu.Unlock()
 	for i := range s.rows {
 		if s.rows[i].Number == number {
-			return s.rows[i], nil
+			return s.fillProject(s.rows[i]), nil
 		}
 	}
 	return items.Record{}, items.ErrItemNotFound
 }
 
-func (s *apiStore) UpdateText(_ context.Context, id string, expect int, editor string, at time.Time, apply func(items.Record) (items.TextChange, bool, error)) (items.Record, error) {
+func (s *apiStore) UpdateText(_ context.Context, id string, expect int, editor string, at time.Time, apply func(items.Record) (items.EditResult, error)) (items.Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	idx := -1
@@ -224,24 +251,51 @@ func (s *apiStore) UpdateText(_ context.Context, id string, expect int, editor s
 	if idx < 0 {
 		return items.Record{}, items.ErrItemNotFound
 	}
-	cur := s.rows[idx]
+	cur := s.fillProject(s.rows[idx])
 	if cur.Revision != expect {
 		return items.Record{}, items.ErrStaleRevision
 	}
-	next, changed, err := apply(cur)
-	if err != nil || !changed {
-		return cur, err
+	next, err := apply(cur)
+	if err != nil {
+		return items.Record{}, err
 	}
-	s.revs = append(s.revs, apiRevision{itemID: id, row: items.StoredRevision{
-		Revision: cur.Revision, Title: cur.Title, Description: cur.Description, Source: cur.Source,
-		UserID: editor, EditedAt: at.UTC(),
-	}})
-	cur.Title = next.Title
-	cur.Description = next.Description
-	cur.Source = next.Source
-	cur.Revision++
+	projectID := cur.ProjectID
+	projectChanged := false
+	if next.HasProject {
+		if next.ProjectID != nil {
+			if _, ok := s.projects[*next.ProjectID]; !ok {
+				return items.Record{}, &item.Invalid{Message: "projectId must name a stored project"}
+			}
+		}
+		projectChanged = !sameAPIProject(cur.ProjectID, next.ProjectID)
+		projectID = next.ProjectID
+	}
+	if !next.TextChanged && !projectChanged {
+		return cur, nil
+	}
+	if next.TextChanged {
+		s.revs = append(s.revs, apiRevision{itemID: id, row: items.StoredRevision{
+			Revision: cur.Revision, Title: cur.Title, Description: cur.Description, Source: cur.Source,
+			UserID: editor, EditedAt: at.UTC(),
+		}})
+		cur.Title = next.Text.Title
+		cur.Description = next.Text.Description
+		cur.Source = next.Text.Source
+		cur.Revision++
+	}
+	if projectChanged {
+		cur.ProjectID = projectID
+	}
+	cur.Project = nil
 	s.rows[idx] = cur
-	return cur, nil
+	return s.fillProject(cur), nil
+}
+
+func sameAPIProject(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }
 
 func (s *apiStore) ListRevisions(_ context.Context, id string) ([]items.StoredRevision, error) {
@@ -272,7 +326,7 @@ func (s *apiStore) List(_ context.Context, sel items.Selection) ([]items.Record,
 	out := make([]items.Record, 0, len(s.rows))
 	for i := len(s.rows) - 1; i >= 0; i-- {
 		if matchAPI(s.rows[i], sel) {
-			out = append(out, s.rows[i])
+			out = append(out, s.fillProject(s.rows[i]))
 			if sel.Limit > 0 && len(out) == sel.Limit {
 				break
 			}

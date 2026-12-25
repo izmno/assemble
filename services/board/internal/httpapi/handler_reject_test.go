@@ -141,7 +141,7 @@ func (s *apiStore) Reject(_ context.Context, id string, note items.Note) (items.
 	cur.StatusChangedAt = at
 	cur.RejectedAt = &at
 	s.rows[idx] = cur
-	return cur, nil
+	return s.fillProject(cur), nil
 }
 
 func (s *apiStore) Reopen(_ context.Context, id string, at time.Time) (items.Record, error) {
@@ -160,7 +160,7 @@ func (s *apiStore) Reopen(_ context.Context, id string, at time.Time) (items.Rec
 	cur.StatusChangedAt = at.UTC()
 	delete(s.prior, id)
 	s.rows[idx] = cur
-	return cur, nil
+	return s.fillProject(cur), nil
 }
 
 func (s *apiStore) Delete(_ context.Context, id string, _ time.Time) error {

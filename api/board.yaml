@@ -85,11 +85,13 @@ info:
 
     GET /v1/changes lists ids of item and message writes after a cursor, in commit order. Entries are kept for 24 hours. A cursor that points into a deleted entry is 410. after=latest returns an empty page whose next is the current end of the feed.
 
-    PATCH /v1/items/{itemId} changes the title, description, or source.
-    The request names the item's current revision. A change stores the
-    previous text under that revision and increments it. Sending the same
-    text again changes nothing. A revision that is not current is 409
-    stale_revision. Edits are allowed at every status.
+    PATCH /v1/items/{itemId} changes the title, description, source, or
+    project. The request names the item's current revision. A text change
+    stores the previous text under that revision and increments it. A
+    project-only change keeps the revision and stores no text version.
+    Sending the same text and project again changes nothing. A revision
+    that is not current is 409 stale_revision. Edits are allowed at every
+    status, including rejected, and in the Inbox.
     GET /v1/items/{itemId}/revisions lists that earlier text, newest first,
     at most 100. Every item response includes revision. A new item, and an
     item stored before revisions existed, is revision 1.
@@ -153,6 +155,11 @@ info:
     description, and createdAt. POST /v1/projects stores one. GET /v1/projects
     lists them by name ignoring case. PATCH /v1/projects/{projectId} changes
     the name or description. At most 100 projects are stored.
+    An item may belong to one project. POST /v1/items takes an optional
+    projectId; omitted or null means none. PATCH may set projectId to a
+    stored project, or to null to clear it. Every item answer includes
+    project: {"id","name"} with the project's current name, or null.
+    Item numbers stay shared across projects.
     no_stations means the line has no stations.
     stale_revision means the item was changed by someone else.
     has_history means the item has an artifact version, a decision, or an
@@ -253,7 +260,8 @@ paths:
         Omit stationId, or send null, to leave the item in the Inbox. A
         stationId that names a station on the line starts the item there
         with status in_progress and no artifact. Any other stationId is
-        400 invalid_request.
+        400 invalid_request. Omit projectId, or send null, to store no
+        project. A projectId that does not name a stored project is 400.
       requestBody:
         required: true
         content:
@@ -306,11 +314,13 @@ paths:
       summary: Edit an item's title, description, or source.
       description: |
         userId is an accounts user that exists. revision is the item's
-        current revision. Absent title, description, and source keep their
-        values. description or source set to null or an empty string clears
-        it. Values use the same checks as create. The same text again is
-        200 and stores nothing. A different revision is 409 stale_revision.
-        An unknown item is 404. A failed check is 400.
+        current revision. Absent title, description, source, and projectId
+        keep their values. description or source set to null or an empty
+        string clears it. projectId set to null clears the project. Values
+        use the same checks as create. The same text and project again is
+        200 and stores nothing. An unknown item is 404. A different
+        revision is 409 stale_revision. A failed check, including a
+        projectId that does not name a stored project, is 400.
       requestBody:
         required: true
         content:
@@ -1143,6 +1153,13 @@ components:
           description: |
             Station the item starts at. Omit it, or send null, to leave the
             item in the Inbox. The station must be on the line.
+        projectId:
+          type:
+            - string
+            - "null"
+          description: |
+            Project the item belongs to. Omit it, or send null, to store
+            no project. The id must name a stored project.
     UpdateItemRequest:
       type: object
       additionalProperties: false
@@ -1177,6 +1194,13 @@ components:
           description: |
             Replaces the source. Null or an empty string clears it.
             Omit it to keep the current source.
+        projectId:
+          type:
+            - string
+            - "null"
+          description: |
+            Replaces the project. Null clears it. Omit it to keep the
+            current project. A string must name a stored project.
     ItemRevision:
       type: object
       additionalProperties: false
@@ -1241,6 +1265,7 @@ components:
         - revision
         - properties
         - flags
+        - project
       properties:
         id:
           type: string
@@ -1330,6 +1355,24 @@ components:
           description: Notices on the item, oldest first. Empty when there are none.
           items:
             $ref: "#/components/schemas/ItemFlag"
+        project:
+          description: |
+            Project this item belongs to, with the project's current name,
+            or null when the item has none.
+          oneOf:
+            - type: "null"
+            - type: object
+              additionalProperties: false
+              required:
+                - id
+                - name
+              properties:
+                id:
+                  type: string
+                  description: Project id (UUID).
+                name:
+                  type: string
+                  description: Current project name.
     ItemFlag:
       type: object
       additionalProperties: false

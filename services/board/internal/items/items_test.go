@@ -419,16 +419,17 @@ type memItem struct {
 // memStore keeps records only. Names live in memUsers, as they live in
 // accounts outside the tests.
 type memStore struct {
-	mu      sync.Mutex
-	users   *memUsers
-	items   []memItem
-	revs    []memRevision
-	notes   []memNote
-	changes []memChange
-	claims  map[string]bool
-	history map[string]bool
-	prior   map[string]string
-	seq     int64
+	mu       sync.Mutex
+	users    *memUsers
+	items    []memItem
+	revs     []memRevision
+	notes    []memNote
+	changes  []memChange
+	claims   map[string]bool
+	history  map[string]bool
+	prior    map[string]string
+	projects map[string]string
+	seq      int64
 }
 
 type memNote struct {
@@ -450,7 +451,7 @@ type memRevision struct {
 }
 
 func newMem() *memStore {
-	return &memStore{users: newUsers()}
+	return &memStore{users: newUsers(), projects: map[string]string{}}
 }
 
 func (m *memStore) setUser(id, name string) {
@@ -460,10 +461,36 @@ func (m *memStore) setUser(id, name string) {
 func (m *memStore) Insert(_ context.Context, rec Record) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if rec.ProjectID != nil {
+		if _, ok := m.projects[*rec.ProjectID]; !ok {
+			return 0, &item.Invalid{Message: "projectId must name a stored project"}
+		}
+	}
 	m.seq++
 	rec.Number = m.seq
 	m.items = append(m.items, memItem{rec: rec, seq: m.seq})
 	return m.seq, nil
+}
+
+func (m *memStore) LookupProject(_ context.Context, id string) (ProjectRef, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	name, ok := m.projects[id]
+	if !ok {
+		return ProjectRef{}, false, nil
+	}
+	return ProjectRef{ID: id, Name: name}, true, nil
+}
+
+func (m *memStore) fillProject(rec Record) Record {
+	rec.Project = nil
+	if rec.ProjectID == nil {
+		return rec
+	}
+	if name, ok := m.projects[*rec.ProjectID]; ok {
+		rec.Project = &ProjectRef{ID: *rec.ProjectID, Name: name}
+	}
+	return rec
 }
 
 func (m *memStore) Get(_ context.Context, id string) (Record, error) {
@@ -471,7 +498,7 @@ func (m *memStore) Get(_ context.Context, id string) (Record, error) {
 	defer m.mu.Unlock()
 	for i := range m.items {
 		if m.items[i].rec.ID == id {
-			return m.items[i].rec, nil
+			return m.fillProject(m.items[i].rec), nil
 		}
 	}
 	return Record{}, ErrItemNotFound
@@ -482,13 +509,13 @@ func (m *memStore) GetByNumber(_ context.Context, number int64) (Record, error) 
 	defer m.mu.Unlock()
 	for i := range m.items {
 		if m.items[i].rec.Number == number {
-			return m.items[i].rec, nil
+			return m.fillProject(m.items[i].rec), nil
 		}
 	}
 	return Record{}, ErrItemNotFound
 }
 
-func (m *memStore) UpdateText(_ context.Context, id string, expect int, editor string, at time.Time, apply func(Record) (TextChange, bool, error)) (Record, error) {
+func (m *memStore) UpdateText(_ context.Context, id string, expect int, editor string, at time.Time, apply func(Record) (EditResult, error)) (Record, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	idx := -1
@@ -501,25 +528,55 @@ func (m *memStore) UpdateText(_ context.Context, id string, expect int, editor s
 	if idx < 0 {
 		return Record{}, ErrItemNotFound
 	}
-	cur := m.items[idx].rec
+	cur := m.fillProject(m.items[idx].rec)
 	if cur.Revision != expect {
 		return Record{}, ErrStaleRevision
 	}
-	next, changed, err := apply(cur)
-	if err != nil || !changed {
-		return cur, err
+	next, err := apply(cur)
+	if err != nil {
+		return Record{}, err
 	}
-	m.revs = append(m.revs, memRevision{itemID: id, row: StoredRevision{
-		Revision: cur.Revision, Title: cur.Title,
-		Description: cloneString(cur.Description), Source: cloneString(cur.Source),
-		UserID: editor, EditedAt: at.UTC(),
-	}})
-	cur.Title = next.Title
-	cur.Description = cloneString(next.Description)
-	cur.Source = cloneString(next.Source)
-	cur.Revision++
+	projectID := cur.ProjectID
+	projectChanged := false
+	if next.HasProject {
+		if next.ProjectID != nil {
+			if _, ok := m.projects[*next.ProjectID]; !ok {
+				return Record{}, &item.Invalid{Message: "projectId must name a stored project"}
+			}
+		}
+		projectChanged = !sameProjectID(cur.ProjectID, next.ProjectID)
+		projectID = next.ProjectID
+	}
+	if !next.TextChanged && !projectChanged {
+		return cur, nil
+	}
+	if next.TextChanged {
+		m.revs = append(m.revs, memRevision{itemID: id, row: StoredRevision{
+			Revision: cur.Revision, Title: cur.Title,
+			Description: cloneString(cur.Description), Source: cloneString(cur.Source),
+			UserID: editor, EditedAt: at.UTC(),
+		}})
+		cur.Title = next.Text.Title
+		cur.Description = cloneString(next.Text.Description)
+		cur.Source = cloneString(next.Text.Source)
+		cur.Revision++
+	}
+	if projectChanged {
+		cur.ProjectID = cloneString(projectID)
+		m.changes = append(m.changes, memChange{kind: "item.changed", itemID: id})
+	} else if next.TextChanged {
+		m.changes = append(m.changes, memChange{kind: "item.changed", itemID: id})
+	}
+	cur.Project = nil
 	m.items[idx].rec = cur
-	return cur, nil
+	return m.fillProject(cur), nil
+}
+
+func sameProjectID(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }
 
 func (m *memStore) ListRevisions(_ context.Context, id string) ([]StoredRevision, error) {
@@ -566,7 +623,7 @@ func (m *memStore) List(_ context.Context, sel Selection) ([]Record, error) {
 	out := make([]Record, 0, len(rows))
 	for _, row := range rows {
 		if matchSelection(row.rec, sel) {
-			out = append(out, row.rec)
+			out = append(out, m.fillProject(row.rec))
 			if sel.Limit > 0 && len(out) == sel.Limit {
 				break
 			}

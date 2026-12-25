@@ -9,8 +9,12 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 
+	"github.com/Izmno/assemble/pkg/item"                      // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/items" // pragma: allowlist secret
 )
+
+// errUnknownProject is returned when a project id does not name a stored project.
+var errUnknownProject = item.Invalid{Message: "projectId must name a stored project"}
 
 // MySQL implements items.Store.
 type MySQL struct {
@@ -89,6 +93,16 @@ func (m *MySQL) Insert(ctx context.Context, rec items.Record) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	if rec.ProjectID != nil {
+		if _, found, err := lookupProject(ctx, tx, *rec.ProjectID); err != nil {
+			return 0, err
+		} else if !found {
+			return 0, &errUnknownProject
+		}
+		if err := setItemProject(ctx, tx, rec.ID, rec.ProjectID); err != nil {
+			return 0, err
+		}
+	}
 	if err := recordChanges(ctx, q, itemChanged(rec.ID, rec.StationID, rec.CreatedAt)); err != nil {
 		return 0, err
 	}
@@ -111,6 +125,15 @@ func (m *MySQL) Get(ctx context.Context, id string) (items.Record, error) {
 		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq))
 }
 
+// LookupProject implements items.Store.
+func (m *MySQL) LookupProject(ctx context.Context, id string) (items.ProjectRef, bool, error) {
+	db, ok := m.q.db.(*sql.DB)
+	if !ok {
+		return items.ProjectRef{}, false, errors.New("board store requires a pool")
+	}
+	return lookupProject(ctx, db, id)
+}
+
 // GetByNumber implements items.Store. A missing number is items.ErrItemNotFound.
 // The lookup uses the unique key on the item number.
 func (m *MySQL) GetByNumber(ctx context.Context, number int64) (items.Record, error) {
@@ -127,7 +150,7 @@ func (m *MySQL) GetByNumber(ctx context.Context, number int64) (items.Record, er
 
 // UpdateText implements items.Store. The revision check and the write are
 // one transaction, so two edits of the same revision cannot both succeed.
-func (m *MySQL) UpdateText(ctx context.Context, id string, expect int, editor string, at time.Time, apply func(items.Record) (items.TextChange, bool, error)) (items.Record, error) {
+func (m *MySQL) UpdateText(ctx context.Context, id string, expect int, editor string, at time.Time, apply func(items.Record) (items.EditResult, error)) (items.Record, error) {
 	tx, q, err := beginTx(ctx, m.q)
 	if err != nil {
 		return items.Record{}, err
@@ -142,33 +165,66 @@ func (m *MySQL) UpdateText(ctx context.Context, id string, expect int, editor st
 	}
 	cur := recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy,
 		row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq)
+	held := []items.Record{cur}
+	if err := attachProjects(ctx, tx, held); err != nil {
+		return items.Record{}, err
+	}
+	cur = held[0]
 	if cur.Revision != expect {
 		return items.Record{}, items.ErrStaleRevision
 	}
-	next, changed, err := apply(cur)
+	next, err := apply(cur)
 	if err != nil {
 		return items.Record{}, err
 	}
-	if !changed {
+	projectID := cur.ProjectID
+	projectChanged := false
+	if next.HasProject {
+		if next.ProjectID != nil {
+			if _, found, err := lookupProject(ctx, tx, *next.ProjectID); err != nil {
+				return items.Record{}, err
+			} else if !found {
+				return items.Record{}, &errUnknownProject
+			}
+		}
+		projectChanged = !sameProject(cur.ProjectID, next.ProjectID)
+		projectID = next.ProjectID
+	}
+	if !next.TextChanged && !projectChanged {
+		if err := tx.Commit(); err != nil {
+			return items.Record{}, err
+		}
 		return m.withProperties(ctx, cur)
 	}
 	when := at.UTC().Truncate(time.Microsecond)
-	if err := q.InsertItemRevision(ctx, InsertItemRevisionParams{
-		ItemID: id, Revision: row.Revision, Title: cur.Title,
-		Description: nullString(cur.Description), Source: nullString(cur.Source),
-		EditedBy: editor, EditedAt: when,
-	}); err != nil {
-		return items.Record{}, err
+	if next.TextChanged {
+		if err := q.InsertItemRevision(ctx, InsertItemRevisionParams{
+			ItemID: id, Revision: row.Revision, Title: cur.Title,
+			Description: nullString(cur.Description), Source: nullString(cur.Source),
+			EditedBy: editor, EditedAt: when,
+		}); err != nil {
+			return items.Record{}, err
+		}
+		n, err := q.UpdateItemText(ctx, UpdateItemTextParams{
+			Title: next.Text.Title, Description: nullString(next.Text.Description), Source: nullString(next.Text.Source),
+			ID: id, Revision: row.Revision,
+		})
+		if err != nil {
+			return items.Record{}, err
+		}
+		if n != 1 {
+			return items.Record{}, items.ErrStaleRevision
+		}
+		cur.Title = next.Text.Title
+		cur.Description = next.Text.Description
+		cur.Source = next.Text.Source
+		cur.Revision++
 	}
-	n, err := q.UpdateItemText(ctx, UpdateItemTextParams{
-		Title: next.Title, Description: nullString(next.Description), Source: nullString(next.Source),
-		ID: id, Revision: row.Revision,
-	})
-	if err != nil {
-		return items.Record{}, err
-	}
-	if n != 1 {
-		return items.Record{}, items.ErrStaleRevision
+	if projectChanged {
+		if err := setItemProject(ctx, tx, id, projectID); err != nil {
+			return items.Record{}, err
+		}
+		cur.ProjectID = projectID
 	}
 	if err := recordChanges(ctx, q, itemChanged(id, cur.StationID, when)); err != nil {
 		return items.Record{}, err
@@ -176,10 +232,6 @@ func (m *MySQL) UpdateText(ctx context.Context, id string, expect int, editor st
 	if err := tx.Commit(); err != nil {
 		return items.Record{}, err
 	}
-	cur.Title = next.Title
-	cur.Description = next.Description
-	cur.Source = next.Source
-	cur.Revision++
 	return m.withProperties(ctx, cur)
 }
 

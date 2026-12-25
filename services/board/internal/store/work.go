@@ -24,9 +24,10 @@ func NewWork(db *sql.DB) *Work {
 // ListInbox implements work.Store. Rows are Inbox items in progress, oldest status change first.
 func (w *Work) ListInbox(ctx context.Context) ([]items.Record, error) {
 	rows, err := w.q.ListInboxBuilderWork(ctx)
-	return records(rows, err, func(row ListInboxBuilderWorkRow) items.Record {
+	recs, err := records(rows, err, func(row ListInboxBuilderWorkRow) items.Record {
 		return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy, row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq)
 	})
+	return w.withProjects(ctx, recs, err)
 }
 
 // ListBuilder implements work.Store. An empty stationID lists every station.
@@ -35,6 +36,7 @@ func (w *Work) ListBuilder(ctx context.Context, stationID string) ([]items.Recor
 	recs, err := records(rows, err, func(row ListBuilderWorkRow) items.Record {
 		return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy, row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq)
 	})
+	recs, err = w.withProjects(ctx, recs, err)
 	return onlyStation(recs, stationID, err)
 }
 
@@ -44,7 +46,18 @@ func (w *Work) ListInspector(ctx context.Context, stationID string) ([]items.Rec
 	recs, err := records(rows, err, func(row ListInspectorWorkRow) items.Record {
 		return recordFrom(row.ID, row.Title, row.Description, row.Source, row.CreatedBy, row.CreatedAt, row.StationID, row.Status, row.StatusChangedAt, row.Revision, row.RejectedAt, row.Seq)
 	})
+	recs, err = w.withProjects(ctx, recs, err)
 	return onlyStation(recs, stationID, err)
+}
+
+func (w *Work) withProjects(ctx context.Context, recs []items.Record, err error) ([]items.Record, error) {
+	if err != nil {
+		return nil, err
+	}
+	if err := attachProjects(ctx, w.q.db, recs); err != nil {
+		return nil, err
+	}
+	return recs, nil
 }
 
 func onlyStation(rows []items.Record, stationID string, err error) ([]items.Record, error) {

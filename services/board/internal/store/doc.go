@@ -24,5 +24,7 @@
 // changed item, in the same transaction. A project has a trimmed name,
 // unique ignoring case, and an optional description. At most 100 projects
 // are stored. Writes take board_project_lock so the limit and the unique
-// name stay correct when two requests arrive together.
+// name stay correct when two requests arrive together. An item may belong
+// to one project. The item stores the project id; the current name is read
+// from board_projects. Existing items have no project.
 package store

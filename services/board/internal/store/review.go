@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/Izmno/assemble/services/board/internal/flags"    // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/items"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/messages" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/review"   // pragma: allowlist secret
 )
@@ -30,7 +31,7 @@ func (r *Reviews) GetItem(ctx context.Context, id string) (review.ItemRecord, er
 	if err != nil {
 		return review.ItemRecord{}, err
 	}
-	return itemRecord(row), nil
+	return withReviewProject(ctx, r.db, itemRecord(row))
 }
 
 // Decide implements review.Store. It locks the item, passes that row to build,
@@ -100,7 +101,19 @@ func (r *Reviews) Decide(ctx context.Context, itemID string, build func(review.S
 	if err := tx.Commit(); err != nil {
 		return review.ItemRecord{}, err
 	}
-	return itemRecord(row), nil
+	return withReviewProject(ctx, r.db, itemRecord(row))
+}
+
+func withReviewProject(ctx context.Context, db *sql.DB, rec review.ItemRecord) (review.ItemRecord, error) {
+	held := []items.Record{{ID: rec.ID}}
+	if err := attachProjects(ctx, db, held); err != nil {
+		return review.ItemRecord{}, err
+	}
+	if held[0].Project != nil {
+		copied := *held[0].Project
+		rec.Project = &copied
+	}
+	return rec, nil
 }
 
 func lockedState(ctx context.Context, q *Queries, itemID string) (review.State, error) {

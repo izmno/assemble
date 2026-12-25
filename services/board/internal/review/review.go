@@ -88,6 +88,7 @@ type ItemRecord struct {
 	CreatedAt, StatusChangedAt     time.Time
 	Revision                       int
 	Number                         int64
+	Project                        *items.ProjectRef
 }
 
 // State is an item row seen under the decision lock.
@@ -434,5 +435,6 @@ func toItem(rec ItemRecord, name string) items.Item {
 		ID: rec.ID, Number: rec.Number, Title: rec.Title, Description: rec.Description, Source: rec.Source,
 		CreatedBy: name, CreatedAt: rec.CreatedAt, StationID: rec.StationID,
 		Status: rec.Status, StatusChangedAt: rec.StatusChangedAt, Revision: rec.Revision,
+		Project: rec.Project,
 	}
 }

@@ -528,7 +528,11 @@ type CreateItemLinkRequestType string
 // CreateItemRequest defines model for CreateItemRequest.
 type CreateItemRequest struct {
 	Description *string `json:"description"`
-	Source      *string `json:"source"`
+
+	// ProjectId Project the item belongs to. Omit it, or send null, to store
+	// no project. The id must name a stored project.
+	ProjectId *string `json:"projectId"`
+	Source    *string `json:"source"`
 
 	// StationId Station the item starts at. Omit it, or send null, to leave the
 	// item in the Inbox. The station must be on the line.
@@ -673,6 +677,16 @@ type Item struct {
 	// Unique to the item, unchanged for its life, and never reused.
 	// Numbers may skip values. The value is the bare number, such as 22.
 	Number int64 `json:"number"`
+
+	// Project Project this item belongs to, with the project's current name,
+	// or null when the item has none.
+	Project *struct {
+		// Id Project id (UUID).
+		Id string `json:"id"`
+
+		// Name Current project name.
+		Name string `json:"name"`
+	} `json:"project"`
 
 	// Properties Named values on the item. Each value is a string of 1 to 500
 	// characters, a finite number, a boolean, or an object
@@ -913,6 +927,10 @@ type UpdateItemRequest struct {
 	// Description Replaces the description. Null or an empty string clears it.
 	// Omit it to keep the current description.
 	Description *string `json:"description"`
+
+	// ProjectId Replaces the project. Null clears it. Omit it to keep the
+	// current project. A string must name a stored project.
+	ProjectId *string `json:"projectId"`
 
 	// Revision The item's current revision.
 	Revision int `json:"revision"`
