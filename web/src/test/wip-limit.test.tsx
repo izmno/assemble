@@ -577,7 +577,7 @@ describe("line WIP marker", () => {
     renderApp("/line");
 
     expect(
-      await screen.findByRole("link", { name: "Building at At: 1" }),
+      await screen.findByRole("link", { name: "1 building at At" }),
     ).toBeInTheDocument();
     const at = within(screen.getByRole("article", { name: "At" })).getByRole(
       "img",

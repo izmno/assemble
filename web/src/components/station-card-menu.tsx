@@ -14,8 +14,8 @@ export function StationCardMenu({
   isFirst,
   isLast,
   onEdit,
-  onMoveLeft,
-  onMoveRight,
+  onMoveUp,
+  onMoveDown,
   onRemove,
 }: {
   name: string;
@@ -23,8 +23,8 @@ export function StationCardMenu({
   isFirst: boolean;
   isLast: boolean;
   onEdit: () => void;
-  onMoveLeft: () => void;
-  onMoveRight: () => void;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
   onRemove: () => void;
 }) {
   const holdFocus = useRef(false);
@@ -59,17 +59,11 @@ export function StationCardMenu({
         <DropdownMenuItem onSelect={() => choose(onEdit)}>
           Edit
         </DropdownMenuItem>
-        <DropdownMenuItem
-          disabled={isFirst}
-          onSelect={() => choose(onMoveLeft)}
-        >
-          Move left
+        <DropdownMenuItem disabled={isFirst} onSelect={() => choose(onMoveUp)}>
+          Move up
         </DropdownMenuItem>
-        <DropdownMenuItem
-          disabled={isLast}
-          onSelect={() => choose(onMoveRight)}
-        >
-          Move right
+        <DropdownMenuItem disabled={isLast} onSelect={() => choose(onMoveDown)}>
+          Move down
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
