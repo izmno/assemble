@@ -112,6 +112,20 @@ func (a *Agents) Update(ctx context.Context, id string, in agents.Patch) (agents
 		if err != nil {
 			return err
 		}
+		if instructions != rec.Instructions {
+			ids, err := activeStationsForWorker(ctx, tx, id, "")
+			if err != nil {
+				return err
+			}
+			if err := lockStations(ctx, tx, ids); err != nil {
+				return err
+			}
+			for _, stationID := range ids {
+				if err := recordBuilderHistory(ctx, tx, stationID, instructions, in.SavedBy, now); err != nil {
+					return err
+				}
+			}
+		}
 		rec.Name = name
 		rec.Instructions = instructions
 		rec.Revision++

@@ -185,6 +185,7 @@ func newStations(t *testing.T) *httptest.Server {
 	store := agents.NewMemory()
 	mem.SetAgents(store.Name)
 	mem.SetWorkers(store)
+	store.SetHistory(mem)
 	srv := httptest.NewServer(httpapi.Router(httpapi.New(line.New(mem), agents.New(store), nil, nil, nil)))
 	t.Cleanup(srv.Close)
 	return srv

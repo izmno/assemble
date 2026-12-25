@@ -3,6 +3,7 @@ package line
 import (
 	"context"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -84,8 +85,10 @@ func (m *Memory) Update(ctx context.Context, fn func(Tx) error) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	tx := &memTx{rows: cloneStations(m.rows), agents: m.agents}
+	configs, revisions := cloneConfigs(m.configs), cloneRevisions(m.revisions)
+	tx := &memTx{rows: cloneStations(m.rows), agents: m.agents, mem: m}
 	if err := fn(tx); err != nil {
+		m.configs, m.revisions = configs, revisions
 		return err
 	}
 	m.rows = tx.rows
@@ -95,6 +98,7 @@ func (m *Memory) Update(ctx context.Context, fn func(Tx) error) error {
 type memTx struct {
 	rows   []Station
 	agents AgentLookup
+	mem    *Memory
 }
 
 func (t *memTx) Stations(ctx context.Context) ([]Station, error) {
@@ -134,8 +138,14 @@ func (t *memTx) Update(ctx context.Context, id string, in UpdateStation) error {
 		return ErrNotFound
 	}
 	if in.HasWorkerID {
+		oldText := t.mem.workerText(id)
 		if err := t.setWorker(idx, in.WorkerID); err != nil {
 			return err
+		}
+		newText := t.workerText(idx)
+		if newText != oldText {
+			now := time.Now().UTC().Truncate(time.Microsecond)
+			t.mem.recordBuilderHistory(id, newText, in.SavedBy, now)
 		}
 	}
 	if in.Name != nil {
@@ -264,6 +274,11 @@ func (m *Memory) SaveConfig(ctx context.Context, id string, expectedRevision int
 	if expectedRevision != current {
 		return ErrRevisionConflict
 	}
+	hadWorker := m.rows[idx].Worker != nil
+	workerID := ""
+	if hadWorker {
+		workerID = m.rows[idx].Worker.ID
+	}
 	if err := m.writeWorker(idx, next); err != nil {
 		return err
 	}
@@ -280,7 +295,76 @@ func (m *Memory) SaveConfig(ctx context.Context, id string, expectedRevision int
 		savedBy: cloneSavedBy(savedBy),
 		changed: ChangedSections(prev, next),
 	})
+	if hadWorker && next.Builder.Instructions != prev.Builder.Instructions {
+		now := time.Now().UTC()
+		if next.UpdatedAt != nil {
+			now = next.UpdatedAt.UTC()
+		}
+		m.propagateBuilderHistory(workerID, id, next.Builder.Instructions, savedBy, now)
+	}
 	return nil
+}
+
+func (t *memTx) workerText(idx int) string {
+	if idx < 0 || idx >= len(t.rows) || t.rows[idx].Worker == nil {
+		return ""
+	}
+	id := t.rows[idx].Worker.ID
+	if t.mem.workers != nil {
+		text, ok := t.mem.workers.Instructions(id)
+		if !ok {
+			return ""
+		}
+		return text
+	}
+	return t.mem.local[id].instructions
+}
+
+// RecordAgentBuilderChange appends a builder revision on every active station
+// assigned to agentID. Memory HTTP tests wire this after an agent edit.
+func (m *Memory) RecordAgentBuilderChange(agentID, text string, savedBy *string, now time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.propagateBuilderHistory(agentID, "", text, savedBy, now)
+}
+
+func (m *Memory) propagateBuilderHistory(workerID, exceptID, text string, savedBy *string, now time.Time) {
+	ids := make([]string, 0)
+	for _, row := range m.rows {
+		if row.Worker != nil && row.Worker.ID == workerID && row.ID != exceptID {
+			ids = append(ids, row.ID)
+		}
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		m.recordBuilderHistory(id, text, savedBy, now)
+	}
+}
+
+func (m *Memory) recordBuilderHistory(stationID, newBuilderText string, savedBy *string, now time.Time) {
+	if m.configs == nil {
+		m.configs = map[string]Config{}
+	}
+	if m.revisions == nil {
+		m.revisions = map[string][]storedRevision{}
+	}
+	now = now.UTC()
+	cfg, saved := m.configs[stationID]
+	if !saved {
+		cfg = Config{SendBack: sendBackNone}
+		cfg.Revision = 1
+	} else {
+		cfg = cloneConfig(cfg)
+		cfg.Revision++
+	}
+	cfg.Builder.Instructions = newBuilderText
+	cfg.UpdatedAt = &now
+	m.configs[stationID] = cfg
+	m.revisions[stationID] = append(m.revisions[stationID], storedRevision{
+		cfg:     cloneConfig(cfg),
+		savedBy: cloneSavedBy(savedBy),
+		changed: []string{"builder"},
+	})
 }
 
 func (m *Memory) workerText(stationID string) string {
@@ -454,6 +538,32 @@ func hasStation(rows []Station, id string) bool {
 		}
 	}
 	return false
+}
+
+func cloneConfigs(in map[string]Config) map[string]Config {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]Config, len(in))
+	for id, cfg := range in {
+		out[id] = cloneConfig(cfg)
+	}
+	return out
+}
+
+func cloneRevisions(in map[string][]storedRevision) map[string][]storedRevision {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string][]storedRevision, len(in))
+	for id, rows := range in {
+		copied := make([]storedRevision, len(rows))
+		for i, row := range rows {
+			copied[i] = storedRevision{cfg: cloneConfig(row.cfg), savedBy: cloneSavedBy(row.savedBy), changed: cloneStrings(row.changed)}
+		}
+		out[id] = copied
+	}
+	return out
 }
 
 func cloneStations(in []Station) []Station {

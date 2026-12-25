@@ -44,6 +44,9 @@ type Patch struct {
 	HasName         bool
 	Instructions    *string
 	HasInstructions bool
+	// SavedBy is the caller user id recorded on station history when
+	// instructions change. Nil when the caller is unknown.
+	SavedBy *string
 }
 
 // Invalid is a field check the caller can show to the user.
@@ -165,7 +168,7 @@ func cleanPatch(in Patch) (Patch, error) {
 	if in.Revision < 1 {
 		return Patch{}, &Invalid{Message: "invalid request"}
 	}
-	out := Patch{Revision: in.Revision, HasName: in.HasName, HasInstructions: in.HasInstructions}
+	out := Patch{Revision: in.Revision, HasName: in.HasName, HasInstructions: in.HasInstructions, SavedBy: in.SavedBy}
 	if in.HasName {
 		if in.Name == nil {
 			return Patch{}, &Invalid{Message: "invalid request"}

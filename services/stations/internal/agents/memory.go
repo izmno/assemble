@@ -13,9 +13,22 @@ import (
 // Memory is an in-memory Store. Create holds a lock for the whole write,
 // so concurrent creates keep the 100-agent cap and unique names the same
 // way the MySQL store does.
+// HistorySink records station history after an agent's instructions change.
+type HistorySink interface {
+	RecordAgentBuilderChange(agentID, text string, savedBy *string, now time.Time)
+}
+
 type Memory struct {
-	mu   sync.Mutex
-	rows []Agent
+	mu      sync.Mutex
+	rows    []Agent
+	history HistorySink
+}
+
+// SetHistory records builder history on stations that use an edited agent.
+func (m *Memory) SetHistory(history HistorySink) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.history = history
 }
 
 // NewMemory returns an empty agent store.
@@ -76,11 +89,20 @@ func (m *Memory) Update(ctx context.Context, id string, in Patch) (Agent, error)
 	if name == cur.Name && instructions == cur.Instructions {
 		return cur, nil
 	}
+	changed := instructions != cur.Instructions
 	cur.Name = name
 	cur.Instructions = instructions
 	cur.Revision++
 	cur.UpdatedAt = time.Now().UTC().Truncate(time.Microsecond)
 	m.rows[idx] = cur
+	history := m.history
+	savedBy := in.SavedBy
+	now := cur.UpdatedAt
+	m.mu.Unlock()
+	if changed && history != nil {
+		history.RecordAgentBuilderChange(id, instructions, savedBy, now)
+	}
+	m.mu.Lock()
 	return cur, nil
 }
 

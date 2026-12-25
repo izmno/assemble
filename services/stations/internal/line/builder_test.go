@@ -56,8 +56,8 @@ func TestSaveConfigWritesSharedWorker(t *testing.T) {
 	if _, err := svc.Update(ctx, review.ID, UpdateStation{HasWorkerID: true, WorkerID: sp(id)}); err != nil {
 		t.Fatal(err)
 	}
-	saved, err := svc.SaveConfig(ctx, spec.ID, ConfigUpdate{Builder: Builder{Instructions: "new"}, SendBack: sendBackAnyEarlier})
-	if err != nil || saved.Builder.Instructions != "new" || saved.Revision != 1 {
+	saved, err := svc.SaveConfig(ctx, spec.ID, ConfigUpdate{Builder: Builder{Instructions: "new"}, SendBack: sendBackAnyEarlier, Revision: 1})
+	if err != nil || saved.Builder.Instructions != "new" || saved.Revision != 2 {
 		t.Fatalf("saved %+v %v", saved, err)
 	}
 	text, _ := workers.Instructions(id)
@@ -69,14 +69,14 @@ func TestSaveConfigWritesSharedWorker(t *testing.T) {
 		t.Fatalf("shared %+v %v", other, err)
 	}
 	before := agentRevision(t, workers, id)
-	if _, err := svc.SaveConfig(ctx, spec.ID, ConfigUpdate{Guidelines: "g", Builder: Builder{Instructions: "new"}, SendBack: sendBackAnyEarlier, Revision: 1}); err != nil {
+	if _, err := svc.SaveConfig(ctx, spec.ID, ConfigUpdate{Guidelines: "g", Builder: Builder{Instructions: "new"}, SendBack: sendBackAnyEarlier, Revision: 2}); err != nil {
 		t.Fatal(err)
 	}
 	if agentRevision(t, workers, id) != before {
 		t.Fatalf("revision bumped")
 	}
 	got, err := svc.Config(ctx, spec.ID)
-	if err != nil || got.Revision != 2 || got.Guidelines != "g" {
+	if err != nil || got.Revision != 3 || got.Guidelines != "g" {
 		t.Fatalf("station %+v %v", got, err)
 	}
 }
@@ -153,6 +153,7 @@ func wiredMemory() (*agents.Memory, *Service) {
 	workers := agents.NewMemory()
 	mem.SetAgents(workers.Name)
 	mem.SetWorkers(workers)
+	workers.SetHistory(mem)
 	return workers, New(mem)
 }
 

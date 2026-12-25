@@ -81,6 +81,9 @@ type UpdateStation struct {
 	WipLimit    OptionalInt
 	WorkerID    *string
 	HasWorkerID bool
+	// SavedBy is the caller user id recorded when a worker change alters
+	// the station's effective builder text. Nil when the caller is unknown.
+	SavedBy *string
 }
 
 // Tx is the locked view of the line used while changing stations.
@@ -238,7 +241,7 @@ func (s *Service) Remove(ctx context.Context, id string) error {
 }
 
 func cleanUpdate(in UpdateStation) (UpdateStation, error) {
-	out := UpdateStation{Position: in.Position}
+	out := UpdateStation{Position: in.Position, SavedBy: in.SavedBy}
 	if in.Name != nil {
 		v, err := cleanLabel("name", *in.Name)
 		if err != nil {

@@ -127,7 +127,7 @@ func (h *Server) CreateStation(w http.ResponseWriter, r *http.Request) {
 }
 
 // UpdateStation implements ServerInterface.
-func (h *Server) UpdateStation(w http.ResponseWriter, r *http.Request, stationID string) {
+func (h *Server) UpdateStation(w http.ResponseWriter, r *http.Request, stationID string, params UpdateStationParams) {
 	body, err := readBody(w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
@@ -138,6 +138,12 @@ func (h *Server) UpdateStation(w http.ResponseWriter, r *http.Request, stationID
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
+	savedBy, ok := callerID(headerUserID(r, params.XUserId))
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	in.SavedBy = savedBy
 	updated, err := h.line.Update(r.Context(), stationID, in)
 	if err != nil {
 		h.writeLineError(w, err)
@@ -222,6 +228,22 @@ func (h *Server) GetStationConfigRevision(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, toConfig(cfg))
+}
+
+// headerUserID prefers the generated X-User-Id value and falls back to the
+// raw header so a caller id is never dropped.
+func headerUserID(r *http.Request, raw *string) *string {
+	if raw != nil {
+		return raw
+	}
+	if r == nil {
+		return nil
+	}
+	v := r.Header.Get("X-User-Id")
+	if v == "" {
+		return nil
+	}
+	return &v
 }
 
 // callerID trims X-User-Id. A missing or blank header is unknown.

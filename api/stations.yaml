@@ -25,7 +25,10 @@ info:
 
     Each successful configuration save stores one revision. History is
     newest first and contains at most 100 revisions. A station that has
-    never been saved has an empty history.
+    never been saved has an empty history. A change to a station's
+    effective builder instructions also stores a revision whose changed
+    list is ["builder"]. PATCH /v1/agents/{agentId} and
+    PATCH /v1/stations/{stationId} accept optional X-User-Id for savedBy.
 
     builder.instructions is backed by the station's assigned worker.
     GET /config returns that worker's current instructions, or an empty
@@ -98,6 +101,14 @@ paths:
     patch:
       operationId: updateStation
       summary: Change a station's name, artifact, position, work-in-progress limit, or worker.
+      parameters:
+        - name: X-User-Id
+          in: header
+          required: false
+          description: User id of the caller. Omitted or blank when unknown.
+          schema:
+            type: string
+            maxLength: 64
       requestBody:
         required: true
         content:
@@ -259,6 +270,14 @@ paths:
     patch:
       operationId: updateAgent
       summary: Change an agent's name, instructions, or both.
+      parameters:
+        - name: X-User-Id
+          in: header
+          required: false
+          description: User id of the caller. Omitted or blank when unknown.
+          schema:
+            type: string
+            maxLength: 64
       description: |
         revision is required and must equal the stored revision. Omitted
         name keeps the current name. Omitted instructions keeps the

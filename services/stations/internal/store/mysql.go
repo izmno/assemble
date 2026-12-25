@@ -100,14 +100,15 @@ func (m *MySQL) Update(ctx context.Context, fn func(line.Tx) error) error {
 	if err := tx.QueryRowContext(ctx, "SELECT id FROM stations_line_lock WHERE id = 1 FOR UPDATE").Scan(&lockID); err != nil {
 		return fmt.Errorf("lock line: %w", err)
 	}
-	if err := fn(&mysqlTx{q: New(tx)}); err != nil {
+	if err := fn(&mysqlTx{q: New(tx), tx: tx}); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
 type mysqlTx struct {
-	q *Queries
+	q  *Queries
+	tx *sql.Tx
 }
 
 func (t *mysqlTx) Stations(ctx context.Context) ([]line.Station, error) {
@@ -142,8 +143,30 @@ func (t *mysqlTx) Update(ctx context.Context, id string, in line.UpdateStation) 
 		return line.ErrNotFound
 	}
 	if in.HasWorkerID {
+		oldWorker, err := stationWorkerID(ctx, t.tx, id)
+		if err != nil {
+			return err
+		}
+		oldText, err := workerInstructions(ctx, t.tx, oldWorker)
+		if err != nil {
+			return err
+		}
 		if err := t.setWorker(ctx, id, in.WorkerID); err != nil {
 			return err
+		}
+		newWorker, err := stationWorkerID(ctx, t.tx, id)
+		if err != nil {
+			return err
+		}
+		newText, err := workerInstructions(ctx, t.tx, newWorker)
+		if err != nil {
+			return err
+		}
+		if newText != oldText {
+			now := time.Now().UTC().Truncate(time.Microsecond)
+			if err := recordBuilderHistory(ctx, t.tx, id, newText, in.SavedBy, now); err != nil {
+				return err
+			}
 		}
 	}
 	if in.Name != nil || in.Artifact != nil {
@@ -393,6 +416,25 @@ func (m *MySQL) saveConfigTx(ctx context.Context, id string, expectedRevision in
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	var peekedWorker sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT worker_id FROM stations_stations WHERE id = ? AND deleted_at IS NULL`, id).Scan(&peekedWorker)
+	if errors.Is(err, sql.ErrNoRows) {
+		return line.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	lockIDs := []string{id}
+	if peekedWorker.Valid {
+		siblings, err := activeStationsForWorker(ctx, tx, peekedWorker.String, id)
+		if err != nil {
+			return err
+		}
+		lockIDs = append(lockIDs, siblings...)
+	}
+	if err := lockStations(ctx, tx, lockIDs); err != nil {
+		return err
+	}
 	var stationName string
 	var workerID sql.NullString
 	err = tx.QueryRowContext(ctx, `SELECT name, worker_id FROM stations_stations WHERE id = ? AND deleted_at IS NULL FOR UPDATE`, id).Scan(&stationName, &workerID)
@@ -401,6 +443,15 @@ func (m *MySQL) saveConfigTx(ctx context.Context, id string, expectedRevision in
 	}
 	if err != nil {
 		return err
+	}
+	if workerID.Valid && (!peekedWorker.Valid || workerID.String != peekedWorker.String) {
+		siblings, err := activeStationsForWorker(ctx, tx, workerID.String, id)
+		if err != nil {
+			return err
+		}
+		if err := lockStations(ctx, tx, siblings); err != nil {
+			return err
+		}
 	}
 	if workerID.Valid || next.Builder.Instructions != "" {
 		var lockID int
@@ -414,6 +465,20 @@ func (m *MySQL) saveConfigTx(ctx context.Context, id string, expectedRevision in
 	}
 	if err := writeConfig(ctx, New(tx), id, expectedRevision, next, savedBy, prevBuilder); err != nil {
 		return err
+	}
+	if workerID.Valid && next.Builder.Instructions != prevBuilder {
+		siblings, err := activeStationsForWorker(ctx, tx, workerID.String, id)
+		if err != nil {
+			return err
+		}
+		if err := lockStations(ctx, tx, siblings); err != nil {
+			return err
+		}
+		for _, sibling := range siblings {
+			if err := recordBuilderHistory(ctx, tx, sibling, next.Builder.Instructions, savedBy, next.UpdatedAt.UTC()); err != nil {
+				return err
+			}
+		}
 	}
 	return tx.Commit()
 }

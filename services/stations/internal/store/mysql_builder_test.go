@@ -158,7 +158,7 @@ func TestMySQLBuilderSaveUpdatesSharedWorker(t *testing.T) {
 	if _, err := svc.Update(ctx, review.ID, line.UpdateStation{HasWorkerID: true, WorkerID: sp(writer.ID)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.SaveConfig(ctx, spec.ID, line.ConfigUpdate{Builder: line.Builder{Instructions: "new"}, SendBack: "any_earlier"}); err != nil {
+	if _, err := svc.SaveConfig(ctx, spec.ID, line.ConfigUpdate{Builder: line.Builder{Instructions: "new"}, SendBack: "any_earlier", Revision: 1}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := named.List(ctx)
@@ -169,7 +169,7 @@ func TestMySQLBuilderSaveUpdatesSharedWorker(t *testing.T) {
 	if err != nil || other.Builder.Instructions != "new" {
 		t.Fatalf("shared %+v %v", other, err)
 	}
-	if _, err := svc.SaveConfig(ctx, spec.ID, line.ConfigUpdate{Guidelines: "g", Builder: line.Builder{Instructions: "new"}, SendBack: "any_earlier", Revision: 1}); err != nil {
+	if _, err := svc.SaveConfig(ctx, spec.ID, line.ConfigUpdate{Guidelines: "g", Builder: line.Builder{Instructions: "new"}, SendBack: "any_earlier", Revision: 2}); err != nil {
 		t.Fatal(err)
 	}
 	got, err = named.List(ctx)
@@ -177,7 +177,7 @@ func TestMySQLBuilderSaveUpdatesSharedWorker(t *testing.T) {
 		t.Fatalf("revision %+v %v", got, err)
 	}
 	cfg, err := svc.Config(ctx, spec.ID)
-	if err != nil || cfg.Revision != 2 || cfg.Guidelines != "g" {
+	if err != nil || cfg.Revision != 3 || cfg.Guidelines != "g" {
 		t.Fatalf("station %+v %v", cfg, err)
 	}
 }
