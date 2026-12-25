@@ -20,6 +20,7 @@ function item(id: string, stationId?: string | null): Item {
     source: null,
     createdBy: "Ada Lovelace",
     createdAt: "2026-01-02T00:00:00.000Z",
+    project: null,
     ...(stationId === undefined ? {} : { stationId }),
   };
 }

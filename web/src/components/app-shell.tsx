@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import {
   Columns3Icon,
+  FolderKanbanIcon,
   ListIcon,
   SettingsIcon,
   WaypointsIcon,
@@ -15,6 +16,7 @@ const links = [
   { to: "/line", label: "Line", icon: WaypointsIcon },
   { to: "/board", label: "Board", icon: Columns3Icon },
   { to: "/items", label: "Items", icon: ListIcon },
+  { to: "/projects", label: "Projects", icon: FolderKanbanIcon },
   { to: "/settings", label: "Settings", icon: SettingsIcon },
 ] as const;
 
@@ -35,7 +37,7 @@ export function AppShell({
         <div className="flex items-center md:min-h-0 md:flex-1 md:flex-col md:items-stretch">
           <nav
             aria-label="Primary"
-            className="flex min-w-0 flex-1 gap-1 overflow-x-auto px-3 pb-3 md:flex-none md:flex-col md:px-3"
+            className="flex min-w-0 flex-1 gap-1 overflow-x-auto px-3 pb-3 max-md:gap-0 max-md:px-1 md:flex-none md:flex-col md:px-3"
           >
             {links.map((link) => {
               const Icon = link.icon;
@@ -43,7 +45,7 @@ export function AppShell({
                 <Link
                   key={link.to}
                   to={link.to}
-                  className="flex items-center gap-2 rounded-md px-2.5 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring"
+                  className="flex shrink-0 items-center gap-2 rounded-md px-2.5 py-2 text-sm whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring max-md:px-1.5"
                   activeProps={{
                     className:
                       "bg-sidebar-accent font-medium text-sidebar-accent-foreground",
@@ -53,14 +55,14 @@ export function AppShell({
                       "text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
                   }}
                 >
-                  <Icon className="size-4 shrink-0" />
+                  <Icon className="size-4 shrink-0 max-md:hidden" />
                   {link.label}
                 </Link>
               );
             })}
           </nav>
           {version ? (
-            <p className="shrink-0 px-3 pb-3 text-xs text-sidebar-foreground/75 md:mt-auto md:px-5 md:pb-5">
+            <p className="shrink-0 px-3 pb-3 text-xs text-sidebar-foreground/75 max-md:px-2 md:mt-auto md:px-5 md:pb-5">
               Assemble {version}
             </p>
           ) : null}

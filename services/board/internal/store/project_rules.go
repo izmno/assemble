@@ -4,10 +4,42 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/Izmno/assemble/services/board/internal/projects" // pragma: allowlist secret
 )
+
+// RulesByProjectIDs loads rules for the given project ids in one query.
+// A project with no row in board_project_rules is omitted; callers treat
+// that as empty rules. An empty id list returns an empty map.
+func (p *Projects) RulesByProjectIDs(ctx context.Context, ids []string) (map[string]string, error) {
+	return rulesByProjectIDs(ctx, p.db, ids)
+}
+
+func rulesByProjectIDs(ctx context.Context, db DBTX, ids []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	rows, err := db.QueryContext(ctx, `SELECT project_id, rules FROM board_project_rules WHERE project_id IN (?`+strings.Repeat(",?", len(ids)-1)+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id, rules string
+		if err := rows.Scan(&id, &rules); err != nil {
+			return nil, err
+		}
+		out[id] = rules
+	}
+	return out, rows.Err()
+}
 
 // GetRules implements projects.Store. The project must exist. A missing
 // rules row reads as empty text at revision 0.

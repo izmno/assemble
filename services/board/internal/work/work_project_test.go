@@ -59,11 +59,11 @@ func TestWorkProjectFilterNoneAndUnknown(t *testing.T) {
 	}
 	unknown := "00000000-0000-4000-8000-000000000099"
 	got, err = svc.List(context.Background(), work.RoleBuilder, "", "", &unknown)
-	if err != nil || len(got) != 0 || got == nil {
-		t.Fatalf("unknown %v %d", err, len(got))
+	if err != nil || len(got.Work) != 0 || got.Work == nil || len(got.Projects) != 0 || got.Projects == nil {
+		t.Fatalf("unknown %v %d", err, len(got.Work))
 	}
 	status, raw := workGET(t, httpapi.Router(httpapi.New(nil, nil, nil, nil, nil, nil, nil).WithWork(svc)), "/v1/work?role=builder&projectId="+unknown)
-	if status != http.StatusOK || !strings.Contains(raw, `"work":[]`) {
+	if status != http.StatusOK || !strings.Contains(raw, `"work":[]`) || !strings.Contains(raw, `"projects":[]`) {
 		t.Fatalf("http unknown %d %s", status, raw)
 	}
 	all, err := svc.List(context.Background(), work.RoleBuilder, "", "", nil)

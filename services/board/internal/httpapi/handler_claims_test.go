@@ -154,6 +154,6 @@ func (b *claimBox) Active(context.Context, []claims.State) (map[string]claims.Cl
 
 type workBox struct{ entries []work.Entry }
 
-func (w workBox) List(context.Context, string, string, string, *string) ([]work.Entry, error) {
-	return w.entries, nil
+func (w workBox) List(context.Context, string, string, string, *string) (work.Listed, error) {
+	return work.Listed{Work: w.entries, Projects: []work.Project{}}, nil
 }

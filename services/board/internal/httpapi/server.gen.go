@@ -999,7 +999,24 @@ type WorkInstructions struct {
 
 // WorkList defines model for WorkList.
 type WorkList struct {
-	Work []WorkEntry `json:"work"`
+	// Projects Distinct projects referenced by the returned work, each with
+	// its current rules. Sorted by name ascending ignoring case,
+	// then by id. Empty when none of the returned items has a
+	// project.
+	Projects []WorkProject `json:"projects"`
+	Work     []WorkEntry   `json:"work"`
+}
+
+// WorkProject defines model for WorkProject.
+type WorkProject struct {
+	// Id Project id (UUID).
+	Id string `json:"id"`
+
+	// Name Current project name.
+	Name string `json:"name"`
+
+	// Rules Current rules text. Empty when the project has none.
+	Rules string `json:"rules"`
 }
 
 // WorkStation defines model for WorkStation.

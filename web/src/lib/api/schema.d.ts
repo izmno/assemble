@@ -1287,6 +1287,8 @@ export interface components {
              *     item in the Inbox. The station must be on the line.
              */
             stationId?: string | null;
+            /** @description Optional project id. Omit or send null for no project. Unknown id is 400 invalid_request. */
+            projectId?: string | null;
         };
         UpdateItemRequest: {
             /** @description The item's current revision. A different revision is 409 stale_revision. */
@@ -1300,6 +1302,8 @@ export interface components {
              * @description Replaces the source. Null or an empty string clears it. Omit it to keep the current one.
              */
             source?: string | null;
+            /** @description Optional project id. Omit to keep current project; null clears it. Unknown id is 400 invalid_request. */
+            projectId?: string | null;
         };
         RejectItemRequest: {
             /**
@@ -1328,6 +1332,10 @@ export interface components {
          * @enum {string}
          */
         ItemStatus: "in_progress" | "inspecting" | "awaiting_review" | "changes_requested" | "done" | "rejected";
+        ItemProject: {
+            id: string;
+            name: string;
+        };
         Item: {
             /** @description Item id (UUID). */
             id: string;
@@ -1386,6 +1394,8 @@ export interface components {
             links?: components["schemas"]["ItemLinks"] | null;
             /** @description Notices on the item, oldest first. [] when there are none. */
             flags?: components["schemas"]["ItemFlag"][];
+            /** @description Project this item belongs to, or null when the item has none. */
+            project: components["schemas"]["ItemProject"] | null;
         };
         ItemLinks: {
             dependsOn: components["schemas"]["ItemIdList"];
@@ -2618,6 +2628,8 @@ export interface operations {
                  *     be decoded is 400.
                  */
                 cursor?: string;
+                /** @description A project id, or none for items without a project. Omit to list all projects. Unknown id returns an empty list. Anything else is 400 invalid_request. */
+                projectId?: string;
             };
             header?: never;
             path?: never;
