@@ -9,6 +9,7 @@ export type ItemTextUpdate = {
   revision: number;
   title: string;
   description: string | null;
+  projectId?: string | null;
 };
 
 export function itemRevisionsQueryKey(itemId: string) {
@@ -126,6 +127,9 @@ export async function updateItem(
         revision: input.revision,
         title: input.title,
         description: input.description,
+        ...(input.projectId !== undefined
+          ? { projectId: input.projectId }
+          : {}),
       },
     });
     if (!response.ok || !data) throw toApiError(response.status, error);

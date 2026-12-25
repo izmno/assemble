@@ -25,6 +25,13 @@ function ends(itemId: string, type: ItemLinkType, back = false) {
     .map((row) => (back ? row.itemId : row.targetId));
 }
 
+function liveProject(item: MockItem): MockItem["project"] {
+  const current = item.project ?? null;
+  if (!current) return null;
+  const stored = db.projects.find((row) => row.id === current.id);
+  return stored ? { id: stored.id, name: stored.name } : current;
+}
+
 // withLinks adds links, oldest first (GET of one item only), and flags to
 // an item response.
 export function withLinks(item: MockItem, detail: boolean) {
@@ -38,7 +45,7 @@ export function withLinks(item: MockItem, detail: boolean) {
     ...item,
     links: detail ? links : null,
     flags: item.flags ?? [],
-    project: item.project ?? null,
+    project: liveProject(item),
   };
 }
 

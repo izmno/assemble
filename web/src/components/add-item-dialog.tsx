@@ -1,5 +1,9 @@
 import { useId, useState } from "react";
 import { MarkdownField } from "@/components/markdown-view";
+import {
+  ProjectSelect,
+  ProjectsUnavailableNote,
+} from "@/components/project-select";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -13,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCreateItem } from "@/lib/api/items";
 import { useStations } from "@/lib/api/stations";
+import { noProjectValue, useProjectCatalog } from "@/lib/item-project";
 
 export function AddItemDialog({
   open,
@@ -23,12 +28,15 @@ export function AddItemDialog({
 }) {
   const create = useCreateItem();
   const stations = useStations();
+  const catalog = useProjectCatalog();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [source, setSource] = useState("");
   const [startAt, setStartAt] = useState("inbox");
+  const [projectId, setProjectId] = useState(noProjectValue);
   const [formError, setFormError] = useState<string | null>(null);
   const startAtId = useId();
+  const projectFieldId = useId();
   const titleMissing = title.trim() === "";
   const line = stations.data?.stations ?? [];
 
@@ -37,6 +45,7 @@ export function AddItemDialog({
     setDescription("");
     setSource("");
     setStartAt("inbox");
+    setProjectId(noProjectValue);
     setFormError(null);
   }
 
@@ -66,6 +75,9 @@ export function AddItemDialog({
                 description: description === "" ? null : description,
                 source: source === "" ? null : source,
                 ...(startAt === "inbox" ? {} : { stationId: startAt }),
+                ...(catalog.exists && projectId !== noProjectValue
+                  ? { projectId }
+                  : {}),
               },
               {
                 onSuccess: () => handleOpenChange(false),
@@ -95,6 +107,15 @@ export function AddItemDialog({
               onChange={(event) => setTitle(event.target.value)}
             />
           </div>
+          {catalog.exists ? (
+            <ProjectSelect
+              id={projectFieldId}
+              value={projectId}
+              projects={catalog.projects}
+              onChange={setProjectId}
+            />
+          ) : null}
+          {catalog.failed ? <ProjectsUnavailableNote /> : null}
           <MarkdownField
             id="item-description"
             name="description"

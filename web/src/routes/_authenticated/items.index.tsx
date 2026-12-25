@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useItemPages } from "@/lib/api/items";
 import { useStations } from "@/lib/api/stations";
 import type { Item, Station } from "@/lib/api/types";
+import { displayedProjectName, useProjectCatalog } from "@/lib/item-project";
 import {
   type ItemSearchParams,
   parseItemSearch,
@@ -66,6 +67,7 @@ function ItemsPage() {
   const navigate = Route.useNavigate();
   const pages = useItemPages(search);
   const stations = useStations();
+  const catalog = useProjectCatalog();
   const stationRows = stations.isSuccess ? stations.data.stations : [];
   const rows = pages.data?.pages.flatMap((page) => page.items) ?? [];
   const update = (patch: ItemSearchParams) =>
@@ -116,6 +118,11 @@ function ItemsPage() {
                 <th scope="col" className="px-3 py-2 font-medium">
                   Title
                 </th>
+                {catalog.exists ? (
+                  <th scope="col" className="px-3 py-2 font-medium">
+                    Project
+                  </th>
+                ) : null}
                 <th scope="col" className="px-3 py-2 font-medium">
                   Station
                 </th>
@@ -142,6 +149,12 @@ function ItemsPage() {
                       {item.title}
                     </Link>
                   </td>
+                  {catalog.exists ? (
+                    <td className="px-3 py-2">
+                      {displayedProjectName(item, catalog.projects) ??
+                        "No project"}
+                    </td>
+                  ) : null}
                   <td className="px-3 py-2">
                     {stationName(item, stationRows)}
                   </td>
