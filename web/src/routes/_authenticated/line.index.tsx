@@ -13,6 +13,7 @@ import {
   WorkerCounts,
   WorkOnTheLine,
 } from "@/components/line-counts";
+import { InboxRow } from "@/components/line-inbox";
 import {
   LineSendBackDialog,
   LineStationSendBacks,
@@ -146,6 +147,7 @@ function LinePage() {
           title="Line"
           description="No stations yet. The assembly line will appear here once a pipeline is configured."
         >
+          <InboxRow waiting={line.waiting} takes={null} />
           <div className="self-end">
             <Button
               type="button"
@@ -172,6 +174,7 @@ function LinePage() {
           </div>
           {line.failed ? <CountsAlert onRetry={line.retry} /> : null}
           {line.ready ? <WorkOnTheLine rows={line.rows} /> : null}
+          <InboxRow waiting={line.waiting} takes={rows[0]?.name ?? null} />
           <section aria-label="Assembly line" className="min-w-0">
             <ol className="flex flex-col gap-3">
               {rows.map((station, index) => {

@@ -12,6 +12,7 @@ export type Item = components["schemas"]["Item"];
 export type ItemList = components["schemas"]["ItemList"];
 export type LineSummary = components["schemas"]["LineSummary"];
 export type LineStationSummary = components["schemas"]["LineStationSummary"];
+export type LineWorker = components["schemas"]["LineWorker"];
 export type LineCounts = components["schemas"]["LineCounts"];
 export type SendBackCount = components["schemas"]["SendBackCount"];
 export type SendBackList = components["schemas"]["SendBackList"];

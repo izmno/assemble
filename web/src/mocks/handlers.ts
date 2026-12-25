@@ -4,6 +4,7 @@ import { moveStation, removeStation } from "@/lib/api/stations";
 import type {
   ApiKey,
   LineCounts,
+  LineWorker,
   Station,
   StationConfig,
 } from "@/lib/api/types";
@@ -1241,22 +1242,74 @@ function windowStart(days: number) {
   return Date.now() - days * 24 * 60 * 60 * 1000;
 }
 
+function rejectedItem(item: MockItem) {
+  return item.status === "rejected" || item.rejectedAt != null;
+}
+
+function activeClaim(item: MockItem, now: number) {
+  const claim = item.claim;
+  if (!claim) return false;
+  const end = Date.parse(claim.expiresAt);
+  return Number.isFinite(end) && end > now;
+}
+
+function workingStatus(status: string | undefined) {
+  const value = status ?? "in_progress";
+  return value !== "done" && value !== "rejected";
+}
+
 function lineSummary(days: number) {
   const stations = [...db.stations].sort((a, b) => a.position - b.position);
   const counts = new Map(
     stations.map((station) => [station.id, emptyCounts()]),
   );
+  const working = new Map(
+    stations.map((station) => [station.id, [] as LineWorker[]]),
+  );
+  const now = Date.now();
+  let waiting = 0;
   for (const item of db.items) {
     const stationId = item.stationId;
-    if (!stationId) continue;
+    if (!stationId) {
+      if (!rejectedItem(item)) {
+        if (stations.length === 0 || !activeClaim(item, now)) waiting += 1;
+      }
+      continue;
+    }
     const row = counts.get(stationId);
     if (!row) continue;
     row[countStatus(item.status)] += 1;
   }
+  for (const item of db.items) {
+    if (rejectedItem(item) || !activeClaim(item, now)) continue;
+    if (!workingStatus(item.status)) continue;
+    const claim = item.claim;
+    if (!claim) continue;
+    let stationId = item.stationId ?? null;
+    if (stationId == null) {
+      const first = stations[0];
+      if (!first) continue;
+      stationId = first.id;
+    }
+    const list = working.get(stationId);
+    if (!list) continue;
+    list.push({
+      itemId: item.id,
+      itemNumber: item.number ?? 1,
+      by: claim.by,
+      role: claim.role,
+      expiresAt: claim.expiresAt,
+    });
+  }
+  for (const list of working.values()) {
+    list.sort((a, b) => a.itemNumber - b.itemNumber);
+  }
   return {
+    inbox: { waiting },
     stations: stations.map((station) => ({
       stationId: station.id,
       counts: counts.get(station.id) ?? emptyCounts(),
+      working: working.get(station.id) ?? [],
     })),
     sendBacks: summarySendBacks(stations, days),
   };

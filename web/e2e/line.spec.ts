@@ -708,6 +708,151 @@ test("closes the send-back dialog when the pair leaves the window", async ({
   await expect(page.getByText("Sent back to")).toHaveCount(0);
 });
 
+test("WEB-INB-01 WEB-INB-02 shows the Inbox row on the Line", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Line" }).click();
+
+  const emptyInbox = page.getByRole("region", { name: "Inbox" });
+  await expect(
+    emptyInbox.getByRole("heading", { name: "Inbox" }),
+  ).toBeVisible();
+  await expect(emptyInbox.getByText("0 waiting")).toBeVisible();
+  await expect(emptyInbox.getByText(/takes these/)).toHaveCount(0);
+  await expect(
+    emptyInbox.getByRole("link", { name: "Open Inbox" }),
+  ).toHaveAttribute("href", "/board?stationId=inbox");
+  await expect(
+    page.getByRole("button", { name: "Add your first station" }),
+  ).toBeVisible();
+
+  await addStation(page, "Proposal", "Change proposal", true);
+  const inbox = page.getByRole("region", { name: "Inbox" });
+  await expect(inbox.getByText("0 waiting")).toBeVisible();
+  await expect(inbox.getByText("Proposal takes these.")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Add station at position 1" }),
+  ).toHaveCount(0);
+  const proposal = page.getByRole("article", { name: "Proposal" });
+  const inboxBox = await inbox.boundingBox();
+  const stationBox = await proposal.boundingBox();
+  expect(inboxBox && stationBox && inboxBox.y < stationBox.y).toBe(true);
+
+  await inbox.getByRole("link", { name: "Open Inbox" }).click();
+  await expect(page).toHaveURL(/\/board\?stationId=inbox/);
+  await expect(page.getByText("Showing Inbox")).toBeVisible();
+});
+
+test("WEB-INB-04 WEB-INB-05 WEB-INB-06 shows people at work on the Line", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const original = globalThis.fetch.bind(globalThis);
+    globalThis.fetch = async (input, init) => {
+      const raw =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      let url: URL;
+      try {
+        url = new URL(raw);
+      } catch {
+        return original(input, init);
+      }
+      if (url.pathname === "/api/line/summary") {
+        return Response.json({
+          inbox: { waiting: 0 },
+          stations: [
+            {
+              stationId: "11111111-1111-4111-8111-111111111111",
+              counts: {
+                in_progress: 0,
+                changes_requested: 0,
+                inspecting: 0,
+                awaiting_review: 0,
+                done: 0,
+              },
+              working: [
+                {
+                  itemId: "item-12",
+                  itemNumber: 12,
+                  by: "Ada",
+                  role: "builder",
+                  expiresAt: "2099-01-01T00:00:00.000Z",
+                },
+                {
+                  itemId: "item-15",
+                  itemNumber: 15,
+                  by: "",
+                  role: "inspector",
+                  expiresAt: "2099-01-01T00:00:00.000Z",
+                },
+              ],
+            },
+          ],
+          sendBacks: [],
+        });
+      }
+      return original(input, init);
+    };
+  });
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.evaluate(() => {
+    sessionStorage.setItem(
+      "assemble.mock.stations",
+      JSON.stringify([
+        {
+          id: "11111111-1111-4111-8111-111111111111",
+          name: "Proposal",
+          artifact: "Change proposal",
+          position: 1,
+          createdAt: "2026-01-15T09:00:00.000Z",
+        },
+      ]),
+    );
+  });
+  await page.getByRole("link", { name: "Line" }).click();
+
+  const proposal = page.getByRole("article", { name: "Proposal" });
+  await expect(
+    proposal.getByRole("link", { name: "Ada on #12" }),
+  ).toBeVisible();
+  await expect(
+    proposal.getByRole("link", { name: "Ada on #12" }),
+  ).toHaveAttribute("href", "/items/item-12");
+  await expect(
+    proposal.getByRole("link", { name: "Someone on #15" }),
+  ).toBeVisible();
+  await expect(
+    proposal.getByRole("heading", { name: "WORKER" }).locator(".."),
+  ).toContainText("Ada on #12");
+  await expect(
+    proposal.getByRole("heading", { name: "REVIEWED BY" }).locator(".."),
+  ).toContainText("Someone on #15");
+  await expect(
+    proposal.getByRole("heading", { name: "WORKER" }).locator(".."),
+  ).not.toContainText("Someone on #15");
+});
+
+test("WEB-INB-03 keeps the Inbox row when counts fail", async ({ page }) => {
+  await stubLineSendBacks(page, { fail: true });
+  await openLineWithStations(page);
+  const inbox = page.getByRole("region", { name: "Inbox" });
+  await expect(inbox.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  await expect(inbox.getByRole("link", { name: "Open Inbox" })).toBeVisible();
+  await expect(inbox.getByText("Proposal takes these.")).toBeVisible();
+  await expect(inbox.getByText(/waiting/)).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveText(
+    "Could not load the counts.",
+  );
+  await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+});
+
 test("keeps send-back lists usable on a phone-width line", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await stubLineSendBacks(page, {
