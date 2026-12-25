@@ -45,11 +45,18 @@ func NewWithClient(baseURL string, c *http.Client) *Client {
 	return &Client{base: strings.TrimRight(baseURL, "/"), http: c}
 }
 
+// WorkerRef is the agent assigned to a station.
+type WorkerRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // Station is one station on the line.
 type Station struct {
 	ID       string
 	Name     string
 	Artifact string
+	Worker   *WorkerRef
 }
 
 // Config is the configuration text and inspector switch for one station.
@@ -71,10 +78,11 @@ func (c *Client) Stations(ctx context.Context) ([]Station, error) {
 	}
 	var out struct {
 		Stations []struct {
-			ID       string `json:"id"`
-			Name     string `json:"name"`
-			Artifact string `json:"artifact"`
-			Position int    `json:"position"`
+			ID       string     `json:"id"`
+			Name     string     `json:"name"`
+			Artifact string     `json:"artifact"`
+			Position int        `json:"position"`
+			Worker   *WorkerRef `json:"worker"`
 		} `json:"stations"`
 	}
 	if err := json.Unmarshal(payload, &out); err != nil {
@@ -83,7 +91,7 @@ func (c *Client) Stations(ctx context.Context) ([]Station, error) {
 	sort.SliceStable(out.Stations, func(i, j int) bool { return out.Stations[i].Position < out.Stations[j].Position })
 	list := make([]Station, len(out.Stations))
 	for i, station := range out.Stations {
-		list[i] = Station{ID: station.ID, Name: station.Name, Artifact: station.Artifact}
+		list[i] = Station{ID: station.ID, Name: station.Name, Artifact: station.Artifact, Worker: station.Worker}
 	}
 	return list, nil
 }

@@ -78,7 +78,10 @@ info:
     not yet inspected by that user; a new version lists it again). A
     builder list for any other station omits Inbox items. An empty line
     lists none of them. Entries include the station, role instructions,
-    current artifact, and open feedback. Oldest first, at most 200;
+    current artifact, open feedback, and worker. A builder entry names
+    the station's worker, or the first station's worker for an Inbox
+    item, or null when that station has none. An inspector entry always
+    has worker null. Oldest first, at most 200;
     feedback keeps the newest 50. The response also includes projects:
     one {id, name, rules} entry for each distinct project on the returned
     work, with that project's current rules. Items with no project do
@@ -956,7 +959,7 @@ paths:
     get:
       operationId: listWork
       summary: List items waiting for a builder or one inspector.
-      description: role is builder or inspector. stationId is optional. userId is required for an inspector and ignored for a builder. An unknown station id is an empty list. A builder list with no station, or with the first station, includes Inbox items in progress, reported at the first station after that station's items. A builder list for any other station, the inspector list, and an empty line do not include them. projects lists each distinct project on the returned work once, with its current rules, sorted by name ignoring case.
+      description: role is builder or inspector. stationId is optional. userId is required for an inspector and ignored for a builder. An unknown station id is an empty list. A builder list with no station, or with the first station, includes Inbox items in progress, reported at the first station after that station's items. A builder list for any other station, the inspector list, and an empty line do not include them. Each builder entry includes worker, the assigned worker of that station (the first station for an Inbox item), or null when none is assigned. Each inspector entry has worker null. Worker id and name are read from stations on every call. projects lists each distinct project on the returned work once, with its current rules, sorted by name ignoring case.
       parameters:
         - name: role
           in: query
@@ -2074,7 +2077,7 @@ components:
     WorkEntry:
       type: object
       additionalProperties: false
-      required: [item, station, instructions, currentArtifact, feedback, claim]
+      required: [item, station, instructions, currentArtifact, feedback, claim, worker]
       properties:
         item: {$ref: "#/components/schemas/Item"}
         station: {$ref: "#/components/schemas/WorkStation"}
@@ -2094,6 +2097,27 @@ components:
           maxItems: 50
           description: Open feedback, oldest first. Empty when there is none.
           items: {$ref: "#/components/schemas/Message"}
+        worker:
+          description: |
+            Assigned worker of the station this entry is reported at, or
+            null. For a builder, an Inbox item uses the first station's
+            worker. Always null for an inspector.
+          oneOf:
+            - $ref: "#/components/schemas/WorkerRef"
+            - type: "null"
+    WorkerRef:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          description: Agent id (UUID).
+        name:
+          type: string
+          description: The agent's current name.
     WorkStation:
       type: object
       additionalProperties: false
