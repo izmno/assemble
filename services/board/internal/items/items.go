@@ -67,13 +67,21 @@ type Item struct {
 	RejectedAt      *time.Time
 	Revision        int
 	Properties      Properties
+	Project         *ProjectRef
+}
+
+// ProjectRef is the project an item belongs to, with the project's current name.
+type ProjectRef struct {
+	ID   string
+	Name string
 }
 
 // Record is a stored row. It keeps the creator's accounts user id, not the
 // display name. StationID is nil while the item is in the Inbox.
 // Revision starts at 1. RejectedAt is set only while status is rejected.
 // Number is the value assigned at insert. Properties is empty when the item
-// has none.
+// has none. ProjectID is nil when the item belongs to no project. Project
+// is filled at read time from the current project row.
 type Record struct {
 	ID              string
 	Number          int64
@@ -88,6 +96,8 @@ type Record struct {
 	RejectedAt      *time.Time
 	Revision        int
 	Properties      Properties
+	ProjectID       *string
+	Project         *ProjectRef
 }
 
 // Note is the comment stored when an item is rejected. Body is the full
@@ -99,9 +109,10 @@ type Note struct {
 	At     time.Time
 }
 
-// Edit is a change to an item's text. A nil Title keeps the title.
+// Edit is a change to an item's text or project. A nil Title keeps the title.
 // Description and Source are applied only when the matching flag is set.
-// A set field that is nil or empty clears that field.
+// A set field that is nil or empty clears that field. HasProject reports
+// whether projectId was sent. A sent nil ProjectID clears the project.
 type Edit struct {
 	UserID         string
 	Revision       int
@@ -110,6 +121,8 @@ type Edit struct {
 	Source         *string
 	HasDescription bool
 	HasSource      bool
+	ProjectID      *string
+	HasProject     bool
 }
 
 // TextChange is the text stored when an edit changes the item.
@@ -117,6 +130,16 @@ type TextChange struct {
 	Title       string
 	Description *string
 	Source      *string
+}
+
+// EditResult is the replacement text and project of one locked edit.
+// TextChanged reports a text difference. HasProject reports that the
+// request named a project. ProjectID is the value to store.
+type EditResult struct {
+	Text        TextChange
+	TextChanged bool
+	ProjectID   *string
+	HasProject  bool
 }
 
 // StoredRevision is one previous version. UserID is the editor's accounts id.
@@ -199,11 +222,18 @@ type Store interface {
 	// reverse insertion order. BeforeAt zero means there is no cursor.
 	List(ctx context.Context, sel Selection) ([]Record, error)
 	// UpdateText locks the item, then calls apply with the current row.
-	// apply returns the replacement text and whether it differs. A false
-	// changed flag stores nothing. editor and at are kept with the previous
-	// text when it changes. A missing item is ErrItemNotFound. A revision
-	// other than expect is ErrStaleRevision. An error from apply stores nothing.
-	UpdateText(ctx context.Context, id string, expect int, editor string, at time.Time, apply func(Record) (TextChange, bool, error)) (Record, error)
+	// apply returns the replacement text and project. Unchanged text and
+	// project store nothing. A text change keeps the previous text and
+	// increments revision. A project-only change keeps revision and writes
+	// no text version. A real change writes one item.changed entry. editor
+	// and at are kept with the previous text when it changes. A missing
+	// item is ErrItemNotFound. A revision other than expect is
+	// ErrStaleRevision. An error from apply stores nothing. A project id
+	// that does not name a stored project is *item.Invalid.
+	UpdateText(ctx context.Context, id string, expect int, editor string, at time.Time, apply func(Record) (EditResult, error)) (Record, error)
+	// LookupProject returns the stored project. found is false when id
+	// names none.
+	LookupProject(ctx context.Context, id string) (ProjectRef, bool, error)
 	// ListRevisions returns previous text, newest first. A missing item is
 	// ErrItemNotFound.
 	ListRevisions(ctx context.Context, id string) ([]StoredRevision, error)
@@ -291,6 +321,20 @@ func (s *Service) SetStations(line stations) {
 // unavailable and a UUID is passed, Create returns an error and stores
 // nothing. Without a stationID the line is not consulted.
 func (s *Service) Create(ctx context.Context, userID string, in item.Input, stationID ...*string) (Item, error) {
+	return s.CreateIn(ctx, userID, in, firstStation(stationID), nil)
+}
+
+func firstStation(stationID []*string) *string {
+	if len(stationID) == 0 {
+		return nil
+	}
+	return stationID[0]
+}
+
+// CreateIn stores an item, optionally at a station and in a project.
+// A nil projectID stores no project. A projectID that does not name a
+// stored project is *item.Invalid and nothing is stored.
+func (s *Service) CreateIn(ctx context.Context, userID string, in item.Input, stationID, projectID *string) (Item, error) {
 	if userID == "" {
 		return Item{}, &item.Invalid{Message: "user is required"}
 	}
@@ -298,7 +342,15 @@ func (s *Service) Create(ctx context.Context, userID string, in item.Input, stat
 	if err != nil {
 		return Item{}, err
 	}
-	place, err := s.place(ctx, stationID)
+	var stations []*string
+	if stationID != nil {
+		stations = []*string{stationID}
+	}
+	place, err := s.place(ctx, stations)
+	if err != nil {
+		return Item{}, err
+	}
+	project, err := s.projectOf(ctx, projectID)
 	if err != nil {
 		return Item{}, err
 	}
@@ -323,12 +375,42 @@ func (s *Service) Create(ctx context.Context, userID string, in item.Input, stat
 		StatusChangedAt: createdAt,
 		Revision:        1,
 	}
+	if project != nil {
+		id := project.ID
+		rec.ProjectID = &id
+		rec.Project = project
+	}
 	number, err := s.store.Insert(ctx, rec)
 	if err != nil {
 		return Item{}, err
 	}
 	rec.Number = number
 	return toItem(rec, name), nil
+}
+
+func (s *Service) projectOf(ctx context.Context, projectID *string) (*ProjectRef, error) {
+	if projectID == nil {
+		return nil, nil
+	}
+	id, err := storedProjectID(*projectID)
+	if err != nil {
+		return nil, err
+	}
+	got, found, err := s.store.LookupProject(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, &item.Invalid{Message: "projectId must name a stored project"}
+	}
+	return &got, nil
+}
+
+func storedProjectID(raw string) (string, error) {
+	if !canonicalUUID(raw) {
+		return "", &item.Invalid{Message: "projectId must name a stored project"}
+	}
+	return strings.ToLower(raw), nil
 }
 
 // place returns the station to store. A missing or nil stationID is the Inbox.
@@ -390,7 +472,7 @@ func (s *Service) Edit(ctx context.Context, id string, in Edit) (Item, error) {
 		return Item{}, ErrNotFound
 	}
 	at := s.now().UTC().Truncate(time.Microsecond)
-	rec, err := s.store.UpdateText(ctx, id, in.Revision, in.UserID, at, func(row Record) (TextChange, bool, error) {
+	rec, err := s.store.UpdateText(ctx, id, in.Revision, in.UserID, at, func(row Record) (EditResult, error) {
 		next := TextChange{Title: row.Title, Description: row.Description, Source: row.Source}
 		if prep.title != nil {
 			next.Title = *prep.title
@@ -402,7 +484,20 @@ func (s *Service) Edit(ctx context.Context, id string, in Edit) (Item, error) {
 			next.Source = prep.source
 		}
 		changed := next.Title != row.Title || !sameString(next.Description, row.Description) || !sameString(next.Source, row.Source)
-		return next, changed, nil
+		out := EditResult{Text: next, TextChanged: changed, ProjectID: row.ProjectID, HasProject: in.HasProject}
+		if !in.HasProject {
+			return out, nil
+		}
+		if in.ProjectID == nil {
+			out.ProjectID = nil
+			return out, nil
+		}
+		id, err := storedProjectID(*in.ProjectID)
+		if err != nil {
+			return EditResult{}, err
+		}
+		out.ProjectID = &id
+		return out, nil
 	})
 	if err != nil {
 		return Item{}, err
@@ -600,5 +695,14 @@ func toItem(rec Record, name string) Item {
 		RejectedAt:      rec.RejectedAt,
 		Revision:        rec.Revision,
 		Properties:      copyProperties(rec.Properties),
+		Project:         copyProject(rec.Project),
 	}
+}
+
+func copyProject(p *ProjectRef) *ProjectRef {
+	if p == nil {
+		return nil
+	}
+	copied := *p
+	return &copied
 }

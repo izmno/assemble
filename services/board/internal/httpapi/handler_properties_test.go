@@ -93,7 +93,7 @@ func (s *apiStore) MergeProperties(_ context.Context, id string, _ time.Time, pa
 			return items.Record{}, err
 		}
 		s.rows[i].Properties = next
-		return s.rows[i], nil
+		return s.fillProject(s.rows[i]), nil
 	}
 	return items.Record{}, items.ErrItemNotFound
 }

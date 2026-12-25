@@ -24,6 +24,11 @@ func (m *MySQL) MergeProperties(ctx context.Context, id string, at time.Time, pa
 		return items.Record{}, err
 	}
 	cur.Properties = grouped[id]
+	held := []items.Record{cur}
+	if err := attachProjects(ctx, tx, held); err != nil {
+		return items.Record{}, err
+	}
+	cur = held[0]
 	next, changed, err := items.ApplyProperties(cur.Properties, patch)
 	if err != nil {
 		return items.Record{}, err
@@ -54,7 +59,11 @@ func (m *MySQL) MergeProperties(ctx context.Context, id string, at time.Time, pa
 		return items.Record{}, err
 	}
 	cur.Properties = next
-	return cur, nil
+	held = []items.Record{cur}
+	if err := attachProjects(ctx, m.q.db, held); err != nil {
+		return items.Record{}, err
+	}
+	return held[0], nil
 }
 
 // ListProperties implements items.Store.
@@ -91,6 +100,9 @@ func (m *MySQL) attachProperties(ctx context.Context, q *Queries, recs []items.R
 			props = items.Properties{}
 		}
 		recs[i].Properties = props
+	}
+	if err := attachProjects(ctx, q.db, recs); err != nil {
+		return nil, err
 	}
 	return recs, nil
 }

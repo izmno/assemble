@@ -229,7 +229,7 @@ func (m *memStore) Reject(_ context.Context, id string, note Note) (Record, erro
 	delete(m.claims, id)
 	m.notes = append(m.notes, memNote{itemID: id, stationID: cloneString(cur.StationID), kind: "comment", role: "human", note: note})
 	m.changes = append(m.changes, memChange{kind: "item.changed", itemID: id}, memChange{kind: "message.created", itemID: id})
-	return cur, nil
+	return m.fillProject(cur), nil
 }
 
 func (m *memStore) Reopen(_ context.Context, id string, at time.Time) (Record, error) {
@@ -249,7 +249,7 @@ func (m *memStore) Reopen(_ context.Context, id string, at time.Time) (Record, e
 	delete(m.prior, id)
 	m.items[idx].rec = cur
 	m.changes = append(m.changes, memChange{kind: "item.changed", itemID: id})
-	return cur, nil
+	return m.fillProject(cur), nil
 }
 
 func (m *memStore) Delete(_ context.Context, id string, _ time.Time) error {

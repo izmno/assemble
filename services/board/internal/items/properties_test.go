@@ -264,7 +264,7 @@ func (m *memStore) MergeProperties(_ context.Context, id string, _ time.Time, pa
 		m.items[idx].rec = cur
 		m.changes = append(m.changes, memChange{kind: "item.changed", itemID: id})
 	}
-	return cur, nil
+	return m.fillProject(cur), nil
 }
 
 func (m *memStore) ListProperties(_ context.Context, ids []string) (map[string]Properties, error) {

@@ -411,7 +411,7 @@ func TestBD_PRJ_12_ExistingItemRoutesUnchanged(t *testing.T) {
 var itemKeys = []string{
 	"id", "number", "title", "description", "source", "createdBy", "createdAt",
 	"stationId", "status", "statusChangedAt", "rejectedAt", "claim", "revision",
-	"properties", "flags",
+	"properties", "flags", "project",
 }
 
 func decodeObject(t *testing.T, raw string) map[string]any {

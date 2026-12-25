@@ -106,10 +106,10 @@ func TestMigrateDecisionListIndex(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 19 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 20 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
-	if err := store.Steps(testDSN, -11); err != nil {
+	if err := store.Steps(testDSN, -12); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 8 || dirty || decisionIndex(ctx, t, db) != "" {
@@ -120,14 +120,14 @@ func TestMigrateDecisionListIndex(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 19 || dirty || decisionIndex(ctx, t, db) != "decision,created_at,seq" || decisionCount(ctx, t, db) != 1 {
+	if version, dirty := migrationVersion(ctx, t, db); version != 20 || dirty || decisionIndex(ctx, t, db) != "decision,created_at,seq" || decisionCount(ctx, t, db) != 1 {
 		t.Fatalf("up %d dirty %v index %q rows %d", version, dirty, decisionIndex(ctx, t, db), decisionCount(ctx, t, db))
 	}
 	page, err := decisions.New(store.NewDecisions(db), &directory{}).List(ctx, decisions.Query{})
 	if err != nil || len(page.Decisions) != 1 || page.Decisions[0].Decision != decisions.DecisionApprove || page.Decisions[0].TargetStationID != nil || page.Next != nil {
 		t.Fatalf("%v %+v", err, page.Decisions)
 	}
-	if err := store.Steps(testDSN, -11); err != nil {
+	if err := store.Steps(testDSN, -12); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 8 || dirty || decisionIndex(ctx, t, db) != "" || decisionCount(ctx, t, db) != 1 {
@@ -147,7 +147,7 @@ func TestMigrateDecisionWidth(t *testing.T) {
 	}
 	seedDecisionItem(ctx, t, db)
 	insertDecision(ctx, t, db, 1, "9b000000-0000-4000-8000-000000000003", "approved", 1, nil, time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC))
-	if err := store.Steps(testDSN, -2); err != nil {
+	if err := store.Steps(testDSN, -3); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 17 || dirty || decisionColumn(ctx, t, db) != "varchar(16)|NO|none|utf8mb4|utf8mb4_unicode_ci" || decisionCount(ctx, t, db) != 1 {
@@ -157,7 +157,7 @@ func TestMigrateDecisionWidth(t *testing.T) {
 		t.Fatal(err)
 	}
 	insertDecision(ctx, t, db, 2, "9b000000-0000-4000-8000-000000000003", "changes_requested", 2, nil, time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC))
-	if err := store.Steps(testDSN, -2); err == nil {
+	if err := store.Steps(testDSN, -3); err == nil {
 		t.Fatal("down kept a changes_requested row in 16 characters")
 	}
 }

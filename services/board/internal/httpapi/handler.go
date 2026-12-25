@@ -46,6 +46,7 @@ type Server struct {
 
 type itemAPI interface {
 	Create(ctx context.Context, userID string, in item.Input, stationID ...*string) (items.Item, error)
+	CreateIn(ctx context.Context, userID string, in item.Input, stationID, projectID *string) (items.Item, error)
 	Get(ctx context.Context, id string) (items.Item, error)
 	Read(ctx context.Context, ref string) (items.Item, error)
 	ListPage(ctx context.Context, stationID, q, status, limit, cursor *string) (items.Page, error)
@@ -380,11 +381,11 @@ func (h *Server) CreateItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
 		return
 	}
-	created, err := h.items.Create(r.Context(), body.UserId, item.Input{
+	created, err := h.items.CreateIn(r.Context(), body.UserId, item.Input{
 		Title:       body.Title,
 		Description: body.Description,
 		Source:      body.Source,
-	}, body.StationId)
+	}, body.StationId, body.ProjectId)
 	if err != nil {
 		h.writeItemError(w, err)
 		return
@@ -587,6 +588,7 @@ func decodeEdit(w http.ResponseWriter, r *http.Request) (items.Edit, error) {
 		Title       jsonField `json:"title"`
 		Description jsonField `json:"description"`
 		Source      jsonField `json:"source"`
+		ProjectID   jsonField `json:"projectId"`
 	}
 	if err := decodeJSON(w, r, &body); err != nil {
 		return items.Edit{}, err
@@ -610,6 +612,7 @@ func decodeEdit(w http.ResponseWriter, r *http.Request) (items.Edit, error) {
 		UserID: userID, Revision: revision, Title: title,
 		Description: body.Description.value, HasDescription: body.Description.set,
 		Source: body.Source.value, HasSource: body.Source.set,
+		ProjectID: body.ProjectID.value, HasProject: body.ProjectID.set,
 	}, nil
 }
 
@@ -1093,7 +1096,21 @@ func toItem(it items.Item, claim *Claim) Item {
 		Revision:        it.Revision,
 		Properties:      toProperties(it.Properties),
 		Flags:           []ItemFlag{},
+		Project:         toProjectRef(it.Project),
 	}
+}
+
+func toProjectRef(p *items.ProjectRef) *struct {
+	Id   string `json:"id"` //nolint:revive // generated Item.project uses Id
+	Name string `json:"name"`
+} {
+	if p == nil {
+		return nil
+	}
+	return &struct {
+		Id   string `json:"id"` //nolint:revive // generated Item.project uses Id
+		Name string `json:"name"`
+	}{Id: p.ID, Name: p.Name}
 }
 
 // attachFlags sets the flags of each item with one read. Items keep []
