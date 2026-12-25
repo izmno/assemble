@@ -1,3 +1,5 @@
+export const fallbackItemTabTitle = "Item · Assemble";
+
 export function itemNumberText(
   number: number | null | undefined,
 ): string | null {
@@ -9,6 +11,21 @@ export function itemNumberText(
     return null;
   }
   return `#${number}`;
+}
+
+export function itemHeadingText(
+  number: number | null | undefined,
+  title: string,
+): string {
+  const formatted = itemNumberText(number);
+  return formatted ? `${formatted} ${title}` : title;
+}
+
+export function itemTabTitle(
+  number: number | null | undefined,
+  title: string,
+): string {
+  return `${itemHeadingText(number, title)} · Assemble`;
 }
 
 export function ItemNumber({ number }: { number: number | null | undefined }) {
