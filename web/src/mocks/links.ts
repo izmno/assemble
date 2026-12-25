@@ -34,7 +34,12 @@ export function withLinks(item: MockItem, detail: boolean) {
     derivedFrom: ends(item.id, "derived_from"),
     derivedInto: ends(item.id, "derived_from", true),
   };
-  return { ...item, links: detail ? links : null, flags: item.flags ?? [] };
+  return {
+    ...item,
+    links: detail ? links : null,
+    flags: item.flags ?? [],
+    project: item.project ?? null,
+  };
 }
 
 export function forgetLinks(itemId: string) {

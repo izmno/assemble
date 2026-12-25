@@ -39,6 +39,13 @@ type Item struct {
 	Properties      map[string]json.RawMessage `json:"properties"`
 	Links           *ItemLinks                 `json:"links"`
 	Flags           []ItemFlag                 `json:"flags"`
+	Project         *ItemProject               `json:"project"`
+}
+
+// ItemProject is the project an item belongs to, with the project's current name.
+type ItemProject struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // ItemLinks are the ids of linked items, sent on the single-item read only.
@@ -105,6 +112,7 @@ type NewItem struct {
 	Description *string
 	Source      *string
 	StationID   *string
+	ProjectID   *string
 }
 
 // NewArtifact is the submission forwarded to the board.
@@ -227,6 +235,8 @@ type ItemEdit struct {
 	HasDescription bool
 	Source         *string
 	HasSource      bool
+	ProjectID      *string
+	HasProjectID   bool
 }
 
 // ItemRevision is one earlier version of an item's text.
@@ -279,6 +289,7 @@ type ItemQuery struct {
 	Status    *string
 	Limit     *string
 	Cursor    *string
+	ProjectID *string
 }
 
 // ItemPage is one item list. NextCursor is nil on the last page and when
@@ -358,6 +369,9 @@ func (c *Client) Create(ctx context.Context, in NewItem) (Item, error) {
 	}
 	if in.StationID != nil {
 		body["stationId"] = *in.StationID
+	}
+	if in.ProjectID != nil {
+		body["projectId"] = *in.ProjectID
 	}
 	var out Item
 	if err := c.do(ctx, http.MethodPost, "/v1/items", body, http.StatusCreated, &out); err != nil {
@@ -599,6 +613,9 @@ func (c *Client) UpdateItem(ctx context.Context, itemID string, in ItemEdit) (It
 	if in.HasSource {
 		body["source"] = in.Source
 	}
+	if in.HasProjectID {
+		body["projectId"] = in.ProjectID
+	}
 	var out Item
 	path := "/v1/items/" + url.PathEscape(itemID)
 	if err := c.do(ctx, http.MethodPatch, path, body, http.StatusOK, &out); err != nil {
@@ -746,7 +763,7 @@ func (c *Client) ListPage(ctx context.Context, in ItemQuery) (ItemPage, error) {
 	for _, p := range []struct {
 		name  string
 		value *string
-	}{{"stationId", in.StationID}, {"q", in.Q}, {"status", in.Status}, {"limit", in.Limit}, {"cursor", in.Cursor}} {
+	}{{"stationId", in.StationID}, {"q", in.Q}, {"status", in.Status}, {"limit", in.Limit}, {"cursor", in.Cursor}, {"projectId", in.ProjectID}} {
 		if p.value != nil {
 			q.Set(p.name, *p.value)
 		}

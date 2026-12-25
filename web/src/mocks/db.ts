@@ -11,8 +11,9 @@ import type {
   User,
 } from "@/lib/api/types";
 
-export type MockItem = Omit<Item, "createdBy" | "status"> & {
+export type MockItem = Omit<Item, "createdBy" | "status" | "project"> & {
   status?: string;
+  project?: Item["project"];
 };
 
 export type MockRevision = {

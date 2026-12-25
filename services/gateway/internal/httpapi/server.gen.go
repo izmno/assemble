@@ -916,7 +916,10 @@ type CreateItemLinkRequest struct {
 // CreateItemRequest defines model for CreateItemRequest.
 type CreateItemRequest struct {
 	Description *string `json:"description"`
-	Source      *string `json:"source"`
+
+	// ProjectId Optional project id. Omit or send null for no project. Unknown id is 400 invalid_request.
+	ProjectId *string `json:"projectId"`
+	Source    *string `json:"source"`
 
 	// StationId Station the item starts at. Omit it, or send null, to leave the
 	// item in the Inbox. The station must be on the line.
@@ -1116,6 +1119,9 @@ type Item struct {
 	// Numbers may skip values. The value is the bare number, such as 22.
 	Number *int64 `json:"number"`
 
+	// Project Project this item belongs to, or null when the item has none.
+	Project *ItemProject `json:"project"`
+
 	// Properties Named values on the item. {} when there are none.
 	// A key matches ^[a-z][a-zA-Z0-9]{0,39}$. At most 30 keys.
 	// A value is a string of 1 to 500 characters, a finite number,
@@ -1220,6 +1226,12 @@ type ItemList struct {
 	// NextCursor Opaque cursor for the next page. Null on the last page and when
 	// the request did not ask for a page.
 	NextCursor *string `json:"nextCursor"`
+}
+
+// ItemProject defines model for ItemProject.
+type ItemProject struct {
+	Id   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // ItemRevision defines model for ItemRevision.
@@ -1544,6 +1556,9 @@ type UpdateItemRequest struct {
 	// Description Replaces the description. Null or an empty string clears it. Omit it to keep the current one.
 	Description *string `json:"description"`
 
+	// ProjectId Optional project id. Omit to keep current project; null clears it. Unknown id is 400 invalid_request.
+	ProjectId *string `json:"projectId"`
+
 	// Revision The item's current revision. A different revision is 409 stale_revision.
 	Revision int `json:"revision"`
 
@@ -1701,6 +1716,9 @@ type ListItemsParams struct {
 	// Cursor Opaque nextCursor from the previous page. A value that cannot
 	// be decoded is 400.
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// ProjectId A project id, or none for items without a project. Omit to list all projects. Unknown id returns an empty list. Anything else is 400 invalid_request.
+	ProjectId *string `form:"projectId,omitempty" json:"projectId,omitempty"`
 }
 
 // CreateItemParams defines parameters for CreateItem.
@@ -2589,6 +2607,19 @@ func (siw *ServerInterfaceWrapper) ListItems(w http.ResponseWriter, r *http.Requ
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "projectId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "projectId", r.URL.Query(), &params.ProjectId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "projectId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectId", Err: err})
 		}
 		return
 	}
