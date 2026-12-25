@@ -33,7 +33,7 @@ Configuration is environment variables. Nothing in the image is baked in for a p
 
 `assemble all` listens on `GATEWAY_HTTP_ADDR` (default `:8080`), migrates MySQL, and serves the UI and the API. Accounts and the board are not separate ports. The gateway calls them in-process.
 
-`compose.yaml` is that stack plus MySQL 8 and [navikt/mock-oauth2-server](https://github.com/navikt/mock-oauth2-server) (interactive login off, one static user). The mock issuer is `http://oidc.localhost:8090/assemble`. Names under `.localhost` resolve to loopback on the host, which is where curl and the browser follow the authorize redirect. The app container reaches that same host via `host-gateway`, so the `iss` claim matches.
+`compose.yaml` is that stack plus MySQL 8, a local S3-compatible server, and [navikt/mock-oauth2-server](https://github.com/navikt/mock-oauth2-server) (interactive login off, one static user). The mock issuer is `http://oidc.localhost:8090/assemble`. Names under `.localhost` resolve to loopback on the host, which is where curl and the browser follow the authorize redirect. The app container reaches that same host via `host-gateway`, so the `iss` claim matches. The S3 API is `http://s3:9000` on the compose network. `s3-init` creates bucket `assemble-artifacts` if it is missing.
 
 ```bash
 task dev
@@ -212,6 +212,14 @@ Do not add a permissive CORS policy later without keeping this header check, and
 | `GATEWAY_BOARD_BASE_URL` | gateway only | ignored by `assemble all` |
 | `GATEWAY_ARTIFACTS_BASE_URL` | | not used yet |
 | `GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES` | | `10485760`; not used yet |
+| `ARTIFACTS_S3_ENDPOINT` | | Empty in the Helm chart. Compose sets `http://s3:9000` |
+| `ARTIFACTS_S3_BUCKET` | | `assemble-artifacts` |
+| `ARTIFACTS_S3_REGION` | | `us-east-1` |
+| `ARTIFACTS_S3_ACCESS_KEY` | | Compose uses the local development key `assemble` |
+| `ARTIFACTS_S3_SECRET_KEY` | | Compose uses a local development secret |
+| `ARTIFACTS_S3_PATH_STYLE` | | `true` |
+| `ARTIFACTS_MAX_ARTIFACT_BYTES` | | `10485760` |
+| `ARTIFACTS_MAX_TYPE_BYTES` | | `1048576` |
 | `GATEWAY_OIDC_ISSUER` | yes | |
 | `GATEWAY_OIDC_CLIENT_ID` | yes | |
 | `GATEWAY_OIDC_CLIENT_SECRET` | yes | |
@@ -290,7 +298,7 @@ Shutdown waits 5 seconds in the draining state before stopping the listener, so 
 
 ## Helm
 
-The chart is `deploy/helm/assemble`. It does not install MySQL. You bring the database and set `ACCOUNTS_DB_DSN`, `STATIONS_DB_DSN`, and `BOARD_DB_DSN`. They can name one shared database or one database each.
+The chart is `deploy/helm/assemble`. It does not install MySQL. You bring the database and set `ACCOUNTS_DB_DSN`, `STATIONS_DB_DSN`, and `BOARD_DB_DSN`. They can name one shared database or one database each. It does not install object storage either. Set `artifacts.s3.endpoint` to an S3-compatible server such as `https://s3.example.com`, and put `ARTIFACTS_S3_ACCESS_KEY` and `ARTIFACTS_S3_SECRET_KEY` in the Secret.
 
 `mode: all` is the default: one Deployment with args `["all"]`. `mode: split` is one Deployment per key under `services`. Published charts set `appVersion` and the default image tag to the release version without the `v` (`1.2.3` when the git tag is `v1.2.3`).
 

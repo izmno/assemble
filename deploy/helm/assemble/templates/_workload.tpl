@@ -105,13 +105,57 @@ spec:
             - name: BOARD_ACCOUNTS_BASE_URL
               value: {{ printf "http://%s:%v" (include "assemble.serviceName" (dict "root" $root "name" "accounts")) ($root.Values.services.accounts.service.port | default $root.Values.service.port) | quote }}
             {{- end }}
-            {{- range $key := $c.secretEnv }}
+            {{- $env := $c.env | default dict }}
+            {{- $secretEnv := $c.secretEnv | default list }}
+            {{- $artifacts := $root.Values.artifacts }}
+            {{- $injectArtifacts := include "assemble.artifactsWorkload" (dict "name" $name) }}
+            {{- if and $injectArtifacts (not (hasKey $env "ARTIFACTS_S3_ENDPOINT")) }}
+            - name: ARTIFACTS_S3_ENDPOINT
+              value: {{ $artifacts.s3.endpoint | quote }}
+            {{- end }}
+            {{- if and $injectArtifacts (not (hasKey $env "ARTIFACTS_S3_BUCKET")) }}
+            - name: ARTIFACTS_S3_BUCKET
+              value: {{ $artifacts.s3.bucket | quote }}
+            {{- end }}
+            {{- if and $injectArtifacts (not (hasKey $env "ARTIFACTS_S3_REGION")) }}
+            - name: ARTIFACTS_S3_REGION
+              value: {{ $artifacts.s3.region | quote }}
+            {{- end }}
+            {{- if and $injectArtifacts (not (hasKey $env "ARTIFACTS_S3_PATH_STYLE")) }}
+            - name: ARTIFACTS_S3_PATH_STYLE
+              value: {{ $artifacts.s3.pathStyle | toString | quote }}
+            {{- end }}
+            {{- if and $injectArtifacts (not (hasKey $env "ARTIFACTS_MAX_ARTIFACT_BYTES")) }}
+            - name: ARTIFACTS_MAX_ARTIFACT_BYTES
+              value: {{ include "assemble.artifactBytes" $artifacts.limits.maxArtifactBytes | quote }}
+            {{- end }}
+            {{- if and $injectArtifacts (not (hasKey $env "ARTIFACTS_MAX_TYPE_BYTES")) }}
+            - name: ARTIFACTS_MAX_TYPE_BYTES
+              value: {{ include "assemble.artifactBytes" $artifacts.limits.maxTypeBytes | quote }}
+            {{- end }}
+            {{- if and (or (eq $name "all") (eq $name "gateway")) (not (hasKey $env "GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES")) }}
+            - name: GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES
+              value: {{ include "assemble.artifactBytes" $artifacts.limits.maxArtifactBytes | quote }}
+            {{- end }}
+            {{- range $key := $secretEnv }}
             {{- if or $root.Values.mcp.enabled (not (hasPrefix "MCP_" $key)) }}
             - name: {{ $key }}
               valueFrom:
                 secretKeyRef:
                   name: {{ include "assemble.secretName" $root }}
                   key: {{ $key }}
+            {{- end }}
+            {{- end }}
+            {{- if $injectArtifacts }}
+            {{- range $key := list "ARTIFACTS_S3_ACCESS_KEY" "ARTIFACTS_S3_SECRET_KEY" }}
+            {{- if and (not (has $key $secretEnv)) (not (hasKey $env $key)) }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "assemble.secretName" $root }}
+                  key: {{ $key }}
+                  optional: true
+            {{- end }}
             {{- end }}
             {{- end }}
             {{- with $c.extraEnv }}

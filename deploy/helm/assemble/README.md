@@ -4,6 +4,10 @@ One image, two ways to run it. `mode: all` (the default) is a single Deployment 
 
 MySQL is not included. Set `ACCOUNTS_DB_DSN`, `STATIONS_DB_DSN`, and `BOARD_DB_DSN` to databases you already run: one shared database, or one per service. Each service migrates its own schema on startup, in any order.
 
+Object storage is not included. Set `artifacts.s3.endpoint` to an S3-compatible server you already run, for example `https://s3.example.com`. The default endpoint is empty. Bucket, region, path-style addressing, and the global byte limits come from the `artifacts` block. `ARTIFACTS_S3_ACCESS_KEY` and `ARTIFACTS_S3_SECRET_KEY` are Secret keys. An upgrade that keeps an existing Secret still starts when those two keys are missing, because the references are optional.
+
+`helm upgrade` needs no new value when the image comes from the same release. An operator who pins `image.tag` should move it to a release whose gateway accepts `GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES` first. An older gateway refuses that variable.
+
 The gateway listens on 8080. With `mcp.enabled` (the default), `mode: all` also listens on `mcp.port` (8084). Liveness and startup probes call `/healthz` on the gateway port. Readiness calls `/readyz` on that same port. The mcp port is not probed: if the mcp listener fails to start, the process exits, and the gateway readiness check fails with it. In `mode: split` the mcp Deployment's probes call those paths on its own port. The process runs as uid 65532 with a read-only root filesystem.
 
 On a published chart, `appVersion` and the default image tag are the release version without the `v` prefix (`1.2.3` for git tag `v1.2.3`).
@@ -24,6 +28,11 @@ secrets:
     ACCOUNTS_DB_DSN: assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true
     STATIONS_DB_DSN: assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true
     BOARD_DB_DSN: assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true
+    ARTIFACTS_S3_ACCESS_KEY: replace-me
+    ARTIFACTS_S3_SECRET_KEY: replace-me
+artifacts:
+  s3:
+    endpoint: https://s3.example.com
 all:
   env:
     GATEWAY_OIDC_ISSUER: https://auth.example.com
@@ -40,7 +49,7 @@ ingress:
           pathType: Prefix
 ```
 
-`secrets.existingSecret` names a Secret you created. Its keys are the environment variable names above. The chart then does not create a Secret. While `mcp.enabled` is true that Secret must also contain `MCP_DB_DSN`. Empty is fine.
+`secrets.existingSecret` names a Secret you created. Its keys are the environment variable names above. The chart then does not create a Secret. While `mcp.enabled` is true that Secret must also contain `MCP_DB_DSN`. Empty is fine. `ARTIFACTS_S3_ACCESS_KEY` and `ARTIFACTS_S3_SECRET_KEY` may be absent on an existing Secret; the pod still starts.
 
 With the values above, MCP is on. Clients use `https://assemble.example.com/mcp` and the issuer `https://auth.example.com`. Change the ingress host or `GATEWAY_OIDC_ISSUER` and those two follow. See [MCP](#mcp).
 
@@ -53,6 +62,21 @@ mode: split
 ```
 
 Accounts, stations, the board, the gateway, and mcp each get a Deployment and a Service when `mcp.enabled` is true. Set `mcp.enabled` to `false` to skip the mcp Deployment and Service. The gateway's `GATEWAY_ACCOUNTS_BASE_URL`, `GATEWAY_STATIONS_BASE_URL`, and `GATEWAY_BOARD_BASE_URL` point at those Services unless you set the variables yourself. The board's `BOARD_ACCOUNTS_BASE_URL` points at the accounts Service in the same way. The mcp Deployment's `MCP_ACCOUNTS_BASE_URL` and `MCP_BOARD_BASE_URL` point at the accounts and board Services the same way. Ingress sends the MCP paths to the mcp Service and the host's other paths to the gateway.
+
+## Artifacts
+
+| Value | Default | Role |
+| --- | --- | --- |
+| `artifacts.s3.endpoint` | empty | `ARTIFACTS_S3_ENDPOINT` |
+| `artifacts.s3.bucket` | `assemble-artifacts` | `ARTIFACTS_S3_BUCKET` |
+| `artifacts.s3.region` | `us-east-1` | `ARTIFACTS_S3_REGION` |
+| `artifacts.s3.pathStyle` | `true` | `ARTIFACTS_S3_PATH_STYLE` |
+| `artifacts.limits.maxArtifactBytes` | `10485760` | `ARTIFACTS_MAX_ARTIFACT_BYTES`, and `GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES` |
+| `artifacts.limits.maxTypeBytes` | `1048576` | `ARTIFACTS_MAX_TYPE_BYTES` |
+
+`mode: all` sets the storage settings, the limits, and the gateway limit on the all-in-one container. The two credentials come from the Secret. `mode: split` sets only `GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES` on the gateway. When `services.artifacts` is present, that container gets the eight `ARTIFACTS_` variables. A key in `all.env` or `services.<name>.env` replaces the chart value and is rendered once. Limits are decimal digit strings.
+
+Unknown keys, wrong types, and a limit below 1 fail `helm template` and `helm install`.
 
 ## MCP
 

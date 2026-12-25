@@ -34,6 +34,30 @@
       },
       "required": ["enabled", "port", "path"]
     },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "s3": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "endpoint": { "type": "string" },
+            "bucket": { "type": "string" },
+            "region": { "type": "string" },
+            "pathStyle": { "type": "boolean" }
+          }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "maxArtifactBytes": { "type": "integer", "minimum": 1 },
+            "maxTypeBytes": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    },
     "ingress": { "type": "object" },
     "resources": { "type": "object" },
     "nodeSelector": { "type": "object" },
@@ -49,7 +73,7 @@
       "additionalProperties": { "$ref": "#/$defs/workload" }
     }
   },
-  "required": ["mode", "image", "mcp"],
+  "required": ["mode", "image", "mcp", "artifacts"],
   "$defs": {
     "workload": {
       "type": "object",
