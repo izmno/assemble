@@ -159,6 +159,7 @@ names = [e["name"] for e in container["env"]]
 assert "GATEWAY_ACCOUNTS_BASE_URL" not in names
 assert "GATEWAY_STATIONS_BASE_URL" not in names
 assert "GATEWAY_BOARD_BASE_URL" not in names
+assert "GATEWAY_ARTIFACTS_BASE_URL" not in names
 assert "BOARD_ACCOUNTS_BASE_URL" not in names
 assert "GATEWAY_OIDC_ISSUER" in names
 assert "ACCOUNTS_DB_DSN" in names
@@ -189,8 +190,8 @@ secret = next(d for d in all_docs if d["kind"] == "Secret")
 assert secret["stringData"]["MCP_DB_DSN"] == ""
 
 split = docs("split.yaml")
-assert kinds(split).count("Deployment") == 5
-assert kinds(split).count("Service") == 5
+assert kinds(split).count("Deployment") == 6
+assert kinds(split).count("Service") == 6
 gw = next(d for d in split if d["kind"] == "Deployment" and d["metadata"]["name"].endswith("-gateway"))
 gw_env = {e["name"]: e.get("value") for e in gw["spec"]["template"]["spec"]["containers"][0]["env"]}
 assert gw_env["GATEWAY_ACCOUNTS_BASE_URL"].startswith("http://")
@@ -202,6 +203,9 @@ assert "stations" in gw_env["GATEWAY_STATIONS_BASE_URL"]
 assert gw_env["GATEWAY_BOARD_BASE_URL"].startswith("http://")
 assert gw_env["GATEWAY_BOARD_BASE_URL"].endswith(":8080")
 assert "board" in gw_env["GATEWAY_BOARD_BASE_URL"]
+assert gw_env["GATEWAY_ARTIFACTS_BASE_URL"].startswith("http://")
+assert gw_env["GATEWAY_ARTIFACTS_BASE_URL"].endswith(":8080")
+assert "artifacts" in gw_env["GATEWAY_ARTIFACTS_BASE_URL"]
 acc = next(d for d in split if d["kind"] == "Deployment" and d["metadata"]["name"].endswith("-accounts"))
 assert acc["spec"]["template"]["spec"]["containers"][0]["args"] == ["accounts"]
 st = next(d for d in split if d["kind"] == "Deployment" and d["metadata"]["name"].endswith("-stations"))
@@ -257,8 +261,8 @@ assert kinds(docs("disabled.yaml")).count("Deployment") == 1
 assert kinds(docs("disabled.yaml")).count("Service") == 1
 disabled_split = docs("disabled-split.yaml")
 assert_no_mcp(disabled_split)
-assert kinds(disabled_split).count("Deployment") == 4
-assert kinds(disabled_split).count("Service") == 4
+assert kinds(disabled_split).count("Deployment") == 5
+assert kinds(disabled_split).count("Service") == 5
 disabled_ing = next(d for d in docs("disabled-ingress.yaml") if d["kind"] == "Ingress")
 assert [p["path"] for p in disabled_ing["spec"]["rules"][0]["http"]["paths"]] == ["/"]
 assert disabled_ing["spec"]["rules"][0]["http"]["paths"][0]["backend"]["service"]["name"] == "assemble"
@@ -336,6 +340,7 @@ baseline_all = [
     "GATEWAY_SESSION_SECURE", "STATIONS_LOG_LEVEL", "MCP_HTTP_ADDR", "MCP_LOG_LEVEL",
     "MCP_PUBLIC_URL", "MCP_OIDC_ISSUER", "GATEWAY_OIDC_CLIENT_SECRET", "GATEWAY_SESSION_SECRET",
     "ACCOUNTS_DB_DSN", "STATIONS_DB_DSN", "BOARD_DB_DSN", "MCP_DB_DSN",
+    "ARTIFACTS_DB_DSN", "ARTIFACTS_LOG_LEVEL",
 ]
 baseline_gateway = [
     "GATEWAY_HTTP_ADDR", "GATEWAY_LOG_LEVEL", "GATEWAY_OIDC_CLIENT_ID", "GATEWAY_OIDC_ISSUER",
@@ -382,7 +387,7 @@ for key in cred_keys:
 secret = next(d for d in docs("all.yaml") if d["kind"] == "Secret")
 assert secret["stringData"]["ARTIFACTS_S3_ACCESS_KEY"] == ""
 assert secret["stringData"]["ARTIFACTS_S3_SECRET_KEY"] == ""
-for key in ["GATEWAY_OIDC_CLIENT_SECRET", "GATEWAY_SESSION_SECRET", "ACCOUNTS_DB_DSN", "STATIONS_DB_DSN", "BOARD_DB_DSN", "MCP_DB_DSN"]:
+for key in ["GATEWAY_OIDC_CLIENT_SECRET", "GATEWAY_SESSION_SECRET", "ACCOUNTS_DB_DSN", "STATIONS_DB_DSN", "BOARD_DB_DSN", "MCP_DB_DSN", "ARTIFACTS_DB_DSN"]:
     assert key in secret["stringData"]
     ref = all_env[key]["valueFrom"]["secretKeyRef"]
     assert "optional" not in ref, (key, ref)
@@ -418,11 +423,18 @@ for d in split:
         continue
     env = env_map(d["spec"]["template"]["spec"]["containers"][0])
     artifacts_names = [n for n in env if n.startswith("ARTIFACTS_")]
-    if d["metadata"]["name"].endswith("-gateway"):
+    if d["metadata"]["name"].endswith("-artifacts"):
+        assert "ARTIFACTS_DB_DSN" in env
+        assert env["ARTIFACTS_DB_DSN"]["valueFrom"]["secretKeyRef"]["key"] == "ARTIFACTS_DB_DSN"
+        assert "GATEWAY_ARTIFACTS_BASE_URL" not in env
+    elif d["metadata"]["name"].endswith("-gateway"):
         assert artifacts_names == [], artifacts_names
+        assert env["GATEWAY_ARTIFACTS_BASE_URL"].startswith("http://")
+        assert "artifacts" in env["GATEWAY_ARTIFACTS_BASE_URL"]
     else:
         assert artifacts_names == [], (d["metadata"]["name"], artifacts_names)
         assert "GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES" not in env
+        assert "GATEWAY_ARTIFACTS_BASE_URL" not in env
 
 for render_name in ("split-artifacts.yaml", "split-artifacts-file.yaml"):
     art = next(d for d in docs(render_name) if d["kind"] == "Deployment" and d["metadata"]["name"].endswith("-artifacts"))
@@ -440,14 +452,16 @@ for render_name in ("split-artifacts.yaml", "split-artifacts-file.yaml"):
     for key in cred_keys:
         assert_cred(art_env, key, "assemble")
     assert "GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES" not in art_env
-    assert sum(1 for n in art_env if n.startswith("ARTIFACTS_")) == 8
+    assert "ARTIFACTS_DB_DSN" in art_env
+    assert art_env["ARTIFACTS_DB_DSN"]["valueFrom"]["secretKeyRef"]["key"] == "ARTIFACTS_DB_DSN"
+    assert sum(1 for n in art_env if n.startswith("ARTIFACTS_")) == 11
 
 ex = docs("existing.yaml")
 dep = next(d for d in ex if d["kind"] == "Deployment")
 ex_env = env_map(dep["spec"]["template"]["spec"]["containers"][0])
 for key in cred_keys:
     assert_cred(ex_env, key, "assemble-existing")
-for key in ["GATEWAY_OIDC_CLIENT_SECRET", "GATEWAY_SESSION_SECRET", "ACCOUNTS_DB_DSN", "STATIONS_DB_DSN", "BOARD_DB_DSN", "MCP_DB_DSN"]:
+for key in ["GATEWAY_OIDC_CLIENT_SECRET", "GATEWAY_SESSION_SECRET", "ACCOUNTS_DB_DSN", "STATIONS_DB_DSN", "BOARD_DB_DSN", "MCP_DB_DSN", "ARTIFACTS_DB_DSN"]:
     ref = ex_env[key]["valueFrom"]["secretKeyRef"]
     assert ref["name"] == "assemble-existing"
     assert "optional" not in ref, (key, ref)

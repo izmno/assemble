@@ -100,6 +100,35 @@ services:
       retries: 30
       start_period: 10s
 
+  artifacts:
+    <<: *assemble
+    command: ["artifacts"]
+    environment:
+      ARTIFACTS_HTTP_ADDR: ":8080"
+      ARTIFACTS_LOG_LEVEL: info
+      ARTIFACTS_DB_DSN: "assemble:assemble@tcp(mysql:3306)/assemble?parseTime=true&charset=utf8mb4&loc=UTC"
+      ARTIFACTS_S3_ENDPOINT: http://s3:9000
+      ARTIFACTS_S3_BUCKET: assemble-artifacts
+      ARTIFACTS_S3_REGION: us-east-1
+      ARTIFACTS_S3_ACCESS_KEY: assemble
+      ARTIFACTS_S3_SECRET_KEY: assemble-dev-secret
+      ARTIFACTS_S3_PATH_STYLE: "true"
+      ARTIFACTS_MAX_ARTIFACT_BYTES: "10485760"
+      ARTIFACTS_MAX_TYPE_BYTES: "1048576"
+    ports:
+      - "8085:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      s3-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/assemble", "artifacts", "healthcheck"]
+      interval: 3s
+      timeout: 2s
+      retries: 30
+      start_period: 10s
+
   mcp:
     <<: *assemble
     command: ["mcp"]
@@ -127,6 +156,7 @@ services:
       GATEWAY_ACCOUNTS_BASE_URL: http://accounts:8080
       GATEWAY_STATIONS_BASE_URL: http://stations:8080
       GATEWAY_BOARD_BASE_URL: http://board:8080
+      GATEWAY_ARTIFACTS_BASE_URL: http://artifacts:8080
       GATEWAY_OIDC_ISSUER: http://oidc.localhost:8090/assemble
       GATEWAY_OIDC_CLIENT_ID: assemble
       GATEWAY_OIDC_CLIENT_SECRET: assemble-dev-secret
@@ -142,6 +172,8 @@ services:
       stations:
         condition: service_healthy
       board:
+        condition: service_healthy
+      artifacts:
         condition: service_healthy
       oidc:
         condition: service_started

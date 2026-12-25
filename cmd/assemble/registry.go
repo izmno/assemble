@@ -6,12 +6,13 @@ import (
 
 	"github.com/Izmno/groundwork/app" // pragma: allowlist secret
 
-	"github.com/Izmno/assemble/pkg/runtime"       // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/accounts" // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board"    // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/gateway"  // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/mcp"      // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/stations" // pragma: allowlist secret
+	"github.com/Izmno/assemble/pkg/runtime"        // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/accounts"  // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/artifacts" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board"     // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/gateway"   // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/mcp"       // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/stations"  // pragma: allowlist secret
 )
 
 // command is one service the assemble binary can run.
@@ -76,6 +77,15 @@ var serviceList = []command{
 		run:     mcp.Run,
 		mount:   mcp.Mount,
 		health:  mcp.Healthcheck,
+	},
+	{
+		name:    "artifacts",
+		summary: "Artifact types and stored artifacts",
+		subs:    []string{"serve", "migrate", "healthcheck"},
+		run:     start(artifacts.Run),
+		mount:   artifacts.Mount,
+		health:  artifacts.Healthcheck,
+		migrate: artifacts.Migrate,
 	},
 	{
 		name:    runtime.Gateway,

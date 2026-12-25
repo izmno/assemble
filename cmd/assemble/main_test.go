@@ -23,6 +23,9 @@ func TestServiceListOrder(t *testing.T) {
 	if at(runtime.Board) >= at(runtime.MCP) || at(runtime.MCP) >= at(runtime.Gateway) {
 		t.Fatal("mcp must follow board and precede gateway")
 	}
+	if at("artifacts") >= at(runtime.Gateway) {
+		t.Fatal("artifacts must precede gateway")
+	}
 }
 
 func TestUsage(t *testing.T) {

@@ -46,7 +46,7 @@ func TestGWSET01_AllStartsWithValidArtifactsSettings(t *testing.T) {
 	dsn := mysqlDSN(t)
 	issuer := startOIDC(t)
 	addr := freeAddr(t)
-	env := allEnv(addr, issuer, dsn)
+	env := allEnv(t, addr, issuer, dsn)
 	env = append(env,
 		"GATEWAY_ARTIFACTS_BASE_URL=http://artifacts:8080",
 		"GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES=10485760",
@@ -149,18 +149,9 @@ func TestGWSET04_AllRefusesInvalidArtifactsAddress(t *testing.T) {
 	bin := assembleBin(t)
 	dsn := mysqlDSN(t)
 	addr := freeAddr(t)
-	out, code := runAssemble(t, bin, []string{"all"}, []string{
-		"ACCOUNTS_DB_DSN=" + dsn,
-		"STATIONS_DB_DSN=" + dsn,
-		"BOARD_DB_DSN=" + dsn,
-		"GATEWAY_HTTP_ADDR=" + addr,
-		"GATEWAY_OIDC_ISSUER=https://auth.example.com",
-		"GATEWAY_OIDC_CLIENT_ID=assemble",
-		"GATEWAY_OIDC_CLIENT_SECRET=assemble-dev-secret",
-		"GATEWAY_OIDC_REDIRECT_URL=https://assemble.example.com/auth/callback",
-		"GATEWAY_SESSION_SECRET=" + sessionSecret,
-		"GATEWAY_ARTIFACTS_BASE_URL=artifacts:8080",
-	})
+	env := allEnv(t, addr, "https://auth.example.com", dsn)
+	env = append(env, "GATEWAY_ARTIFACTS_BASE_URL=artifacts:8080")
+	out, code := runAssemble(t, bin, []string{"all"}, env)
 	if code == 0 {
 		t.Fatalf("exit %d output %s", code, out)
 	}
@@ -232,7 +223,7 @@ func TestGWSET06_AllArtifactsSettingsDoNotChangeRequests(t *testing.T) {
 	t.Cleanup(artifacts.Close)
 
 	addr := freeAddr(t)
-	env := allEnv(addr, issuer, dsn)
+	env := allEnv(t, addr, issuer, dsn)
 	env = append(env,
 		"GATEWAY_ARTIFACTS_BASE_URL="+artifacts.URL,
 		"GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES=1",
@@ -440,7 +431,9 @@ func gatewayEnv(addr string, stack splitStack) []string {
 	}
 }
 
-func allEnv(addr, issuer, dsn string) []string {
+func allEnv(t *testing.T, addr, issuer, dsn string) []string {
+	t.Helper()
+	endpoint := startArtifactsBucket(t)
 	return []string{
 		"ACCOUNTS_DB_DSN=" + dsn,
 		"ACCOUNTS_LOG_LEVEL=info",
@@ -448,6 +441,14 @@ func allEnv(addr, issuer, dsn string) []string {
 		"STATIONS_LOG_LEVEL=info",
 		"BOARD_DB_DSN=" + dsn,
 		"BOARD_LOG_LEVEL=info",
+		"ARTIFACTS_DB_DSN=" + dsn,
+		"ARTIFACTS_LOG_LEVEL=info",
+		"ARTIFACTS_S3_ENDPOINT=" + endpoint,
+		"ARTIFACTS_S3_BUCKET=assemble-artifacts",
+		"ARTIFACTS_S3_REGION=us-east-1",
+		"ARTIFACTS_S3_ACCESS_KEY=assemble",
+		"ARTIFACTS_S3_SECRET_KEY=assemble-dev-secret",
+		"ARTIFACTS_S3_PATH_STYLE=true",
 		"GATEWAY_HTTP_ADDR=" + addr,
 		"GATEWAY_LOG_LEVEL=info",
 		"GATEWAY_OIDC_ISSUER=" + issuer,
@@ -457,6 +458,23 @@ func allEnv(addr, issuer, dsn string) []string {
 		"GATEWAY_SESSION_SECRET=" + sessionSecret,
 		"GATEWAY_SESSION_SECURE=false",
 	}
+}
+
+func startArtifactsBucket(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if r.Method == http.MethodHead || r.Method == http.MethodGet {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
 }
 
 func assembleBin(t *testing.T) string {
@@ -524,7 +542,7 @@ func cleanEnv() []string {
 	var out []string
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(name, "GATEWAY_") || strings.HasPrefix(name, "ACCOUNTS_") || strings.HasPrefix(name, "STATIONS_") || strings.HasPrefix(name, "BOARD_") || strings.HasPrefix(name, "MCP_") {
+		if strings.HasPrefix(name, "GATEWAY_") || strings.HasPrefix(name, "ACCOUNTS_") || strings.HasPrefix(name, "STATIONS_") || strings.HasPrefix(name, "BOARD_") || strings.HasPrefix(name, "MCP_") || strings.HasPrefix(name, "ARTIFACTS_") {
 			continue
 		}
 		out = append(out, kv)

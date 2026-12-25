@@ -1,0 +1,28 @@
+openapi: 3.1.0
+info:
+  title: Assemble Artifacts API
+  version: 0.1.0
+  description: |
+    Internal API of the artifacts service. The gateway is the only caller.
+    The browser does not call it.
+
+    This version serves liveness and readiness only.
+servers:
+  - url: /
+paths:
+  /healthz:
+    get:
+      operationId: healthz
+      summary: Liveness.
+      responses:
+        "200":
+          description: The process is running.
+  /readyz:
+    get:
+      operationId: readyz
+      summary: Readiness.
+      responses:
+        "200":
+          description: The service can reach MySQL and the artifact bucket.
+        "503":
+          description: The service is not ready to take traffic.

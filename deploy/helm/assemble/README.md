@@ -2,9 +2,9 @@
 
 One image, two ways to run it. `mode: all` (the default) is a single Deployment with args `["all"]`. `mode: split` is one Deployment per key under `services`, each with its own args. The templates range over that map, so another service is a values entry: args, env, and the secret keys it reads.
 
-MySQL is not included. Set `ACCOUNTS_DB_DSN`, `STATIONS_DB_DSN`, and `BOARD_DB_DSN` to databases you already run: one shared database, or one per service. Each service migrates its own schema on startup, in any order.
+MySQL is not included. Set `ACCOUNTS_DB_DSN`, `STATIONS_DB_DSN`, `BOARD_DB_DSN`, and `ARTIFACTS_DB_DSN` to databases you already run: one shared database, or one per service. Each service migrates its own schema on startup, in any order.
 
-Object storage is not included. Set `artifacts.s3.endpoint` to an S3-compatible server you already run, for example `https://s3.example.com`. The default endpoint is empty. Bucket, region, path-style addressing, and the global byte limits come from the `artifacts` block. `ARTIFACTS_S3_ACCESS_KEY` and `ARTIFACTS_S3_SECRET_KEY` are Secret keys. An upgrade that keeps an existing Secret still starts when those two keys are missing, because the references are optional.
+Object storage is not included. Set `artifacts.s3.endpoint` to an S3-compatible server you already run, for example `https://s3.example.com`. The default endpoint is empty. Bucket, region, path-style addressing, and the global byte limits come from the `artifacts` block. `ARTIFACTS_S3_ACCESS_KEY` and `ARTIFACTS_S3_SECRET_KEY` are Secret keys. The artifacts service refuses to start when the endpoint, bucket, or credentials are missing. An upgrade must add `ARTIFACTS_DB_DSN`, `ARTIFACTS_S3_ACCESS_KEY`, and `ARTIFACTS_S3_SECRET_KEY` to `secrets.stringData` or to the Secret named by `secrets.existingSecret`. The credentials need read, write, and delete of objects and `s3:ListBucket` on that one bucket. They do not need permission to create buckets.
 
 `helm upgrade` needs no new value when the image comes from the same release. An operator who pins `image.tag` should move it to a release whose gateway accepts `GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES` first. An older gateway refuses that variable.
 
@@ -28,6 +28,7 @@ secrets:
     ACCOUNTS_DB_DSN: assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true
     STATIONS_DB_DSN: assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true
     BOARD_DB_DSN: assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true
+    ARTIFACTS_DB_DSN: assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true
     ARTIFACTS_S3_ACCESS_KEY: replace-me
     ARTIFACTS_S3_SECRET_KEY: replace-me
 artifacts:
@@ -49,7 +50,7 @@ ingress:
           pathType: Prefix
 ```
 
-`secrets.existingSecret` names a Secret you created. Its keys are the environment variable names above. The chart then does not create a Secret. While `mcp.enabled` is true that Secret must also contain `MCP_DB_DSN`. Empty is fine. `ARTIFACTS_S3_ACCESS_KEY` and `ARTIFACTS_S3_SECRET_KEY` may be absent on an existing Secret; the pod still starts.
+`secrets.existingSecret` names a Secret you created. Its keys are the environment variable names above. The chart then does not create a Secret. While `mcp.enabled` is true that Secret must also contain `MCP_DB_DSN`. Empty is fine. That Secret must also contain `ARTIFACTS_DB_DSN`, `ARTIFACTS_S3_ACCESS_KEY`, and `ARTIFACTS_S3_SECRET_KEY`.
 
 With the values above, MCP is on. Clients use `https://assemble.example.com/mcp` and the issuer `https://auth.example.com`. Change the ingress host or `GATEWAY_OIDC_ISSUER` and those two follow. See [MCP](#mcp).
 
@@ -61,7 +62,7 @@ With the values above, MCP is on. Clients use `https://assemble.example.com/mcp`
 mode: split
 ```
 
-Accounts, stations, the board, the gateway, and mcp each get a Deployment and a Service when `mcp.enabled` is true. Set `mcp.enabled` to `false` to skip the mcp Deployment and Service. The gateway's `GATEWAY_ACCOUNTS_BASE_URL`, `GATEWAY_STATIONS_BASE_URL`, and `GATEWAY_BOARD_BASE_URL` point at those Services unless you set the variables yourself. The board's `BOARD_ACCOUNTS_BASE_URL` points at the accounts Service in the same way. The mcp Deployment's `MCP_ACCOUNTS_BASE_URL` and `MCP_BOARD_BASE_URL` point at the accounts and board Services the same way. Ingress sends the MCP paths to the mcp Service and the host's other paths to the gateway.
+Accounts, stations, the board, artifacts, the gateway, and mcp each get a Deployment and a Service when `mcp.enabled` is true. Set `mcp.enabled` to `false` to skip the mcp Deployment and Service. The gateway's `GATEWAY_ACCOUNTS_BASE_URL`, `GATEWAY_STATIONS_BASE_URL`, `GATEWAY_BOARD_BASE_URL`, and `GATEWAY_ARTIFACTS_BASE_URL` point at those Services unless you set the variables yourself. In `mode: all`, `GATEWAY_ARTIFACTS_BASE_URL` is absent. The board's `BOARD_ACCOUNTS_BASE_URL` points at the accounts Service in the same way. The mcp Deployment's `MCP_ACCOUNTS_BASE_URL` and `MCP_BOARD_BASE_URL` point at the accounts and board Services the same way. Ingress sends the MCP paths to the mcp Service and the host's other paths to the gateway.
 
 ## Artifacts
 
@@ -74,7 +75,7 @@ Accounts, stations, the board, the gateway, and mcp each get a Deployment and a 
 | `artifacts.limits.maxArtifactBytes` | `10485760` | `ARTIFACTS_MAX_ARTIFACT_BYTES`, and `GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES` |
 | `artifacts.limits.maxTypeBytes` | `1048576` | `ARTIFACTS_MAX_TYPE_BYTES` |
 
-`mode: all` sets the storage settings, the limits, and the gateway limit on the all-in-one container. The two credentials come from the Secret. `mode: split` sets only `GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES` on the gateway. When `services.artifacts` is present, that container gets the eight `ARTIFACTS_` variables. A key in `all.env` or `services.<name>.env` replaces the chart value and is rendered once. Limits are decimal digit strings.
+`mode: all` sets the storage settings, the limits, `ARTIFACTS_LOG_LEVEL`, `ARTIFACTS_DB_DSN`, and the gateway limit on the all-in-one container. The two credentials come from the Secret. `mode: split` sets `GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES` and `GATEWAY_ARTIFACTS_BASE_URL` on the gateway, unless `services.gateway.env` sets the URL. The artifacts container gets the `ARTIFACTS_` variables, including `ARTIFACTS_DB_DSN` from the Secret. A key in `all.env` or `services.<name>.env` replaces the chart value and is rendered once. Limits are decimal digit strings.
 
 Unknown keys, wrong types, and a limit below 1 fail `helm template` and `helm install`.
 

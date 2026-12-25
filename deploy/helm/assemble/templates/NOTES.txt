@@ -8,7 +8,7 @@ The mcp Deployment calls accounts and the board at their Services.
 {{- end }}
 {{- end }}
 
-This chart does not install MySQL. Point ACCOUNTS_DB_DSN, STATIONS_DB_DSN, and BOARD_DB_DSN at a database you run.
+This chart does not install MySQL. Point ACCOUNTS_DB_DSN, STATIONS_DB_DSN, BOARD_DB_DSN, and ARTIFACTS_DB_DSN at a database you run.
 
 {{- if .Values.mcp.enabled }}
 
@@ -25,7 +25,7 @@ MCP is off. The chart sets no MCP_PUBLIC_URL, so the listener stays down.
 {{- if not .Values.secrets.existingSecret }}
 
 A Secret named {{ include "assemble.secretName" . }} was created from secrets.stringData.
-Set GATEWAY_OIDC_CLIENT_SECRET, GATEWAY_SESSION_SECRET (at least 32 characters), ACCOUNTS_DB_DSN, STATIONS_DB_DSN, and BOARD_DB_DSN.
+Set GATEWAY_OIDC_CLIENT_SECRET, GATEWAY_SESSION_SECRET (at least 32 characters), ACCOUNTS_DB_DSN, STATIONS_DB_DSN, BOARD_DB_DSN, ARTIFACTS_DB_DSN, ARTIFACTS_S3_ACCESS_KEY, and ARTIFACTS_S3_SECRET_KEY.
 {{- if .Values.mcp.enabled }}
 MCP_DB_DSN is optional and may be empty.
 {{- end }}
