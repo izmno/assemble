@@ -29,7 +29,8 @@ info:
     unique ignoring case. instructions is optional free text of at most
     10000 characters; omitted or null is stored as an empty string. At
     most 100 agents are stored. GET /v1/agents lists them by name
-    ignoring case.
+    ignoring case. PATCH /v1/agents/{agentId} changes name, instructions,
+    or both. revision is required and must match the stored revision.
 
     Errors use `{ "error": { "code": string, "message": string } }`.
 servers:
@@ -243,10 +244,56 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AgentList"
+  /v1/agents/{agentId}:
+    parameters:
+      - $ref: "#/components/parameters/AgentId"
+    patch:
+      operationId: updateAgent
+      summary: Change an agent's name, instructions, or both.
+      description: |
+        revision is required and must equal the stored revision. Omitted
+        name keeps the current name. Omitted instructions keeps the
+        current instructions. Null instructions clears them to an empty
+        string. Null name is 400. A matching revision with no field
+        change returns the agent unchanged. A mismatched revision is 409
+        revision_conflict. A name that matches another agent ignoring
+        case is 409 name_taken. Changing only the letter case of the
+        agent's own name is allowed. An unknown or non-canonical agentId
+        is 404. Body validation runs first, so a malformed body is 400
+        even when the agent is unknown.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAgentRequest"
+      responses:
+        "200":
+          description: The agent after the change, or unchanged when nothing differed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: The revision does not match, or another agent already has this name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   parameters:
     StationId:
       name: stationId
+      in: path
+      required: true
+      schema:
+        type: string
+    AgentId:
+      name: agentId
       in: path
       required: true
       schema:
@@ -518,6 +565,24 @@ components:
             - string
             - "null"
           description: Optional. Omitted or null is stored as an empty string. At most 10000 characters.
+    UpdateAgentRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - revision
+      properties:
+        revision:
+          type: integer
+          minimum: 1
+          description: Expected current revision.
+        name:
+          type: string
+          description: Optional. Trimmed, 1 to 80 characters, unique ignoring case. Null is invalid.
+        instructions:
+          type:
+            - string
+            - "null"
+          description: Optional. Omitted leaves instructions unchanged. Null clears them to an empty string. At most 10000 characters.
     ErrorResponse:
       type: object
       additionalProperties: false

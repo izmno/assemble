@@ -156,6 +156,18 @@ type StationList struct {
 	Stations []Station `json:"stations"`
 }
 
+// UpdateAgentRequest defines model for UpdateAgentRequest.
+type UpdateAgentRequest struct {
+	// Instructions Optional. Omitted leaves instructions unchanged. Null clears them to an empty string. At most 10000 characters.
+	Instructions *string `json:"instructions"`
+
+	// Name Optional. Trimmed, 1 to 80 characters, unique ignoring case. Null is invalid.
+	Name *string `json:"name,omitempty"`
+
+	// Revision Expected current revision.
+	Revision int `json:"revision"`
+}
+
 // UpdateStationRequest Any subset of the fields. An empty object changes nothing. Null is rejected for name, artifact, and position. Null wipLimit clears the limit.
 type UpdateStationRequest struct {
 	Artifact *string `json:"artifact,omitempty"`
@@ -167,6 +179,9 @@ type UpdateStationRequest struct {
 	// WipLimit Soft cap of 1 to 99. Omitted means unchanged. Null clears the limit.
 	WipLimit *int `json:"wipLimit"`
 }
+
+// AgentId defines model for AgentId.
+type AgentId = string
 
 // Revision defines model for Revision.
 type Revision = int
@@ -185,6 +200,9 @@ type UpdateStationConfigParams struct {
 
 // CreateAgentJSONRequestBody defines body for CreateAgent for application/json ContentType.
 type CreateAgentJSONRequestBody = CreateAgentRequest
+
+// UpdateAgentJSONRequestBody defines body for UpdateAgent for application/json ContentType.
+type UpdateAgentJSONRequestBody = UpdateAgentRequest
 
 // CreateStationJSONRequestBody defines body for CreateStation for application/json ContentType.
 type CreateStationJSONRequestBody = CreateStationRequest
@@ -209,6 +227,9 @@ type ServerInterface interface {
 	// CreateAgent Store a named agent.
 	// (POST /v1/agents)
 	CreateAgent(w http.ResponseWriter, r *http.Request)
+	// UpdateAgent Change an agent's name, instructions, or both.
+	// (PATCH /v1/agents/{agentId})
+	UpdateAgent(w http.ResponseWriter, r *http.Request, agentId AgentId)
 	// ListStations List stations ordered by position.
 	// (GET /v1/stations)
 	ListStations(w http.ResponseWriter, r *http.Request)
@@ -259,6 +280,12 @@ func (_ Unimplemented) ListAgents(w http.ResponseWriter, r *http.Request) {
 // CreateAgent Store a named agent.
 // (POST /v1/agents)
 func (_ Unimplemented) CreateAgent(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateAgent Change an agent's name, instructions, or both.
+// (PATCH /v1/agents/{agentId})
+func (_ Unimplemented) UpdateAgent(w http.ResponseWriter, r *http.Request, agentId AgentId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -366,6 +393,32 @@ func (siw *ServerInterfaceWrapper) CreateAgent(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateAgent(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAgent operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAgent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "agentId" -------------
+	var agentId AgentId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "agentId", chi.URLParam(r, "agentId"), &agentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "agentId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAgent(w, r, agentId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -741,6 +794,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/agents", wrapper.CreateAgent)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/v1/agents/{agentId}", wrapper.UpdateAgent)
 	})
 
 	return r

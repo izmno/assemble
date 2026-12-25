@@ -163,18 +163,146 @@ func TestAgentsAPINameTakenAndLimit(t *testing.T) {
 	}
 }
 
+func TestAgentsAPIUpdateMatrix(t *testing.T) {
+	srv := newStations(t)
+	writer := postAgent(t, srv, `{"name":"writer","instructions":"draft"}`, http.StatusCreated)
+	other := postAgent(t, srv, `{"name":"editor","instructions":"copy"}`, http.StatusCreated)
+	id := writer["id"].(string)
+
+	named := patchAgent(t, srv, id, `{"revision":1,"name":"Lead writer"}`, http.StatusOK)
+	if named["name"] != "Lead writer" || named["instructions"] != "draft" || named["revision"] != 2.0 {
+		t.Fatalf("name %#v", named)
+	}
+	inst := patchAgent(t, srv, id, `{"revision":2,"instructions":"revise"}`, http.StatusOK)
+	if inst["name"] != "Lead writer" || inst["instructions"] != "revise" || inst["revision"] != 3.0 {
+		t.Fatalf("instructions %#v", inst)
+	}
+	both := patchAgent(t, srv, id, `{"revision":3,"name":"Writer","instructions":"final"}`, http.StatusOK)
+	if both["name"] != "Writer" || both["instructions"] != "final" || both["revision"] != 4.0 {
+		t.Fatalf("both %#v", both)
+	}
+	cased := patchAgent(t, srv, id, `{"revision":4,"name":"writer"}`, http.StatusOK)
+	if cased["name"] != "writer" || cased["revision"] != 5.0 {
+		t.Fatalf("case %#v", cased)
+	}
+	cleared := patchAgent(t, srv, id, `{"revision":5,"instructions":null}`, http.StatusOK)
+	if cleared["instructions"] != "" || cleared["revision"] != 6.0 {
+		t.Fatalf("clear %#v", cleared)
+	}
+	same := patchAgent(t, srv, id, `{"revision":6,"name":"  writer  ","instructions":""}`, http.StatusOK)
+	if same["revision"] != 6.0 || same["updatedAt"] != cleared["updatedAt"] || same["name"] != "writer" {
+		t.Fatalf("same %#v", same)
+	}
+	empty := patchAgent(t, srv, id, `{"revision":6}`, http.StatusOK)
+	if empty["revision"] != 6.0 || empty["updatedAt"] != cleared["updatedAt"] {
+		t.Fatalf("empty %#v", empty)
+	}
+
+	for _, body := range []string{
+		`{"name":"Nope"}`,
+		`{"revision":null,"name":"Nope"}`,
+		`{"revision":0,"name":"Nope"}`,
+		`{"revision":-1,"name":"Nope"}`,
+		`{"revision":1.5,"name":"Nope"}`,
+		`{"revision":"6","name":"Nope"}`,
+		`{"revision":6,"name":null}`,
+		`{"revision":6,"name":1}`,
+		`{"revision":6,"name":"   "}`,
+		`{"revision":6,"name":"` + strings.Repeat("n", 81) + `"}`,
+		`{"revision":6,"name":"` + strings.Repeat("ü", 81) + `"}`,
+		`{"revision":6,"instructions":"` + strings.Repeat("i", 10001) + `"}`,
+		`{"revision":6,"instructions":1}`,
+		`{"revision":6,"extra":1}`,
+		`not json`,
+		`[]`,
+		`{"revision":6}{"revision":6}`,
+	} {
+		resp := patchAgentRaw(t, srv, id, body)
+		if resp.StatusCode != http.StatusBadRequest {
+			raw, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			t.Fatalf("body %s status %d %s", trim(body), resp.StatusCode, raw)
+		}
+		assertCode(t, resp, "invalid_request")
+	}
+
+	stale := patchAgentRaw(t, srv, id, `{"revision":1,"name":"writer","instructions":""}`)
+	if stale.StatusCode != http.StatusConflict {
+		stale.Body.Close()
+		t.Fatalf("stale %d", stale.StatusCode)
+	}
+	assertCode(t, stale, "revision_conflict")
+	future := patchAgentRaw(t, srv, id, `{"revision":9}`)
+	if future.StatusCode != http.StatusConflict {
+		future.Body.Close()
+		t.Fatalf("future %d", future.StatusCode)
+	}
+	assertCode(t, future, "revision_conflict")
+	taken := patchAgentRaw(t, srv, id, `{"revision":6,"name":"EDITOR"}`)
+	if taken.StatusCode != http.StatusConflict {
+		taken.Body.Close()
+		t.Fatalf("taken %d", taken.StatusCode)
+	}
+	assertCode(t, taken, "name_taken")
+	staleTaken := patchAgentRaw(t, srv, id, `{"revision":1,"name":"editor"}`)
+	if staleTaken.StatusCode != http.StatusConflict {
+		staleTaken.Body.Close()
+		t.Fatalf("stale taken %d", staleTaken.StatusCode)
+	}
+	assertCode(t, staleTaken, "revision_conflict")
+
+	missing := "00000000-0000-4000-8000-000000000000"
+	for _, agentID := range []string{missing, "missing", "not-a-uuid"} {
+		resp := patchAgentRaw(t, srv, agentID, `{"revision":1,"name":"Nope"}`)
+		if resp.StatusCode != http.StatusNotFound {
+			raw, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			t.Fatalf("id %s status %d %s", agentID, resp.StatusCode, raw)
+		}
+		assertCode(t, resp, "not_found")
+	}
+	badUnknown := patchAgentRaw(t, srv, missing, `{"revision":0}`)
+	if badUnknown.StatusCode != http.StatusBadRequest {
+		badUnknown.Body.Close()
+		t.Fatalf("unknown invalid %d", badUnknown.StatusCode)
+	}
+	assertCode(t, badUnknown, "invalid_request")
+
+	kept := listAgents(t, srv)
+	if len(kept) != 2 {
+		t.Fatalf("list %#v", kept)
+	}
+	byID := map[string]map[string]any{}
+	for _, row := range kept {
+		byID[row["id"].(string)] = row
+	}
+	if byID[id]["name"] != "writer" || byID[id]["revision"] != 6.0 || byID[other["id"].(string)]["name"] != "editor" {
+		t.Fatalf("kept %#v", kept)
+	}
+
+	postAgent(t, srv, `{"name":"KeepCreate"}`, http.StatusCreated)
+	if len(listAgents(t, srv)) != 3 {
+		t.Fatal("create changed")
+	}
+	station := postStation(t, srv, `{"name":"Input","artifact":"entry"}`, http.StatusCreated)
+	if station["name"] != "Input" {
+		t.Fatalf("station %#v", station)
+	}
+}
+
 func TestAgentsAPILeavesStationRoutesUnchanged(t *testing.T) {
 	srv := newStations(t)
-	postAgent(t, srv, `{"name":"Writer"}`, http.StatusCreated)
-	created := postStation(t, srv, `{"name":"Input","artifact":"entry"}`, http.StatusCreated)
-	if created["name"] != "Input" || created["position"] != 1.0 {
-		t.Fatalf("station %#v", created)
+	created := postAgent(t, srv, `{"name":"Writer"}`, http.StatusCreated)
+	patchAgent(t, srv, created["id"].(string), `{"revision":1,"instructions":"draft"}`, http.StatusOK)
+	station := postStation(t, srv, `{"name":"Input","artifact":"entry"}`, http.StatusCreated)
+	if station["name"] != "Input" || station["position"] != 1.0 {
+		t.Fatalf("station %#v", station)
 	}
 	rows := listStations(t, srv)
 	if len(rows) != 1 || rows[0]["name"] != "Input" {
 		t.Fatalf("list %#v", rows)
 	}
-	cfg, err := http.Get(srv.URL + "/v1/stations/" + created["id"].(string) + "/config")
+	cfg, err := http.Get(srv.URL + "/v1/stations/" + station["id"].(string) + "/config")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +310,7 @@ func TestAgentsAPILeavesStationRoutesUnchanged(t *testing.T) {
 	if cfg.StatusCode != http.StatusOK {
 		t.Fatalf("config %d", cfg.StatusCode)
 	}
-	hist, err := http.Get(srv.URL + "/v1/stations/" + created["id"].(string) + "/config/history")
+	hist, err := http.Get(srv.URL + "/v1/stations/" + station["id"].(string) + "/config/history")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,6 +326,35 @@ func TestAgentsAPILeavesStationRoutesUnchanged(t *testing.T) {
 	if health.StatusCode != http.StatusOK {
 		t.Fatalf("health %d", health.StatusCode)
 	}
+}
+
+func patchAgent(t *testing.T, srv *httptest.Server, id, body string, want int) map[string]any {
+	t.Helper()
+	resp := patchAgentRaw(t, srv, id, body)
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != want {
+		t.Fatalf("status %d body %s", resp.StatusCode, raw)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func patchAgentRaw(t *testing.T, srv *httptest.Server, id, body string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPatch, srv.URL+"/v1/agents/"+id, bytes.NewReader([]byte(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
 }
 
 func postAgent(t *testing.T, srv *httptest.Server, body string, want int) map[string]any {
