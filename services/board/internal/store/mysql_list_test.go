@@ -60,34 +60,34 @@ func TestMySQLListSearchFilterAndPage(t *testing.T) {
 	setItemRow(ctx, t, db, other.ID, &s2, items.StatusInProgress)
 
 	q := "REVISION"
-	page, err := svc.ListPage(ctx, nil, &q, nil, nil, nil)
+	page, err := svc.ListPage(ctx, nil, &q, nil, nil, nil, nil)
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != edit.ID || page.Next != nil {
 		t.Fatalf("search %v %+v", err, page.Items)
 	}
 	needle := "100%"
-	page, err = svc.ListPage(ctx, nil, &needle, nil, nil, nil)
+	page, err = svc.ListPage(ctx, nil, &needle, nil, nil, nil, nil)
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != percent.ID {
 		t.Fatalf("percent %v %+v", err, page.Items)
 	}
 	name := "O'Hara"
-	page, err = svc.ListPage(ctx, nil, &name, nil, nil, nil)
+	page, err = svc.ListPage(ctx, nil, &name, nil, nil, nil, nil)
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != quote.ID {
 		t.Fatalf("quote %v %+v", err, page.Items)
 	}
 	number := fmt.Sprintf("%d", edit.Number)
-	page, err = svc.ListPage(ctx, nil, &number, nil, nil, nil)
+	page, err = svc.ListPage(ctx, nil, &number, nil, nil, nil, nil)
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != edit.ID {
 		t.Fatalf("number %v %+v", err, page.Items)
 	}
 
 	status := "awaiting_review,done"
-	page, err = svc.ListPage(ctx, nil, nil, &status, nil, nil)
+	page, err = svc.ListPage(ctx, nil, nil, &status, nil, nil, nil)
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != edit.ID {
 		t.Fatalf("status %v %+v", err, page.Items)
 	}
 	flow := "flow"
 	progress := items.StatusInProgress
-	page, err = svc.ListPage(ctx, &s1, &flow, &progress, nil, nil)
+	page, err = svc.ListPage(ctx, &s1, &flow, &progress, nil, nil, nil)
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != inbox.ID {
 		t.Fatalf("combine %v %+v", err, page.Items)
 	}
@@ -98,7 +98,7 @@ func TestMySQLListSearchFilterAndPage(t *testing.T) {
 		}
 	}
 	limit := "2"
-	first, err := svc.ListPage(ctx, nil, nil, nil, &limit, nil)
+	first, err := svc.ListPage(ctx, nil, nil, nil, &limit, nil, nil)
 	if err != nil || len(first.Items) != 2 || first.Next == nil || first.Items[0].Title != "page-5" || first.Items[1].Title != "page-4" {
 		t.Fatalf("page %v %v", err, itemTitles(first.Items))
 	}
@@ -111,7 +111,7 @@ func TestMySQLListSearchFilterAndPage(t *testing.T) {
 	}
 	cursor := first.Next
 	for steps := 0; cursor != nil && steps < 20; steps++ {
-		next, err := svc.ListPage(ctx, nil, nil, nil, &limit, cursor)
+		next, err := svc.ListPage(ctx, nil, nil, nil, &limit, cursor, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -87,7 +87,7 @@ func TestWorkList(t *testing.T) {
 	}
 	svc := work.New(b, b, b)
 	ctx := context.Background()
-	builders, err := svc.List(ctx, work.RoleBuilder, "", uma)
+	builders, err := svc.List(ctx, work.RoleBuilder, "", uma, nil)
 	if err != nil || join(builders) != "b-none,b-feed,inbox,b-s2" || b.users != 1 || b.configs[s1] != 1 || b.configs[s2] != 1 || b.configs[gone] != 0 {
 		t.Fatalf("builder %v %s users %d cfg %v", err, join(builders), b.users, b.configs)
 	}
@@ -103,7 +103,7 @@ func TestWorkList(t *testing.T) {
 		t.Fatal("s2")
 	}
 	b.users = 0
-	only, err := svc.List(ctx, work.RoleBuilder, strings.ToUpper(s1), "")
+	only, err := svc.List(ctx, work.RoleBuilder, strings.ToUpper(s1), "", nil)
 	if err != nil || join(only) != "b-none,b-feed,inbox" {
 		t.Fatalf("filter %v %s", err, join(only))
 	}
@@ -111,12 +111,12 @@ func TestWorkList(t *testing.T) {
 	if inbox.Item.StationID == nil || *inbox.Item.StationID != s1 || inbox.Station.ID != s1 || inbox.Station.Name != "Spec" || len(inbox.Feedback) != 1 || inbox.Feedback[0].Body != "which limit?" || inbox.Feedback[0].StationID != nil {
 		t.Fatalf("inbox %+v %+v", inbox.Item, inbox.Station)
 	}
-	s2only, err := svc.List(ctx, work.RoleBuilder, s2, "")
+	s2only, err := svc.List(ctx, work.RoleBuilder, s2, "", nil)
 	if err != nil || join(s2only) != "b-s2" {
 		t.Fatalf("s2 %v %s", err, join(s2only))
 	}
-	umaList, err := svc.List(ctx, work.RoleInspector, "", uma)
-	veraList, err2 := svc.List(ctx, work.RoleInspector, "", vera)
+	umaList, err := svc.List(ctx, work.RoleInspector, "", uma, nil)
+	veraList, err2 := svc.List(ctx, work.RoleInspector, "", vera, nil)
 	if err != nil || err2 != nil || join(umaList) != "i-open,i-vera,i-back" || join(veraList) != "i-open,i-uma,i-agent" {
 		t.Fatalf("inspectors %v %v uma %s vera %s", err, err2, join(umaList), join(veraList))
 	}
@@ -128,7 +128,7 @@ func TestWorkList(t *testing.T) {
 	if agent.Current == nil || len(agent.Current.Inspections) != 1 || agent.Current.Inspections[0].Findings == nil || agent.Current.Inspections[0].Kind != "agent" {
 		t.Fatalf("agent %+v", agent)
 	}
-	unknown, err := svc.List(ctx, work.RoleBuilder, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "")
+	unknown, err := svc.List(ctx, work.RoleBuilder, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "", nil)
 	if err != nil || len(unknown) != 0 || unknown == nil {
 		t.Fatalf("unknown %v %d", err, len(unknown))
 	}
@@ -146,17 +146,17 @@ func TestInboxWorkOmitted(t *testing.T) {
 		cfg:   map[string]stations.Config{s1: {BuilderInstructions: "Write"}, s2: {BuilderInstructions: "Implement"}},
 	}
 	b.add(items.Record{ID: "inbox", Title: "inbox", UserID: ada, Status: "in_progress", StatusChangedAt: at, CreatedAt: at})
-	got, err := work.New(b, b, b).List(context.Background(), work.RoleBuilder, s2, "")
+	got, err := work.New(b, b, b).List(context.Background(), work.RoleBuilder, s2, "", nil)
 	if err != nil || len(got) != 0 {
 		t.Fatalf("s2 %v %d", err, len(got))
 	}
-	insp, err := work.New(b, b, b).List(context.Background(), work.RoleInspector, "", ada)
+	insp, err := work.New(b, b, b).List(context.Background(), work.RoleInspector, "", ada, nil)
 	if err != nil || len(insp) != 0 {
 		t.Fatalf("inspector %v %d", err, len(insp))
 	}
 	empty := &box{names: map[string]string{ada: "Ada"}}
 	empty.add(items.Record{ID: "inbox", Title: "inbox", UserID: ada, Status: "in_progress", StatusChangedAt: at, CreatedAt: at})
-	got, err = work.New(empty, empty, empty).List(context.Background(), work.RoleBuilder, "", "")
+	got, err = work.New(empty, empty, empty).List(context.Background(), work.RoleBuilder, "", "", nil)
 	if err != nil || len(got) != 0 {
 		t.Fatalf("empty line %v %d", err, len(got))
 	}
@@ -176,7 +176,7 @@ func TestWorkFeedbackCapAndLimit(t *testing.T) {
 		msgs[i] = messages.Record{ID: fmt.Sprintf("m%02d", i), ItemID: "cap", StationID: p(s1), Kind: "comment", Role: "human", CreatedBy: ada, Body: fmt.Sprintf("c%02d", i), CreatedAt: base.Add(time.Duration(i) * time.Second)}
 	}
 	b.msg["cap/"+s1] = msgs
-	got, err := work.New(b, b, b).List(context.Background(), work.RoleBuilder, "", "")
+	got, err := work.New(b, b, b).List(context.Background(), work.RoleBuilder, "", "", nil)
 	if err != nil || len(got) != 1 || len(got[0].Feedback) != 50 || got[0].Feedback[0].Body != "c10" || got[0].Feedback[49].Body != "c59" {
 		t.Fatalf("%v len %d", err, len(got))
 	}
@@ -186,7 +186,7 @@ func TestWorkFeedbackCapAndLimit(t *testing.T) {
 		at := base.Add(time.Duration(i) * time.Millisecond)
 		b.add(items.Record{ID: id, Title: id, UserID: ada, StationID: p(s1), Status: "changes_requested", StatusChangedAt: at, CreatedAt: at})
 	}
-	got, err = work.New(b, b, b).List(context.Background(), work.RoleBuilder, "", "")
+	got, err = work.New(b, b, b).List(context.Background(), work.RoleBuilder, "", "", nil)
 	if err != nil || len(got) != 200 || got[0].Item.ID != "w000" || got[199].Item.ID != "w199" {
 		t.Fatalf("limit %v %d", err, len(got))
 	}
@@ -207,6 +207,10 @@ func TestWorkHTTP(t *testing.T) {
 		{"role=builder&role=inspector", "invalid request"},
 		{"role=builder&stationId=a&stationId=b", "invalid request"},
 		{"role=inspector&userId=u&userId=v", "invalid request"},
+		{"role=builder&projectId=", "projectId must be a project id or none"},
+		{"role=builder&projectId=abc", "projectId must be a project id or none"},
+		{"role=builder&projectId=NONE", "projectId must be a project id or none"},
+		{"role=builder&projectId=bad", "projectId must be a project id or none"},
 	} {
 		status, raw := workGET(t, h, "/v1/work?"+tc.query)
 		if status != http.StatusBadRequest || !strings.Contains(raw, `"invalid_request"`) || !strings.Contains(raw, tc.want) {
@@ -248,21 +252,21 @@ func TestWorkParametersAndFailures(t *testing.T) {
 	svc := work.New(b, b, b)
 	ctx := context.Background()
 	bare := work.New(b, nil, b)
-	if _, err := bare.List(ctx, "builder", "", ""); err == nil || invalid(err, "") || b.store != 0 {
+	if _, err := bare.List(ctx, "builder", "", "", nil); err == nil || invalid(err, "") || b.store != 0 {
 		t.Fatal(err)
 	}
 	b.cfgErr = map[string]error{s1: stations.ErrNotFound}
-	if _, err := svc.List(ctx, "builder", "", ""); !errors.Is(err, stations.ErrNotFound) {
+	if _, err := svc.List(ctx, "builder", "", "", nil); !errors.Is(err, stations.ErrNotFound) {
 		t.Fatal(err)
 	}
 	b.cfgErr = nil
 	b.storeErr = errors.New("disk full")
-	if _, err := svc.List(ctx, "builder", "", ""); err == nil || !strings.Contains(err.Error(), "disk") {
+	if _, err := svc.List(ctx, "builder", "", "", nil); err == nil || !strings.Contains(err.Error(), "disk") {
 		t.Fatal(err)
 	}
 	b.storeErr = nil
 	b.userErr = errors.New("accounts down")
-	if _, err := svc.List(ctx, "builder", "", ""); err == nil || invalid(err, "") || !strings.Contains(err.Error(), "accounts") {
+	if _, err := svc.List(ctx, "builder", "", "", nil); err == nil || invalid(err, "") || !strings.Contains(err.Error(), "accounts") {
 		t.Fatal(err)
 	}
 }

@@ -20,6 +20,7 @@ const (
 	RoleInspector = "inspector"
 	maxWork       = 200
 	maxFeedback   = 50
+	msgProject    = "projectId must be a project id or none"
 )
 
 // Invalid is a parameter check the handler returns as 400.
@@ -90,15 +91,19 @@ type candidate struct {
 }
 
 // List returns waiting items. An empty stationID means every station. Parameter errors are *Invalid.
-func (s *Service) List(ctx context.Context, role, stationID, userID string) ([]Entry, error) {
+func (s *Service) List(ctx context.Context, role, stationID, userID string, projectID *string) ([]Entry, error) {
 	stationID, err := prepare(role, stationID, userID)
+	if err != nil {
+		return nil, err
+	}
+	project, err := parseProject(projectID)
 	if err != nil {
 		return nil, err
 	}
 	if s.line == nil {
 		return nil, errors.New("stations client is not configured")
 	}
-	picked, err := s.pick(ctx, role, stationID, userID)
+	picked, err := s.pick(ctx, role, stationID, userID, project)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +123,46 @@ func prepare(role, stationID, userID string) (string, error) {
 	return strings.ToLower(stationID), nil
 }
 
-func (s *Service) pick(ctx context.Context, role, stationID, userID string) ([]candidate, error) {
+type projectFilter struct {
+	set  bool
+	none bool
+	id   string
+}
+
+func parseProject(raw *string) (projectFilter, error) {
+	if raw == nil {
+		return projectFilter{}, nil
+	}
+	if *raw == "none" {
+		return projectFilter{set: true, none: true}, nil
+	}
+	if canonicalUUID(*raw) {
+		return projectFilter{set: true, id: strings.ToLower(*raw)}, nil
+	}
+	return projectFilter{}, &Invalid{Message: msgProject}
+}
+
+func keepProject(rows []items.Record, project projectFilter) []items.Record {
+	if !project.set {
+		return rows
+	}
+	out := make([]items.Record, 0, len(rows))
+	for _, row := range rows {
+		if matchProject(row, project) {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+func matchProject(row items.Record, project projectFilter) bool {
+	if project.none {
+		return row.ProjectID == nil
+	}
+	return row.ProjectID != nil && strings.EqualFold(*row.ProjectID, project.id)
+}
+
+func (s *Service) pick(ctx context.Context, role, stationID, userID string, project projectFilter) ([]candidate, error) {
 	line, err := s.line.Stations(ctx)
 	if err != nil {
 		return nil, err
@@ -131,7 +175,7 @@ func (s *Service) pick(ctx context.Context, role, stationID, userID string) ([]c
 	if len(line) > 0 {
 		first = line[0].ID
 	}
-	rows, inboxIDs, err := s.waiting(ctx, role, stationID, first)
+	rows, inboxIDs, err := s.waiting(ctx, role, stationID, first, project)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +227,7 @@ func (s *Service) pick(ctx context.Context, role, stationID, userID string) ([]c
 	return out, nil
 }
 
-func (s *Service) waiting(ctx context.Context, role, stationID, first string) ([]items.Record, map[string]struct{}, error) {
+func (s *Service) waiting(ctx context.Context, role, stationID, first string, project projectFilter) ([]items.Record, map[string]struct{}, error) {
 	var rows []items.Record
 	var err error
 	if role == RoleBuilder {
@@ -191,12 +235,20 @@ func (s *Service) waiting(ctx context.Context, role, stationID, first string) ([
 	} else {
 		rows, err = s.store.ListInspector(ctx, stationID)
 	}
-	if err != nil || role != RoleBuilder || first == "" || (stationID != "" && !strings.EqualFold(stationID, first)) {
-		return rows, nil, err
+	if err != nil {
+		return nil, nil, err
+	}
+	rows = keepProject(rows, project)
+	if role != RoleBuilder || first == "" || (stationID != "" && !strings.EqualFold(stationID, first)) {
+		return rows, nil, nil
 	}
 	inbox, err := s.store.ListInbox(ctx)
 	if err != nil || len(inbox) == 0 {
 		return rows, nil, err
+	}
+	inbox = keepProject(inbox, project)
+	if len(inbox) == 0 {
+		return rows, nil, nil
 	}
 	placed, ids := placeInbox(rows, inbox, first)
 	return placed, ids, nil

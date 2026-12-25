@@ -13,9 +13,10 @@ import (
 )
 
 const (
-	msgLimit  = "limit must be an integer from 1 to 200"
-	msgCursor = "invalid cursor"
-	msgQuery  = "q must be at most 200 characters"
+	msgLimit   = "limit must be an integer from 1 to 200"
+	msgCursor  = "invalid cursor"
+	msgQuery   = "q must be at most 200 characters"
+	msgProject = "projectId must be a project id or none"
 )
 
 // Page is one item list. Next is nil on the last page and when the caller
@@ -37,6 +38,8 @@ type Selection struct {
 	Limit       int
 	BeforeAt    time.Time
 	BeforeSeq   uint64
+	ProjectNone bool
+	ProjectID   string
 }
 
 type position struct {
@@ -47,8 +50,8 @@ type position struct {
 // ListPage lists items for the query parameters. A nil parameter was omitted.
 // With no limit and no cursor the result is the newest MaxList matching
 // items and Next is nil.
-func (s *Service) ListPage(ctx context.Context, stationID, q, status, limit, cursor *string) (Page, error) {
-	sel, paging, err := parseQuery(stationID, q, status, limit, cursor)
+func (s *Service) ListPage(ctx context.Context, stationID, q, status, limit, cursor, projectID *string) (Page, error) {
+	sel, paging, err := parseQuery(stationID, q, status, limit, cursor, projectID)
 	if err != nil {
 		return Page{}, err
 	}
@@ -83,7 +86,7 @@ func (s *Service) page(ctx context.Context, sel Selection, paging bool) (Page, e
 	return Page{Items: named, Next: next}, nil
 }
 
-func parseQuery(stationID, q, status, limit, cursor *string) (Selection, bool, error) {
+func parseQuery(stationID, q, status, limit, cursor, projectID *string) (Selection, bool, error) {
 	filter, err := ParseFilter(stationID)
 	if err != nil {
 		return Selection{}, false, err
@@ -104,6 +107,10 @@ func parseQuery(stationID, q, status, limit, cursor *string) (Selection, bool, e
 	if err != nil {
 		return Selection{}, false, err
 	}
+	projectNone, project, err := parseProjectID(projectID)
+	if err != nil {
+		return Selection{}, false, err
+	}
 	sel := Selection{
 		Filter:      filter,
 		Text:        text,
@@ -111,12 +118,27 @@ func parseQuery(stationID, q, status, limit, cursor *string) (Selection, bool, e
 		MatchNumber: matchNumber,
 		Statuses:    statuses,
 		Limit:       pageSize,
+		ProjectNone: projectNone,
+		ProjectID:   project,
 	}
 	if pos != nil {
 		sel.BeforeAt = pos.at
 		sel.BeforeSeq = pos.seq
 	}
 	return sel, limitSet || pos != nil, nil
+}
+
+func parseProjectID(raw *string) (bool, string, error) {
+	if raw == nil {
+		return false, "", nil
+	}
+	if *raw == "none" {
+		return true, "", nil
+	}
+	if canonicalUUID(*raw) {
+		return false, strings.ToLower(*raw), nil
+	}
+	return false, "", &item.Invalid{Message: msgProject}
 }
 
 func parseText(raw *string) (string, int64, bool, error) {

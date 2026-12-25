@@ -346,12 +346,25 @@ func matchAPI(rec items.Record, sel items.Selection) bool {
 	if !listedStatus(rec.Status, sel.Statuses) || !listedText(rec.Title, rec.Description, rec.Number, sel) {
 		return false
 	}
+	if !listedProject(rec, sel) {
+		return false
+	}
 	if sel.BeforeAt.IsZero() {
 		return true
 	}
 	at := rec.CreatedAt.UTC().Truncate(time.Microsecond)
 	bound := sel.BeforeAt.UTC().Truncate(time.Microsecond)
 	return at.Before(bound) || (at.Equal(bound) && uint64(rec.Number) < sel.BeforeSeq)
+}
+
+func listedProject(rec items.Record, sel items.Selection) bool {
+	if sel.ProjectNone {
+		return rec.ProjectID == nil
+	}
+	if sel.ProjectID == "" {
+		return true
+	}
+	return rec.ProjectID != nil && strings.EqualFold(*rec.ProjectID, sel.ProjectID)
 }
 
 func listedStatus(status string, want []string) bool {

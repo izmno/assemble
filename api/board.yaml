@@ -244,6 +244,15 @@ paths:
             be decoded is 400.
           schema:
             type: string
+        - name: projectId
+          in: query
+          required: false
+          description: |
+            A project id, or none for items without a project. Omit the
+            parameter to list items across all projects. An unknown project id
+            returns an empty list. Anything else is 400 invalid_request.
+          schema:
+            type: string
       responses:
         "200":
           description: The newest items.
@@ -957,6 +966,16 @@ paths:
           required: false
           description: Inspector's accounts user id. Required when role is inspector.
           schema: {type: string}
+        - name: projectId
+          in: query
+          required: false
+          description: |
+            A project id, or none for items without a project. Omit the
+            parameter to list waiting work across all projects. An unknown
+            project id returns an empty list. Anything else is 400
+            invalid_request.
+          schema:
+            type: string
       responses:
         "200":
           description: Waiting items, oldest status change first.
