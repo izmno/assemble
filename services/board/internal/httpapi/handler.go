@@ -80,7 +80,7 @@ type decisionAPI interface {
 }
 
 type workAPI interface {
-	List(ctx context.Context, role, stationID, userID string, projectID *string) ([]work.Entry, error)
+	List(ctx context.Context, role, stationID, userID string, projectID *string) (work.Listed, error)
 }
 
 type claimAPI interface {
@@ -108,6 +108,8 @@ type projectAPI interface {
 	Create(ctx context.Context, name string, description *string) (projects.Project, error)
 	List(ctx context.Context) ([]projects.Project, error)
 	Update(ctx context.Context, id string, in projects.Patch) (projects.Project, error)
+	GetRules(ctx context.Context, id string) (projects.ProjectRules, error)
+	PutRules(ctx context.Context, id, rules string, revision int) (projects.ProjectRules, error)
 }
 
 // New builds the handler. ready reports whether the process should take
@@ -315,7 +317,7 @@ func (h *Server) ListWork(w http.ResponseWriter, r *http.Request, params ListWor
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
-	list, err := h.work.List(r.Context(), queryString(params.Role), queryString(params.StationId), queryString(params.UserId), params.ProjectId)
+	listed, err := h.work.List(r.Context(), queryString(params.Role), queryString(params.StationId), queryString(params.UserId), params.ProjectId)
 	if err != nil {
 		var invalid *work.Invalid
 		if errors.As(err, &invalid) && invalid != nil && invalid.Message != "" {
@@ -326,18 +328,18 @@ func (h *Server) ListWork(w http.ResponseWriter, r *http.Request, params ListWor
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
-	if err := h.attachEntryProperties(r.Context(), list); err != nil {
+	if err := h.attachEntryProperties(r.Context(), listed.Work); err != nil {
 		h.log.Error("list work", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
-	owned, err := h.workClaims(r.Context(), list)
+	owned, err := h.workClaims(r.Context(), listed.Work)
 	if err != nil {
 		h.log.Error("list work", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
-	out := toWorkList(list, owned)
+	out := toWorkList(listed.Work, owned, listed.Projects)
 	refs := make([]*Item, len(out.Work))
 	for i := range out.Work {
 		refs[i] = &out.Work[i].Item
@@ -357,7 +359,7 @@ func queryString(v *string) string {
 	return *v
 }
 
-func toWorkList(list []work.Entry, owned map[string]*Claim) WorkList {
+func toWorkList(list []work.Entry, owned map[string]*Claim, projects []work.Project) WorkList {
 	out := make([]WorkEntry, 0, len(list))
 	for _, entry := range list {
 		var current *Artifact
@@ -371,7 +373,11 @@ func toWorkList(list []work.Entry, owned map[string]*Claim) WorkList {
 			Instructions: WorkInstructions{Guidelines: entry.Instructions.Guidelines, Role: entry.Instructions.Role}, CurrentArtifact: current, Feedback: toMessages(entry.Feedback), Claim: claim,
 		})
 	}
-	return WorkList{Work: out}
+	held := make([]WorkProject, 0, len(projects))
+	for _, project := range projects {
+		held = append(held, WorkProject{Id: project.ID, Name: project.Name, Rules: project.Rules})
+	}
+	return WorkList{Work: out, Projects: held}
 }
 
 // CreateItem implements ServerInterface.
@@ -574,6 +580,25 @@ func (f *jsonField) UnmarshalJSON(b []byte) error {
 		return nil
 	}
 	var value string
+	if err := json.Unmarshal(b, &value); err != nil {
+		return err
+	}
+	f.value = &value
+	return nil
+}
+
+// jsonInt records whether a JSON key was present, including when its value is null.
+type jsonInt struct {
+	set   bool
+	value *int
+}
+
+func (f *jsonInt) UnmarshalJSON(b []byte) error {
+	f.set = true
+	if string(b) == "null" {
+		return nil
+	}
+	var value int
 	if err := json.Unmarshal(b, &value); err != nil {
 		return err
 	}

@@ -634,6 +634,7 @@ type fakeBoard struct {
 	pageAt       int
 	linkCalls    []linkCall
 	linkErr      error
+	projects     map[string]string
 }
 
 type decisionCall struct {
@@ -678,6 +679,11 @@ func (f *fakeBoard) Create(_ context.Context, in board.NewItem) (board.Item, err
 		id := *station
 		item.StationID = &id
 	}
+	project, err := f.projectFor(in.ProjectID)
+	if err != nil {
+		return board.Item{}, err
+	}
+	item.Project = project
 	f.userIDs = append(f.userIDs, in.UserID)
 	f.items = append(f.items, item)
 	return item, nil
@@ -688,6 +694,10 @@ func rememberNew(in board.NewItem) board.NewItem {
 	if in.StationID != nil {
 		id := *in.StationID
 		out.StationID = &id
+	}
+	if in.ProjectID != nil {
+		id := *in.ProjectID
+		out.ProjectID = &id
 	}
 	return out
 }
@@ -824,6 +834,10 @@ func (f *fakeBoard) ListPage(ctx context.Context, in board.ItemQuery) (board.Ite
 		}
 		f.mu.Unlock()
 	}
+	if err != nil {
+		return board.ItemPage{}, err
+	}
+	list, err = f.filterProject(list, in.ProjectID)
 	if err != nil {
 		return board.ItemPage{}, err
 	}
@@ -1225,11 +1239,71 @@ func (f *fakeBoard) UpdateItem(_ context.Context, itemID string, in board.ItemEd
 		source = in.Source
 	}
 	when := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
-	return board.Item{
+	item := board.Item{
 		ID: itemID, Title: title, Description: description, Source: source,
 		CreatedBy: f.lookup(in.UserID), CreatedAt: when,
 		Status: "in_progress", StatusChangedAt: when, Revision: in.Revision + 1,
-	}, nil
+	}
+	if i, ok := f.itemIndex(itemID); ok {
+		item.Project = f.items[i].Project
+		if in.HasTitle && in.Title != nil {
+			item.Title = *in.Title
+		} else {
+			item.Title = f.items[i].Title
+		}
+	}
+	if in.HasProjectID {
+		project, err := f.projectFor(in.ProjectID)
+		if err != nil {
+			return board.Item{}, err
+		}
+		item.Project = project
+		if i, ok := f.itemIndex(itemID); ok {
+			f.items[i].Project = project
+		}
+	}
+	return item, nil
+}
+
+func (f *fakeBoard) projectFor(projectID *string) (*board.ItemProject, error) {
+	if projectID == nil {
+		return nil, nil
+	}
+	if !canonicalStationID(*projectID) {
+		return nil, &board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "projectId must name a stored project"}
+	}
+	id := strings.ToLower(*projectID)
+	name, ok := f.projects[id]
+	if !ok {
+		name, ok = f.projects[*projectID]
+	}
+	if !ok {
+		return nil, &board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "projectId must name a stored project"}
+	}
+	return &board.ItemProject{ID: id, Name: name}, nil
+}
+
+func (f *fakeBoard) filterProject(list []board.Item, projectID *string) ([]board.Item, error) {
+	if projectID == nil {
+		return list, nil
+	}
+	if *projectID != "none" && !canonicalStationID(*projectID) {
+		return nil, &board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "projectId must be a project id or none"}
+	}
+	out := make([]board.Item, 0, len(list))
+	want := strings.ToLower(*projectID)
+	for _, item := range list {
+		if *projectID == "none" {
+			if item.Project == nil {
+				out = append(out, item)
+			}
+			continue
+		}
+		if item.Project != nil && strings.EqualFold(item.Project.ID, want) {
+			out = append(out, item)
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeBoard) SetProperties(_ context.Context, itemID string, in board.ItemProperties) (board.Item, error) {

@@ -126,3 +126,110 @@ func TestListSortsByNameIgnoringCase(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdatePartialNoopAndCaseRename(t *testing.T) {
+	svc := New(NewMemory())
+	ctx := context.Background()
+	created, err := svc.Create(ctx, "proposal writer", "draft")
+	if err != nil {
+		t.Fatal(err)
+	}
+	named, err := svc.Update(ctx, created.ID, Patch{Revision: 1, HasName: true, Name: ptr("Lead writer")})
+	if err != nil || named.Name != "Lead writer" || named.Instructions != "draft" || named.Revision != 2 {
+		t.Fatalf("name %+v %v", named, err)
+	}
+	if named.UpdatedAt.Location() != time.UTC || named.UpdatedAt != named.UpdatedAt.Truncate(time.Microsecond) {
+		t.Fatalf("updatedAt %s", named.UpdatedAt)
+	}
+	inst, err := svc.Update(ctx, created.ID, Patch{Revision: 2, HasInstructions: true, Instructions: ptr("revise")})
+	if err != nil || inst.Name != "Lead writer" || inst.Instructions != "revise" || inst.Revision != 3 {
+		t.Fatalf("instructions %+v %v", inst, err)
+	}
+	both, err := svc.Update(ctx, created.ID, Patch{Revision: 3, HasName: true, Name: ptr("  Writer  "), HasInstructions: true, Instructions: ptr("final")})
+	if err != nil || both.Name != "Writer" || both.Instructions != "final" || both.Revision != 4 {
+		t.Fatalf("both %+v %v", both, err)
+	}
+	cased, err := svc.Update(ctx, created.ID, Patch{Revision: 4, HasName: true, Name: ptr("writer")})
+	if err != nil || cased.Name != "writer" || cased.Revision != 5 {
+		t.Fatalf("case %+v %v", cased, err)
+	}
+	cleared, err := svc.Update(ctx, created.ID, Patch{Revision: 5, HasInstructions: true})
+	if err != nil || cleared.Instructions != "" || cleared.Revision != 6 {
+		t.Fatalf("clear %+v %v", cleared, err)
+	}
+	same, err := svc.Update(ctx, created.ID, Patch{Revision: 6, HasName: true, Name: ptr("  writer  "), HasInstructions: true, Instructions: ptr("")})
+	if err != nil || same.Revision != 6 || !same.UpdatedAt.Equal(cleared.UpdatedAt) || same.Name != "writer" {
+		t.Fatalf("noop %+v %v", same, err)
+	}
+	empty, err := svc.Update(ctx, created.ID, Patch{Revision: 6})
+	if err != nil || empty.Revision != 6 || !empty.UpdatedAt.Equal(cleared.UpdatedAt) {
+		t.Fatalf("empty %+v %v", empty, err)
+	}
+}
+
+func TestUpdateRevisionNameAndValidation(t *testing.T) {
+	svc := New(NewMemory())
+	ctx := context.Background()
+	a, err := svc.Create(ctx, "Alpha", "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, "Beta", "two"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(ctx, a.ID, Patch{Revision: 1, HasName: true, Name: ptr("beta")}); !errors.Is(err, ErrNameTaken) {
+		t.Fatalf("taken %v", err)
+	}
+	if _, err := svc.Update(ctx, a.ID, Patch{Revision: 2, HasName: true, Name: ptr("Gamma")}); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("future %v", err)
+	}
+	if _, err := svc.Update(ctx, a.ID, Patch{Revision: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(ctx, a.ID, Patch{Revision: 1, HasName: true, Name: ptr("Beta")}); !errors.Is(err, ErrNameTaken) {
+		t.Fatalf("taken after match %v", err)
+	}
+	stale, err := svc.Update(ctx, a.ID, Patch{Revision: 1, HasName: true, Name: ptr("Alpha"), HasInstructions: true, Instructions: ptr("one")})
+	if err != nil || stale.Revision != 1 {
+		t.Fatalf("same values %+v %v", stale, err)
+	}
+	if _, err := svc.Update(ctx, a.ID, Patch{Revision: 0, HasName: true, Name: ptr("Nope")}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("rev0 %v", err)
+	}
+	for _, name := range []string{"", "   ", strings.Repeat("n", MaxName+1), strings.Repeat("ü", MaxName+1)} {
+		if _, err := svc.Update(ctx, a.ID, Patch{Revision: 1, HasName: true, Name: ptr(name)}); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("name %q: %v", name, err)
+		}
+	}
+	ok80 := strings.Repeat("n", MaxName)
+	got, err := svc.Update(ctx, a.ID, Patch{Revision: 1, HasName: true, Name: ptr("  " + ok80 + "  ")})
+	if err != nil || got.Name != ok80 || got.Revision != 2 {
+		t.Fatalf("max name %+v %v", got, err)
+	}
+	if _, err := svc.Update(ctx, a.ID, Patch{Revision: 1, HasInstructions: true, Instructions: ptr("late")}); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("stale %v", err)
+	}
+	okInst := strings.Repeat("i", MaxInstructions)
+	got, err = svc.Update(ctx, a.ID, Patch{Revision: 2, HasInstructions: true, Instructions: ptr(okInst)})
+	if err != nil || got.Instructions != okInst {
+		t.Fatalf("max inst %+v %v", got, err)
+	}
+	if _, err := svc.Update(ctx, a.ID, Patch{Revision: 3, HasInstructions: true, Instructions: ptr(strings.Repeat("i", MaxInstructions+1))}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("long inst %v", err)
+	}
+	if _, err := svc.Update(ctx, "00000000-0000-4000-8000-000000000000", Patch{Revision: 1, HasName: true, Name: ptr("X")}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing %v", err)
+	}
+	if _, err := svc.Update(ctx, "missing", Patch{Revision: 1}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("malformed %v", err)
+	}
+	if _, err := svc.Update(ctx, "missing", Patch{Revision: 1, HasName: true, Name: ptr("   ")}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("invalid before missing %v", err)
+	}
+	list, err := svc.List(ctx)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("list %+v %v", list, err)
+	}
+}
+
+func ptr(s string) *string { return &s }

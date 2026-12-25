@@ -41,6 +41,26 @@ type Item struct {
 	Claim           *Claim  `json:"claim" jsonschema:"Active claim, or null when the item is not claimed."`
 }
 
+// ProjectRef is the project summary stored with an item.
+type ProjectRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// ProjectedItem is an item and the project the board stores with it.
+// Project is null when the item has none.
+type ProjectedItem struct {
+	Item
+	Project *ProjectRef `json:"project"`
+}
+
+// Project is one stored project. Description is null when the project has none.
+type Project struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Description *string `json:"description"`
+}
+
 // WorkStation is the station shown on a work entry.
 type WorkStation struct {
 	ID       string `json:"id" jsonschema:"Station id."`
@@ -141,14 +161,16 @@ type NewMessage struct {
 }
 
 // NewItem is an item to store.
-// UserID is the signed-in user. Nil Description, Source, and StationID are omitted.
-// A nil StationID leaves the item in the Inbox.
+// UserID is the signed-in user. Nil Description, Source, StationID, and
+// ProjectID are omitted. A nil StationID leaves the item in the Inbox.
+// A nil ProjectID stores no project.
 type NewItem struct {
 	UserID      string
 	Title       string
 	Description *string
 	Source      *string
 	StationID   *string
+	ProjectID   *string
 }
 
 // ReviewDecision is a decision on an item that is awaiting review.
@@ -244,46 +266,71 @@ func (c *Client) GetItem(ctx context.Context, itemID string) (Item, error) {
 
 // ListItems returns the board's items, newest first.
 // stationID is omitted from the query when it is empty. inbox lists items
-// with no station. A station id lists that station.
-func (c *Client) ListItems(ctx context.Context, stationID string) ([]Item, error) {
+// with no station. A station id lists that station. projectID is omitted
+// when it is empty. none lists items with no project. A project id lists
+// that project. An unknown project id is an empty list.
+func (c *Client) ListItems(ctx context.Context, stationID, projectID string) ([]ProjectedItem, error) {
 	path := "/v1/items"
+	q := url.Values{}
 	if stationID != "" {
-		q := url.Values{}
 		q.Set("stationId", stationID)
-		path += "?" + q.Encode()
+	}
+	if projectID != "" {
+		q.Set("projectId", projectID)
+	}
+	if encoded := q.Encode(); encoded != "" {
+		path += "?" + encoded
 	}
 	var out struct {
-		Items []Item `json:"items"`
+		Items []ProjectedItem `json:"items"`
 	}
 	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
 		return nil, err
 	}
 	if out.Items == nil {
-		out.Items = []Item{}
+		out.Items = []ProjectedItem{}
 	}
 	return out.Items, nil
 }
 
 // CreateItem stores in and returns the item the board stored.
-func (c *Client) CreateItem(ctx context.Context, in NewItem) (Item, error) {
+func (c *Client) CreateItem(ctx context.Context, in NewItem) (ProjectedItem, error) {
 	body := struct {
 		Title       string  `json:"title"`
 		Description *string `json:"description,omitempty"`
 		Source      *string `json:"source,omitempty"`
 		UserID      string  `json:"userId"`
 		StationID   *string `json:"stationId,omitempty"`
+		ProjectID   *string `json:"projectId,omitempty"`
 	}{
 		Title:       in.Title,
 		Description: in.Description,
 		Source:      in.Source,
 		UserID:      in.UserID,
 		StationID:   in.StationID,
+		ProjectID:   in.ProjectID,
 	}
-	var out Item
+	var out ProjectedItem
 	if err := c.do(ctx, http.MethodPost, "/v1/items", body, http.StatusCreated, &out); err != nil {
-		return Item{}, err
+		return ProjectedItem{}, err
 	}
 	return out, nil
+}
+
+// ListProjects returns stored projects in the order the board sent them.
+// The board sorts by name ascending, ignoring case. The list is empty when
+// there are none.
+func (c *Client) ListProjects(ctx context.Context) ([]Project, error) {
+	var out struct {
+		Projects []Project `json:"projects"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/projects", nil, http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	if out.Projects == nil {
+		out.Projects = []Project{}
+	}
+	return out.Projects, nil
 }
 
 // ListArtifacts returns every version of itemID, newest first, without content.

@@ -77,6 +77,13 @@ type BoardProjectLock struct {
 	ID int8
 }
 
+type BoardProjectRule struct {
+	ProjectID string
+	Rules     string
+	Revision  int32
+	UpdatedAt time.Time
+}
+
 type Decision struct {
 	ID              string
 	ItemID          string

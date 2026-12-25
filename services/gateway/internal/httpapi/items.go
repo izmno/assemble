@@ -47,12 +47,17 @@ func (h *Server) ListItems(w http.ResponseWriter, r *http.Request, params ListIt
 	if _, ok := h.currentUser(w, r); !ok {
 		return
 	}
+	if params.ProjectId != nil && !validProjectFilter(*params.ProjectId) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
 	page, err := h.items.ListPage(r.Context(), board.ItemQuery{
 		StationID: params.StationId,
 		Q:         params.Q,
 		Status:    params.Status,
 		Limit:     params.Limit,
 		Cursor:    params.Cursor,
+		ProjectID: params.ProjectId,
 	})
 	if err != nil {
 		h.writeBoardError(w, "list items", err)
@@ -101,6 +106,7 @@ func (h *Server) CreateItem(w http.ResponseWriter, r *http.Request, _ CreateItem
 		Description: norm.Description,
 		Source:      norm.Source,
 		StationID:   body.StationId,
+		ProjectID:   body.ProjectId,
 	})
 	if err != nil {
 		h.writeBoardError(w, "create item", err)
@@ -287,6 +293,7 @@ func decodeItemEdit(w http.ResponseWriter, r *http.Request) (board.ItemEdit, err
 		Title       optionalText `json:"title"`
 		Description optionalText `json:"description"`
 		Source      optionalText `json:"source"`
+		ProjectID   optionalText `json:"projectId"`
 	}
 	if err := decodeJSON(w, r, &body); err != nil {
 		return board.ItemEdit{}, err
@@ -327,6 +334,10 @@ func decodeItemEdit(w http.ResponseWriter, r *http.Request) (board.ItemEdit, err
 	}
 	if out.HasSource {
 		out.Source = norm.Source
+	}
+	if body.ProjectID.set {
+		out.HasProjectID = true
+		out.ProjectID = body.ProjectID.value
 	}
 	return out, nil
 }
@@ -408,7 +419,38 @@ func toItem(it board.Item) Item {
 		Revision:        revisionPtr(it.Revision),
 		Properties:      itemProperties(it.Properties),
 		Flags:           itemFlags(it.Flags),
+		Project:         toItemProject(it.Project),
 	}
+}
+
+func toItemProject(in *board.ItemProject) *ItemProject {
+	if in == nil {
+		return nil
+	}
+	return &ItemProject{Id: in.ID, Name: in.Name}
+}
+
+// validProjectFilter reports whether v is none or a canonical UUID.
+func validProjectFilter(v string) bool {
+	return v == "none" || canonicalUUID(v)
+}
+
+func canonicalUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if s[i] != '-' {
+				return false
+			}
+			continue
+		}
+		if (s[i] < '0' || s[i] > '9') && (s[i] < 'a' || s[i] > 'f') && (s[i] < 'A' || s[i] > 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 // itemFlags returns the board's flags, [] when there are none.

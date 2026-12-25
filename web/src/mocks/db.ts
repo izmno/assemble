@@ -4,14 +4,16 @@ import type {
   Item,
   ItemDecision,
   ItemLinkType,
+  Project,
   SendBackEntry,
   Station,
   StationConfig,
   User,
 } from "@/lib/api/types";
 
-export type MockItem = Omit<Item, "createdBy" | "status"> & {
+export type MockItem = Omit<Item, "createdBy" | "status" | "project"> & {
   status?: string;
+  project?: Item["project"];
 };
 
 export type MockRevision = {
@@ -111,6 +113,7 @@ let memoryMcpSessions: MockMcpSession[] = [];
 let memorySendBacks: MockSendBack[] = [];
 let memoryDecisions: MockDecision[] = [];
 let memoryLinks: MockLink[] = [];
+let memoryProjects: Project[] = [];
 
 function storage(): Storage | undefined {
   return typeof sessionStorage === "undefined" ? undefined : sessionStorage;
@@ -245,6 +248,12 @@ export const db = {
   set links(value: MockLink[]) {
     memoryLinks = value.map((row) => ({ ...row }));
   },
+  get projects(): Project[] {
+    return memoryProjects.map((row) => ({ ...row }));
+  },
+  set projects(value: Project[]) {
+    memoryProjects = value.map((row) => ({ ...row }));
+  },
 };
 
 export function resetMockDb() {
@@ -263,6 +272,7 @@ export function resetMockDb() {
   memorySendBacks = [];
   memoryDecisions = [];
   memoryLinks = [];
+  memoryProjects = [];
   const store = storage();
   store?.removeItem(SESSION_KEY);
   store?.removeItem(USER_KEY);

@@ -1,6 +1,8 @@
 // Package projects stores named projects that board items can later belong to.
 // A name is trimmed, 1 to 64 Unicode code points, and unique ignoring case.
-// At most 100 projects are stored.
+// At most 100 projects are stored. Each project also has free-text rules of
+// 0 to 10,000 Unicode code points, stored verbatim, with a revision that
+// starts at 0 and increments when the text changes.
 package projects
 
 import (
@@ -75,6 +77,14 @@ type Store interface {
 	Update(ctx context.Context, id string, in Patch) (Project, error)
 	// Get returns the project. A missing id is ErrNotFound.
 	Get(ctx context.Context, id string) (Project, error)
+	// GetRules returns the project's rules. A missing project is ErrNotFound.
+	// A project with no saved rules reads as empty text at revision 0.
+	GetRules(ctx context.Context, id string) (ProjectRules, error)
+	// PutRules replaces the project's rules when revision matches the
+	// current value. A missing project is ErrNotFound. A different
+	// revision is ErrStaleRevision. The same text at the current revision
+	// leaves the stored row unchanged.
+	PutRules(ctx context.Context, id, rules string, revision int) (ProjectRules, error)
 }
 
 // Service creates, lists, and changes projects.

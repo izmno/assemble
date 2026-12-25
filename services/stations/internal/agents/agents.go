@@ -29,7 +29,22 @@ var (
 	ErrNameTaken = errors.New("name taken")
 	// ErrInvalid is a failed field check. The concrete type is *Invalid.
 	ErrInvalid = errors.New("invalid")
+	// ErrNotFound means the agent id is not stored.
+	ErrNotFound = errors.New("not found")
+	// ErrRevisionConflict means a patch did not match the stored revision.
+	ErrRevisionConflict = errors.New("revision conflict")
 )
+
+// Patch is a partial edit of one agent. HasName and HasInstructions report
+// whether that field was sent. A nil Instructions with HasInstructions set
+// clears instructions to "".
+type Patch struct {
+	Revision        int
+	Name            *string
+	HasName         bool
+	Instructions    *string
+	HasInstructions bool
+}
 
 // Invalid is a field check the caller can show to the user.
 type Invalid struct {
@@ -61,9 +76,12 @@ type Store interface {
 	Create(ctx context.Context, a Agent) error
 	// List returns every agent sorted by name ascending ignoring case.
 	List(ctx context.Context) ([]Agent, error)
+	// Update applies in to the agent with id. A missing id is ErrNotFound.
+	// A revision mismatch is ErrRevisionConflict. A taken name is ErrNameTaken.
+	Update(ctx context.Context, id string, in Patch) (Agent, error)
 }
 
-// Service creates and lists agents.
+// Service creates, lists, and updates agents.
 type Service struct {
 	store Store
 	now   func() time.Time
@@ -102,6 +120,19 @@ func (s *Service) Create(ctx context.Context, name, instructions string) (Agent,
 	return a, nil
 }
 
+// Update changes name, instructions, or both. Omitted fields stay as stored.
+// A matching revision with no field change leaves revision and updatedAt.
+func (s *Service) Update(ctx context.Context, id string, in Patch) (Agent, error) {
+	next, err := cleanPatch(in)
+	if err != nil {
+		return Agent{}, err
+	}
+	if !canonicalID(id) {
+		return Agent{}, ErrNotFound
+	}
+	return s.store.Update(ctx, strings.ToLower(id), next)
+}
+
 // List returns every agent sorted by name ascending ignoring case.
 func (s *Service) List(ctx context.Context) ([]Agent, error) {
 	list, err := s.store.List(ctx)
@@ -128,4 +159,55 @@ func normalizeName(name string) (string, error) {
 		return "", &Invalid{Message: "invalid request"}
 	}
 	return trimmed, nil
+}
+
+func cleanPatch(in Patch) (Patch, error) {
+	if in.Revision < 1 {
+		return Patch{}, &Invalid{Message: "invalid request"}
+	}
+	out := Patch{Revision: in.Revision, HasName: in.HasName, HasInstructions: in.HasInstructions}
+	if in.HasName {
+		if in.Name == nil {
+			return Patch{}, &Invalid{Message: "invalid request"}
+		}
+		trimmed, err := normalizeName(*in.Name)
+		if err != nil {
+			return Patch{}, err
+		}
+		out.Name = &trimmed
+	}
+	if in.HasInstructions {
+		val := ""
+		if in.Instructions != nil {
+			val = *in.Instructions
+		}
+		if utf8.RuneCountInString(val) > MaxInstructions {
+			return Patch{}, &Invalid{Message: "invalid request"}
+		}
+		out.Instructions = &val
+	}
+	return out, nil
+}
+
+func canonicalID(id string) bool {
+	if len(id) != 36 {
+		return false
+	}
+	_, err := uuid.Parse(id)
+	return err == nil
+}
+
+// patched returns the name and instructions after applying in to cur.
+func patched(cur Agent, in Patch) (string, string) {
+	name, instructions := cur.Name, cur.Instructions
+	if in.HasName && in.Name != nil {
+		name = *in.Name
+	}
+	if in.HasInstructions {
+		instructions = ""
+		if in.Instructions != nil {
+			instructions = *in.Instructions
+		}
+	}
+	return name, instructions
 }

@@ -23,14 +23,16 @@ var listItemsExamples []byte
 
 type listItemsInput struct {
 	StationID string `json:"stationId,omitempty" jsonschema:"A station id, or inbox for items with no station. Omit it to list every item. An unknown station id is an empty list."`
+	ProjectID string `json:"projectId,omitempty" jsonschema:"Project id, or none for items without a project. Omit it to list items across all projects."`
 }
 
 type listedItem struct {
-	ID              string  `json:"id" jsonschema:"Item id."`
-	Title           string  `json:"title" jsonschema:"Item title."`
-	StationID       *string `json:"stationId" jsonschema:"Station that holds the item. Null means the Inbox."`
-	Status          string  `json:"status" jsonschema:"Current status, such as in_progress, inspecting, awaiting_review, changes_requested, or done."`
-	StatusChangedAt string  `json:"statusChangedAt" jsonschema:"When the status last changed, as an RFC3339 timestamp."`
+	ID              string       `json:"id" jsonschema:"Item id."`
+	Title           string       `json:"title" jsonschema:"Item title."`
+	StationID       *string      `json:"stationId" jsonschema:"Station that holds the item. Null means the Inbox."`
+	Status          string       `json:"status" jsonschema:"Current status, such as in_progress, inspecting, awaiting_review, changes_requested, or done."`
+	StatusChangedAt string       `json:"statusChangedAt" jsonschema:"When the status last changed, as an RFC3339 timestamp."`
+	Project         *itemProject `json:"project" jsonschema:"Project the item belongs to. Null when the item has none."`
 }
 
 type listItemsOutput struct {
@@ -52,6 +54,9 @@ func listItems(d Deps) Tool {
 
 func listItemsHandler(d Deps) mcp.ToolHandlerFor[listItemsInput, listItemsOutput] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in listItemsInput) (*mcp.CallToolResult, listItemsOutput, error) {
+		if err := checkListProjectID(in.ProjectID); err != nil {
+			return nil, listItemsOutput{}, err
+		}
 		user, ok := currentUser(ctx)
 		if !ok || user.ID == "" {
 			return nil, listItemsOutput{}, errors.New("unavailable: no signed-in user")
@@ -59,7 +64,7 @@ func listItemsHandler(d Deps) mcp.ToolHandlerFor[listItemsInput, listItemsOutput
 		if d.Board == nil {
 			return nil, listItemsOutput{}, errBoardUnconfigured
 		}
-		items, err := d.Board.ListItems(ctx, in.StationID)
+		items, err := d.Board.ListItems(ctx, in.StationID, in.ProjectID)
 		if err != nil {
 			return nil, listItemsOutput{}, boardFailure(err)
 		}
@@ -67,7 +72,7 @@ func listItemsHandler(d Deps) mcp.ToolHandlerFor[listItemsInput, listItemsOutput
 	}
 }
 
-func listItemViews(items []board.Item) []listedItem {
+func listItemViews(items []board.ProjectedItem) []listedItem {
 	if len(items) > maxListedItems {
 		items = items[:maxListedItems]
 	}
@@ -79,7 +84,15 @@ func listItemViews(items []board.Item) []listedItem {
 			StationID:       item.StationID,
 			Status:          item.Status,
 			StatusChangedAt: item.StatusChangedAt,
+			Project:         projectSummary(item.Project),
 		})
 	}
 	return out
+}
+
+func checkListProjectID(id string) error {
+	if id == "" || id == "none" || canonicalUUID(id) {
+		return nil
+	}
+	return errors.New("invalid_request: projectId must be a project id or none")
 }

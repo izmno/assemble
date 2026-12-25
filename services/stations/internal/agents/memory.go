@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Memory is an in-memory Store. Create holds a lock for the whole write,
@@ -38,6 +39,47 @@ func (m *Memory) Create(ctx context.Context, a Agent) error {
 	}
 	m.rows = append(m.rows, a)
 	return nil
+}
+
+// Update implements Store.
+func (m *Memory) Update(ctx context.Context, id string, in Patch) (Agent, error) {
+	if err := ctx.Err(); err != nil {
+		return Agent{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	idx := -1
+	for i, row := range m.rows {
+		if row.ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return Agent{}, ErrNotFound
+	}
+	cur := m.rows[idx]
+	if in.Revision != cur.Revision {
+		return Agent{}, ErrRevisionConflict
+	}
+	name, instructions := patched(cur, in)
+	if in.HasName {
+		key := strings.ToLower(name)
+		for i, row := range m.rows {
+			if i != idx && strings.ToLower(row.Name) == key {
+				return Agent{}, ErrNameTaken
+			}
+		}
+	}
+	if name == cur.Name && instructions == cur.Instructions {
+		return cur, nil
+	}
+	cur.Name = name
+	cur.Instructions = instructions
+	cur.Revision++
+	cur.UpdatedAt = time.Now().UTC().Truncate(time.Microsecond)
+	m.rows[idx] = cur
+	return cur, nil
 }
 
 // List implements Store.

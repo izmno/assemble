@@ -864,6 +864,11 @@ paths:
             be decoded is 400.
           schema:
             type: string
+        - name: projectId
+          in: query
+          required: false
+          description: A project id, or none for items without a project. Omit to list all projects. Unknown id returns an empty list. Anything else is 400 invalid_request.
+          schema: { type: string }
       responses:
         "200":
           description: The newest board items.
@@ -2164,6 +2169,9 @@ components:
           description: |
             Station the item starts at. Omit it, or send null, to leave the
             item in the Inbox. The station must be on the line.
+        projectId:
+          type: [string, "null"]
+          description: Optional project id. Omit or send null for no project. Unknown id is 400 invalid_request.
     UpdateItemRequest:
       type: object
       additionalProperties: false
@@ -2191,6 +2199,9 @@ components:
             - "null"
           format: uri
           description: Replaces the source. Null or an empty string clears it. Omit it to keep the current one.
+        projectId:
+          type: [string, "null"]
+          description: Optional project id. Omit to keep current project; null clears it. Unknown id is 400 invalid_request.
     RejectItemRequest:
       type: object
       additionalProperties: false
@@ -2231,6 +2242,12 @@ components:
         - changes_requested
         - done
         - rejected
+    ItemProject:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
     Item:
       type: object
       additionalProperties: false
@@ -2241,6 +2258,7 @@ components:
         - source
         - createdBy
         - createdAt
+        - project
       properties:
         id:
           type: string
@@ -2328,6 +2346,12 @@ components:
           description: Notices on the item, oldest first. [] when there are none.
           items:
             $ref: "#/components/schemas/ItemFlag"
+        project:
+          description: Project this item belongs to, or null when the item has none.
+          x-omitempty: false
+          anyOf:
+            - $ref: "#/components/schemas/ItemProject"
+            - type: "null"
     ItemLinks:
       type: object
       additionalProperties: false

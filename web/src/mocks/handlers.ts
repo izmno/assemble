@@ -5,6 +5,7 @@ import type {
   ApiKey,
   LineCounts,
   LineWorker,
+  Project,
   Station,
   StationConfig,
 } from "@/lib/api/types";
@@ -26,6 +27,9 @@ import {
 
 const maxStations = 20;
 const maxApiKeys = 10;
+const maxProjects = 100;
+const maxProjectName = 64;
+const maxProjectDescription = 500;
 const itemStatuses = new Set([
   "in_progress",
   "inspecting",
@@ -624,6 +628,7 @@ export const handlers = [
       statusChangedAt: createdAt,
       revision: 1,
       properties: {},
+      project: null,
     };
     db.items = [item, ...db.items].slice(0, 200);
     return HttpResponse.json(
@@ -1207,9 +1212,136 @@ export const handlers = [
     });
   }),
 
+  http.get("/api/projects", () => {
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    return HttpResponse.json({ projects: listedProjects() });
+  }),
+
+  http.post("/api/projects", async ({ request }) => {
+    const denied = gate(request);
+    if (denied) return denied;
+    const parsed = await readProjectBody(request, true);
+    if (!parsed.ok || parsed.name === undefined) {
+      return error(400, "invalid_request", "invalid request");
+    }
+    const projects = listedProjects();
+    if (projects.length >= maxProjects) {
+      return error(400, "invalid_request", "invalid request");
+    }
+    if (nameTaken(projects, parsed.name)) {
+      return error(409, "name_taken", "name taken");
+    }
+    const created: Project = {
+      id: crypto.randomUUID(),
+      name: parsed.name,
+      description: parsed.description ?? null,
+      createdAt: new Date().toISOString(),
+    };
+    db.projects = [...projects, created];
+    return HttpResponse.json(created, { status: 201 });
+  }),
+
+  http.patch("/api/projects/:projectId", async ({ params, request }) => {
+    const denied = gate(request);
+    if (denied) return denied;
+    const parsed = await readProjectBody(request, false);
+    if (!parsed.ok) return error(400, "invalid_request", "invalid request");
+    const projects = listedProjects();
+    const current = projects.find((row) => row.id === String(params.projectId));
+    if (!current) {
+      return error(404, "not_found", "project not found");
+    }
+    const name = parsed.name ?? current.name;
+    if (nameTaken(projects, name, current.id)) {
+      return error(409, "name_taken", "name taken");
+    }
+    const updated: Project = {
+      ...current,
+      name,
+      description:
+        parsed.description === undefined
+          ? current.description
+          : parsed.description,
+    };
+    db.projects = projects.map((row) =>
+      row.id === current.id ? updated : row,
+    );
+    return HttpResponse.json(updated);
+  }),
+
   ...decisionHandlers,
   ...linkHandlers,
 ];
+
+function listedProjects(): Project[] {
+  return [...db.projects].sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { sensitivity: "accent" }),
+  );
+}
+
+function nameTaken(projects: Project[], name: string, exceptId?: string) {
+  const needle = name.toLowerCase();
+  return projects.some(
+    (row) => row.id !== exceptId && row.name.toLowerCase() === needle,
+  );
+}
+
+async function readProjectBody(
+  request: Request,
+  requireName: boolean,
+): Promise<
+  | {
+      ok: true;
+      name: string | undefined;
+      description: string | null | undefined;
+    }
+  | { ok: false }
+> {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return { ok: false };
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { ok: false };
+  }
+  const record = body as { name?: unknown; description?: unknown };
+  for (const key of Object.keys(record)) {
+    if (key !== "name" && key !== "description") return { ok: false };
+  }
+  let name: string | undefined;
+  if ("name" in record) {
+    if (typeof record.name !== "string") return { ok: false };
+    name = record.name.trim();
+    if ([...name].length < 1 || [...name].length > maxProjectName) {
+      return { ok: false };
+    }
+  } else if (requireName) {
+    return { ok: false };
+  }
+  let description: string | null | undefined;
+  if ("description" in record) {
+    if (record.description === null) {
+      description = null;
+    } else if (typeof record.description === "string") {
+      if (record.description === "") {
+        description = null;
+      } else if ([...record.description].length > maxProjectDescription) {
+        return { ok: false };
+      } else {
+        description = record.description;
+      }
+    } else {
+      return { ok: false };
+    }
+  } else if (requireName) {
+    description = null;
+  }
+  return { ok: true, name, description };
+}
 
 function emptyCounts(): LineCounts {
   return {

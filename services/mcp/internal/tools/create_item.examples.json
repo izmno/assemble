@@ -7,5 +7,10 @@
     "title": "Start an item at a station",
     "input": {"title": "Spec for search", "stationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"},
     "note": "Omit stationId to leave the item in the Inbox. A station that is not on the line is invalid_request. Calling this again creates another item."
+  },
+  {
+    "title": "Add an item to a project",
+    "input": {"title": "Pan the map", "projectId": "7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"},
+    "note": "Call list_projects first to find the project id. Omit projectId rather than guess."
   }
 ]
