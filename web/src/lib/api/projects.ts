@@ -1,9 +1,16 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { api, csrfHeader } from "./client";
 import { ApiError, toApiError } from "./errors";
 import type {
   CreateProjectRequest,
   Project,
+  ProjectRules,
+  PutProjectRulesRequest,
   UpdateProjectRequest,
 } from "./types";
 
@@ -98,6 +105,69 @@ export function useUpdateProject() {
       queryClient.setQueryData<Project[]>(projectsQueryKey, (current) =>
         rememberProject(current, project),
       );
+    },
+  });
+}
+
+export function projectRulesQueryKey(projectId: string) {
+  return ["projects", projectId, "rules"] as const;
+}
+
+export async function getProjectRules(
+  projectId: string,
+): Promise<ProjectRules> {
+  try {
+    const { data, error, response } = await api.GET(
+      "/api/projects/{projectId}/rules",
+      { params: { path: { projectId } } },
+    );
+    if (!response.ok || !data) throw toApiError(response.status, error);
+    return data;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    throw new ApiError(0, "network", "Could not load the rules.");
+  }
+}
+
+export function projectRulesQueryOptions(projectId: string) {
+  return queryOptions({
+    queryKey: projectRulesQueryKey(projectId),
+    queryFn: () => getProjectRules(projectId),
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+export async function putProjectRules(
+  projectId: string,
+  input: PutProjectRulesRequest,
+): Promise<ProjectRules> {
+  try {
+    const { data, error, response } = await api.PUT(
+      "/api/projects/{projectId}/rules",
+      {
+        body: input,
+        params: { header: csrfHeader, path: { projectId } },
+      },
+    );
+    if (!response.ok || !data) throw toApiError(response.status, error);
+    return data;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    throw new ApiError(0, "network", "Could not save the rules.");
+  }
+}
+
+export function usePutProjectRules(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: PutProjectRulesRequest) =>
+      putProjectRules(projectId, input),
+    onSuccess: (rules) => {
+      queryClient.setQueryData(projectRulesQueryKey(projectId), rules);
+      void queryClient.invalidateQueries({
+        queryKey: projectRulesQueryKey(projectId),
+      });
     },
   });
 }

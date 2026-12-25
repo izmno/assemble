@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { ProjectDialog } from "@/components/project-dialog";
+import { ProjectRulesDialog } from "@/components/project-rules-dialog";
 import { Button } from "@/components/ui/button";
 import { useProjects } from "@/lib/api/projects";
 import type { Project } from "@/lib/api/types";
@@ -15,6 +16,7 @@ function ProjectsPage() {
   const [dialog, setDialog] = useState<
     { mode: "add" } | { mode: "edit"; project: Project } | null
   >(null);
+  const [rulesProject, setRulesProject] = useState<Project | null>(null);
   const rows = projects.data ?? [];
 
   return (
@@ -59,7 +61,7 @@ function ProjectsPage() {
           {rows.map((project) => (
             <li
               key={project.id}
-              className="flex flex-wrap items-start justify-between gap-3 rounded-xl px-4 py-3 ring-1 ring-foreground/10"
+              className="flex flex-col gap-3 rounded-xl px-4 py-3 ring-1 ring-foreground/10 sm:flex-row sm:items-start sm:justify-between"
             >
               <div className="min-w-0">
                 <p className="font-medium break-words">{project.name}</p>
@@ -67,13 +69,22 @@ function ProjectsPage() {
                   {project.description ?? "No description"}
                 </p>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setDialog({ mode: "edit", project })}
-              >
-                Edit
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setRulesProject(project)}
+                >
+                  Rules
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setDialog({ mode: "edit", project })}
+                >
+                  Edit
+                </Button>
+              </div>
             </li>
           ))}
         </ul>
@@ -84,6 +95,13 @@ function ProjectsPage() {
         projectCount={rows.length}
         onOpenChange={(open) => {
           if (!open) setDialog(null);
+        }}
+      />
+      <ProjectRulesDialog
+        open={rulesProject !== null}
+        project={rulesProject}
+        onOpenChange={(open) => {
+          if (!open) setRulesProject(null);
         }}
       />
     </div>
