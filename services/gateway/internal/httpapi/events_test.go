@@ -705,6 +705,145 @@ func TestStationEvents(t *testing.T) {
 	}
 }
 
+func TestWorkerChangeFanout(t *testing.T) {
+	feed := holdFeed(t)
+	agentA := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
+	agentB := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1"
+	s1 := "11111111-1111-4111-8111-111111111111"
+	s2 := "22222222-2222-4222-8222-222222222222"
+	s3 := "33333333-3333-4333-8333-333333333333"
+	workerA := &gwstations.WorkerRef{ID: agentA, Name: "Writer"}
+	workerB := &gwstations.WorkerRef{ID: agentB, Name: "Reviewer"}
+	now := time.Date(2026, 12, 13, 16, 0, 0, 0, time.UTC)
+	saved := gwstations.Agent{ID: agentA, Name: "Lead", Instructions: "edit", Revision: 2, UpdatedAt: now}
+
+	line := &fakeStations{
+		rows: []gwstations.Station{
+			{ID: s1, Name: "Draft", Worker: workerA},
+			{ID: s2, Name: "Edit", Worker: workerA},
+			{ID: s3, Name: "Review", Worker: workerB},
+		},
+		updateAgent: saved,
+	}
+	logs := &safeBuf{}
+	log := slog.New(slog.NewTextHandler(logs, nil))
+	users := &fakeAccounts{user: accounts.User{ID: "user-1", Email: "ada@example.com", DisplayName: "Ada"}}
+	hub := httpapi.NewEventHub(feed, log)
+	hub.SetIntervals(time.Hour, time.Hour)
+	hub.SetWait(blockWait)
+	h := httpapi.New(&fakeOIDC{}, users, line, &fakeBoard{}, eventCookies(), nil, log).WithEvents(hub).WithClock(func() time.Time { return now })
+	srv := httptest.NewServer(httpapi.Router(h))
+	t.Cleanup(func() {
+		hub.Close()
+		srv.Close()
+	})
+
+	body := openStream(t, srv, "sess", "", nil)
+	frames := readFrames(body)
+	if mustFrame(t, frames, time.Second) != "retry: 3000\n" {
+		t.Fatal("retry")
+	}
+
+	status, raw := stationCallBody(t, srv, http.MethodPatch, "/api/agents/"+agentA, `{"revision":1,"name":"Lead"}`, true)
+	if status != http.StatusOK || !strings.Contains(raw, `"name":"Lead"`) {
+		t.Fatalf("name patch %d %s", status, raw)
+	}
+	assertStationEvents(t, frames, s1, s2)
+
+	status, raw = stationCallBody(t, srv, http.MethodPatch, "/api/agents/"+agentA, `{"revision":2,"instructions":"edit"}`, true)
+	if status != http.StatusOK || !strings.Contains(raw, `"instructions":"edit"`) {
+		t.Fatalf("instructions patch %d %s", status, raw)
+	}
+	assertStationEvents(t, frames, s1, s2)
+
+	line.rows = []gwstations.Station{{ID: s3, Name: "Review", Worker: workerB}}
+	status, _ = stationCallBody(t, srv, http.MethodPatch, "/api/agents/"+agentA, `{"revision":2,"name":"Lead"}`, true)
+	if status != http.StatusOK {
+		t.Fatalf("unused agent %d", status)
+	}
+	expectNoStationEvent(t, hub, frames)
+
+	line.updateAgentErr = &gwstations.APIError{Status: http.StatusConflict, Code: "revision_conflict", Message: "the agent was changed"}
+	status, _ = stationCallBody(t, srv, http.MethodPatch, "/api/agents/"+agentA, `{"revision":1,"name":"Lead"}`, true)
+	if status != http.StatusConflict {
+		t.Fatalf("conflict %d", status)
+	}
+	expectNoStationEvent(t, hub, frames)
+
+	line.updateAgentErr = &gwstations.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "agent not found"}
+	status, _ = stationCallBody(t, srv, http.MethodPatch, "/api/agents/"+agentA, `{"revision":1,"name":"Lead"}`, true)
+	if status != http.StatusNotFound {
+		t.Fatalf("missing %d", status)
+	}
+	expectNoStationEvent(t, hub, frames)
+
+	line.updateAgentErr = nil
+	line.rows = []gwstations.Station{
+		{ID: s1, Name: "Draft", Worker: workerA},
+		{ID: s2, Name: "Edit", Worker: workerA},
+	}
+	line.listErr = errors.New("stations down")
+	status, raw = stationCallBody(t, srv, http.MethodPatch, "/api/agents/"+agentA, `{"revision":2,"name":"Lead"}`, true)
+	if status != http.StatusOK || !strings.Contains(raw, `"name":"Lead"`) {
+		t.Fatalf("list fail patch %d %s", status, raw)
+	}
+	expectNoStationEvent(t, hub, frames)
+	if !strings.Contains(logs.String(), "list stations for agent event") || !strings.Contains(logs.String(), "stations down") {
+		t.Fatalf("log %s", logs.String())
+	}
+
+	line.listErr = nil
+	line.rows = []gwstations.Station{
+		{ID: s1, Name: "Draft", Worker: workerA},
+		{ID: s2, Name: "Edit", Worker: workerA},
+		{ID: s3, Name: "Review", Worker: workerB},
+	}
+	status, raw = stationCallBody(t, srv, http.MethodPut, "/api/stations/"+s1+"/config", `{"revision":0}`, true)
+	if status != http.StatusOK || !strings.Contains(raw, `"revision":1`) {
+		t.Fatalf("shared config %d %s", status, raw)
+	}
+	got := takeStationEvents(t, frames, 2)
+	if stationEventID(got[0]) != s1 {
+		t.Fatalf("saved station first %q", got[0])
+	}
+	assertStationIDs(t, got, s1, s2)
+	if strings.Contains(got[0]+got[1], s3) {
+		t.Fatalf("unrelated station %v", got)
+	}
+
+	line.rows = []gwstations.Station{
+		{ID: s1, Name: "Draft"},
+		{ID: s2, Name: "Edit", Worker: workerA},
+	}
+	status, raw = stationCallBody(t, srv, http.MethodPut, "/api/stations/"+s1+"/config", `{"revision":0}`, true)
+	if status != http.StatusOK || !strings.Contains(raw, `"revision":1`) {
+		t.Fatalf("no worker config %d %s", status, raw)
+	}
+	assertStationEvents(t, frames, s1)
+
+	line.rows = []gwstations.Station{
+		{ID: s1, Name: "Draft", Worker: workerA},
+		{ID: s2, Name: "Edit", Worker: workerA},
+	}
+	line.listErr = errors.New("stations down")
+	status, raw = stationCallBody(t, srv, http.MethodPut, "/api/stations/"+s1+"/config", `{"revision":0}`, true)
+	if status != http.StatusOK || !strings.Contains(raw, `"revision":1`) {
+		t.Fatalf("list fail config %d %s", status, raw)
+	}
+	assertStationEvents(t, frames, s1)
+	if !strings.Contains(logs.String(), "list stations for station event") {
+		t.Fatalf("log %s", logs.String())
+	}
+
+	line.listErr = nil
+	line.putErr = &gwstations.APIError{Status: http.StatusConflict, Code: "revision_conflict", Message: "the station was changed"}
+	status, _ = stationCallBody(t, srv, http.MethodPut, "/api/stations/"+s1+"/config", `{"revision":0}`, true)
+	if status != http.StatusConflict {
+		t.Fatalf("config conflict %d", status)
+	}
+	expectNoStationEvent(t, hub, frames)
+}
+
 func TestHubCloseAndDisconnect(t *testing.T) {
 	feed := holdFeed(t)
 	h, hub := directServer(t, feed)
@@ -968,6 +1107,12 @@ func waitFor(t *testing.T, d time.Duration, ready func() bool) {
 
 func stationCall(t *testing.T, srv *httptest.Server, method, path, body string, csrf bool) int {
 	t.Helper()
+	status, _ := stationCallBody(t, srv, method, path, body, csrf)
+	return status
+}
+
+func stationCallBody(t *testing.T, srv *httptest.Server, method, path, body string, csrf bool) (int, string) {
+	t.Helper()
 	var reader io.Reader
 	if body != "" {
 		reader = strings.NewReader(body)
@@ -988,8 +1133,70 @@ func stationCall(t *testing.T, srv *httptest.Server, method, path, body string, 
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, resp.Body)
-	return resp.StatusCode
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return resp.StatusCode, string(raw)
+}
+
+func takeStationEvents(t *testing.T, frames <-chan string, n int) []string {
+	t.Helper()
+	out := make([]string, 0, n)
+	for i := 0; i < n; i++ {
+		got := mustFrame(t, frames, time.Second)
+		if !strings.HasPrefix(got, "event: station.changed\n") {
+			t.Fatalf("frame %q", got)
+		}
+		out = append(out, got)
+	}
+	return out
+}
+
+func stationEventID(frame string) string {
+	const key = `"stationId":"`
+	i := strings.Index(frame, key)
+	if i < 0 {
+		return ""
+	}
+	rest := frame[i+len(key):]
+	j := strings.IndexByte(rest, '"')
+	if j < 0 {
+		return ""
+	}
+	return rest[:j]
+}
+
+func assertStationIDs(t *testing.T, frames []string, want ...string) {
+	t.Helper()
+	got := map[string]int{}
+	for _, frame := range frames {
+		id := stationEventID(frame)
+		if id == "" {
+			t.Fatalf("frame %q", frame)
+		}
+		got[id]++
+	}
+	if len(got) != len(want) {
+		t.Fatalf("ids %v want %v", got, want)
+	}
+	for _, id := range want {
+		if got[id] != 1 {
+			t.Fatalf("id %s count %d in %v", id, got[id], got)
+		}
+	}
+}
+
+func assertStationEvents(t *testing.T, frames <-chan string, want ...string) {
+	t.Helper()
+	assertStationIDs(t, takeStationEvents(t, frames, len(want)), want...)
+}
+
+func expectNoStationEvent(t *testing.T, hub *httpapi.EventHub, frames <-chan string) {
+	t.Helper()
+	hub.PublishStation("sentinel", time.Date(2026, 12, 13, 16, 0, 0, 0, time.UTC))
+	got := mustFrame(t, frames, time.Second)
+	want := "event: station.changed\ndata: {\"stationId\":\"sentinel\",\"at\":\"" + stationWhen + "\"}\n"
+	if got != want {
+		t.Fatalf("unexpected event %q", got)
+	}
 }
 
 type safeBuf struct {

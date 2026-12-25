@@ -577,6 +577,50 @@ func (h *Server) publishStation(id string) {
 	h.events.PublishStation(id, h.clock())
 }
 
+// publishStationsForAgent sends station.changed for every station whose
+// worker is agentID, skipping excludeStationID. A list failure is logged
+// and does not fail the write that already succeeded.
+func (h *Server) publishStationsForAgent(ctx context.Context, agentID, excludeStationID string) {
+	rows, err := h.stations.List(ctx)
+	if err != nil {
+		h.log.Warn("list stations for agent event", "agentId", agentID, "err", err)
+		return
+	}
+	for _, s := range rows {
+		if s.ID == excludeStationID {
+			continue
+		}
+		if s.Worker != nil && s.Worker.ID == agentID {
+			h.publishStation(s.ID)
+		}
+	}
+}
+
+// publishStationsSharingWorker notifies other stations that share stationID's
+// current worker. The saved station is published by the caller.
+func (h *Server) publishStationsSharingWorker(ctx context.Context, stationID string) {
+	rows, err := h.stations.List(ctx)
+	if err != nil {
+		h.log.Warn("list stations for station event", "stationId", stationID, "err", err)
+		return
+	}
+	var workerID string
+	for _, s := range rows {
+		if s.ID == stationID && s.Worker != nil {
+			workerID = s.Worker.ID
+			break
+		}
+	}
+	if workerID == "" {
+		return
+	}
+	for _, other := range rows {
+		if other.ID != stationID && other.Worker != nil && other.Worker.ID == workerID {
+			h.publishStation(other.ID)
+		}
+	}
+}
+
 // StreamEvents implements ServerInterface.
 func (h *Server) StreamEvents(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.currentUser(w, r); !ok {

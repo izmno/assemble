@@ -383,6 +383,7 @@ func (h *Server) UpdateStationConfig(w http.ResponseWriter, r *http.Request, sta
 		return
 	}
 	h.publishStation(stationID)
+	h.publishStationsSharingWorker(r.Context(), stationID)
 	writeRawJSON(w, http.StatusOK, raw)
 }
 
