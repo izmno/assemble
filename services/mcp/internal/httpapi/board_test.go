@@ -305,6 +305,85 @@ func TestReviewItemSameForTokenAndKey(t *testing.T) {
 	}
 }
 
+func TestListProjectsSameForTokenAndKey(t *testing.T) {
+	var mu sync.Mutex
+	var hits []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits = append(hits, r.Method+" "+r.URL.EscapedPath())
+		mu.Unlock()
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/projects" {
+			http.Error(w, "bad projects request", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"projects":[{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Assemble","description":null,"createdAt":"2026-12-13T12:00:00Z"},{"id":"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Goblinery","description":"Printable maps","createdAt":"2026-12-13T12:00:00Z"}]}`)
+	}))
+	defer srv.Close()
+
+	rg := newRig(t, nil)
+	cfg := config.Config{PublicURL: "https://assemble.example.com/mcp"}
+	cfg.OIDC.Issuer = rg.idp.URL
+	h, err := httpapi.New(cfg, rg.users, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), httpapi.WithBoard(board.New(srv.URL)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := rpcBody("tools/call", 1, map[string]any{
+		"name":      "list_projects",
+		"arguments": map[string]any{},
+		"_meta":     protocolMeta("", ""),
+	})
+	tokenHdr := authHdr(rg.token(t))
+	tokenHdr["Mcp-Method"] = "tools/call"
+	tokenHdr["Mcp-Name"] = "list_projects"
+	keyHdr := authHdr(fakeAPIKey)
+	keyHdr["Mcp-Method"] = "tools/call"
+	keyHdr["Mcp-Name"] = "list_projects"
+	token := call(h, http.MethodPost, "/mcp", tokenHdr, body)
+	key := call(h, http.MethodPost, "/mcp", keyHdr, body)
+	if token.Code != http.StatusOK || key.Code != http.StatusOK || token.Body.String() != key.Body.String() {
+		t.Fatalf("token %d %s\nkey %d %s", token.Code, token.Body.String(), key.Code, key.Body.String())
+	}
+	if strings.Contains(token.Body.String(), `"isError":true`) || !strings.Contains(token.Body.String(), `"name":"Assemble"`) || !strings.Contains(token.Body.String(), `"description":null`) || !strings.Contains(token.Body.String(), `"name":"Goblinery"`) {
+		t.Fatal(token.Body.String())
+	}
+	if len(hits) != 2 || hits[0] != hits[1] || hits[0] != "GET /v1/projects" {
+		t.Fatal(hits)
+	}
+
+	itemID := "33333333-3333-4333-8333-333333333333"
+	itemSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/items/"+itemID:
+			_, _ = io.WriteString(w, `{"id":"`+itemID+`","title":"Rate limit","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","stationId":null,"status":"in_progress","statusChangedAt":"2026-12-13T12:00:00Z","claim":null,"project":{"id":"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Goblinery"}}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/items/"+itemID+"/artifacts":
+			_, _ = io.WriteString(w, `{"artifacts":[]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/items/"+itemID+"/messages":
+			_, _ = io.WriteString(w, `{"messages":[]}`)
+		default:
+			http.Error(w, "bad item request", http.StatusBadRequest)
+		}
+	}))
+	defer itemSrv.Close()
+	h, err = httpapi.New(cfg, rg.users, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), httpapi.WithBoard(board.New(itemSrv.URL)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	itemBody := rpcBody("tools/call", 1, map[string]any{
+		"name":      "get_item",
+		"arguments": map[string]any{"itemId": itemID},
+		"_meta":     protocolMeta("", ""),
+	})
+	itemHdr := authHdr(rg.token(t))
+	itemHdr["Mcp-Method"] = "tools/call"
+	itemHdr["Mcp-Name"] = "get_item"
+	got := call(h, http.MethodPost, "/mcp", itemHdr, itemBody)
+	if got.Code != http.StatusOK || strings.Contains(got.Body.String(), `"isError":true`) || !strings.Contains(got.Body.String(), `"title":"Rate limit"`) || strings.Contains(got.Body.String(), `"project"`) {
+		t.Fatal(got.Body.String())
+	}
+}
+
 func TestNilBoardIsUnavailable(t *testing.T) {
 	rg := newRig(t, nil)
 	hdr := authHdr(rg.token(t))

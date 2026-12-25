@@ -572,24 +572,32 @@ func TestClientCreateAndListItems(t *testing.T) {
 		`{"id":"44444444-4444-4444-8444-444444444444","title":"B","description":null,"source":null,"createdBy":"Ada Lovelace","createdAt":"2026-12-13T12:01:00Z","stationId":"` + station + `","status":"in_progress","statusChangedAt":"2026-12-13T12:01:00Z","claim":null},` +
 		`{"id":"` + id + `","title":"A","description":null,"source":null,"createdBy":"Ada Lovelace","createdAt":"2026-12-13T12:00:00Z","stationId":null,"status":"in_progress","statusChangedAt":"2026-12-13T12:00:00Z","claim":null}` +
 		`]}`
-	listed, err := c.ListItems(context.Background(), "")
+	listed, err := c.ListItems(context.Background(), "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if method != http.MethodGet || path != "/v1/items" || rawQuery != "" || raw != "" || contentType != "" || len(listed) != 2 || listed[0].Title != "B" || listed[0].StationID == nil || *listed[0].StationID != station || listed[1].Title != "A" || listed[1].StationID != nil {
 		t.Fatalf("%s %s %q type %q body %q %+v", method, path, rawQuery, contentType, raw, listed)
 	}
-	listed, err = c.ListItems(context.Background(), "inbox")
+	listed, err = c.ListItems(context.Background(), "inbox", "")
 	if err != nil || len(listed) != 2 || method != http.MethodGet || path != "/v1/items" || rawQuery != "stationId=inbox" || raw != "" {
 		t.Fatalf("%v %s %q body %q %+v", err, path, rawQuery, raw, listed)
 	}
-	listed, err = c.ListItems(context.Background(), "s 1")
+	listed, err = c.ListItems(context.Background(), "s 1", "")
 	if err != nil || len(listed) != 2 || rawQuery != "stationId=s+1" {
+		t.Fatalf("%v %q %+v", err, rawQuery, listed)
+	}
+	listed, err = c.ListItems(context.Background(), "inbox", "none")
+	if err != nil || rawQuery != "projectId=none&stationId=inbox" {
+		t.Fatalf("%v %q %+v", err, rawQuery, listed)
+	}
+	listed, err = c.ListItems(context.Background(), "", "7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+	if err != nil || rawQuery != "projectId=7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" {
 		t.Fatalf("%v %q %+v", err, rawQuery, listed)
 	}
 	for _, body := range []string{`{"items":null}`, `{}`, ``} {
 		reply = body
-		listed, err = c.ListItems(context.Background(), "")
+		listed, err = c.ListItems(context.Background(), "", "")
 		if err != nil || listed == nil || len(listed) != 0 {
 			t.Fatalf("%q %#v %v", body, listed, err)
 		}
@@ -610,7 +618,7 @@ func TestClientCreateAndListItems(t *testing.T) {
 		if !errors.As(err, &api) || api.Status != tc.status || api.Code != tc.code || api.Message != tc.msg {
 			t.Fatalf("create %d %v", tc.status, err)
 		}
-		_, err = c.ListItems(context.Background(), "inbox")
+		_, err = c.ListItems(context.Background(), "inbox", "")
 		if !errors.As(err, &api) || api.Status != tc.status || api.Code != tc.code || api.Message != tc.msg {
 			t.Fatalf("list %d %v", tc.status, err)
 		}
@@ -621,7 +629,75 @@ func TestClientCreateAndListItems(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "connection refused") || strings.Contains(err.Error(), srv.URL) {
 		t.Fatal(err)
 	}
-	_, err = down.ListItems(context.Background(), "")
+	_, err = down.ListItems(context.Background(), "", "")
+	if err == nil || !strings.Contains(err.Error(), "connection refused") || strings.Contains(err.Error(), srv.URL) {
+		t.Fatal(err)
+	}
+}
+
+func TestClientCreateItemProjectAndListProjects(t *testing.T) {
+	var method, path, rawQuery, raw string
+	var status int
+	var reply string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, path, rawQuery = r.Method, r.URL.EscapedPath(), r.URL.RawQuery
+		raw = ""
+		if r.Body != nil {
+			buf, _ := io.ReadAll(r.Body)
+			raw = string(buf)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, reply)
+	}))
+	defer srv.Close()
+	c := New(srv.URL)
+
+	const project = "7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	projectID := project
+	status = http.StatusCreated
+	reply = `{"id":"33333333-3333-4333-8333-333333333333","title":"Pan the map","description":null,"source":null,"createdBy":"Ada Lovelace","createdAt":"2026-12-13T12:00:00.123456Z","stationId":null,"status":"in_progress","statusChangedAt":"2026-12-13T12:00:00.123456Z","claim":null,"project":{"id":"` + project + `","name":"Goblinery"}}`
+	got, err := c.CreateItem(context.Background(), NewItem{UserID: "user/ada", Title: "Pan the map", ProjectID: &projectID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodPost || path != "/v1/items" || raw != `{"title":"Pan the map","userId":"user/ada","projectId":"`+project+`"}` {
+		t.Fatalf("%s %s body %s", method, path, raw)
+	}
+	if got.Project == nil || got.Project.ID != project || got.Project.Name != "Goblinery" {
+		t.Fatalf("%+v", got)
+	}
+
+	status = http.StatusOK
+	reply = `{"projects":[{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Assemble","description":null,"createdAt":"2026-12-13T12:00:00Z"},{"id":"` + project + `","name":"Goblinery","description":"Printable maps","createdAt":"2026-12-13T12:00:00Z"}]}`
+	projects, err := c.ListProjects(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodGet || path != "/v1/projects" || rawQuery != "" || raw != "" {
+		t.Fatalf("%s %s %q body %q", method, path, rawQuery, raw)
+	}
+	if len(projects) != 2 || projects[0].Name != "Assemble" || projects[0].Description != nil || projects[1].Name != "Goblinery" || projects[1].Description == nil || *projects[1].Description != "Printable maps" {
+		t.Fatalf("%+v", projects)
+	}
+	for _, body := range []string{`{"projects":null}`, `{}`, ``} {
+		reply = body
+		projects, err = c.ListProjects(context.Background())
+		if err != nil || projects == nil || len(projects) != 0 {
+			t.Fatalf("%q %#v %v", body, projects, err)
+		}
+	}
+
+	status, reply = http.StatusBadRequest, `{"error":{"code":"invalid_request","message":"projectId must name a stored project"}}`
+	missing := "00000000-0000-4000-8000-000000000099"
+	_, err = c.CreateItem(context.Background(), NewItem{UserID: "user/ada", Title: "A", ProjectID: &missing})
+	var api *APIError
+	if !errors.As(err, &api) || api.Status != http.StatusBadRequest || api.Message != "projectId must name a stored project" {
+		t.Fatalf("%v", err)
+	}
+
+	down := NewWithClient(srv.URL, &http.Client{Transport: errTrip{errors.New("connection refused")}})
+	_, err = down.ListProjects(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "connection refused") || strings.Contains(err.Error(), srv.URL) {
 		t.Fatal(err)
 	}
