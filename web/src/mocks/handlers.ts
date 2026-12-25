@@ -6,6 +6,7 @@ import type {
   LineCounts,
   LineWorker,
   Project,
+  ProjectRules,
   Station,
   StationConfig,
 } from "@/lib/api/types";
@@ -30,6 +31,7 @@ const maxApiKeys = 10;
 const maxProjects = 100;
 const maxProjectName = 64;
 const maxProjectDescription = 500;
+const maxProjectRules = 10_000;
 const itemStatuses = new Set([
   "in_progress",
   "inspecting",
@@ -1305,6 +1307,41 @@ export const handlers = [
     return HttpResponse.json(updated);
   }),
 
+  http.get("/api/projects/:projectId/rules", ({ params }) => {
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    const projectId = String(params.projectId);
+    if (!db.projects.some((row) => row.id === projectId)) {
+      return error(404, "not_found", "project not found");
+    }
+    return HttpResponse.json(currentProjectRules(projectId));
+  }),
+
+  http.put("/api/projects/:projectId/rules", async ({ params, request }) => {
+    const denied = gate(request);
+    if (denied) return denied;
+    const parsed = await readProjectRulesBody(request);
+    if (!parsed.ok) return error(400, "invalid_request", "invalid request");
+    const projectId = String(params.projectId);
+    if (!db.projects.some((row) => row.id === projectId)) {
+      return error(404, "not_found", "project not found");
+    }
+    const current = currentProjectRules(projectId);
+    if (parsed.revision !== current.revision) {
+      return error(409, "stale_revision", "rules were changed by someone else");
+    }
+    if (parsed.rules === current.rules) {
+      return HttpResponse.json(current);
+    }
+    const saved: ProjectRules = {
+      rules: parsed.rules,
+      revision: current.revision + 1,
+    };
+    db.projectRules = { ...db.projectRules, [projectId]: saved };
+    return HttpResponse.json(saved);
+  }),
+
   ...decisionHandlers,
   ...linkHandlers,
 ];
@@ -1323,6 +1360,38 @@ function listedProjects(): Project[] {
   return [...db.projects].sort((a, b) =>
     a.name.localeCompare(b.name, undefined, { sensitivity: "accent" }),
   );
+}
+
+function currentProjectRules(projectId: string): ProjectRules {
+  return db.projectRules[projectId] ?? { rules: "", revision: 0 };
+}
+
+async function readProjectRulesBody(
+  request: Request,
+): Promise<{ ok: true; rules: string; revision: number } | { ok: false }> {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return { ok: false };
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { ok: false };
+  }
+  const record = body as { rules?: unknown; revision?: unknown };
+  for (const key of Object.keys(record)) {
+    if (key !== "rules" && key !== "revision") return { ok: false };
+  }
+  if (typeof record.rules !== "string") return { ok: false };
+  if (
+    typeof record.revision !== "number" ||
+    !Number.isInteger(record.revision) ||
+    record.revision < 0
+  ) {
+    return { ok: false };
+  }
+  if (Array.from(record.rules).length > maxProjectRules) return { ok: false };
+  return { ok: true, rules: record.rules, revision: record.revision };
 }
 
 function nameTaken(projects: Project[], name: string, exceptId?: string) {

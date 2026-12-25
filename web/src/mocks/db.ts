@@ -5,6 +5,7 @@ import type {
   ItemDecision,
   ItemLinkType,
   Project,
+  ProjectRules,
   SendBackEntry,
   Station,
   StationConfig,
@@ -114,6 +115,7 @@ let memorySendBacks: MockSendBack[] = [];
 let memoryDecisions: MockDecision[] = [];
 let memoryLinks: MockLink[] = [];
 let memoryProjects: Project[] = [];
+let memoryProjectRules: Record<string, ProjectRules> = {};
 
 function storage(): Storage | undefined {
   return typeof sessionStorage === "undefined" ? undefined : sessionStorage;
@@ -254,6 +256,16 @@ export const db = {
   set projects(value: Project[]) {
     memoryProjects = value.map((row) => ({ ...row }));
   },
+  get projectRules(): Record<string, ProjectRules> {
+    return Object.fromEntries(
+      Object.entries(memoryProjectRules).map(([id, row]) => [id, { ...row }]),
+    );
+  },
+  set projectRules(value: Record<string, ProjectRules>) {
+    memoryProjectRules = Object.fromEntries(
+      Object.entries(value).map(([id, row]) => [id, { ...row }]),
+    );
+  },
 };
 
 export function resetMockDb() {
@@ -273,6 +285,7 @@ export function resetMockDb() {
   memoryDecisions = [];
   memoryLinks = [];
   memoryProjects = [];
+  memoryProjectRules = {};
   const store = storage();
   store?.removeItem(SESSION_KEY);
   store?.removeItem(USER_KEY);
