@@ -4,8 +4,10 @@ The creator is the signed-in user. The input has no user field, and an extra use
 
 Title is required. It is trimmed, and it must be at most 200 characters. Description and source are optional. Omit stationId to leave the item in the Inbox. Pass a station id to start the item at that station. The station must be on the line.
 
-A new item has status in_progress. The result is the stored item: id, title, stationId, status, and createdAt. stationId is null for an Inbox item. This result has no station name; list_work has station names.
+Call list_projects first to find the project id. Pass that id as projectId. Omit projectId rather than guess when no matching project is known.
+
+A new item has status in_progress. The result is the stored item: id, title, stationId, status, createdAt, and project. stationId is null for an Inbox item. This result has no station name; list_work has station names. project is {"id","name"} or null when the item has none.
 
 This call is not idempotent. The same input again creates a second item.
 
-Errors are invalid_request when the title is missing or too long, when the station is not on the line, or when the board rejects the body, and unavailable when the board is down.
+Errors are invalid_request when the title is missing or too long, when the station is not on the line, when projectId is empty, malformed, or unknown, or when the board rejects the body, and unavailable when the board is down.

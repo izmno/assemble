@@ -30,18 +30,25 @@ type createItemInput struct {
 	Description *string `json:"description,omitempty" jsonschema:"Item description. Omit it when the item has none."`
 	Source      *string `json:"source,omitempty" jsonschema:"Source link. Omit it when the item has none."`
 	StationID   *string `json:"stationId,omitempty" jsonschema:"Station the item starts at. Omit it to leave the item in the Inbox. The station must be on the line."`
+	ProjectID   *string `json:"projectId,omitempty" jsonschema:"Optional project id from list_projects. Omit for no project."`
+}
+
+type itemProject struct {
+	ID   string `json:"id" jsonschema:"Project id."`
+	Name string `json:"name" jsonschema:"Project name."`
 }
 
 type createdItem struct {
-	ID        string  `json:"id" jsonschema:"Item id."`
-	Title     string  `json:"title" jsonschema:"Item title."`
-	StationID *string `json:"stationId" jsonschema:"Station the item starts at. Null means the Inbox."`
-	Status    string  `json:"status" jsonschema:"Current status. A new item is in_progress."`
-	CreatedAt string  `json:"createdAt" jsonschema:"When the item was added, as an RFC3339 timestamp."`
+	ID        string       `json:"id" jsonschema:"Item id."`
+	Title     string       `json:"title" jsonschema:"Item title."`
+	StationID *string      `json:"stationId" jsonschema:"Station the item starts at. Null means the Inbox."`
+	Status    string       `json:"status" jsonschema:"Current status. A new item is in_progress."`
+	CreatedAt string       `json:"createdAt" jsonschema:"When the item was added, as an RFC3339 timestamp."`
+	Project   *itemProject `json:"project" jsonschema:"Project the item belongs to. Null when the item has none."`
 }
 
 type createItemOutput struct {
-	Item createdItem `json:"item" jsonschema:"The stored item. stationId is null for an Inbox item. There is no station name; list_work has station names."`
+	Item createdItem `json:"item" jsonschema:"The stored item. stationId is null for an Inbox item. There is no station name; list_work has station names. project is null when the item has none."`
 }
 
 func createItem(d Deps) Tool {
@@ -118,6 +125,9 @@ func createItemHandler(d Deps) mcp.ToolHandlerFor[createItemInput, createItemOut
 		if err != nil {
 			return nil, createItemOutput{}, err
 		}
+		if err := checkCreateProjectID(in.ProjectID); err != nil {
+			return nil, createItemOutput{}, err
+		}
 		user, ok := currentUser(ctx)
 		if !ok || user.ID == "" {
 			return nil, createItemOutput{}, errors.New("unavailable: no signed-in user")
@@ -131,6 +141,7 @@ func createItemHandler(d Deps) mcp.ToolHandlerFor[createItemInput, createItemOut
 			Description: in.Description,
 			Source:      in.Source,
 			StationID:   in.StationID,
+			ProjectID:   in.ProjectID,
 		})
 		if err != nil {
 			return nil, createItemOutput{}, boardFailure(err)
@@ -141,6 +152,7 @@ func createItemHandler(d Deps) mcp.ToolHandlerFor[createItemInput, createItemOut
 			StationID: item.StationID,
 			Status:    item.Status,
 			CreatedAt: item.CreatedAt,
+			Project:   projectSummary(item.Project),
 		}}, nil
 	}
 }
@@ -156,4 +168,21 @@ func itemTitle(raw string) (string, error) {
 		return "", errors.New("invalid_request: title must be at most 200 characters")
 	}
 	return title, nil
+}
+
+func checkCreateProjectID(id *string) error {
+	if id == nil {
+		return nil
+	}
+	if !canonicalUUID(*id) {
+		return errors.New("invalid_request: projectId must name a stored project")
+	}
+	return nil
+}
+
+func projectSummary(project *board.ProjectRef) *itemProject {
+	if project == nil {
+		return nil
+	}
+	return &itemProject{ID: project.ID, Name: project.Name}
 }

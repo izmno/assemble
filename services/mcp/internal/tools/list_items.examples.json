@@ -11,5 +11,10 @@
   {
     "title": "List one station",
     "input": {"stationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}
+  },
+  {
+    "title": "List one project",
+    "input": {"projectId": "7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"},
+    "note": "Pass none to list items with no project. Combine with stationId to filter both."
   }
 ]
