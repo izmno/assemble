@@ -166,7 +166,9 @@ describe("configure station", () => {
       "placeholder",
       "Tell the builder how to draft this artifact",
     );
-    expect(within(output).getByText("Makes: input entry")).toBeInTheDocument();
+    expect(within(output).getByLabelText("Artifact name")).toHaveValue(
+      "input entry",
+    );
     expect(within(output).getByLabelText("Guidelines")).toHaveAttribute(
       "placeholder",
       "Describe how this artifact must be written",
@@ -212,9 +214,9 @@ describe("configure station", () => {
     expect(
       within(workerSection()).getByText("Takes: input entry"),
     ).toBeInTheDocument();
-    expect(
-      within(outputSection()).getByText("Makes: proposal"),
-    ).toBeInTheDocument();
+    expect(within(outputSection()).getByLabelText("Artifact name")).toHaveValue(
+      "proposal",
+    );
   });
 
   it("WEB-CFG-04 disables save and discard until the form changes, then Discard restores the baseline", async () => {

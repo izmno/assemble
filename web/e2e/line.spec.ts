@@ -853,6 +853,77 @@ test("WEB-INB-03 keeps the Inbox row when counts fail", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
 });
 
+test("WEB-STN-01 WEB-STN-04 WEB-STN-07 WEB-STN-08 WEB-STN-09 edits artifact name and WIP limit on the station page", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Line" }).click();
+  await page.getByRole("button", { name: "Add your first station" }).click();
+  const add = page.getByRole("dialog", { name: "Add station" });
+  await add.getByLabel("Name").fill("Proposal");
+  await add.getByLabel("Artifact").fill("proposal");
+  await add.getByLabel("WIP limit").fill("3");
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(add).toBeHidden();
+
+  await page.getByRole("button", { name: "Actions for Proposal" }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit station" });
+  await expect(edit.getByLabel("Name")).toHaveValue("Proposal");
+  await expect(edit.getByLabel("Artifact")).toHaveValue("proposal");
+  await expect(edit.getByLabel("Position")).toHaveValue("1");
+  await expect(edit.getByLabel("WIP limit")).toHaveValue("3");
+  await edit.getByRole("button", { name: "Cancel" }).click();
+  await expect(edit).toBeHidden();
+
+  await page.getByRole("button", { name: "Configure" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Proposal" }),
+  ).toBeVisible();
+  const worker = page.getByRole("region", { name: "1 Worker" });
+  const output = page.getByRole("region", { name: "2 Output" });
+  await expect(
+    worker.getByLabel("Items at the same time (WIP limit)"),
+  ).toHaveValue("3");
+  await expect(output.getByLabel("Artifact name")).toHaveValue("proposal");
+  await expect(output.getByText("Makes: proposal")).toHaveCount(0);
+
+  await output.getByLabel("Artifact name").fill("proposal page");
+  await worker.getByLabel("Items at the same time (WIP limit)").fill("0");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(
+    worker.getByText("Use a whole number from 1 to 99, or leave it empty."),
+  ).toBeVisible();
+  await expect(
+    worker.getByLabel("Items at the same time (WIP limit)"),
+  ).toHaveAttribute("aria-invalid", "true");
+
+  await worker.getByLabel("Items at the same time (WIP limit)").fill("5");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Station saved")).toBeVisible();
+  await expect(page.getByText("Not saved yet")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
+
+  await page.getByRole("tab", { name: "History" }).click();
+  await expect(
+    page.getByText("Artifact name and WIP limit are not in the history."),
+  ).toBeVisible();
+  await page.getByRole("tab", { name: "Settings" }).click();
+  await expect(output.getByLabel("Artifact name")).toHaveValue("proposal page");
+  await expect(
+    worker.getByLabel("Items at the same time (WIP limit)"),
+  ).toHaveValue("5");
+
+  await page
+    .getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("link", { name: "Line" })
+    .click();
+  await expect(page.getByRole("article", { name: "Proposal" })).toContainText(
+    "proposal page",
+  );
+});
+
 test("keeps send-back lists usable on a phone-width line", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await stubLineSendBacks(page, {
