@@ -104,10 +104,15 @@ describe("item page", () => {
     await user.click(card);
 
     expect(router.state.location.pathname).toBe(`/items/${itemId}`);
-    await waitFor(() => expect(document.title).toBe("Item · Assemble"));
     expect(
-      screen.getByRole("heading", { level: 1, name: "Rate-limit login" }),
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Rate-limit login",
+      }),
     ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(document.title).toBe("Rate-limit login · Assemble"),
+    );
     const description = screen.getByText(/Too many tries/).closest("p");
     expect(description?.innerHTML).toMatch(
       /Too many tries<br\s*\/?>\s*on the login form\./,

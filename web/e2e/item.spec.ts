@@ -20,6 +20,7 @@ test("opens an inbox item and returns to the board", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Rate-limit login" }),
   ).toBeVisible();
+  await expect(page).toHaveTitle(/#\d+ Rate-limit login · Assemble/);
   await expect(
     page.getByText("Too many tries on the login form."),
   ).toBeVisible();
@@ -36,6 +37,7 @@ test("opens an inbox item and returns to the board", async ({ page }) => {
   await back.click();
   await expect(page).toHaveURL(/\/board$/);
   await expect(page.getByRole("heading", { name: "Board" })).toBeVisible();
+  await expect(page).toHaveTitle("Board · Assemble");
 });
 
 test("edits an item title and description", async ({ page }) => {
@@ -62,6 +64,7 @@ test("edits an item title and description", async ({ page }) => {
   await expect(
     page.getByRole("heading", { level: 1, name: "B" }),
   ).toBeVisible();
+  await expect(page).toHaveTitle(/#\d+ B · Assemble/);
   await expect(page.getByText("Updated note.")).toBeVisible();
   await expect(page.getByText("Too many tries.")).toHaveCount(0);
   await page.getByRole("link", { name: "Back to Board" }).click();
