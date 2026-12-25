@@ -276,6 +276,10 @@ func newTypesHandler(t *testing.T, limits httpapi.Limits) http.Handler {
 	return httpapi.Router(httpapi.New(db, stubBucket{}, store.NewTypes(db), limits, func() bool { return true }, nil))
 }
 
+// fallbackTypesDB serializes tests that share the existing database when
+// CREATE DATABASE is denied, so one test cannot clear another test's schema.
+var fallbackTypesDB sync.Mutex
+
 func emptyTypesDB(t *testing.T) string {
 	t.Helper()
 	base := mysqlDSN(t)
@@ -292,7 +296,12 @@ func emptyTypesDB(t *testing.T) string {
 	}
 	if _, err := admin.Exec("CREATE DATABASE `" + name + "` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"); err != nil {
 		_ = admin.Close()
-		t.Fatal(err)
+		// The assemble user on a testcontainer may not create databases.
+		// Fall back to the existing database and keep tests that share it
+		// from racing each other.
+		fallbackTypesDB.Lock()
+		t.Cleanup(fallbackTypesDB.Unlock)
+		return clearTypesSchema(t, base)
 	}
 	t.Cleanup(func() {
 		_, _ = admin.Exec("DROP DATABASE IF EXISTS `" + name + "`")
@@ -300,6 +309,35 @@ func emptyTypesDB(t *testing.T) string {
 	})
 	cfg.DBName = name
 	return cfg.FormatDSN()
+}
+
+func clearTypesSchema(t *testing.T, dsn string) string {
+	t.Helper()
+	db, err := sql.Open("mysql", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows, err := db.Query(`SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tables []string
+	for rows.Next() {
+		var table string
+		if err := rows.Scan(&table); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		tables = append(tables, table)
+	}
+	rows.Close()
+	for _, table := range tables {
+		if _, err := db.Exec("DROP TABLE IF EXISTS `" + table + "`"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dsn
 }
 
 func openMigrated(t *testing.T, dsn string) *sql.DB {
