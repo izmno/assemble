@@ -129,11 +129,11 @@ func TestWorkList(t *testing.T) {
 		t.Fatalf("agent %+v", agent)
 	}
 	unknown, err := svc.List(ctx, work.RoleBuilder, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "", nil)
-	if err != nil || len(unknown) != 0 || unknown == nil {
-		t.Fatalf("unknown %v %d", err, len(unknown))
+	if err != nil || len(unknown.Work) != 0 || unknown.Work == nil || unknown.Projects == nil {
+		t.Fatalf("unknown %v %d", err, len(unknown.Work))
 	}
 	status, raw := workGET(t, httpapi.Router(httpapi.New(nil, nil, nil, nil, nil, nil, slog.Default()).WithWork(svc)), "/v1/work?role=builder")
-	if status != http.StatusOK || !strings.Contains(raw, `"title":"Dark mode"`) || strings.Contains(raw, `"title":"Abandoned"`) || !strings.Contains(raw, `"revision":4`) || !strings.Contains(raw, `"currentArtifact":null`) || !strings.Contains(raw, `"name":"Spec"`) || !strings.Contains(raw, `"guidelines":"Be clear"`) || !strings.Contains(raw, `"feedback":[`) {
+	if status != http.StatusOK || !strings.Contains(raw, `"title":"Dark mode"`) || strings.Contains(raw, `"title":"Abandoned"`) || !strings.Contains(raw, `"revision":4`) || !strings.Contains(raw, `"currentArtifact":null`) || !strings.Contains(raw, `"name":"Spec"`) || !strings.Contains(raw, `"guidelines":"Be clear"`) || !strings.Contains(raw, `"feedback":[`) || !strings.Contains(raw, `"projects":[]`) {
 		t.Fatalf("json %d %s", status, raw)
 	}
 }
@@ -147,18 +147,18 @@ func TestInboxWorkOmitted(t *testing.T) {
 	}
 	b.add(items.Record{ID: "inbox", Title: "inbox", UserID: ada, Status: "in_progress", StatusChangedAt: at, CreatedAt: at})
 	got, err := work.New(b, b, b).List(context.Background(), work.RoleBuilder, s2, "", nil)
-	if err != nil || len(got) != 0 {
-		t.Fatalf("s2 %v %d", err, len(got))
+	if err != nil || len(got.Work) != 0 {
+		t.Fatalf("s2 %v %d", err, len(got.Work))
 	}
 	insp, err := work.New(b, b, b).List(context.Background(), work.RoleInspector, "", ada, nil)
-	if err != nil || len(insp) != 0 {
-		t.Fatalf("inspector %v %d", err, len(insp))
+	if err != nil || len(insp.Work) != 0 {
+		t.Fatalf("inspector %v %d", err, len(insp.Work))
 	}
 	empty := &box{names: map[string]string{ada: "Ada"}}
 	empty.add(items.Record{ID: "inbox", Title: "inbox", UserID: ada, Status: "in_progress", StatusChangedAt: at, CreatedAt: at})
 	got, err = work.New(empty, empty, empty).List(context.Background(), work.RoleBuilder, "", "", nil)
-	if err != nil || len(got) != 0 {
-		t.Fatalf("empty line %v %d", err, len(got))
+	if err != nil || len(got.Work) != 0 {
+		t.Fatalf("empty line %v %d", err, len(got.Work))
 	}
 }
 
@@ -177,8 +177,8 @@ func TestWorkFeedbackCapAndLimit(t *testing.T) {
 	}
 	b.msg["cap/"+s1] = msgs
 	got, err := work.New(b, b, b).List(context.Background(), work.RoleBuilder, "", "", nil)
-	if err != nil || len(got) != 1 || len(got[0].Feedback) != 50 || got[0].Feedback[0].Body != "c10" || got[0].Feedback[49].Body != "c59" {
-		t.Fatalf("%v len %d", err, len(got))
+	if err != nil || len(got.Work) != 1 || len(got.Work[0].Feedback) != 50 || got.Work[0].Feedback[0].Body != "c10" || got.Work[0].Feedback[49].Body != "c59" {
+		t.Fatalf("%v len %d", err, len(got.Work))
 	}
 	b.items, b.art, b.msg = nil, nil, nil
 	for i := 0; i < 201; i++ {
@@ -187,8 +187,8 @@ func TestWorkFeedbackCapAndLimit(t *testing.T) {
 		b.add(items.Record{ID: id, Title: id, UserID: ada, StationID: p(s1), Status: "changes_requested", StatusChangedAt: at, CreatedAt: at})
 	}
 	got, err = work.New(b, b, b).List(context.Background(), work.RoleBuilder, "", "", nil)
-	if err != nil || len(got) != 200 || got[0].Item.ID != "w000" || got[199].Item.ID != "w199" {
-		t.Fatalf("limit %v %d", err, len(got))
+	if err != nil || len(got.Work) != 200 || got.Work[0].Item.ID != "w000" || got.Work[199].Item.ID != "w199" {
+		t.Fatalf("limit %v %d", err, len(got.Work))
 	}
 }
 
@@ -218,7 +218,7 @@ func TestWorkHTTP(t *testing.T) {
 		}
 	}
 	status, raw := workGET(t, h, "/v1/work?role=builder&userId=user-ada&stationId=")
-	if status != http.StatusOK || !strings.Contains(raw, `"work":[]`) {
+	if status != http.StatusOK || !strings.Contains(raw, `"work":[]`) || !strings.Contains(raw, `"projects":[]`) || strings.Contains(raw, `"projects":null`) {
 		t.Fatalf("empty %d %s", status, raw)
 	}
 	rec := httptest.NewRecorder()
@@ -276,16 +276,16 @@ func invalid(err error, want string) bool {
 	return errors.As(err, &inv) && inv != nil && (want == "" || inv.Message == want)
 }
 
-func join(list []work.Entry) string {
-	ids := make([]string, len(list))
-	for i, e := range list {
+func join(list work.Listed) string {
+	ids := make([]string, len(list.Work))
+	for i, e := range list.Work {
 		ids[i] = e.Item.ID
 	}
 	return strings.Join(ids, ",")
 }
 
-func find(list []work.Entry, id string) work.Entry {
-	for _, e := range list {
+func find(list work.Listed, id string) work.Entry {
+	for _, e := range list.Work {
 		if e.Item.ID == id {
 			return e
 		}
@@ -296,17 +296,19 @@ func find(list []work.Entry, id string) work.Entry {
 func p(s string) *string { return &s }
 
 type box struct {
-	items                      []items.Record
-	art                        map[string]artifacts.Record
-	insp                       map[string][]artifacts.InspectionRecord
-	msg                        map[string][]messages.Record
-	line                       []stations.Station
-	cfg                        map[string]stations.Config
-	names                      map[string]string
-	cfgErr                     map[string]error
-	lineErr, storeErr, userErr error
-	store, stations, users     int
-	configs                    map[string]int
+	items                                []items.Record
+	art                                  map[string]artifacts.Record
+	insp                                 map[string][]artifacts.InspectionRecord
+	msg                                  map[string][]messages.Record
+	line                                 []stations.Station
+	cfg                                  map[string]stations.Config
+	names                                map[string]string
+	cfgErr                               map[string]error
+	lineErr, storeErr, userErr, rulesErr error
+	store, stations, users, rulesCalls   int
+	configs                              map[string]int
+	rules                                map[string]string
+	rulesIDs                             []string
 }
 
 func (b *box) add(it items.Record) {
@@ -393,4 +395,19 @@ func (b *box) DisplayNames(context.Context, []string) (map[string]string, error)
 		return nil, b.userErr
 	}
 	return b.names, nil
+}
+
+func (b *box) RulesByProjectIDs(_ context.Context, ids []string) (map[string]string, error) {
+	b.rulesCalls++
+	b.rulesIDs = append([]string{}, ids...)
+	if b.rulesErr != nil {
+		return nil, b.rulesErr
+	}
+	out := map[string]string{}
+	for _, id := range ids {
+		if rules, ok := b.rules[id]; ok {
+			out[id] = rules
+		}
+	}
+	return out, nil
 }

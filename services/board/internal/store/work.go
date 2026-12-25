@@ -117,4 +117,10 @@ func (w *Work) InboxMessages(ctx context.Context, itemID string) ([]messages.Rec
 	})
 }
 
+// RulesByProjectIDs implements work.Store. One query loads rules for every
+// named project. A project with no saved rules is omitted from the map.
+func (w *Work) RulesByProjectIDs(ctx context.Context, ids []string) (map[string]string, error) {
+	return rulesByProjectIDs(ctx, w.q.db, ids)
+}
+
 var _ work.Store = (*Work)(nil)
