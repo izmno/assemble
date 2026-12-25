@@ -11,4 +11,5 @@ go run "$oapi" --config services/gateway/oapi-codegen.yaml api/gateway.yaml
 go run "$oapi" --config services/accounts/oapi-codegen.yaml api/accounts.yaml
 go run "$oapi" --config services/stations/oapi-codegen.yaml api/stations.yaml
 go run "$oapi" --config services/board/oapi-codegen.yaml api/board.yaml
+go run "$oapi" --config services/artifacts/oapi-codegen.yaml api/artifacts.yaml
 go run "$sqlc" generate

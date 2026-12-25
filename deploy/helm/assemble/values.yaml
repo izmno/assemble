@@ -124,6 +124,7 @@ secrets:
     MCP_DB_DSN: ""
     ARTIFACTS_S3_ACCESS_KEY: ""
     ARTIFACTS_S3_SECRET_KEY: ""
+    ARTIFACTS_DB_DSN: ""
 
 # Non-secret environment for `assemble all`.
 all:
@@ -143,6 +144,7 @@ all:
     ACCOUNTS_LOG_LEVEL: info
     ACCOUNTS_SESSION_TTL: 168h
     STATIONS_LOG_LEVEL: info
+    ARTIFACTS_LOG_LEVEL: info
   secretEnv:
     - GATEWAY_OIDC_CLIENT_SECRET
     - GATEWAY_SESSION_SECRET
@@ -150,6 +152,7 @@ all:
     - STATIONS_DB_DSN
     - BOARD_DB_DSN
     - MCP_DB_DSN
+    - ARTIFACTS_DB_DSN
   extraEnv: []
   resources: {}
 
@@ -220,6 +223,21 @@ services:
     secretEnv:
       - GATEWAY_OIDC_CLIENT_SECRET
       - GATEWAY_SESSION_SECRET
+    extraEnv: []
+    resources: {}
+  artifacts:
+    replicaCount: 1
+    args:
+      - artifacts
+    containerPort: 8080
+    service:
+      enabled: true
+      port: 8080
+    env:
+      ARTIFACTS_HTTP_ADDR: ":8080"
+      ARTIFACTS_LOG_LEVEL: info
+    secretEnv:
+      - ARTIFACTS_DB_DSN
     extraEnv: []
     resources: {}
   mcp:

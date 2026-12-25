@@ -51,6 +51,8 @@ assert one["services"]["s3"]["image"] == "ghcr.io/versity/versitygw:v1.12.0"
 assemble = env_of(one, "assemble")
 for name, value in nine.items():
     assert assemble.get(name) == value, (name, assemble.get(name), value)
+assert assemble.get("ARTIFACTS_DB_DSN")
+assert assemble.get("ARTIFACTS_LOG_LEVEL") == "info"
 
 split = compose_config(["-f", "compose.services.yaml"])
 assert "s3" in split["services"]
@@ -58,7 +60,27 @@ assert "s3-init" in split["services"]
 assert split["services"]["s3"]["image"] == "ghcr.io/versity/versitygw:v1.12.0"
 gateway = env_of(split, "gateway")
 assert gateway.get("GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES") == "10485760"
+assert gateway.get("GATEWAY_ARTIFACTS_BASE_URL") == "http://artifacts:8080"
+assert "artifacts" in split["services"]
+artifacts = env_of(split, "artifacts")
+for name, value in {
+    "ARTIFACTS_S3_ENDPOINT": "http://s3:9000",
+    "ARTIFACTS_S3_BUCKET": "assemble-artifacts",
+    "ARTIFACTS_S3_REGION": "us-east-1",
+    "ARTIFACTS_S3_ACCESS_KEY": "assemble",
+    "ARTIFACTS_S3_SECRET_KEY": "assemble-dev-secret",
+    "ARTIFACTS_S3_PATH_STYLE": "true",
+    "ARTIFACTS_MAX_ARTIFACT_BYTES": "10485760",
+    "ARTIFACTS_MAX_TYPE_BYTES": "1048576",
+    "ARTIFACTS_LOG_LEVEL": "info",
+}.items():
+    assert artifacts.get(name) == value, (name, artifacts.get(name), value)
+assert artifacts.get("ARTIFACTS_DB_DSN")
+depends = split["services"]["artifacts"].get("depends_on") or {}
+assert "s3-init" in depends, depends
 for service in split["services"]:
+    if service == "artifacts":
+        continue
     env = env_of(split, service)
     bad = [name for name in env if name.startswith("ARTIFACTS_")]
     assert bad == [], (service, bad)

@@ -13,10 +13,12 @@ One image, `ghcr.io/izmno/assemble`, contains the dashboard and every Go service
 | `api/accounts.yaml` | Internal accounts API. The browser does not call it. |
 | `api/stations.yaml` | Internal stations API. The browser does not call it. |
 | `api/board.yaml` | Internal board API. The browser does not call it. |
+| `api/artifacts.yaml` | Internal artifacts API. The browser does not call it. |
 | `services/gateway` | OIDC client, session cookie, `/api`, `/auth`, and the embedded UI. |
 | `services/accounts` | Users and sessions in MySQL. |
 | `services/stations` | The shared assembly line of stations. |
 | `services/board` | Board items in the same MySQL database. |
+| `services/artifacts` | Artifact metadata in MySQL and objects in S3-compatible storage. |
 | `services/mcp` | MCP endpoint for AI assistants, on the official MCP Go SDK. Off unless `MCP_PUBLIC_URL` is set. |
 | `pkg/httpsvc` | Shared HTTP server lifecycle. |
 | `pkg/inproc` | In-process HTTP transport used by `assemble all`. |
@@ -31,7 +33,7 @@ Configuration is environment variables. Nothing in the image is baked in for a p
 
 ### Quick start
 
-`assemble all` listens on `GATEWAY_HTTP_ADDR` (default `:8080`), migrates MySQL, and serves the UI and the API. Accounts and the board are not separate ports. The gateway calls them in-process.
+`assemble all` listens on `GATEWAY_HTTP_ADDR` (default `:8080`), migrates MySQL, and serves the UI and the API. Accounts, the board, and artifacts are not separate ports. The gateway calls accounts, stations, and the board in-process.
 
 `compose.yaml` is that stack plus MySQL 8, a local S3-compatible server, and [navikt/mock-oauth2-server](https://github.com/navikt/mock-oauth2-server) (interactive login off, one static user). The mock issuer is `http://oidc.localhost:8090/assemble`. Names under `.localhost` resolve to loopback on the host, which is where curl and the browser follow the authorize redirect. The app container reaches that same host via `host-gateway`, so the `iss` claim matches. The S3 API is `http://s3:9000` on the compose network. `s3-init` creates bucket `assemble-artifacts` if it is missing.
 
@@ -55,6 +57,11 @@ docker run --rm -p 8080:8080 \
   -e ACCOUNTS_DB_DSN='assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true' \
   -e STATIONS_DB_DSN='assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true' \
   -e BOARD_DB_DSN='assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true' \
+  -e ARTIFACTS_DB_DSN='assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true' \
+  -e ARTIFACTS_S3_ENDPOINT=https://s3.example.com \
+  -e ARTIFACTS_S3_BUCKET=assemble-artifacts \
+  -e ARTIFACTS_S3_ACCESS_KEY=replace-me \
+  -e ARTIFACTS_S3_SECRET_KEY=replace-me \
   ghcr.io/izmno/assemble:dev all # pragma: allowlist secret
 ```
 
@@ -149,6 +156,9 @@ services:
 | `assemble board` | Board only. Requires `BOARD_ACCOUNTS_BASE_URL`. |
 | `assemble board migrate` | Apply the board SQL migrations and exit. |
 | `assemble board healthcheck` | Exit 0 when the board `/readyz` is 200. |
+| `assemble artifacts` | Artifacts only. |
+| `assemble artifacts migrate` | Record the artifacts migration history and exit. |
+| `assemble artifacts healthcheck` | Exit 0 when the artifacts `/readyz` is 200. |
 | `assemble mcp` | MCP endpoint. Exits 1 when `MCP_PUBLIC_URL` is unset. |
 | `assemble mcp healthcheck` | Exit 0 when the mcp `/readyz` is 200. |
 | `assemble healthcheck` | Probe the public gateway listener. Use this on the all-in-one container. |
@@ -201,7 +211,7 @@ Do not add a permissive CORS policy later without keeping this header check, and
 
 ## Configuration
 
-[groundwork](https://github.com/Izmno/groundwork) loads a struct from the environment. Prefixes are `GATEWAY_`, `ACCOUNTS_`, `STATIONS_`, `BOARD_`, and `MCP_`. Secret fields also accept a `_FILE` variable (for example `GATEWAY_OIDC_CLIENT_SECRET_FILE`) whose file contents are the value. # pragma: allowlist secret
+[groundwork](https://github.com/Izmno/groundwork) loads a struct from the environment. Prefixes are `GATEWAY_`, `ACCOUNTS_`, `STATIONS_`, `BOARD_`, `ARTIFACTS_`, and `MCP_`. Secret fields also accept a `_FILE` variable (for example `GATEWAY_OIDC_CLIENT_SECRET_FILE`) whose file contents are the value. # pragma: allowlist secret
 
 | Variable | Required | Default |
 | --- | --- | --- |
@@ -212,12 +222,15 @@ Do not add a permissive CORS policy later without keeping this header check, and
 | `GATEWAY_BOARD_BASE_URL` | gateway only | ignored by `assemble all` |
 | `GATEWAY_ARTIFACTS_BASE_URL` | | not used yet |
 | `GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES` | | `10485760`; not used yet |
-| `ARTIFACTS_S3_ENDPOINT` | | Empty in the Helm chart. Compose sets `http://s3:9000` |
-| `ARTIFACTS_S3_BUCKET` | | `assemble-artifacts` |
+| `ARTIFACTS_HTTP_ADDR` | | `:8080` (used by `assemble artifacts`, ignored by `assemble all`) |
+| `ARTIFACTS_LOG_LEVEL` | | `info` |
+| `ARTIFACTS_DB_DSN` | yes | MySQL DSN. A database of its own or a shared one |
+| `ARTIFACTS_S3_ENDPOINT` | yes | Absolute `http` or `https` URL. Compose sets `http://s3:9000` |
+| `ARTIFACTS_S3_BUCKET` | yes | Bucket that already exists. The service does not create it |
 | `ARTIFACTS_S3_REGION` | | `us-east-1` |
-| `ARTIFACTS_S3_ACCESS_KEY` | | Compose uses the local development key `assemble` |
-| `ARTIFACTS_S3_SECRET_KEY` | | Compose uses a local development secret |
-| `ARTIFACTS_S3_PATH_STYLE` | | `true` |
+| `ARTIFACTS_S3_ACCESS_KEY` | yes | Compose uses the local development key `assemble` |
+| `ARTIFACTS_S3_SECRET_KEY` | yes | Compose uses a local development secret |
+| `ARTIFACTS_S3_PATH_STYLE` | | `true` or `false` |
 | `ARTIFACTS_MAX_ARTIFACT_BYTES` | | `10485760` |
 | `ARTIFACTS_MAX_TYPE_BYTES` | | `1048576` |
 | `GATEWAY_OIDC_ISSUER` | yes | |
@@ -259,11 +272,16 @@ The SDK rejects a request with 403 when it reaches the listener on a loopback ad
 
 Each service owns a logical schema ([ADR 0001](docs/adr/0001-logical-database-schemas-per-service.md)). The same build runs with one database per service or with every service in one database: point the DSNs at the same database or at different ones.
 
+Artifact objects live in the bucket named by `ARTIFACTS_S3_BUCKET`. The credentials need read, write, and delete of objects and `s3:ListBucket` on that one bucket. They do not need permission to create buckets. `s3-init` in compose creates `assemble-artifacts` before the app starts.
+
+An upgrade from a release that did not run the artifacts service must set `ARTIFACTS_DB_DSN` and the `ARTIFACTS_S3_*` settings, including `ARTIFACTS_S3_ACCESS_KEY` and `ARTIFACTS_S3_SECRET_KEY`. `assemble all` refuses to start without them.
+
 | Service | Prefix | Tables | Migration history |
 | --- | --- | --- | --- |
 | accounts | `accounts_` | `accounts_users`, `accounts_sessions` | `accounts_schema_migrations` |
 | stations | `stations_` | `stations_stations`, `stations_station_configs`, `stations_line_lock` | `stations_schema_migrations` |
 | board | `board_` | `board_items` | `board_schema_migrations` |
+| artifacts | `artifacts_` | none yet | `artifacts_schema_migrations` |
 
 Every table, and every index and constraint a migration names, carries its service's prefix, so schemas cannot collide in a shared database. No service reads another service's tables, and no foreign key crosses services. The board stores the creator's accounts user id on each item and reads the display name from the accounts API when it returns items, so the name is the creator's current one. A creator that accounts no longer knows is shown with an empty name.
 
@@ -298,7 +316,7 @@ Shutdown waits 5 seconds in the draining state before stopping the listener, so 
 
 ## Helm
 
-The chart is `deploy/helm/assemble`. It does not install MySQL. You bring the database and set `ACCOUNTS_DB_DSN`, `STATIONS_DB_DSN`, and `BOARD_DB_DSN`. They can name one shared database or one database each. It does not install object storage either. Set `artifacts.s3.endpoint` to an S3-compatible server such as `https://s3.example.com`, and put `ARTIFACTS_S3_ACCESS_KEY` and `ARTIFACTS_S3_SECRET_KEY` in the Secret.
+The chart is `deploy/helm/assemble`. It does not install MySQL. You bring the database and set `ACCOUNTS_DB_DSN`, `STATIONS_DB_DSN`, `BOARD_DB_DSN`, and `ARTIFACTS_DB_DSN`. They can name one shared database or one database each. It does not install object storage either. Set `artifacts.s3.endpoint` to an S3-compatible server such as `https://s3.example.com`, and put `ARTIFACTS_S3_ACCESS_KEY` and `ARTIFACTS_S3_SECRET_KEY` in the Secret. An existing Secret used through `secrets.existingSecret` must also contain `ARTIFACTS_DB_DSN`, `ARTIFACTS_S3_ACCESS_KEY`, and `ARTIFACTS_S3_SECRET_KEY`.
 
 `mode: all` is the default: one Deployment with args `["all"]`. `mode: split` is one Deployment per key under `services`. Published charts set `appVersion` and the default image tag to the release version without the `v` (`1.2.3` when the git tag is `v1.2.3`).
 
@@ -314,6 +332,12 @@ secrets:
     ACCOUNTS_DB_DSN: assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true
     STATIONS_DB_DSN: assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true
     BOARD_DB_DSN: assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true
+    ARTIFACTS_DB_DSN: assemble:assemble@tcp(mysql.example.com:3306)/assemble?parseTime=true
+    ARTIFACTS_S3_ACCESS_KEY: replace-me
+    ARTIFACTS_S3_SECRET_KEY: replace-me
+artifacts:
+  s3:
+    endpoint: https://s3.example.com
 all:
   env:
     GATEWAY_OIDC_ISSUER: https://auth.example.com
@@ -399,4 +423,4 @@ The binary and the image pick services up from `cmd/assemble/registry.go`. No Do
 
 Errors are `{ "error": { "code": "unauthenticated", "message": "..." } }`.
 
-Liveness is `GET /healthz` and readiness is `GET /readyz` on each service. They are not part of the public API. The gateway's readiness also checks accounts, stations, and the board, including in `assemble all`.
+Liveness is `GET /healthz` and readiness is `GET /readyz` on each service. They are not part of the public API. The gateway's readiness also checks accounts, stations, and the board, including in `assemble all`. The artifacts service answers `/healthz` while the process is running and `/readyz` when MySQL and the bucket both answer.

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -139,6 +140,14 @@ func TestOIDCLogin(t *testing.T) {
 			"STATIONS_LOG_LEVEL=info",
 			"BOARD_DB_DSN=" + dsn,
 			"BOARD_LOG_LEVEL=info",
+			"ARTIFACTS_DB_DSN=" + dsn,
+			"ARTIFACTS_LOG_LEVEL=info",
+			"ARTIFACTS_S3_ENDPOINT=" + startArtifactsBucket(t),
+			"ARTIFACTS_S3_BUCKET=assemble-artifacts",
+			"ARTIFACTS_S3_REGION=us-east-1",
+			"ARTIFACTS_S3_ACCESS_KEY=assemble",
+			"ARTIFACTS_S3_SECRET_KEY=assemble-dev-secret",
+			"ARTIFACTS_S3_PATH_STYLE=true",
 			"GATEWAY_HTTP_ADDR=" + gatewayAddr,
 			"GATEWAY_LOG_LEVEL=info",
 			"GATEWAY_OIDC_ISSUER=" + issuer,
@@ -382,6 +391,23 @@ func start(t *testing.T, bin string, args []string, env []string) {
 			_ = cmd.Process.Kill()
 		}
 	})
+}
+
+func startArtifactsBucket(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if r.Method == http.MethodHead || r.Method == http.MethodGet {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
 }
 
 func waitReady(t *testing.T, url string) {
