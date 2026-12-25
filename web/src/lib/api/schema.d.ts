@@ -274,10 +274,10 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Change a station's name, artifact, position, or WIP limit.
-         * @description Changes any subset of name, artifact, position, and wipLimit. Omitted
-         *     fields stay as they are. Null wipLimit clears the limit. An empty
-         *     object changes nothing.
+         * Change a station's name, artifact, position, WIP limit, or worker.
+         * @description Changes any subset of name, artifact, position, wipLimit, and workerId.
+         *     Omitted fields stay as they are. Null wipLimit clears the limit. Null
+         *     workerId clears the worker. An empty object changes nothing.
          */
         patch: operations["updateStation"];
         trace?: never;
@@ -1246,6 +1246,8 @@ export interface components {
             position: number;
             /** @description Soft cap of 1 to 99 on the items at this station. Null means no limit. Always present in responses; a client should treat a missing value as null. */
             wipLimit?: number | null;
+            /** @description The assigned worker, or null when none is assigned. Always present in responses; a client should treat a missing value as null. */
+            worker?: components["schemas"]["WorkerRef"] | null;
             /**
              * Format: date-time
              * @description RFC 3339 timestamp in UTC.
@@ -1333,6 +1335,8 @@ export interface components {
             position?: number;
             /** @description Soft cap of 1 to 99. Omitted leaves it unchanged. Null clears the limit. */
             wipLimit?: number | null;
+            /** @description Omitted leaves the worker unchanged. Null clears the worker. A string assigns that agent. */
+            workerId?: string | null;
         };
         /**
          * @example {

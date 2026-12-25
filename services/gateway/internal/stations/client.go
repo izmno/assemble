@@ -14,14 +14,21 @@ import (
 	"time"
 )
 
+// WorkerRef is the agent assigned to a station.
+type WorkerRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // Station is one step on the shared line.
 type Station struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Artifact  string    `json:"artifact"`
-	Position  int       `json:"position"`
-	WipLimit  *int      `json:"wipLimit"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID        string     `json:"id"`
+	Name      string     `json:"name"`
+	Artifact  string     `json:"artifact"`
+	Position  int        `json:"position"`
+	WipLimit  *int       `json:"wipLimit"`
+	Worker    *WorkerRef `json:"worker"`
+	CreatedAt time.Time  `json:"createdAt"`
 }
 
 // Agent is a named worker the line can assign to a station.
@@ -98,10 +105,13 @@ func (c *Client) Create(ctx context.Context, body []byte) (Station, error) {
 	return out, nil
 }
 
-// Update changes a station. body is the raw JSON object from the public request.
-func (c *Client) Update(ctx context.Context, id string, body []byte) (Station, error) {
+// Update changes a station. body is the raw JSON object from the public
+// request. A non-empty userID is sent as X-User-Id so stations can record who
+// changed the station. The header is omitted when userID is empty, and this
+// client never copies an X-User-Id header from the public request.
+func (c *Client) Update(ctx context.Context, id, userID string, body []byte) (Station, error) {
 	var out Station
-	if err := c.do(ctx, http.MethodPatch, stationPath(id), body, http.StatusOK, &out); err != nil {
+	if err := c.doUser(ctx, http.MethodPatch, stationPath(id), body, userID, http.StatusOK, &out); err != nil {
 		return Station{}, err
 	}
 	return out, nil
