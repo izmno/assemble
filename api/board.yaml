@@ -155,13 +155,16 @@ info:
     description, and createdAt. POST /v1/projects stores one. GET /v1/projects
     lists them by name ignoring case. PATCH /v1/projects/{projectId} changes
     the name or description. At most 100 projects are stored.
+    GET /v1/projects/{projectId}/rules returns that project's rules text and
+    revision. PUT replaces the text when revision matches the current value.
+    A project with no saved rules reads as rules "" and revision 0.
     An item may belong to one project. POST /v1/items takes an optional
     projectId; omitted or null means none. PATCH may set projectId to a
     stored project, or to null to clear it. Every item answer includes
     project: {"id","name"} with the project's current name, or null.
     Item numbers stay shared across projects.
     no_stations means the line has no stations.
-    stale_revision means the item was changed by someone else.
+    stale_revision means the item or the project's rules were changed by someone else.
     has_history means the item has an artifact version, a decision, or an
     inspection, so it can be rejected instead of deleted.
 servers:
@@ -1117,6 +1120,67 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: Another project already has this name, ignoring case.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/projects/{projectId}/rules:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        description: Project id.
+        schema:
+          type: string
+    get:
+      operationId: getProjectRules
+      summary: Read a project's rules.
+      description: |
+        Returns the project's current rules text and revision. A project
+        whose rules have never been saved returns rules "" and revision 0.
+        An unknown or malformed projectId is 404.
+      responses:
+        "200":
+          description: The project's current rules and revision.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectRules"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      operationId: putProjectRules
+      summary: Replace a project's rules.
+      description: |
+        rules is required and is stored verbatim, including leading or
+        trailing whitespace and newlines. It may be empty and is at most
+        10,000 Unicode code points. revision is required, an integer, and
+        at least 0; it must equal the project's current revision. When
+        revision matches and rules equals the stored text, nothing is
+        written and revision stays the same. A text change increments
+        revision by 1. rules "" clears the project's rules. Body checks
+        run before the project lookup, so a malformed payload is 400 even
+        when projectId is unknown. An unknown or malformed projectId is
+        404. A revision that is not current is 409 stale_revision.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PutProjectRulesRequest"
+      responses:
+        "200":
+          description: The project's rules and revision after the write.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectRules"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: revision is not the project's current rules revision.
           content:
             application/json:
               schema:
@@ -2115,6 +2179,34 @@ components:
             - string
             - "null"
           description: Replaces the description. Null or an empty string clears it. Omit it to keep the current description.
+    ProjectRules:
+      type: object
+      additionalProperties: false
+      required:
+        - rules
+        - revision
+      properties:
+        rules:
+          type: string
+          description: Free-text Markdown rules. Empty when the project has none.
+        revision:
+          type: integer
+          minimum: 0
+          description: Current rules revision. Starts at 0 and increments by 1 on each text change.
+    PutProjectRulesRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - rules
+        - revision
+      properties:
+        rules:
+          type: string
+          description: Replacement rules text, stored verbatim. 0 to 10,000 Unicode code points. Empty clears the rules.
+        revision:
+          type: integer
+          minimum: 0
+          description: Expected current revision.
     ErrorResponse:
       type: object
       additionalProperties: false

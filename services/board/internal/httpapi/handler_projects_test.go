@@ -491,11 +491,12 @@ func projectSrv(t *testing.T) *httptest.Server {
 }
 
 type projectMem struct {
-	mu   sync.Mutex
-	rows []projects.Project
+	mu    sync.Mutex
+	rows  []projects.Project
+	rules map[string]projects.ProjectRules
 }
 
-func newProjectMem() *projectMem { return &projectMem{} }
+func newProjectMem() *projectMem { return &projectMem{rules: map[string]projects.ProjectRules{}} }
 
 func (m *projectMem) Create(_ context.Context, p projects.Project) error {
 	m.mu.Lock()
@@ -566,4 +567,40 @@ func (m *projectMem) Update(_ context.Context, id string, in projects.Patch) (pr
 	m.rows[idx].Name = name
 	m.rows[idx].Description = desc
 	return m.rows[idx], nil
+}
+
+func (m *projectMem) GetRules(_ context.Context, id string) (projects.ProjectRules, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.hasProject(id) {
+		return projects.ProjectRules{}, projects.ErrNotFound
+	}
+	return m.rules[id], nil
+}
+
+func (m *projectMem) PutRules(_ context.Context, id, rules string, revision int) (projects.ProjectRules, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.hasProject(id) {
+		return projects.ProjectRules{}, projects.ErrNotFound
+	}
+	cur := m.rules[id]
+	if revision != cur.Revision {
+		return projects.ProjectRules{}, projects.ErrStaleRevision
+	}
+	if rules == cur.Rules {
+		return cur, nil
+	}
+	next := projects.ProjectRules{Rules: rules, Revision: cur.Revision + 1}
+	m.rules[id] = next
+	return next, nil
+}
+
+func (m *projectMem) hasProject(id string) bool {
+	for _, row := range m.rows {
+		if row.ID == id {
+			return true
+		}
+	}
+	return false
 }

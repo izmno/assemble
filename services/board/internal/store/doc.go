@@ -26,5 +26,7 @@
 // are stored. Writes take board_project_lock so the limit and the unique
 // name stay correct when two requests arrive together. An item may belong
 // to one project. The item stores the project id; the current name is read
-// from board_projects. Existing items have no project.
+// from board_projects. Existing items have no project. A project may store
+// free-text rules and a revision in board_project_rules. A project with no
+// row there reads as empty rules at revision 0.
 package store

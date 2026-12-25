@@ -108,6 +108,8 @@ type projectAPI interface {
 	Create(ctx context.Context, name string, description *string) (projects.Project, error)
 	List(ctx context.Context) ([]projects.Project, error)
 	Update(ctx context.Context, id string, in projects.Patch) (projects.Project, error)
+	GetRules(ctx context.Context, id string) (projects.ProjectRules, error)
+	PutRules(ctx context.Context, id, rules string, revision int) (projects.ProjectRules, error)
 }
 
 // New builds the handler. ready reports whether the process should take
@@ -574,6 +576,25 @@ func (f *jsonField) UnmarshalJSON(b []byte) error {
 		return nil
 	}
 	var value string
+	if err := json.Unmarshal(b, &value); err != nil {
+		return err
+	}
+	f.value = &value
+	return nil
+}
+
+// jsonInt records whether a JSON key was present, including when its value is null.
+type jsonInt struct {
+	set   bool
+	value *int
+}
+
+func (f *jsonInt) UnmarshalJSON(b []byte) error {
+	f.set = true
+	if string(b) == "null" {
+		return nil
+	}
+	var value int
 	if err := json.Unmarshal(b, &value); err != nil {
 		return err
 	}
