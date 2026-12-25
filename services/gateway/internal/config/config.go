@@ -34,6 +34,12 @@ type Config struct {
 		// the board service in-process and ignores it.
 		BaseURL string `env:"BASE_URL" desc:"Board base URL. Required for assemble gateway; ignored by assemble all"`
 	} `env:"BOARD"`
+	Artifacts struct {
+		// BaseURL is optional and unused. A later change reads it.
+		BaseURL string `env:"BASE_URL" desc:"Artifacts base URL. Not used yet"`
+		// MaxArtifactBytes is unused. The default is 10 MiB.
+		MaxArtifactBytes int64 `env:"MAX_ARTIFACT_BYTES" default:"10485760" desc:"Maximum artifact size in bytes. Not used yet"`
+	} `env:"ARTIFACTS"`
 	OIDC struct {
 		Issuer       string `env:"ISSUER" conf:"required,notempty" desc:"OIDC issuer URL"`
 		ClientID     string `env:"CLIENT_ID" conf:"required,notempty" desc:"OIDC client id"`
@@ -70,6 +76,14 @@ func (c Config) Validate() error {
 		if err := absoluteURL(c.Board.BaseURL); err != nil {
 			errs = append(errs, conf.FieldError("Board.BaseURL", err))
 		}
+	}
+	if c.Artifacts.BaseURL != "" {
+		if err := absoluteURL(c.Artifacts.BaseURL); err != nil {
+			errs = append(errs, conf.FieldError("Artifacts.BaseURL", err))
+		}
+	}
+	if c.Artifacts.MaxArtifactBytes < 1 {
+		errs = append(errs, conf.FieldError("Artifacts.MaxArtifactBytes", errors.New("must be a whole number from 1 to 9223372036854775807")))
 	}
 	if err := absoluteURL(c.OIDC.Issuer); err != nil {
 		errs = append(errs, conf.FieldError("OIDC.Issuer", err))
