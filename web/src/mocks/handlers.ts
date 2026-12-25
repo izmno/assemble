@@ -624,6 +624,7 @@ export const handlers = [
       statusChangedAt: createdAt,
       revision: 1,
       properties: {},
+      project: null,
     };
     db.items = [item, ...db.items].slice(0, 200);
     return HttpResponse.json(
