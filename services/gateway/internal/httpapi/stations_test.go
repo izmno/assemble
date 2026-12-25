@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -543,7 +544,10 @@ func patchStationAPI(t *testing.T, srv *httptest.Server, id, body string) map[st
 			t.Fatalf("missing %s in %#v", key, out)
 		}
 	}
-	if _, ok := out["wipLimit"]; !ok || len(out) != 6 {
+	if _, ok := out["wipLimit"]; !ok {
+		t.Fatalf("shape %#v", out)
+	}
+	if _, ok := out["worker"]; !ok || len(out) != 7 {
 		t.Fatalf("shape %#v", out)
 	}
 	return out
@@ -694,4 +698,227 @@ func (s *stationTap) setFail(status int) {
 	s.mu.Lock()
 	s.fail = status
 	s.mu.Unlock()
+}
+
+func TestStationWorkerNullOnCreateAndList(t *testing.T) {
+	srv := newLineGateway(t)
+	created := postStation(t, srv, `{"name":"Input","artifact":"entry"}`, http.StatusCreated)
+	assertWorkerNull(t, created)
+	rows := getStations(t, srv)
+	if len(rows) != 1 {
+		t.Fatalf("list %#v", rows)
+	}
+	assertWorkerNull(t, rows[0])
+}
+
+func TestStationWorkerPatchAssignClearAndPreserve(t *testing.T) {
+	tap := &stationUserTap{next: stations.MemoryHandler()}
+	client := gwstations.NewWithClient(inproc.BaseURL, inproc.Client(tap))
+	srv := stationWorkerGateway(t, client)
+	created := postStation(t, srv, `{"name":"Spec","artifact":"page"}`, http.StatusCreated)
+	assertWorkerNull(t, created)
+	id := created["id"].(string)
+	writer := postAgent(t, srv, `{"name":"Writer"}`, http.StatusCreated)
+	reader := postAgent(t, srv, `{"name":"Reader"}`, http.StatusCreated)
+	writerID, readerID := writer["id"].(string), reader["id"].(string)
+
+	assigned := patchStationAPI(t, srv, id, `{"workerId":"`+writerID+`"}`)
+	assertWorker(t, assigned, writerID, "Writer")
+	if tap.user != "user-1" {
+		t.Fatalf("assign user %q", tap.user)
+	}
+
+	kept := patchStationAPI(t, srv, id, `{"name":"Specification"}`)
+	if kept["name"] != "Specification" {
+		t.Fatalf("kept %#v", kept)
+	}
+	assertWorker(t, kept, writerID, "Writer")
+
+	replaced := patchStationAPI(t, srv, id, `{"workerId":"`+readerID+`"}`)
+	assertWorker(t, replaced, readerID, "Reader")
+
+	cleared := patchStationAPI(t, srv, id, `{"workerId":null}`)
+	assertWorkerNull(t, cleared)
+	if tap.user != "user-1" {
+		t.Fatalf("clear user %q", tap.user)
+	}
+	rows := getStations(t, srv)
+	if len(rows) != 1 {
+		t.Fatalf("list %#v", rows)
+	}
+	assertWorkerNull(t, rows[0])
+}
+
+func TestStationWorkerPatchRejectsUnknownAndUnknownKey(t *testing.T) {
+	env := newLine(t, &lineBoard{})
+	srv := env.srv
+	created := postStation(t, srv, `{"name":"Spec","artifact":"page"}`, http.StatusCreated)
+	id := created["id"].(string)
+	writer := postAgent(t, srv, `{"name":"Writer"}`, http.StatusCreated)
+	assigned := patchStationAPI(t, srv, id, `{"workerId":"`+writer["id"].(string)+`"}`)
+	assertWorker(t, assigned, writer["id"].(string), "Writer")
+
+	unknown := callStationID(t, srv, http.MethodPatch, id, `{"workerId":"00000000-0000-4000-8000-000000000000"}`, true, "assemble")
+	if unknown.StatusCode != http.StatusBadRequest {
+		unknown.Body.Close()
+		t.Fatalf("unknown worker %d", unknown.StatusCode)
+	}
+	assertErrorCode(t, unknown, "invalid_request")
+	unknown.Body.Close()
+
+	invalid := callStationID(t, srv, http.MethodPatch, id, `{"workerId":"not-a-uuid"}`, true, "assemble")
+	if invalid.StatusCode != http.StatusBadRequest {
+		invalid.Body.Close()
+		t.Fatalf("invalid worker %d", invalid.StatusCode)
+	}
+	assertErrorCode(t, invalid, "invalid_request")
+	invalid.Body.Close()
+
+	extra := callStationID(t, srv, http.MethodPatch, id, `{"workerId":null,"extra":true}`, true, "assemble")
+	if extra.StatusCode != http.StatusBadRequest {
+		extra.Body.Close()
+		t.Fatalf("unknown key %d", extra.StatusCode)
+	}
+	assertExactError(t, extra, "invalid_request", "invalid request")
+
+	rows := getStations(t, srv)
+	if len(rows) != 1 {
+		t.Fatalf("list %#v", rows)
+	}
+	assertWorker(t, rows[0], writer["id"].(string), "Writer")
+}
+
+func TestStationWorkerPatchPublishesAndSkipsOnError(t *testing.T) {
+	tap := &stationUserTap{next: stations.MemoryHandler()}
+	client := gwstations.NewWithClient(inproc.BaseURL, inproc.Client(tap))
+	feed := &fnFeed{fn: func(after string, _ int) (board.ChangePage, error) {
+		if after == "latest" {
+			return board.ChangePage{Next: 0}, nil
+		}
+		return board.ChangePage{}, nil
+	}}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	hub := httpapi.NewEventHub(feed, log)
+	when := time.Date(2026, 12, 13, 16, 0, 0, 0, time.UTC)
+	h := httpapi.New(&fakeOIDC{}, &fakeAccounts{
+		user: accounts.User{ID: "user-1", Email: "ada@example.com", DisplayName: "Ada", CreatedAt: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)},
+	}, client, &lineBoard{}, auth.Cookies{
+		SessionName: "assemble_session",
+		TxnName:     "assemble_oidc",
+		Secret:      []byte("0123456789abcdef0123456789abcdef"),
+		Secure:      false,
+	}, nil, log).WithEvents(hub).WithClock(func() time.Time { return when })
+	srv := httptest.NewServer(httpapi.Router(h))
+	t.Cleanup(func() {
+		hub.Close()
+		srv.Close()
+	})
+	hub.SetIntervals(time.Hour, time.Hour)
+	hub.SetWait(blockWait)
+	body := openStream(t, srv, "sess", "", nil)
+	frames := readFrames(body)
+	if mustFrame(t, frames, time.Second) != "retry: 3000\n" {
+		t.Fatal("retry")
+	}
+
+	created := postStation(t, srv, `{"name":"Spec","artifact":"page"}`, http.StatusCreated)
+	id := created["id"].(string)
+	wantCreate := "event: station.changed\ndata: {\"stationId\":\"" + id + "\",\"at\":\"" + stationWhen + "\"}\n"
+	if got := mustFrame(t, frames, time.Second); got != wantCreate {
+		t.Fatalf("create event %q", got)
+	}
+	writer := postAgent(t, srv, `{"name":"Writer"}`, http.StatusCreated)
+
+	assigned := patchStationAPI(t, srv, id, `{"workerId":"`+writer["id"].(string)+`"}`)
+	assertWorker(t, assigned, writer["id"].(string), "Writer")
+	if tap.user != "user-1" {
+		t.Fatalf("user %q", tap.user)
+	}
+	wantPatch := "event: station.changed\ndata: {\"stationId\":\"" + id + "\",\"at\":\"" + stationWhen + "\"}\n"
+	if got := mustFrame(t, frames, time.Second); got != wantPatch {
+		t.Fatalf("patch event %q", got)
+	}
+
+	unknown := callStationID(t, srv, http.MethodPatch, id, `{"workerId":"00000000-0000-4000-8000-000000000000"}`, true, "assemble")
+	if unknown.StatusCode != http.StatusBadRequest {
+		unknown.Body.Close()
+		t.Fatalf("unknown %d", unknown.StatusCode)
+	}
+	assertErrorCode(t, unknown, "invalid_request")
+	unknown.Body.Close()
+	select {
+	case got := <-frames:
+		t.Fatalf("unexpected event %q", got)
+	case <-time.After(150 * time.Millisecond):
+	}
+}
+
+func TestStationWorkerDoesNotForwardPublicUserHeader(t *testing.T) {
+	tap := &stationUserTap{next: stations.MemoryHandler()}
+	client := gwstations.NewWithClient(inproc.BaseURL, inproc.Client(tap))
+	srv := stationWorkerGateway(t, client)
+	created := postStation(t, srv, `{"name":"Spec","artifact":"page"}`, http.StatusCreated)
+	id := created["id"].(string)
+	req, err := http.NewRequest(http.MethodPatch, srv.URL+"/api/stations/"+id, strings.NewReader(`{"name":"Specification"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Requested-With", "assemble")
+	req.Header.Set("X-User-Id", "spoofed")
+	req.AddCookie(&http.Cookie{Name: "assemble_session", Value: "sess"})
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status %d %s", resp.StatusCode, raw)
+	}
+	if tap.user != "user-1" {
+		t.Fatalf("user %q", tap.user)
+	}
+}
+
+func stationWorkerGateway(t *testing.T, client *gwstations.Client) *httptest.Server {
+	t.Helper()
+	h := httpapi.New(&fakeOIDC{}, &fakeAccounts{
+		user: accounts.User{ID: "user-1", Email: "ada@example.com", DisplayName: "Ada", CreatedAt: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)},
+	}, client, &lineBoard{}, auth.Cookies{
+		SessionName: "assemble_session",
+		TxnName:     "assemble_oidc",
+		Secret:      []byte("0123456789abcdef0123456789abcdef"),
+		Secure:      false,
+	}, nil, nil)
+	srv := httptest.NewServer(httpapi.Router(h))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+type stationUserTap struct {
+	next http.Handler
+	user string
+}
+
+func (s *stationUserTap) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, "/v1/stations/") {
+		s.user = r.Header.Get("X-User-Id")
+	}
+	s.next.ServeHTTP(w, r)
+}
+
+func assertWorker(t *testing.T, row map[string]any, id, name string) {
+	t.Helper()
+	got, ok := row["worker"].(map[string]any)
+	if !ok || got["id"] != id || got["name"] != name {
+		t.Fatalf("worker %#v", row["worker"])
+	}
+}
+
+func assertWorkerNull(t *testing.T, row map[string]any) {
+	t.Helper()
+	if _, ok := row["worker"]; !ok || row["worker"] != nil {
+		t.Fatalf("worker %#v", row)
+	}
 }

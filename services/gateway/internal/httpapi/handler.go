@@ -60,7 +60,7 @@ type accountAPI interface {
 type stationAPI interface {
 	List(ctx context.Context) ([]stations.Station, error)
 	Create(ctx context.Context, body []byte) (stations.Station, error)
-	Update(ctx context.Context, id string, body []byte) (stations.Station, error)
+	Update(ctx context.Context, id, userID string, body []byte) (stations.Station, error)
 	Delete(ctx context.Context, id string) error
 	GetConfig(ctx context.Context, id string) (json.RawMessage, error)
 	History(ctx context.Context, id string) (json.RawMessage, error)
@@ -529,7 +529,7 @@ func stationMessage(message, fallback string) string {
 }
 
 func toStation(s stations.Station) Station {
-	return Station{
+	out := Station{
 		Id:        s.ID,
 		Name:      s.Name,
 		Artifact:  s.Artifact,
@@ -537,6 +537,10 @@ func toStation(s stations.Station) Station {
 		WipLimit:  s.WipLimit,
 		CreatedAt: s.CreatedAt,
 	}
+	if s.Worker != nil {
+		out.Worker = &WorkerRef{Id: s.Worker.ID, Name: s.Worker.Name}
+	}
+	return out
 }
 
 func toAgent(a stations.Agent) Agent {

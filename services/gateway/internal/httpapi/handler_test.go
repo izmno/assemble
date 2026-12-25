@@ -463,6 +463,9 @@ type fakeStations struct {
 	createErr       error
 	updateStation   gwstations.Station
 	updateErr       error
+	updateUser      string
+	updateID        string
+	updateBody      []byte
 	deleteErr       error
 	putErr          error
 	agents          []gwstations.Agent
@@ -494,7 +497,10 @@ func (f *fakeStations) Create(context.Context, []byte) (gwstations.Station, erro
 	return f.createStation, nil
 }
 
-func (f *fakeStations) Update(context.Context, string, []byte) (gwstations.Station, error) {
+func (f *fakeStations) Update(_ context.Context, id, userID string, body []byte) (gwstations.Station, error) {
+	f.updateID = id
+	f.updateUser = userID
+	f.updateBody = append([]byte(nil), body...)
 	if f.updateErr != nil {
 		return gwstations.Station{}, f.updateErr
 	}

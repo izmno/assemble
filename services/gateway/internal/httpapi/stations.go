@@ -12,7 +12,8 @@ import (
 // UpdateStation implements ServerInterface.
 // The session is resolved before the CSRF header.
 func (h *Server) UpdateStation(w http.ResponseWriter, r *http.Request, stationID string, _ UpdateStationParams) {
-	if _, ok := userFrom(r.Context()); !ok {
+	user, ok := userFrom(r.Context())
+	if !ok {
 		writeError(w, http.StatusUnauthorized, "unauthenticated", "authentication required")
 		return
 	}
@@ -25,7 +26,8 @@ func (h *Server) UpdateStation(w http.ResponseWriter, r *http.Request, stationID
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
-	updated, err := h.stations.Update(r.Context(), stationID, body)
+	// user.ID is the session or API-key user. The public X-User-Id header is not forwarded.
+	updated, err := h.stations.Update(r.Context(), stationID, user.ID, body)
 	if err != nil {
 		h.writeStationError(w, err)
 		return
@@ -69,7 +71,7 @@ func (h *Server) DeleteStation(w http.ResponseWriter, r *http.Request, stationID
 }
 
 // validStationPatch reports whether body is a JSON object whose keys are
-// only name, artifact, position, and wipLimit. The bytes are forwarded unchanged.
+// only name, artifact, position, wipLimit, and workerId. The bytes are forwarded unchanged.
 func validStationPatch(body []byte) bool {
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
@@ -82,7 +84,7 @@ func validStationPatch(body []byte) bool {
 	}
 	for key := range fields {
 		switch key {
-		case "name", "artifact", "position", "wipLimit":
+		case "name", "artifact", "position", "wipLimit", "workerId":
 		default:
 			return false
 		}

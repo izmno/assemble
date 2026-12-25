@@ -383,11 +383,11 @@ paths:
   /api/stations/{stationId}:
     patch:
       operationId: updateStation
-      summary: Change a station's name, artifact, position, or WIP limit.
+      summary: Change a station's name, artifact, position, WIP limit, or worker.
       description: |
-        Changes any subset of name, artifact, position, and wipLimit. Omitted
-        fields stay as they are. Null wipLimit clears the limit. An empty
-        object changes nothing.
+        Changes any subset of name, artifact, position, wipLimit, and workerId.
+        Omitted fields stay as they are. Null wipLimit clears the limit. Null
+        workerId clears the worker. An empty object changes nothing.
       parameters:
         - $ref: "#/components/parameters/StationId"
         - $ref: "#/components/parameters/SessionCSRF"
@@ -2058,6 +2058,12 @@ components:
           minimum: 1
           maximum: 99
           x-omitempty: false
+        worker:
+          description: The assigned worker, or null when none is assigned. Always present in responses; a client should treat a missing value as null.
+          oneOf:
+            - $ref: "#/components/schemas/WorkerRef"
+            - type: "null"
+          x-omitempty: false
         createdAt:
           type: string
           format: date-time
@@ -2264,6 +2270,11 @@ components:
             - "null"
           minimum: 1
           maximum: 99
+        workerId:
+          description: Omitted leaves the worker unchanged. Null clears the worker. A string assigns that agent.
+          type:
+            - string
+            - "null"
     StationConfig:
       type: object
       additionalProperties: false

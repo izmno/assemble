@@ -1593,6 +1593,9 @@ type Station struct {
 
 	// WipLimit Soft cap of 1 to 99 on the items at this station. Null means no limit. Always present in responses; a client should treat a missing value as null.
 	WipLimit *int `json:"wipLimit"`
+
+	// Worker The assigned worker, or null when none is assigned. Always present in responses; a client should treat a missing value as null.
+	Worker *WorkerRef `json:"worker"`
 }
 
 // StationConfig Example: {"builder":{"instructions":""},"guidelines":"","inspector":{"blocksApproval":false,"enabled":false,"instructions":""},"revision":0,"sendBack":"any_earlier","updatedAt":null}
@@ -1698,6 +1701,9 @@ type UpdateStationRequest struct {
 
 	// WipLimit Soft cap of 1 to 99. Omitted leaves it unchanged. Null clears the limit.
 	WipLimit *int `json:"wipLimit"`
+
+	// WorkerId Omitted leaves the worker unchanged. Null clears the worker. A string assigns that agent.
+	WorkerId *string `json:"workerId"`
 }
 
 // User defines model for User.
@@ -2375,7 +2381,7 @@ type ServerInterface interface {
 	// DeleteStation Remove a station from the line.
 	// (DELETE /api/stations/{stationId})
 	DeleteStation(w http.ResponseWriter, r *http.Request, stationId StationId, params DeleteStationParams)
-	// UpdateStation Change a station's name, artifact, position, or WIP limit.
+	// UpdateStation Change a station's name, artifact, position, WIP limit, or worker.
 	// (PATCH /api/stations/{stationId})
 	UpdateStation(w http.ResponseWriter, r *http.Request, stationId StationId, params UpdateStationParams)
 	// GetStationConfig Read one station's configuration.
@@ -2668,7 +2674,7 @@ func (_ Unimplemented) DeleteStation(w http.ResponseWriter, r *http.Request, sta
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateStation Change a station's name, artifact, position, or WIP limit.
+// UpdateStation Change a station's name, artifact, position, WIP limit, or worker.
 // (PATCH /api/stations/{stationId})
 func (_ Unimplemented) UpdateStation(w http.ResponseWriter, r *http.Request, stationId StationId, params UpdateStationParams) {
 	w.WriteHeader(http.StatusNotImplemented)
