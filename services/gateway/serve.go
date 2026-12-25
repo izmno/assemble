@@ -2,11 +2,12 @@
 //
 // The browser talks only to this process: /api, /auth, and the embedded
 // dashboard are the same origin. Run expects GATEWAY_ACCOUNTS_BASE_URL,
-// GATEWAY_STATIONS_BASE_URL, and GATEWAY_BOARD_BASE_URL and calls those
-// services over the network. Mount, used by assemble all, calls the
-// in-process handlers instead and does not read those URLs. MCP session
-// routes use the in-process mcp handler when it is registered, and otherwise
-// return an empty list or not found.
+// GATEWAY_STATIONS_BASE_URL, GATEWAY_BOARD_BASE_URL, and
+// GATEWAY_ARTIFACTS_BASE_URL and calls those services over the network.
+// Mount, used by assemble all, calls the in-process handlers instead and
+// does not read those URLs. MCP session routes use the in-process mcp
+// handler when it is registered, and otherwise return an empty list or
+// not found.
 package gateway
 
 import (
@@ -17,17 +18,20 @@ import (
 
 	"github.com/Izmno/groundwork/app" // pragma: allowlist secret
 
-	"github.com/Izmno/assemble/pkg/httpsvc"                        // pragma: allowlist secret
-	"github.com/Izmno/assemble/pkg/inproc"                         // pragma: allowlist secret
-	"github.com/Izmno/assemble/pkg/runtime"                        // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/gateway/internal/accounts" // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/gateway/internal/auth"     // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/gateway/internal/board"    // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/gateway/internal/config"   // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/gateway/internal/httpapi"  // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/gateway/internal/mcp"      // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/gateway/internal/stations" // pragma: allowlist secret
+	"github.com/Izmno/assemble/pkg/httpsvc"                         // pragma: allowlist secret
+	"github.com/Izmno/assemble/pkg/inproc"                          // pragma: allowlist secret
+	"github.com/Izmno/assemble/pkg/runtime"                         // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/gateway/internal/accounts"  // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/gateway/internal/artifacts" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/gateway/internal/auth"      // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/gateway/internal/board"     // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/gateway/internal/config"    // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/gateway/internal/httpapi"   // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/gateway/internal/mcp"       // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/gateway/internal/stations"  // pragma: allowlist secret
 )
+
+const artifactsService = "artifacts"
 
 // Run serves the gateway until the process is signaled.
 func Run() {
@@ -42,9 +46,9 @@ func Run() {
 }
 
 // Mount registers OIDC discovery and the public HTTP server on a.
-// When deps contains the accounts, stations, or board handler, those calls
-// stay in-process and the matching base URL is ignored. The returned
-// handler is the public server, including the dashboard.
+// When deps contains the accounts, stations, board, or artifacts handler,
+// those calls stay in-process and the matching base URL is ignored. The
+// returned handler is the public server, including the dashboard.
 func Mount(_ context.Context, a *app.App, deps runtime.Deps) (http.Handler, error) {
 	cfg, err := config.Load()
 	if err != nil {
@@ -63,6 +67,10 @@ func Mount(_ context.Context, a *app.App, deps runtime.Deps) (http.Handler, erro
 	if err != nil {
 		return nil, err
 	}
+	types, err := artifactsClient(cfg, deps, log)
+	if err != nil {
+		return nil, err
+	}
 	oidcSvc := auth.NewService(cfg)
 	cookies := auth.Cookies{
 		SessionName: cfg.Session.CookieName,
@@ -72,7 +80,7 @@ func Mount(_ context.Context, a *app.App, deps runtime.Deps) (http.Handler, erro
 	}
 	srv := httpapi.New(oidcSvc, users, line, items, cookies, func() bool {
 		return a.State() == app.StateRunning
-	}, log)
+	}, log).WithArtifacts(types)
 	if mcpHandler := deps.Handler(runtime.MCP); mcpHandler != nil {
 		log.Info("mcp sessions client", "mode", "in-process")
 		srv = srv.WithSessions(mcp.NewWithClient(inproc.BaseURL, inproc.Client(mcpHandler)))
@@ -138,4 +146,16 @@ func boardClient(cfg config.Config, deps runtime.Deps, log *slog.Logger) (*board
 	}
 	log.Info("board client", "mode", "http")
 	return board.New(cfg.Board.BaseURL), nil
+}
+
+func artifactsClient(cfg config.Config, deps runtime.Deps, log *slog.Logger) (*artifacts.Client, error) {
+	if h := deps.Handler(artifactsService); h != nil {
+		log.Info("artifacts client", "mode", "in-process")
+		return artifacts.NewWithClient(inproc.BaseURL, inproc.Client(h)), nil
+	}
+	if cfg.Artifacts.BaseURL == "" {
+		return nil, errors.New("gateway requires GATEWAY_ARTIFACTS_BASE_URL when it runs on its own")
+	}
+	log.Info("artifacts client", "mode", "http")
+	return artifacts.New(cfg.Artifacts.BaseURL), nil
 }

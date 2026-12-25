@@ -35,8 +35,9 @@ type Config struct {
 		BaseURL string `env:"BASE_URL" desc:"Board base URL. Required for assemble gateway; ignored by assemble all"`
 	} `env:"BOARD"`
 	Artifacts struct {
-		// BaseURL is optional and unused. A later change reads it.
-		BaseURL string `env:"BASE_URL" desc:"Artifacts base URL. Not used yet"`
+		// BaseURL is required for `assemble gateway`. `assemble all` calls
+		// artifacts in-process and ignores it.
+		BaseURL string `env:"BASE_URL" desc:"Artifacts base URL. Required for assemble gateway; ignored by assemble all"`
 		// MaxArtifactBytes is unused. The default is 10 MiB.
 		MaxArtifactBytes int64 `env:"MAX_ARTIFACT_BYTES" default:"10485760" desc:"Maximum artifact size in bytes. Not used yet"`
 	} `env:"ARTIFACTS"`

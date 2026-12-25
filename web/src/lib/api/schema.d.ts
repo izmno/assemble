@@ -413,6 +413,59 @@ export interface paths {
         patch: operations["updateAgent"];
         trace?: never;
     };
+    "/api/artifact-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List artifact types.
+         * @description Cookie session or API key. types is in the order the artifacts
+         *     service gives them, and [] when there are none.
+         */
+        get: operations["listArtifactTypes"];
+        put?: never;
+        /**
+         * Add an artifact type.
+         * @description name and kind are required. maxBytes is optional; omitted or null
+         *     uses the global limit. Unknown fields, invalid JSON, and a body
+         *     larger than 1 MiB are 400 invalid_request. Kind pdf is 400
+         *     unsupported_kind. maxBytes above the global limit is 400
+         *     limit_above_global. A name that matches another type ignoring
+         *     case is 409 name_taken.
+         */
+        post: operations["createArtifactType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/artifact-types/{typeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Artifact type id from the artifact types list. */
+                typeId: components["parameters"]["TypeId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read one artifact type.
+         * @description Cookie session or API key. An unknown typeId is 404 not_found.
+         */
+        get: operations["getArtifactType"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -1282,6 +1335,28 @@ export interface components {
             /** @description Optional. Omitted or null is stored as an empty string. At most 10000 characters. */
             instructions?: string | null;
         };
+        CreateArtifactType: {
+            name: string;
+            kind: string;
+            maxBytes?: number | null;
+        };
+        ArtifactType: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @enum {string} */
+            kind: "markdown";
+            version: number;
+            /** @enum {string} */
+            mediaType: "text/markdown";
+            maxBytes: number | null;
+            createdBy: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ArtifactTypeList: {
+            types: components["schemas"]["ArtifactType"][];
+        };
         UpdateAgentRequest: {
             /** @description Expected current revision. */
             revision: number;
@@ -1974,6 +2049,8 @@ export interface components {
         StationId: string;
         /** @description Agent id from the agents list. */
         AgentId: string;
+        /** @description Artifact type id from the artifact types list. */
+        TypeId: string;
         ProjectId: string;
         /** @description Item id. */
         ItemId: string;
@@ -2631,6 +2708,86 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             500: components["responses"]["Error"];
+        };
+    };
+    listArtifactTypes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The artifact types. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactTypeList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    createArtifactType: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateArtifactType"];
+            };
+        };
+        responses: {
+            /** @description The stored type. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactType"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getArtifactType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Artifact type id from the artifact types list. */
+                typeId: components["parameters"]["TypeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stored type. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactType"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     listProjects: {

@@ -80,7 +80,7 @@ Stop compose with `task dev:down`.
 
 ### Services in separate processes
 
-`compose.services.yaml` runs the same image once per service. Accounts, stations, and the board listen on their own ports. The gateway uses `GATEWAY_ACCOUNTS_BASE_URL`, `GATEWAY_STATIONS_BASE_URL`, and `GATEWAY_BOARD_BASE_URL`. The board calls accounts for creator names through `BOARD_ACCOUNTS_BASE_URL`. Each service can have a database of its own or share one; see [Storage](#storage).
+`compose.services.yaml` runs the same image once per service. Accounts, stations, the board, and artifacts listen on their own ports. The gateway uses `GATEWAY_ACCOUNTS_BASE_URL`, `GATEWAY_STATIONS_BASE_URL`, `GATEWAY_BOARD_BASE_URL`, and `GATEWAY_ARTIFACTS_BASE_URL`. The board calls accounts for creator names through `BOARD_ACCOUNTS_BASE_URL`. Each service can have a database of its own or share one; see [Storage](#storage).
 
 ```bash
 docker compose -f compose.services.yaml up --build
@@ -145,7 +145,7 @@ services:
 | Command | |
 | --- | --- |
 | `assemble all` | Every service in one process. This is the image's default command. |
-| `assemble gateway` | Gateway only. Requires `GATEWAY_ACCOUNTS_BASE_URL`, `GATEWAY_STATIONS_BASE_URL`, and `GATEWAY_BOARD_BASE_URL`. |
+| `assemble gateway` | Gateway only. Requires `GATEWAY_ACCOUNTS_BASE_URL`, `GATEWAY_STATIONS_BASE_URL`, `GATEWAY_BOARD_BASE_URL`, and `GATEWAY_ARTIFACTS_BASE_URL`. |
 | `assemble gateway healthcheck` | Exit 0 when the gateway `/readyz` is 200. |
 | `assemble accounts` | Accounts only. |
 | `assemble accounts migrate` | Apply SQL migrations and exit. |
@@ -205,7 +205,7 @@ curl -H "Authorization: Bearer asm_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 
 
 ### CSRF
 
-Cookie callers send `X-Requested-With: assemble` on `POST /auth/logout`, `PATCH /api/me`, `POST /api/me/api-keys`, `DELETE /api/me/api-keys/{keyId}`, `POST /api/stations`, `PUT /api/stations/{stationId}/config`, `POST /api/items`, `POST /api/items/{itemId}/artifacts`, `POST /api/items/{itemId}/artifacts/{version}/inspection`, `POST /api/items/{itemId}/messages`, and `POST /api/items/{itemId}/review`. API key callers are exempt: they may omit the header, and a wrong value is ignored. Combined with `SameSite=Lax`, a cross-site form cannot send the cookie on POST, and a cross-site `fetch` cannot set that header without a CORS preflight. The gateway does not send CORS headers. A missing or wrong header on a cookie call is `403` with `{ "error": { "code": "forbidden", "message": "..." } }`.
+Cookie callers send `X-Requested-With: assemble` on `POST /auth/logout`, `PATCH /api/me`, `POST /api/me/api-keys`, `DELETE /api/me/api-keys/{keyId}`, `POST /api/stations`, `PUT /api/stations/{stationId}/config`, `POST /api/artifact-types`, `POST /api/items`, `POST /api/items/{itemId}/artifacts`, `POST /api/items/{itemId}/artifacts/{version}/inspection`, `POST /api/items/{itemId}/messages`, and `POST /api/items/{itemId}/review`. API key callers are exempt: they may omit the header, and a wrong value is ignored. Combined with `SameSite=Lax`, a cross-site form cannot send the cookie on POST, and a cross-site `fetch` cannot set that header without a CORS preflight. The gateway does not send CORS headers. A missing or wrong header on a cookie call is `403` with `{ "error": { "code": "forbidden", "message": "..." } }`.
 
 Do not add a permissive CORS policy later without keeping this header check, and never reflect an arbitrary `Origin` with credentials.
 
@@ -220,7 +220,7 @@ Do not add a permissive CORS policy later without keeping this header check, and
 | `GATEWAY_ACCOUNTS_BASE_URL` | gateway only | ignored by `assemble all` |
 | `GATEWAY_STATIONS_BASE_URL` | gateway only | ignored by `assemble all` |
 | `GATEWAY_BOARD_BASE_URL` | gateway only | ignored by `assemble all` |
-| `GATEWAY_ARTIFACTS_BASE_URL` | | not used yet |
+| `GATEWAY_ARTIFACTS_BASE_URL` | gateway only | ignored by `assemble all` |
 | `GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES` | | `10485760`; not used yet |
 | `ARTIFACTS_HTTP_ADDR` | | `:8080` (used by `assemble artifacts`, ignored by `assemble all`) |
 | `ARTIFACTS_LOG_LEVEL` | | `info` |
@@ -260,7 +260,7 @@ Do not add a permissive CORS policy later without keeping this header check, and
 
 `parseTime=true` is forced on the application pool. The DSN should name the database, for example `user:pass@tcp(mysql:3306)/assemble`.
 
-In `assemble all`, each service still reads its own prefix. Log levels stay independent. The gateway does not open a connection to accounts, stations, or the board: it calls those HTTP handlers inside the process, through the same clients it uses for remote services. `GATEWAY_ACCOUNTS_BASE_URL`, `GATEWAY_STATIONS_BASE_URL`, and `GATEWAY_BOARD_BASE_URL` are not read. The board calls accounts the same way and does not read `BOARD_ACCOUNTS_BASE_URL`.
+In `assemble all`, each service still reads its own prefix. Log levels stay independent. The gateway does not open a connection to accounts, stations, the board, or artifacts: it calls those HTTP handlers inside the process, through the same clients it uses for remote services. `GATEWAY_ACCOUNTS_BASE_URL`, `GATEWAY_STATIONS_BASE_URL`, `GATEWAY_BOARD_BASE_URL`, and `GATEWAY_ARTIFACTS_BASE_URL` are not read. The board calls accounts the same way and does not read `BOARD_ACCOUNTS_BASE_URL`.
 
 The gateway does not serve `/mcp`. The mcp listener is a second port, `MCP_HTTP_ADDR` (default `:8084`). `assemble all` binds that port only when `MCP_PUBLIC_URL` is set. The Helm chart turns the listener on by default in `mode: all` and `mode: split`. It sets `MCP_PUBLIC_URL` to `https://` plus the first `ingress.hosts` host plus `mcp.path` (default `https://assemble.example.com/mcp`) unless `mcp.publicURL` is set, sets `MCP_OIDC_ISSUER` from `mcp.issuer` or the gateway issuer, publishes Service port `mcp.port`, and routes `mcp.path` and `/.well-known/oauth-protected-resource` on the Ingress to that port. `mode: all` calls accounts and the board in-process. `mode: split` sets `MCP_ACCOUNTS_BASE_URL` and `MCP_BOARD_BASE_URL` to the accounts and board Services. Set `mcp.enabled` to `false` to leave `MCP_PUBLIC_URL` unset and render no MCP Service port or Ingress path. `MCP_DB_DSN` is optional; empty leaves connection records off.
 
@@ -389,6 +389,9 @@ The binary and the image pick services up from `cmd/assemble/registry.go`. No Do
 - `GET /api/me/mcp-sessions` → `200` `{ "sessions": [...] }`, newest activity first. Cookie session or API key. `clientVersion` is null when unknown. `status` is `active` when last activity was 5 minutes ago or less, otherwise `idle`. None is `{"sessions":[]}`. `401` when unauthenticated. `500` `internal`.
 - `DELETE /api/me/mcp-sessions/{sessionId}` → `204`. Cookie callers send `X-Requested-With: assemble`. Ending a session makes that tool's next request get `401` and it must be approved again. For a session made with an API key, ending it stops that key working on `/mcp` for good (the key still works on `/api`; create a new key to connect again). `401`, `403`, `404` `not_found`, `500` `internal`.
 - The routes list data only when mcp runs in the same process with connection records on (`MCP_PUBLIC_URL` and `MCP_DB_DSN` set); otherwise the list is empty.
+- `GET /api/artifact-types` → `200` `{ "types": [...] }` in the artifacts service order, or `401`. `503` `unavailable` when the artifacts service cannot be reached.
+- `POST /api/artifact-types` with `{ "name", "kind", "maxBytes"? }` → `201` type. Cookie callers send `X-Requested-With: assemble`. An API key is accepted without that header. `400` `invalid_request`, `unsupported_kind`, or `limit_above_global`. `401`, `403`, `409` `name_taken`, `503` `unavailable`.
+- `GET /api/artifact-types/{typeId}` → `200` type, or `401`, `404` `not_found`, `503` `unavailable`.
 - `GET /api/stations` → `200` `{ "stations": [...] }` ordered by position, or `401`.
 - `GET /api/line/summary?days=<1 to 30>` → `200` `{ "inbox": { "waiting": N }, "stations": [...], "sendBacks": [...] }`. `days` defaults to 7. Cookie session or API key. `inbox.waiting` is the number of non-rejected Inbox items with no active claim; when the line has no stations, every non-rejected Inbox item is waiting. `stations` follows the line and includes stations with no items, with a count for each status. Rejected items are omitted from each station's counts. Each station also has a `working` list of active claims, ordered by item number, with `itemId`, `itemNumber`, `by` (display name, or empty when the account is gone), `role`, and `expiresAt`. A claimed Inbox item appears in the first station's `working` list. `sendBacks` counts work sent back between stations in that window. `400` `invalid_request` when days is not an integer from 1 to 30. `401` when unauthenticated.
 - `GET /api/line/send-backs?fromStationId=<id>&toStationId=<id>&days=<1 to 30>` → `200` `{ "sendBacks": [...] }`. `days` defaults to 7. Cookie session or API key. One entry per send-back in that window from `fromStationId` to `toStationId`, newest first, with the item's current title and status. An item sent back twice is listed twice. An empty arc or unknown station ids return an empty list. `400` `invalid_request` when a station id is missing or `days` is not an integer from 1 to 30. `401` when unauthenticated.
