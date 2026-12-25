@@ -70,6 +70,7 @@ sql:
       - services/board/internal/store/migrations/000018_decision_width.up.sql
       - services/board/internal/store/migrations/000019_projects.up.sql
       - services/board/internal/store/migrations/000020_item_project.up.sql
+      - services/board/internal/store/migrations/000021_project_rules.up.sql
     queries: services/board/internal/store/query.sql
     gen:
       go:
