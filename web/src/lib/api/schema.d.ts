@@ -377,7 +377,8 @@ export interface paths {
          *     item number. A claimed Inbox item appears in the first station's
          *     working list and is not added to that station's counts. Items at
          *     stations that are not on the line are omitted from counts and
-         *     working. A status other than the five known ones counts as
+         *     working. Rejected items are omitted from counts. Any other status
+         *     other than the five known ones counts as
          *     in_progress. sendBacks counts send-backs in the window whose two
          *     stations are both on the line, ordered by the from station's
          *     position, then the to station's position. Pairs with count 0 are

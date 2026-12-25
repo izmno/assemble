@@ -8,6 +8,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -449,4 +452,222 @@ func hasWorkingStatusQuery(items *fakeBoard) bool {
 		}
 	}
 	return false
+}
+
+func TestGWREJ01_RejectedStationItemsOmittedFromCounts(t *testing.T) {
+	from := stationFrom
+	rejectedAt := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	items := withUsers(&fakeBoard{items: []board.Item{
+		{ID: "p1", Number: 1, StationID: &from, Status: "in_progress"},
+		{ID: "p2", Number: 2, StationID: &from, Status: "in_progress"},
+		{ID: "r1", Number: 3, StationID: &from, Status: "awaiting_review"},
+		{ID: "d1", Number: 4, StationID: &from, Status: "done"},
+		{ID: "rej-progress", Number: 5, StationID: &from, Status: "rejected", RejectedAt: &rejectedAt},
+		{ID: "rej-review", Number: 6, StationID: &from, Status: "rejected", RejectedAt: &rejectedAt},
+		{ID: "rej-done", Number: 7, StationID: &from, Status: "rejected", RejectedAt: &rejectedAt},
+	}})
+	srv := keyGateway(t, adaUser(), &fakeStations{rows: summaryStations()[:1]}, items, nil)
+	got, raw := readSummary(t, srv)
+	want := httpapi.LineCounts{InProgress: 2, AwaitingReview: 1, Done: 1}
+	if len(got.Stations) != 1 || got.Stations[0].Counts != want {
+		t.Fatalf("GW-REJ-01 counts %+v %s", got.Stations, raw)
+	}
+}
+
+func TestGWREJ02_AllRejectedStationCountsAreZero(t *testing.T) {
+	from := stationFrom
+	rejectedAt := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	items := withUsers(&fakeBoard{items: []board.Item{
+		{ID: "rej-1", Number: 1, StationID: &from, Status: "rejected", RejectedAt: &rejectedAt},
+		{ID: "rej-2", Number: 2, StationID: &from, Status: "rejected", RejectedAt: &rejectedAt},
+	}})
+	srv := keyGateway(t, adaUser(), &fakeStations{rows: summaryStations()[:1]}, items, nil)
+	got, raw := readSummary(t, srv)
+	if len(got.Stations) != 1 || got.Stations[0].Counts != (httpapi.LineCounts{}) {
+		t.Fatalf("GW-REJ-02 counts %+v %s", got.Stations, raw)
+	}
+}
+
+func TestGWREJ03_ReopenedItemCountedInRestoredStatus(t *testing.T) {
+	from := stationFrom
+	items := withUsers(&fakeBoard{items: []board.Item{
+		{ID: "reopened", Number: 1, StationID: &from, Status: "awaiting_review"},
+	}})
+	srv := keyGateway(t, adaUser(), &fakeStations{rows: summaryStations()[:1]}, items, nil)
+	got, raw := readSummary(t, srv)
+	want := httpapi.LineCounts{AwaitingReview: 1}
+	if len(got.Stations) != 1 || got.Stations[0].Counts != want {
+		t.Fatalf("GW-REJ-03 counts %+v %s", got.Stations, raw)
+	}
+}
+
+func TestGWREJ04_UnknownStatusStillCountsAsInProgress(t *testing.T) {
+	from := stationFrom
+	rejectedAt := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	items := withUsers(&fakeBoard{items: []board.Item{
+		{ID: "archived", Number: 1, StationID: &from, Status: "archived"},
+		{ID: "rej", Number: 2, StationID: &from, Status: "rejected", RejectedAt: &rejectedAt},
+	}})
+	srv := keyGateway(t, adaUser(), &fakeStations{rows: summaryStations()[:1]}, items, nil)
+	got, raw := readSummary(t, srv)
+	want := httpapi.LineCounts{InProgress: 1}
+	if len(got.Stations) != 1 || got.Stations[0].Counts != want {
+		t.Fatalf("GW-REJ-04 counts %+v %s", got.Stations, raw)
+	}
+}
+
+func TestGWREJ05_RejectedInboxItemsStayOutOfCountsAndWaiting(t *testing.T) {
+	from := stationFrom
+	rejectedAt := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	items := withUsers(&fakeBoard{items: []board.Item{
+		{ID: "waiting", Number: 1, Status: "in_progress"},
+		{ID: "rej-inbox", Number: 2, Status: "rejected", RejectedAt: &rejectedAt},
+		{ID: "station", Number: 3, StationID: &from, Status: "in_progress"},
+	}})
+	srv := keyGateway(t, adaUser(), &fakeStations{rows: summaryStations()[:1]}, items, nil)
+	got, raw := readSummary(t, srv)
+	if got.Inbox.Waiting != 1 {
+		t.Fatalf("GW-REJ-05 waiting %d %s", got.Inbox.Waiting, raw)
+	}
+	want := httpapi.LineCounts{InProgress: 1}
+	if len(got.Stations) != 1 || got.Stations[0].Counts != want {
+		t.Fatalf("GW-REJ-05 counts %+v %s", got.Stations, raw)
+	}
+}
+
+func TestGWREJ06_ContractStatesRejectedItemsOmittedFromCounts(t *testing.T) {
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("caller")
+	}
+	root := filepath.Clean(filepath.Join(filepath.Dir(thisFile), "..", "..", "..", ".."))
+	yaml, err := os.ReadFile(filepath.Join(root, "api", "gateway.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	readme, err := os.ReadFile(filepath.Join(root, "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	yamlText := string(yaml)
+	if !strings.Contains(yamlText, "Rejected items are omitted from counts.") {
+		t.Fatal("GW-REJ-06 api/gateway.yaml missing rejected-items sentence")
+	}
+	if !strings.Contains(yamlText, "other than the five known ones counts as") || !strings.Contains(yamlText, "in_progress.") {
+		t.Fatal("GW-REJ-06 api/gateway.yaml missing unknown-status sentence")
+	}
+	if !strings.Contains(string(readme), "Rejected items are omitted from each station's counts.") {
+		t.Fatal("GW-REJ-06 README.md missing rejected-items sentence")
+	}
+}
+
+func TestGWREJ07_PreservedSummaryContract(t *testing.T) {
+	from := stationFrom
+
+	t.Run("GW-REJ-07 empty station counts are zero", func(t *testing.T) {
+		srv := keyGateway(t, adaUser(), &fakeStations{rows: summaryStations()[:1]}, &fakeBoard{}, nil)
+		got, raw := readSummary(t, srv)
+		if len(got.Stations) != 1 || got.Stations[0].StationId != from || got.Stations[0].Counts != (httpapi.LineCounts{}) {
+			t.Fatalf("empty station %s", raw)
+		}
+		if got.Stations[0].Working == nil || got.SendBacks == nil {
+			t.Fatalf("null arrays %s", raw)
+		}
+	})
+
+	t.Run("GW-REJ-07 rejected item outside newest 200 leaves counts unchanged", func(t *testing.T) {
+		rejectedAt := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+		items := &fakeBoard{}
+		items.items = append(items.items, board.Item{ID: "old-rej", Number: 1, StationID: &from, Status: "rejected", RejectedAt: &rejectedAt})
+		for i := 0; i < 200; i++ {
+			items.items = append(items.items, board.Item{ID: "new-" + strconv.Itoa(i), Number: int64(i + 2), StationID: &from, Status: "in_progress"})
+		}
+		items.userIDs = make([]string, len(items.items))
+		srv := keyGateway(t, adaUser(), &fakeStations{rows: summaryStations()[:1]}, items, nil)
+		got, raw := readSummary(t, srv)
+		want := httpapi.LineCounts{InProgress: 200}
+		if len(got.Stations) != 1 || got.Stations[0].Counts != want {
+			t.Fatalf("newest 200 %s", raw)
+		}
+	})
+
+	t.Run("GW-REJ-07 unauthenticated is 401", func(t *testing.T) {
+		srv := keyGateway(t, keyAccounts(), &fakeStations{rows: summaryStations()[:1]}, &fakeBoard{}, nil)
+		resp := keyCall(t, srv, http.MethodGet, "/api/line/summary", "", "", "", "")
+		if resp.StatusCode != http.StatusUnauthorized {
+			resp.Body.Close()
+			t.Fatalf("status %d", resp.StatusCode)
+		}
+		assertExactError(t, resp, "unauthenticated", "authentication required")
+	})
+
+	t.Run("GW-REJ-07 invalid days is 400", func(t *testing.T) {
+		srv := keyGateway(t, adaUser(), &fakeStations{rows: summaryStations()[:1]}, &fakeBoard{}, nil)
+		for _, q := range []string{"days=0", "days=31", "days=abc", "days=1&days=2"} {
+			resp := keyCall(t, srv, http.MethodGet, "/api/line/summary?"+q, "", "", "", "sess")
+			if resp.StatusCode != http.StatusBadRequest {
+				resp.Body.Close()
+				t.Fatalf("%s %d", q, resp.StatusCode)
+			}
+			assertExactError(t, resp, "invalid_request", daysMessage)
+		}
+	})
+
+	t.Run("GW-REJ-07 board or stations failure is 500", func(t *testing.T) {
+		cases := []struct {
+			name string
+			line *fakeStations
+			item *fakeBoard
+		}{
+			{"stations", &fakeStations{listErr: errors.New("stations down")}, &fakeBoard{}},
+			{"board", &fakeStations{rows: summaryStations()[:1]}, &fakeBoard{fail: errors.New("items down")}},
+		}
+		for _, tc := range cases {
+			srv := keyGateway(t, adaUser(), tc.line, tc.item, nil)
+			resp := keyCall(t, srv, http.MethodGet, "/api/line/summary", "", "", "", "sess")
+			if resp.StatusCode != http.StatusInternalServerError {
+				resp.Body.Close()
+				t.Fatalf("%s %d", tc.name, resp.StatusCode)
+			}
+			assertExactError(t, resp, "internal", "internal error")
+		}
+	})
+
+	t.Run("GW-REJ-07 response fields days working and sendBacks stay", func(t *testing.T) {
+		now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+		live := now.Add(20 * time.Minute)
+		items := withUsers(&fakeBoard{
+			items: []board.Item{
+				{ID: "held", Number: 1, StationID: &from, Status: "in_progress", Claim: &board.Claim{By: "Ada Lovelace", Role: "builder", ExpiresAt: live}},
+				{ID: "free", Number: 2, Status: "in_progress"},
+			},
+			decPages: []board.DecisionPage{{Decisions: []board.Decision{
+				{Decision: "send_back", StationID: from, TargetStationID: sp(stationMid)},
+			}}},
+		})
+		srv := clockGateway(t, now, adaUser(), &fakeStations{rows: summaryStations()}, items)
+		resp := keyCall(t, srv, http.MethodGet, "/api/line/summary?days=1", "", "", "", "sess")
+		raw := readBody(t, resp)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%d %s", resp.StatusCode, raw)
+		}
+		var got httpapi.LineSummary
+		if err := json.Unmarshal([]byte(raw), &got); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(raw, `"inbox"`) || !strings.Contains(raw, `"stations"`) || !strings.Contains(raw, `"sendBacks"`) || !strings.Contains(raw, `"stationId"`) || !strings.Contains(raw, `"counts"`) || !strings.Contains(raw, `"working"`) {
+			t.Fatalf("fields %s", raw)
+		}
+		if got.Inbox.Waiting != 1 || len(got.Stations) != 3 || len(got.Stations[0].Working) != 1 || got.Stations[0].Working[0].ItemId != "held" {
+			t.Fatalf("preserved %s", raw)
+		}
+		if got.Stations[0].Counts != (httpapi.LineCounts{InProgress: 1}) {
+			t.Fatalf("counts %s", raw)
+		}
+		resp30 := keyCall(t, srv, http.MethodGet, "/api/line/summary?days=30", "", "", "", "sess")
+		raw30 := readBody(t, resp30)
+		if resp30.StatusCode != http.StatusOK {
+			t.Fatalf("days=30 %d %s", resp30.StatusCode, raw30)
+		}
+	})
 }
