@@ -74,8 +74,11 @@ func Healthcheck() error {
 // MemoryHandler serves the stations API on an in-memory line. Tests use it
 // to exercise the gateway against the real stations rules without MySQL.
 func MemoryHandler() http.Handler {
-	svc := line.New(line.NewMemory())
-	named := agents.New(agents.NewMemory())
+	mem := line.NewMemory()
+	store := agents.NewMemory()
+	mem.SetAgents(store.Name)
+	svc := line.New(mem)
+	named := agents.New(store)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	return httpapi.Router(httpapi.New(svc, named, nil, func() bool { return true }, log))
 }

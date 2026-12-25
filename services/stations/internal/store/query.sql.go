@@ -11,6 +11,17 @@ import (
 	"time"
 )
 
+const agentID = `-- name: AgentID :one
+SELECT id FROM stations_agents WHERE id = ?
+`
+
+func (q *Queries) AgentID(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRowContext(ctx, agentID, id)
+	var id_2 string
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const getConfigRevision = `-- name: GetConfigRevision :one
 SELECT
     station_id,
@@ -257,19 +268,22 @@ func (q *Queries) ListConfigRevisions(ctx context.Context, stationID string) ([]
 }
 
 const listStations = `-- name: ListStations :many
-SELECT id, name, artifact, position, created_at, wip_limit
-FROM stations_stations
-WHERE deleted_at IS NULL
-ORDER BY position ASC
+SELECT s.id, s.name, s.artifact, s.position, s.created_at, s.wip_limit, s.worker_id, a.name AS worker_name
+FROM stations_stations s
+LEFT JOIN stations_agents a ON a.id = s.worker_id
+WHERE s.deleted_at IS NULL
+ORDER BY s.position ASC
 `
 
 type ListStationsRow struct {
-	ID        string
-	Name      string
-	Artifact  string
-	Position  int32
-	CreatedAt time.Time
-	WipLimit  sql.NullInt16
+	ID         string
+	Name       string
+	Artifact   string
+	Position   int32
+	CreatedAt  time.Time
+	WipLimit   sql.NullInt16
+	WorkerID   sql.NullString
+	WorkerName sql.NullString
 }
 
 func (q *Queries) ListStations(ctx context.Context) ([]ListStationsRow, error) {
@@ -288,6 +302,8 @@ func (q *Queries) ListStations(ctx context.Context) ([]ListStationsRow, error) {
 			&i.Position,
 			&i.CreatedAt,
 			&i.WipLimit,
+			&i.WorkerID,
+			&i.WorkerName,
 		); err != nil {
 			return nil, err
 		}
@@ -303,20 +319,23 @@ func (q *Queries) ListStations(ctx context.Context) ([]ListStationsRow, error) {
 }
 
 const listStationsForUpdate = `-- name: ListStationsForUpdate :many
-SELECT id, name, artifact, position, created_at, wip_limit
-FROM stations_stations
-WHERE deleted_at IS NULL
-ORDER BY position ASC
+SELECT s.id, s.name, s.artifact, s.position, s.created_at, s.wip_limit, s.worker_id, a.name AS worker_name
+FROM stations_stations s
+LEFT JOIN stations_agents a ON a.id = s.worker_id
+WHERE s.deleted_at IS NULL
+ORDER BY s.position ASC
 FOR UPDATE
 `
 
 type ListStationsForUpdateRow struct {
-	ID        string
-	Name      string
-	Artifact  string
-	Position  int32
-	CreatedAt time.Time
-	WipLimit  sql.NullInt16
+	ID         string
+	Name       string
+	Artifact   string
+	Position   int32
+	CreatedAt  time.Time
+	WipLimit   sql.NullInt16
+	WorkerID   sql.NullString
+	WorkerName sql.NullString
 }
 
 func (q *Queries) ListStationsForUpdate(ctx context.Context) ([]ListStationsForUpdateRow, error) {
@@ -335,6 +354,8 @@ func (q *Queries) ListStationsForUpdate(ctx context.Context) ([]ListStationsForU
 			&i.Position,
 			&i.CreatedAt,
 			&i.WipLimit,
+			&i.WorkerID,
+			&i.WorkerName,
 		); err != nil {
 			return nil, err
 		}
@@ -378,6 +399,22 @@ type SetStationWipLimitParams struct {
 
 func (q *Queries) SetStationWipLimit(ctx context.Context, arg SetStationWipLimitParams) error {
 	_, err := q.db.ExecContext(ctx, setStationWipLimit, arg.WipLimit, arg.ID)
+	return err
+}
+
+const setStationWorker = `-- name: SetStationWorker :exec
+UPDATE stations_stations
+SET worker_id = ?
+WHERE id = ? AND deleted_at IS NULL
+`
+
+type SetStationWorkerParams struct {
+	WorkerID sql.NullString
+	ID       string
+}
+
+func (q *Queries) SetStationWorker(ctx context.Context, arg SetStationWorkerParams) error {
+	_, err := q.db.ExecContext(ctx, setStationWorker, arg.WorkerID, arg.ID)
 	return err
 }
 

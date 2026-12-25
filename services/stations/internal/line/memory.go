@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+// AgentLookup returns the current name of an agent. The bool is false when
+// no agent has that id.
+type AgentLookup func(id string) (name string, ok bool)
+
 // Memory is an in-memory Store. Update holds a lock for the whole callback,
 // so concurrent adds keep positions contiguous the same way the MySQL store does.
 type Memory struct {
@@ -14,6 +18,15 @@ type Memory struct {
 	rows      []Station
 	configs   map[string]Config
 	revisions map[string][]storedRevision
+	agents    AgentLookup
+}
+
+// SetAgents looks up worker names in the agents store. List and Update use
+// the current name, so a rename is visible without rewriting stations.
+func (m *Memory) SetAgents(lookup AgentLookup) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.agents = lookup
 }
 
 type storedRevision struct {
@@ -34,7 +47,7 @@ func (m *Memory) List(ctx context.Context) ([]Station, error) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return cloneStations(m.rows), nil
+	return m.resolve(cloneStations(m.rows)), nil
 }
 
 // Update implements Store.
@@ -44,7 +57,7 @@ func (m *Memory) Update(ctx context.Context, fn func(Tx) error) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	tx := &memTx{rows: cloneStations(m.rows)}
+	tx := &memTx{rows: cloneStations(m.rows), agents: m.agents}
 	if err := fn(tx); err != nil {
 		return err
 	}
@@ -53,14 +66,15 @@ func (m *Memory) Update(ctx context.Context, fn func(Tx) error) error {
 }
 
 type memTx struct {
-	rows []Station
+	rows   []Station
+	agents AgentLookup
 }
 
 func (t *memTx) Stations(ctx context.Context) ([]Station, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return cloneStations(t.rows), nil
+	return resolveWorkers(cloneStations(t.rows), t.agents), nil
 }
 
 func (t *memTx) ShiftFrom(ctx context.Context, position int) error {
@@ -92,6 +106,11 @@ func (t *memTx) Update(ctx context.Context, id string, in UpdateStation) error {
 	if idx < 0 {
 		return ErrNotFound
 	}
+	if in.HasWorkerID {
+		if err := t.setWorker(idx, in.WorkerID); err != nil {
+			return err
+		}
+	}
 	if in.Name != nil {
 		t.rows[idx].Name = *in.Name
 	}
@@ -105,6 +124,49 @@ func (t *memTx) Update(ctx context.Context, id string, in UpdateStation) error {
 		reposition(t.rows, idx, *in.Position)
 	}
 	return nil
+}
+
+func (t *memTx) setWorker(idx int, workerID *string) error {
+	if workerID == nil {
+		t.rows[idx].Worker = nil
+		return nil
+	}
+	id, err := cleanWorkerID(*workerID)
+	if err != nil {
+		return err
+	}
+	if t.agents == nil {
+		return &Invalid{Message: "invalid request"}
+	}
+	name, ok := t.agents(id)
+	if !ok {
+		return &Invalid{Message: "invalid request"}
+	}
+	t.rows[idx].Worker = &WorkerRef{ID: id, Name: name}
+	return nil
+}
+
+func (m *Memory) resolve(rows []Station) []Station {
+	return resolveWorkers(rows, m.agents)
+}
+
+func resolveWorkers(rows []Station, lookup AgentLookup) []Station {
+	if lookup == nil {
+		return rows
+	}
+	for i := range rows {
+		if rows[i].Worker == nil {
+			continue
+		}
+		name, ok := lookup(rows[i].Worker.ID)
+		if !ok {
+			continue
+		}
+		w := *rows[i].Worker
+		w.Name = name
+		rows[i].Worker = &w
+	}
+	return rows
 }
 
 func (t *memTx) Remove(ctx context.Context, id string, _ time.Time) error {
@@ -263,7 +325,13 @@ func hasStation(rows []Station, id string) bool {
 
 func cloneStations(in []Station) []Station {
 	out := make([]Station, len(in))
-	copy(out, in)
+	for i, row := range in {
+		out[i] = row
+		if row.Worker != nil {
+			w := *row.Worker
+			out[i].Worker = &w
+		}
+	}
 	slices.SortFunc(out, func(a, b Station) int { return a.Position - b.Position })
 	return out
 }

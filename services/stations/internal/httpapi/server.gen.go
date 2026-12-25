@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 // Defines values for SendBack.
@@ -127,6 +128,9 @@ type Station struct {
 
 	// WipLimit Soft cap of 1 to 99. Null means no limit.
 	WipLimit *int `json:"wipLimit"`
+
+	// Worker The assigned worker, or null when none is assigned.
+	Worker *WorkerRef `json:"worker"`
 }
 
 // StationConfig defines model for StationConfig.
@@ -168,7 +172,7 @@ type UpdateAgentRequest struct {
 	Revision int `json:"revision"`
 }
 
-// UpdateStationRequest Any subset of the fields. An empty object changes nothing. Null is rejected for name, artifact, and position. Null wipLimit clears the limit.
+// UpdateStationRequest Any subset of the fields. An empty object changes nothing. Null is rejected for name, artifact, and position. Null wipLimit clears the limit. Null workerId clears the worker.
 type UpdateStationRequest struct {
 	Artifact *string `json:"artifact,omitempty"`
 	Name     *string `json:"name,omitempty"`
@@ -178,6 +182,18 @@ type UpdateStationRequest struct {
 
 	// WipLimit Soft cap of 1 to 99. Omitted means unchanged. Null clears the limit.
 	WipLimit *int `json:"wipLimit"`
+
+	// WorkerId Omitted leaves the worker unchanged. Null clears the worker. A string assigns that agent.
+	WorkerId *string `json:"workerId"`
+}
+
+// WorkerRef defines model for WorkerRef.
+type WorkerRef struct {
+	// Id Agent id (UUID).
+	Id openapi_types.UUID `json:"id"`
+
+	// Name The agent's current name.
+	Name string `json:"name"`
 }
 
 // AgentId defines model for AgentId.
@@ -239,7 +255,7 @@ type ServerInterface interface {
 	// DeleteStation Remove a station from the line.
 	// (DELETE /v1/stations/{stationId})
 	DeleteStation(w http.ResponseWriter, r *http.Request, stationId StationId)
-	// UpdateStation Change a station's name, artifact, position, or work-in-progress limit.
+	// UpdateStation Change a station's name, artifact, position, work-in-progress limit, or worker.
 	// (PATCH /v1/stations/{stationId})
 	UpdateStation(w http.ResponseWriter, r *http.Request, stationId StationId)
 	// GetStationConfig Read one station's configuration.
@@ -307,7 +323,7 @@ func (_ Unimplemented) DeleteStation(w http.ResponseWriter, r *http.Request, sta
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateStation Change a station's name, artifact, position, or work-in-progress limit.
+// UpdateStation Change a station's name, artifact, position, work-in-progress limit, or worker.
 // (PATCH /v1/stations/{stationId})
 func (_ Unimplemented) UpdateStation(w http.ResponseWriter, r *http.Request, stationId StationId) {
 	w.WriteHeader(http.StatusNotImplemented)
