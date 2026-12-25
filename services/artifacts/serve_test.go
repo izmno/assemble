@@ -244,7 +244,7 @@ func TestARTRUN11_MigrateTwice(t *testing.T) {
 		}
 		tables = append(tables, name)
 	}
-	want := map[string]bool{"artifacts_schema_migrations": true, "artifacts_types": true}
+	want := map[string]bool{"artifacts_schema_migrations": true, "artifacts_types": true, "artifacts_versions": true}
 	for _, name := range tables {
 		if !want[name] {
 			t.Fatalf("unexpected table %s in %v", name, tables)
@@ -637,10 +637,16 @@ func clearSchema(t *testing.T, dsn string) string {
 		tables = append(tables, table)
 	}
 	rows.Close()
+	if _, err := db.Exec("SET FOREIGN_KEY_CHECKS=0"); err != nil {
+		t.Fatal(err)
+	}
 	for _, table := range tables {
 		if _, err := db.Exec("DROP TABLE IF EXISTS `" + table + "`"); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err := db.Exec("SET FOREIGN_KEY_CHECKS=1"); err != nil {
+		t.Fatal(err)
 	}
 	return dsn
 }

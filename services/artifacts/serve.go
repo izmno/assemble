@@ -105,7 +105,7 @@ func setup(ctx context.Context, a *app.App) (http.Handler, config.Config, error)
 		_ = db.Close()
 		return nil, config.Config{}, err
 	}
-	handler := httpapi.Router(httpapi.New(db, bucket, store.NewTypes(db), httpapi.Limits{
+	handler := httpapi.Router(httpapi.New(db, bucket, store.NewTypes(db), store.NewVersions(db), httpapi.Limits{
 		MaxArtifactBytes: cfg.MaxArtifactBytes,
 		MaxTypeBytes:     cfg.MaxTypeBytes,
 	}, func() bool {

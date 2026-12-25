@@ -19,3 +19,16 @@ type ArtifactsType struct {
 	CreatedBy sql.NullString
 	CreatedAt time.Time
 }
+
+type ArtifactsVersion struct {
+	ArtifactID  string
+	Version     int32
+	TypeID      string
+	TypeVersion int32
+	MediaType   string
+	SizeBytes   int64
+	Sha256      string
+	ObjectKey   string
+	CreatedBy   string
+	CreatedAt   time.Time
+}

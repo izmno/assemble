@@ -115,6 +115,7 @@ sql:
   - engine: mysql
     schema:
       - services/artifacts/internal/store/migrations/000001_types.up.sql
+      - services/artifacts/internal/store/migrations/000002_artifacts.up.sql
     queries: services/artifacts/internal/store/query.sql
     gen:
       go:
@@ -127,3 +128,4 @@ sql:
         # Model names stay unprefixed: the package already says artifacts.
         rename:
           artifacts_type: ArtifactsType
+          artifacts_version: ArtifactsVersion

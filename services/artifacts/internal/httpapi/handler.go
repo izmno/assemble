@@ -16,12 +16,16 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/Izmno/assemble/services/artifacts/internal/docs"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/artifacts/internal/types" // pragma: allowlist secret
 )
 
-// Bucket is the object store checked by /readyz.
+// Bucket is the object store checked by /readyz and used for artifact bytes.
 type Bucket interface {
 	Ping(ctx context.Context) error
+	Put(ctx context.Context, key string, body []byte) error
+	Get(ctx context.Context, key string) ([]byte, error)
+	Delete(ctx context.Context, key string) error
 }
 
 // Limits are the byte caps used when a type is added.
@@ -35,6 +39,7 @@ type Server struct {
 	db     *sql.DB
 	bucket Bucket
 	types  *types.Service
+	docs   *docs.Service
 	limits Limits
 	ready  func() bool
 	log    *slog.Logger
@@ -43,7 +48,7 @@ type Server struct {
 // New builds the handler. ready reports whether the process should take
 // traffic; a nil ready func is treated as ready. db and bucket are checked
 // by /readyz.
-func New(db *sql.DB, bucket Bucket, typeStore types.Store, limits Limits, ready func() bool, log *slog.Logger) *Server {
+func New(db *sql.DB, bucket Bucket, typeStore types.Store, versions docs.Store, limits Limits, ready func() bool, log *slog.Logger) *Server {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -57,7 +62,11 @@ func New(db *sql.DB, bucket Bucket, typeStore types.Store, limits Limits, ready 
 	if typeStore != nil {
 		svc = types.New(typeStore, limits.MaxArtifactBytes)
 	}
-	return &Server{db: db, bucket: bucket, types: svc, limits: limits, ready: ready, log: log}
+	var artifacts *docs.Service
+	if versions != nil && bucket != nil && svc != nil {
+		artifacts = docs.New(versions, bucket, svc, limits.MaxArtifactBytes)
+	}
+	return &Server{db: db, bucket: bucket, types: svc, docs: artifacts, limits: limits, ready: ready, log: log}
 }
 
 // Router is the HTTP handler, including logging and panic recovery.
