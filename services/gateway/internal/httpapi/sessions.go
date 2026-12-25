@@ -21,6 +21,13 @@ func (h *Server) WithSessions(api sessionAPI) *Server {
 	return h
 }
 
+// WithProjects sets the client used to list, create, and update projects.
+// A nil client leaves the routes unwired.
+func (h *Server) WithProjects(api projectAPI) *Server {
+	h.projects = api
+	return h
+}
+
 // WithEvents sets the hub that streams live events.
 // A nil hub leaves the server to create one on the first stream.
 func (h *Server) WithEvents(hub *EventHub) *Server {

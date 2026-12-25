@@ -18,7 +18,8 @@ info:
     DELETE /api/me/api-keys/{keyId},
     DELETE /api/me/mcp-sessions/{sessionId}, POST /api/stations,
     PATCH /api/stations/{stationId}, DELETE /api/stations/{stationId},
-    PUT /api/stations/{stationId}/config, POST /api/items,
+    PUT /api/stations/{stationId}/config, POST /api/projects,
+    PATCH /api/projects/{projectId}, POST /api/items,
     POST /api/items/{itemId}/artifacts,
     POST /api/items/{itemId}/artifacts/{version}/inspection,
     POST /api/items/{itemId}/messages,
@@ -536,6 +537,88 @@ paths:
         "401":
           $ref: "#/components/responses/Error"
         "404":
+          $ref: "#/components/responses/Error"
+  /api/projects:
+    get:
+      operationId: listProjects
+      summary: List projects by name, ignoring case.
+      description: |
+        Cookie session or API key. projects is sorted by name ascending
+        ignoring case, and [] when there are none.
+      responses:
+        "200":
+          description: The projects.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectList"
+        "401":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createProject
+      summary: Add a project.
+      description: |
+        Cookie callers send `X-Requested-With: assemble`. API key callers do
+        not. name is required. description is optional; omitted or null means
+        none. A name that matches another project ignoring case is 409
+        name_taken. Unknown fields and invalid JSON are 400.
+      parameters:
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProjectRequest"
+      responses:
+        "201":
+          description: The created project.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/projects/{projectId}:
+    patch:
+      operationId: updateProject
+      summary: Change a project's name or description.
+      description: |
+        Cookie callers send `X-Requested-With: assemble`. API key callers do
+        not. Only sent fields change. An empty object changes nothing.
+        description null clears it. An unknown or malformed projectId is 404.
+        A name taken by another project is 409 name_taken.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProjectRequest"
+      responses:
+        "200":
+          description: The project after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
           $ref: "#/components/responses/Error"
   /api/line/summary:
     get:
@@ -1473,6 +1556,12 @@ components:
       description: Station id from the stations list.
       schema:
         type: string
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema:
+        type: string
     ItemId:
       name: itemId
       in: path
@@ -1807,6 +1896,58 @@ components:
           maxItems: 20
           items:
             $ref: "#/components/schemas/Station"
+    Project:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - description
+        - createdAt
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+          format: date-time
+    ProjectList:
+      type: object
+      additionalProperties: false
+      required:
+        - projects
+      properties:
+        projects:
+          type: array
+          items:
+            $ref: "#/components/schemas/Project"
+    CreateProjectRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+        description:
+          type:
+            - string
+            - "null"
+    UpdateProjectRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        description:
+          type:
+            - string
+            - "null"
     CreateStationRequest:
       type: object
       additionalProperties: false

@@ -29,6 +29,7 @@ type Server struct {
 	users      accountAPI
 	stations   stationAPI
 	items      itemAPI
+	projects   projectAPI
 	sessions   sessionAPI
 	events     *EventHub
 	eventsOnce sync.Once
@@ -76,7 +77,11 @@ func New(oidc oidcFlow, users accountAPI, line stationAPI, items itemAPI, cookie
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Server{oidc: oidc, users: users, stations: line, items: items, cookies: cookies, ready: ready, now: time.Now, log: log}
+	s := &Server{oidc: oidc, users: users, stations: line, items: items, cookies: cookies, ready: ready, now: time.Now, log: log}
+	if p, ok := items.(projectAPI); ok {
+		s.projects = p
+	}
+	return s
 }
 
 // Router is the HTTP handler, including logging and panic recovery.
@@ -397,11 +402,17 @@ func (h *Server) requireSession(next http.Handler) http.Handler {
 }
 
 // sessionBeforeHeader reports whether the session is resolved before the
-// CSRF header. That is the station collection and PATCH or DELETE of one
-// station, not its configuration.
+// CSRF header. That is the station collection, the project collection,
+// PATCH of one project, and PATCH or DELETE of one station, not station
+// configuration.
 func sessionBeforeHeader(r *http.Request) bool {
-	if r.URL.Path == "/api/stations" {
+	if r.URL.Path == "/api/stations" || r.URL.Path == "/api/projects" {
 		return true
+	}
+	if r.Method == http.MethodPatch {
+		if id, ok := strings.CutPrefix(r.URL.Path, "/api/projects/"); ok {
+			return id != "" && !strings.Contains(id, "/")
+		}
 	}
 	if r.Method != http.MethodPatch && r.Method != http.MethodDelete {
 		return false

@@ -303,6 +303,14 @@ type ChangePage struct {
 	Next    int64    `json:"next"`
 }
 
+// Project is a stored project returned by the board service.
+type Project struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Description *string   `json:"description"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
 // APIError is an error response from the board service.
 type APIError struct {
 	Status  int
@@ -810,6 +818,39 @@ func (c *Client) ListChanges(ctx context.Context, after string, limit int) (Chan
 	return out, nil
 }
 
+// ListProjects returns the projects in the board's order.
+func (c *Client) ListProjects(ctx context.Context) ([]Project, error) {
+	var out struct {
+		Projects []Project `json:"projects"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/projects", nil, http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	if out.Projects == nil {
+		out.Projects = []Project{}
+	}
+	return out.Projects, nil
+}
+
+// CreateProject stores a project. body is the raw JSON object from the public request.
+func (c *Client) CreateProject(ctx context.Context, body []byte) (Project, error) {
+	var out Project
+	if err := c.doRaw(ctx, http.MethodPost, "/v1/projects", body, http.StatusCreated, &out); err != nil {
+		return Project{}, err
+	}
+	return out, nil
+}
+
+// UpdateProject changes a project. body is the raw JSON object from the public request.
+func (c *Client) UpdateProject(ctx context.Context, id string, body []byte) (Project, error) {
+	var out Project
+	path := "/v1/projects/" + url.PathEscape(id)
+	if err := c.doRaw(ctx, http.MethodPatch, path, body, http.StatusOK, &out); err != nil {
+		return Project{}, err
+	}
+	return out, nil
+}
+
 // Ready reports whether the board service is ready.
 func (c *Client) Ready(ctx context.Context) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/readyz", nil)
@@ -843,6 +884,39 @@ func (c *Client) do(ctx context.Context, method, path string, body any, want int
 			return err
 		}
 		r = bytes.NewReader(buf)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, r)
+	if err != nil {
+		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	payload, err := io.ReadAll(io.LimitReader(resp.Body, boardBodyLimit))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != want {
+		return apiError(resp.StatusCode, payload)
+	}
+	if dst == nil || len(bytes.TrimSpace(payload)) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(payload, dst); err != nil {
+		return fmt.Errorf("decode board response: %w", err)
+	}
+	return nil
+}
+
+func (c *Client) doRaw(ctx context.Context, method, path string, body []byte, want int, dst any) error {
+	var r io.Reader
+	if body != nil {
+		r = bytes.NewReader(body)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, r)
 	if err != nil {

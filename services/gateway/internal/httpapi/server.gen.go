@@ -619,6 +619,36 @@ func (e EndMcpSessionParamsXRequestedWith) Valid() bool {
 	}
 }
 
+// Defines values for CreateProjectParamsXRequestedWith.
+const (
+	CreateProjectParamsXRequestedWithAssemble CreateProjectParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the CreateProjectParamsXRequestedWith enum.
+func (e CreateProjectParamsXRequestedWith) Valid() bool {
+	switch e {
+	case CreateProjectParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpdateProjectParamsXRequestedWith.
+const (
+	UpdateProjectParamsXRequestedWithAssemble UpdateProjectParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the UpdateProjectParamsXRequestedWith enum.
+func (e UpdateProjectParamsXRequestedWith) Valid() bool {
+	switch e {
+	case UpdateProjectParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateStationParamsXRequestedWith.
 const (
 	CreateStationParamsXRequestedWithAssemble CreateStationParamsXRequestedWith = "assemble"
@@ -916,6 +946,12 @@ type CreateMessageRequestKind string
 // CreateMessageRequestRole human, builder, or inspector. Omitted means human. A browser
 // session may only send human.
 type CreateMessageRequestRole string
+
+// CreateProjectRequest defines model for CreateProjectRequest.
+type CreateProjectRequest struct {
+	Description *string `json:"description"`
+	Name        string  `json:"name"`
+}
 
 // CreateStationRequest defines model for CreateStationRequest.
 type CreateStationRequest struct {
@@ -1348,6 +1384,19 @@ type MessageList struct {
 	Messages []Message `json:"messages"`
 }
 
+// Project defines model for Project.
+type Project struct {
+	CreatedAt   time.Time `json:"createdAt"`
+	Description *string   `json:"description"`
+	Id          string    `json:"id"`
+	Name        string    `json:"name"`
+}
+
+// ProjectList defines model for ProjectList.
+type ProjectList struct {
+	Projects []Project `json:"projects"`
+}
+
 // PutItemPropertiesRequest defines model for PutItemPropertiesRequest.
 type PutItemPropertiesRequest struct {
 	// Properties Keys to set or remove. A null value removes that key. A string
@@ -1510,6 +1559,12 @@ type UpdateMeRequest struct {
 	DisplayName string `json:"displayName"`
 }
 
+// UpdateProjectRequest defines model for UpdateProjectRequest.
+type UpdateProjectRequest struct {
+	Description *string `json:"description"`
+	Name        *string `json:"name,omitempty"`
+}
+
 // UpdateStationRequest defines model for UpdateStationRequest.
 type UpdateStationRequest struct {
 	Artifact *string `json:"artifact,omitempty"`
@@ -1605,6 +1660,9 @@ type ItemId = string
 
 // KeyId defines model for KeyId.
 type KeyId = string
+
+// ProjectId defines model for ProjectId.
+type ProjectId = string
 
 // Revision defines model for Revision.
 type Revision = int
@@ -1835,6 +1893,24 @@ type EndMcpSessionParams struct {
 // EndMcpSessionParamsXRequestedWith defines parameters for EndMcpSession.
 type EndMcpSessionParamsXRequestedWith string
 
+// CreateProjectParams defines parameters for CreateProject.
+type CreateProjectParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *CreateProjectParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// CreateProjectParamsXRequestedWith defines parameters for CreateProject.
+type CreateProjectParamsXRequestedWith string
+
+// UpdateProjectParams defines parameters for UpdateProject.
+type UpdateProjectParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *UpdateProjectParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// UpdateProjectParamsXRequestedWith defines parameters for UpdateProject.
+type UpdateProjectParamsXRequestedWith string
+
 // CreateStationParams defines parameters for CreateStation.
 type CreateStationParams struct {
 	// XRequestedWith Required for cookie callers. Ignored for API key callers.
@@ -1954,6 +2030,12 @@ type UpdateMeJSONRequestBody = UpdateMeRequest
 // CreateApiKeyJSONRequestBody defines body for CreateApiKey for application/json ContentType.
 type CreateApiKeyJSONRequestBody = CreateApiKeyRequest
 
+// CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
+type CreateProjectJSONRequestBody = CreateProjectRequest
+
+// UpdateProjectJSONRequestBody defines body for UpdateProject for application/json ContentType.
+type UpdateProjectJSONRequestBody = UpdateProjectRequest
+
 // CreateStationJSONRequestBody defines body for CreateStation for application/json ContentType.
 type CreateStationJSONRequestBody = CreateStationRequest
 
@@ -2061,6 +2143,15 @@ type ServerInterface interface {
 	// EndMcpSession End one AI assistant connected to this account.
 	// (DELETE /api/me/mcp-sessions/{sessionId})
 	EndMcpSession(w http.ResponseWriter, r *http.Request, sessionId SessionId, params EndMcpSessionParams)
+	// ListProjects List projects by name, ignoring case.
+	// (GET /api/projects)
+	ListProjects(w http.ResponseWriter, r *http.Request)
+	// CreateProject Add a project.
+	// (POST /api/projects)
+	CreateProject(w http.ResponseWriter, r *http.Request, params CreateProjectParams)
+	// UpdateProject Change a project's name or description.
+	// (PATCH /api/projects/{projectId})
+	UpdateProject(w http.ResponseWriter, r *http.Request, projectId ProjectId, params UpdateProjectParams)
 	// ListStations List the stations of the line, ordered by position.
 	// (GET /api/stations)
 	ListStations(w http.ResponseWriter, r *http.Request)
@@ -2294,6 +2385,24 @@ func (_ Unimplemented) ListMcpSessions(w http.ResponseWriter, r *http.Request) {
 // EndMcpSession End one AI assistant connected to this account.
 // (DELETE /api/me/mcp-sessions/{sessionId})
 func (_ Unimplemented) EndMcpSession(w http.ResponseWriter, r *http.Request, sessionId SessionId, params EndMcpSessionParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListProjects List projects by name, ignoring case.
+// (GET /api/projects)
+func (_ Unimplemented) ListProjects(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateProject Add a project.
+// (POST /api/projects)
+func (_ Unimplemented) CreateProject(w http.ResponseWriter, r *http.Request, params CreateProjectParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateProject Change a project's name or description.
+// (PATCH /api/projects/{projectId})
+func (_ Unimplemented) UpdateProject(w http.ResponseWriter, r *http.Request, projectId ProjectId, params UpdateProjectParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3727,6 +3836,111 @@ func (siw *ServerInterfaceWrapper) EndMcpSession(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// ListProjects operation middleware
+func (siw *ServerInterfaceWrapper) ListProjects(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListProjects(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateProject operation middleware
+func (siw *ServerInterfaceWrapper) CreateProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateProjectParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith CreateProjectParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateProject(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateProject operation middleware
+func (siw *ServerInterfaceWrapper) UpdateProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectId" -------------
+	var projectId ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectId", chi.URLParam(r, "projectId"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateProjectParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith UpdateProjectParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateProject(w, r, projectId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListStations operation middleware
 func (siw *ServerInterfaceWrapper) ListStations(w http.ResponseWriter, r *http.Request) {
 
@@ -4489,6 +4703,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/stations/{stationId}/config/history/{revision}", wrapper.GetStationConfigRevision)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/projects", wrapper.ListProjects)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/projects", wrapper.CreateProject)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/api/projects/{projectId}", wrapper.UpdateProject)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/line/summary", wrapper.GetLineSummary)

@@ -356,6 +356,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List projects by name, ignoring case.
+         * @description Cookie session or API key. projects is sorted by name ascending
+         *     ignoring case, and [] when there are none.
+         */
+        get: operations["listProjects"];
+        put?: never;
+        /**
+         * Add a project.
+         * @description Cookie callers send `X-Requested-With: assemble`. API key callers do
+         *     not. name is required. description is optional; omitted or null means
+         *     none. A name that matches another project ignoring case is 409
+         *     name_taken. Unknown fields and invalid JSON are 400.
+         */
+        post: operations["createProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{projectId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change a project's name or description.
+         * @description Cookie callers send `X-Requested-With: assemble`. API key callers do
+         *     not. Only sent fields change. An empty object changes nothing.
+         *     description null clears it. An unknown or malformed projectId is 404.
+         *     A name taken by another project is 409 name_taken.
+         */
+        patch: operations["updateProject"];
+        trace?: never;
+    };
     "/api/line/summary": {
         parameters: {
             query?: never;
@@ -1111,6 +1162,24 @@ export interface components {
         StationList: {
             stations: components["schemas"]["Station"][];
         };
+        Project: {
+            id: string;
+            name: string;
+            description: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ProjectList: {
+            projects: components["schemas"]["Project"][];
+        };
+        CreateProjectRequest: {
+            name: string;
+            description?: string | null;
+        };
+        UpdateProjectRequest: {
+            name?: string;
+            description?: string | null;
+        };
         CreateStationRequest: {
             name: string;
             artifact: string;
@@ -1725,6 +1794,7 @@ export interface components {
         SessionCSRF: "assemble";
         /** @description Station id from the stations list. */
         StationId: string;
+        ProjectId: string;
         /** @description Item id. */
         ItemId: string;
         /** @description Key id from the list. */
@@ -2291,6 +2361,92 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    listProjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The projects. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectList"];
+                };
+            };
+            401: components["responses"]["Error"];
+        };
+    };
+    createProject: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProjectRequest"];
+            };
+        };
+        responses: {
+            /** @description The created project. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    updateProject: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProjectRequest"];
+            };
+        };
+        responses: {
+            /** @description The project after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     getLineSummary: {
