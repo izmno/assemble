@@ -72,6 +72,7 @@ func (h *Server) UpdateAgent(w http.ResponseWriter, r *http.Request, agentID str
 		h.writeStationError(w, err)
 		return
 	}
+	h.publishStationsForAgent(r.Context(), agentID, "")
 	writeJSON(w, http.StatusOK, toAgent(updated))
 }
 
