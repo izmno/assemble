@@ -3,13 +3,30 @@ package line
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // AgentLookup returns the current name of an agent. The bool is false when
 // no agent has that id.
 type AgentLookup func(id string) (name string, ok bool)
+
+// WorkerAccess reads and writes the agents that back builder.instructions.
+type WorkerAccess interface {
+	Instructions(id string) (string, bool)
+	Count() int
+	NameTaken(name string) bool
+	CreateWorker(name, instructions string, now time.Time) (string, error)
+	SetInstructions(id, instructions string, now time.Time) error
+}
+
+type localWorker struct {
+	name         string
+	instructions string
+}
 
 // Memory is an in-memory Store. Update holds a lock for the whole callback,
 // so concurrent adds keep positions contiguous the same way the MySQL store does.
@@ -19,6 +36,8 @@ type Memory struct {
 	configs   map[string]Config
 	revisions map[string][]storedRevision
 	agents    AgentLookup
+	workers   WorkerAccess
+	local     map[string]localWorker
 }
 
 // SetAgents looks up worker names in the agents store. List and Update use
@@ -27,6 +46,14 @@ func (m *Memory) SetAgents(lookup AgentLookup) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.agents = lookup
+}
+
+// SetWorkers binds the agent store used when config reads and writes
+// builder.instructions. When unset, Memory keeps workers of its own.
+func (m *Memory) SetWorkers(workers WorkerAccess) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.workers = workers
 }
 
 type storedRevision struct {
@@ -208,9 +235,12 @@ func (m *Memory) ReadConfig(ctx context.Context, id string) (Config, bool, error
 	}
 	cfg, ok := m.configs[id]
 	if !ok {
-		return DefaultConfig(), true, nil
+		cfg = DefaultConfig()
+	} else {
+		cfg = cloneConfig(cfg)
 	}
-	return cloneConfig(cfg), true, nil
+	cfg.Builder.Instructions = m.workerText(id)
+	return cfg, true, nil
 }
 
 // SaveConfig implements Store.
@@ -220,7 +250,8 @@ func (m *Memory) SaveConfig(ctx context.Context, id string, expectedRevision int
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !hasStation(m.rows, id) {
+	idx := stationIndex(m.rows, id)
+	if idx < 0 {
 		return ErrNotFound
 	}
 	prev := DefaultConfig()
@@ -229,8 +260,12 @@ func (m *Memory) SaveConfig(ctx context.Context, id string, expectedRevision int
 		prev = cfg
 		current = cfg.Revision
 	}
+	prev.Builder.Instructions = m.workerText(id)
 	if expectedRevision != current {
 		return ErrRevisionConflict
+	}
+	if err := m.writeWorker(idx, next); err != nil {
+		return err
 	}
 	if m.configs == nil {
 		m.configs = map[string]Config{}
@@ -246,6 +281,104 @@ func (m *Memory) SaveConfig(ctx context.Context, id string, expectedRevision int
 		changed: ChangedSections(prev, next),
 	})
 	return nil
+}
+
+func (m *Memory) workerText(stationID string) string {
+	idx := stationIndex(m.rows, stationID)
+	if idx < 0 || m.rows[idx].Worker == nil {
+		return ""
+	}
+	id := m.rows[idx].Worker.ID
+	if m.workers != nil {
+		text, ok := m.workers.Instructions(id)
+		if !ok {
+			return ""
+		}
+		return text
+	}
+	return m.local[id].instructions
+}
+
+func (m *Memory) writeWorker(idx int, next Config) error {
+	now := time.Now().UTC()
+	if next.UpdatedAt != nil {
+		now = next.UpdatedAt.UTC()
+	}
+	if m.rows[idx].Worker != nil {
+		id := m.rows[idx].Worker.ID
+		if m.workers != nil {
+			current, ok := m.workers.Instructions(id)
+			if !ok || current == next.Builder.Instructions {
+				return nil
+			}
+			return m.workers.SetInstructions(id, next.Builder.Instructions, now)
+		}
+		cur := m.local[id]
+		if cur.instructions == next.Builder.Instructions {
+			return nil
+		}
+		cur.instructions = next.Builder.Instructions
+		m.local[id] = cur
+		return nil
+	}
+	if next.Builder.Instructions == "" {
+		return nil
+	}
+	if m.workerCount() >= maxWorkers {
+		return &Invalid{Message: "invalid request"}
+	}
+	var id, name string
+	var err error
+	for i := 0; i < 8; i++ {
+		if m.workerCount() >= maxWorkers {
+			return &Invalid{Message: "invalid request"}
+		}
+		name = AutoWorkerName(m.rows[idx].Name, m.workerNameTaken)
+		id, err = m.createWorker(name, next.Builder.Instructions, now)
+		if err == nil {
+			m.rows[idx].Worker = &WorkerRef{ID: id, Name: name}
+			return nil
+		}
+		if m.workerCount() >= maxWorkers {
+			return &Invalid{Message: "invalid request"}
+		}
+	}
+	return err
+}
+
+func (m *Memory) workerCount() int {
+	if m.workers != nil {
+		return m.workers.Count()
+	}
+	return len(m.local)
+}
+
+func (m *Memory) workerNameTaken(name string) bool {
+	if m.workers != nil {
+		return m.workers.NameTaken(name)
+	}
+	for _, worker := range m.local {
+		if strings.EqualFold(worker.name, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Memory) createWorker(name, instructions string, now time.Time) (string, error) {
+	if m.workers != nil {
+		id, err := m.workers.CreateWorker(name, instructions, now)
+		if err != nil && m.workers.Count() >= maxWorkers {
+			return "", &Invalid{Message: "invalid request"}
+		}
+		return id, err
+	}
+	if m.local == nil {
+		m.local = map[string]localWorker{}
+	}
+	id := uuid.NewString()
+	m.local[id] = localWorker{name: name, instructions: instructions}
+	return id, nil
 }
 
 // ListRevisions implements Store.

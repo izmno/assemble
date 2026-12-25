@@ -27,6 +27,13 @@ info:
     newest first and contains at most 100 revisions. A station that has
     never been saved has an empty history.
 
+    builder.instructions is backed by the station's assigned worker.
+    GET /config returns that worker's current instructions, or an empty
+    string when the station has no worker. PUT /config writes
+    builder.instructions to the worker, creating a worker named
+    "<station name> worker" when the station has none and the saved
+    text is not empty.
+
     Named agents are stored with a trimmed name of 1 to 80 characters,
     unique ignoring case. instructions is optional free text of at most
     10000 characters; omitted or null is stored as an empty string. At

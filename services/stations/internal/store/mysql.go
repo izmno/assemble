@@ -12,7 +12,8 @@ import (
 	"github.com/go-sql-driver/mysql"
 	"github.com/google/uuid"
 
-	"github.com/Izmno/assemble/services/stations/internal/line" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/stations/internal/agents" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/stations/internal/line"   // pragma: allowlist secret
 )
 
 // duplicateKey is the MySQL ER_DUP_ENTRY error number.
@@ -342,51 +343,159 @@ func isDuplicateKey(err error) bool {
 }
 
 // ReadConfig implements line.Store. The bool is false when the station does not exist.
+// builder.instructions comes from the assigned worker, or "" when none is assigned.
 func (m *MySQL) ReadConfig(ctx context.Context, id string) (line.Config, bool, error) {
-	if _, err := m.q.StationID(ctx, id); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return line.Config{}, false, nil
-		}
-		return line.Config{}, false, err
+	var workerID, instructions sql.NullString
+	err := m.db.QueryRowContext(ctx, `
+		SELECT s.worker_id, a.instructions
+		FROM stations_stations s
+		LEFT JOIN stations_agents a ON a.id = s.worker_id
+		WHERE s.id = ? AND s.deleted_at IS NULL`, id).Scan(&workerID, &instructions)
+	if errors.Is(err, sql.ErrNoRows) {
+		return line.Config{}, false, nil
 	}
-	row, err := m.q.GetStationConfig(ctx, id)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return line.DefaultConfig(), true, nil
-		}
 		return line.Config{}, false, err
 	}
-	return lineConfig(row), true, nil
+	cfg := line.DefaultConfig()
+	row, err := m.q.GetStationConfig(ctx, id)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return line.Config{}, false, err
+	}
+	if err == nil {
+		cfg = lineConfig(row)
+	}
+	if workerID.Valid && instructions.Valid {
+		cfg.Builder.Instructions = instructions.String
+	} else {
+		cfg.Builder.Instructions = ""
+	}
+	return cfg, true, nil
 }
 
 // SaveConfig implements line.Store. The station row is locked so two saves of
-// the same revision cannot both succeed. The revision row is inserted in the
-// same transaction, so a rejected save stores nothing.
+// the same revision cannot both succeed. Agent creates and instruction writes
+// take stations_agent_lock after the station row. The revision row is inserted
+// in the same transaction, so a rejected save stores nothing.
 func (m *MySQL) SaveConfig(ctx context.Context, id string, expectedRevision int, next line.Config, savedBy *string) error {
 	if next.UpdatedAt == nil {
 		return errors.New("station config is missing updatedAt")
 	}
+	return retryDeadlock(func() error {
+		return m.saveConfigTx(ctx, id, expectedRevision, next, savedBy)
+	})
+}
+
+func (m *MySQL) saveConfigTx(ctx context.Context, id string, expectedRevision int, next line.Config, savedBy *string) error {
 	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var stationID string
-	err = tx.QueryRowContext(ctx, `SELECT id FROM stations_stations WHERE id = ? AND deleted_at IS NULL FOR UPDATE`, id).Scan(&stationID)
+	var stationName string
+	var workerID sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT name, worker_id FROM stations_stations WHERE id = ? AND deleted_at IS NULL FOR UPDATE`, id).Scan(&stationName, &workerID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return line.ErrNotFound
 	}
 	if err != nil {
 		return err
 	}
-	if err := writeConfig(ctx, New(tx), stationID, expectedRevision, next, savedBy); err != nil {
+	if workerID.Valid || next.Builder.Instructions != "" {
+		var lockID int
+		if err := tx.QueryRowContext(ctx, `SELECT id FROM stations_agent_lock WHERE id = 1 FOR UPDATE`).Scan(&lockID); err != nil {
+			return err
+		}
+	}
+	prevBuilder, err := applyWorkerWrite(ctx, tx, id, stationName, workerID, next)
+	if err != nil {
+		return err
+	}
+	if err := writeConfig(ctx, New(tx), id, expectedRevision, next, savedBy, prevBuilder); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func writeConfig(ctx context.Context, q *Queries, id string, expectedRevision int, next line.Config, savedBy *string) error {
+func applyWorkerWrite(ctx context.Context, tx *sql.Tx, stationID, stationName string, workerID sql.NullString, next line.Config) (string, error) {
+	if workerID.Valid {
+		var current string
+		err := tx.QueryRowContext(ctx, `SELECT instructions FROM stations_agents WHERE id = ? FOR UPDATE`, workerID.String).Scan(&current)
+		if err != nil {
+			return "", err
+		}
+		if next.Builder.Instructions != current {
+			_, err = tx.ExecContext(ctx, `UPDATE stations_agents SET instructions = ?, revision = revision + 1, updated_at = ? WHERE id = ?`,
+				next.Builder.Instructions, next.UpdatedAt.UTC(), workerID.String)
+			if err != nil {
+				return "", err
+			}
+		}
+		return current, nil
+	}
+	if next.Builder.Instructions == "" {
+		return "", nil
+	}
+	if err := insertStationWorker(ctx, tx, stationID, stationName, next); err != nil {
+		return "", err
+	}
+	return "", nil
+}
+
+func insertStationWorker(ctx context.Context, tx *sql.Tx, stationID, stationName string, next line.Config) error {
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM stations_agents`).Scan(&n); err != nil {
+		return err
+	}
+	if n >= agents.MaxAgents {
+		return &line.Invalid{Message: "invalid request"}
+	}
+	taken, err := agentNames(ctx, tx)
+	if err != nil {
+		return err
+	}
+	name := line.AutoWorkerName(stationName, func(candidate string) bool {
+		return workerNameTaken(taken, candidate)
+	})
+	id := uuid.NewString()
+	_, err = tx.ExecContext(ctx, `INSERT INTO stations_agents (id, name, name_key, instructions, revision, updated_at) VALUES (?, ?, ?, ?, 1, ?)`,
+		id, name, strings.ToLower(name), next.Builder.Instructions, next.UpdatedAt.UTC())
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE stations_stations SET worker_id = ? WHERE id = ? AND deleted_at IS NULL`, id, stationID)
+	return err
+}
+
+func agentNames(ctx context.Context, tx *sql.Tx) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT name FROM stations_agents`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, rows.Err()
+}
+
+func workerNameTaken(names []string, candidate string) bool {
+	key := strings.ToLower(candidate)
+	for _, name := range names {
+		if strings.ToLower(name) == key {
+			return true
+		}
+	}
+	return false
+}
+
+func writeConfig(ctx context.Context, q *Queries, id string, expectedRevision int, next line.Config, savedBy *string, prevBuilder string) error {
 	row, err := q.GetStationConfig(ctx, id)
 	prev := line.DefaultConfig()
 	saved := true
@@ -402,6 +511,7 @@ func writeConfig(ctx context.Context, q *Queries, id string, expectedRevision in
 		current = int(row.Revision)
 		prev = lineConfig(row)
 	}
+	prev.Builder.Instructions = prevBuilder
 	if expectedRevision != current {
 		return line.ErrRevisionConflict
 	}

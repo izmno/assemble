@@ -25,6 +25,11 @@ import (
 var testDSN string
 
 func TestMain(m *testing.M) {
+	local := "assemble:assemble@tcp(127.0.0.1:3306)/assemble?parseTime=true"
+	if pingMySQL(local) {
+		testDSN = local
+		os.Exit(m.Run())
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	mysqlC, err := mysql.Run(ctx, "mysql:8.4",
@@ -45,6 +50,17 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 	_ = mysqlC.Terminate(context.Background())
 	os.Exit(code)
+}
+
+func pingMySQL(dsn string) bool {
+	db, err := Open(dsn)
+	if err != nil {
+		return false
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	return db.PingContext(ctx) == nil
 }
 
 func TestMigrationUpDownAndIdempotent(t *testing.T) {
@@ -78,7 +94,7 @@ func TestMigrationUpDownAndIdempotent(t *testing.T) {
 	if err := db.QueryRow(`SELECT version FROM stations_schema_migrations`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 8 {
+	if version != 9 {
 		t.Fatalf("version %d", version)
 	}
 	if err := Migrate(testDSN); err != nil {
@@ -674,7 +690,7 @@ func TestWipLimitMigrationLeavesExistingNull(t *testing.T) {
 	}
 	db.Close()
 
-	steps(t, -4)
+	steps(t, -5)
 	db = mustOpen(t)
 	t.Cleanup(func() { _ = db.Close() })
 	var column, stations int
@@ -932,6 +948,7 @@ func wipe(t *testing.T) {
 		`DROP TABLE IF EXISTS stations`,
 		`DROP TABLE IF EXISTS line_lock`,
 		`DROP TABLE IF EXISTS stations_schema_migrations`,
+		`DROP PROCEDURE IF EXISTS stations_migrate_builder_to_agents`,
 	} {
 		if _, err := db.Exec(stmt); err != nil {
 			t.Fatal(err)
