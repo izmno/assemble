@@ -9,4 +9,7 @@
 // Each successful configuration save inserts one stations_config_revisions
 // row in that same transaction. A removed station keeps those rows; history
 // reads still report that the station is gone.
+//
+// builder.instructions is read from and written to the station's worker.
+// Migration 000009 copies existing non-empty builder text onto new agents.
 package store

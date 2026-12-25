@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // Memory is an in-memory Store. Create holds a lock for the whole write,
@@ -93,6 +95,83 @@ func (m *Memory) Name(id string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// Instructions returns the current instructions of the agent with id.
+func (m *Memory) Instructions(id string) (string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, row := range m.rows {
+		if row.ID == id {
+			return row.Instructions, true
+		}
+	}
+	return "", false
+}
+
+// Count returns how many agents are stored.
+func (m *Memory) Count() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.rows)
+}
+
+// NameTaken reports whether name is already stored, ignoring case.
+func (m *Memory) NameTaken(name string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := strings.ToLower(name)
+	for _, row := range m.rows {
+		if strings.ToLower(row.Name) == key {
+			return true
+		}
+	}
+	return false
+}
+
+// CreateWorker stores a worker used by a station config save. The 100-agent
+// limit is checked before a taken name.
+func (m *Memory) CreateWorker(name, instructions string, now time.Time) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.rows) >= MaxAgents {
+		return "", &Invalid{Message: "invalid request"}
+	}
+	key := strings.ToLower(name)
+	for _, row := range m.rows {
+		if strings.ToLower(row.Name) == key {
+			return "", ErrNameTaken
+		}
+	}
+	id := uuid.NewString()
+	m.rows = append(m.rows, Agent{
+		ID:           id,
+		Name:         name,
+		Instructions: instructions,
+		Revision:     1,
+		UpdatedAt:    now.UTC().Truncate(time.Microsecond),
+	})
+	return id, nil
+}
+
+// SetInstructions replaces instructions when they differ and bumps revision.
+func (m *Memory) SetInstructions(id, instructions string, now time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i, row := range m.rows {
+		if row.ID != id {
+			continue
+		}
+		if row.Instructions == instructions {
+			return nil
+		}
+		row.Instructions = instructions
+		row.Revision++
+		row.UpdatedAt = now.UTC().Truncate(time.Microsecond)
+		m.rows[i] = row
+		return nil
+	}
+	return ErrNotFound
 }
 
 // List implements Store.

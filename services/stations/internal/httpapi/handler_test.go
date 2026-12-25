@@ -18,6 +18,7 @@ func TestHealthzAndReadyz(t *testing.T) {
 	mem := line.NewMemory()
 	store := agents.NewMemory()
 	mem.SetAgents(store.Name)
+	mem.SetWorkers(store)
 	srv := httptest.NewServer(httpapi.Router(httpapi.New(line.New(mem), agents.New(store), nil, nil, nil)))
 	t.Cleanup(srv.Close)
 
@@ -183,6 +184,7 @@ func newStations(t *testing.T) *httptest.Server {
 	mem := line.NewMemory()
 	store := agents.NewMemory()
 	mem.SetAgents(store.Name)
+	mem.SetWorkers(store)
 	srv := httptest.NewServer(httpapi.Router(httpapi.New(line.New(mem), agents.New(store), nil, nil, nil)))
 	t.Cleanup(srv.Close)
 	return srv
