@@ -6,9 +6,101 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
+
+// Defines values for ArtifactTypeKind.
+const (
+	Markdown ArtifactTypeKind = "markdown"
+)
+
+// Valid indicates whether the value is a known member of the ArtifactTypeKind enum.
+func (e ArtifactTypeKind) Valid() bool {
+	switch e {
+	case Markdown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ArtifactTypeMediaType.
+const (
+	Textmarkdown ArtifactTypeMediaType = "text/markdown"
+)
+
+// Valid indicates whether the value is a known member of the ArtifactTypeMediaType enum.
+func (e ArtifactTypeMediaType) Valid() bool {
+	switch e {
+	case Textmarkdown:
+		return true
+	default:
+		return false
+	}
+}
+
+// ArtifactType defines model for ArtifactType.
+type ArtifactType struct {
+	CreatedAt time.Time             `json:"createdAt"`
+	CreatedBy *string               `json:"createdBy"`
+	Id        openapi_types.UUID    `json:"id"`
+	Kind      ArtifactTypeKind      `json:"kind"`
+	MaxBytes  *int                  `json:"maxBytes"`
+	MediaType ArtifactTypeMediaType `json:"mediaType"`
+	Name      string                `json:"name"`
+	Version   int                   `json:"version"`
+}
+
+// ArtifactTypeKind defines model for ArtifactType.Kind.
+type ArtifactTypeKind string
+
+// ArtifactTypeMediaType defines model for ArtifactType.MediaType.
+type ArtifactTypeMediaType string
+
+// ArtifactTypeList defines model for ArtifactTypeList.
+type ArtifactTypeList struct {
+	Types []ArtifactType `json:"types"`
+}
+
+// CreateArtifactType defines model for CreateArtifactType.
+type CreateArtifactType struct {
+	Kind     string `json:"kind"`
+	MaxBytes *int   `json:"maxBytes"`
+	Name     string `json:"name"`
+}
+
+// ErrorBody defines model for ErrorBody.
+type ErrorBody struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// ErrorResponse defines model for ErrorResponse.
+type ErrorResponse struct {
+	Error ErrorBody `json:"error"`
+}
+
+// TypeId defines model for TypeId.
+type TypeId = string
+
+// UserId defines model for UserId.
+type UserId = string
+
+// Error defines model for Error.
+type Error = ErrorResponse
+
+// CreateArtifactTypeParams defines parameters for CreateArtifactType.
+type CreateArtifactTypeParams struct {
+	// XUserId Accounts id of the caller, trimmed, 1 to 64 characters.
+	XUserId UserId `json:"X-User-Id"`
+}
+
+// CreateArtifactTypeJSONRequestBody defines body for CreateArtifactType for application/json ContentType.
+type CreateArtifactTypeJSONRequestBody = CreateArtifactType
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -18,6 +110,15 @@ type ServerInterface interface {
 	// Readyz Readiness.
 	// (GET /readyz)
 	Readyz(w http.ResponseWriter, r *http.Request)
+	// ListArtifactTypes List artifact types by name, ignoring case.
+	// (GET /v1/types)
+	ListArtifactTypes(w http.ResponseWriter, r *http.Request)
+	// CreateArtifactType Add an artifact type.
+	// (POST /v1/types)
+	CreateArtifactType(w http.ResponseWriter, r *http.Request, params CreateArtifactTypeParams)
+	// GetArtifactType Read one artifact type.
+	// (GET /v1/types/{typeId})
+	GetArtifactType(w http.ResponseWriter, r *http.Request, typeId TypeId)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -32,6 +133,24 @@ func (_ Unimplemented) Healthz(w http.ResponseWriter, r *http.Request) {
 // Readyz Readiness.
 // (GET /readyz)
 func (_ Unimplemented) Readyz(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListArtifactTypes List artifact types by name, ignoring case.
+// (GET /v1/types)
+func (_ Unimplemented) ListArtifactTypes(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateArtifactType Add an artifact type.
+// (POST /v1/types)
+func (_ Unimplemented) CreateArtifactType(w http.ResponseWriter, r *http.Request, params CreateArtifactTypeParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetArtifactType Read one artifact type.
+// (GET /v1/types/{typeId})
+func (_ Unimplemented) GetArtifactType(w http.ResponseWriter, r *http.Request, typeId TypeId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -63,6 +182,91 @@ func (siw *ServerInterfaceWrapper) Readyz(w http.ResponseWriter, r *http.Request
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.Readyz(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListArtifactTypes operation middleware
+func (siw *ServerInterfaceWrapper) ListArtifactTypes(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListArtifactTypes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateArtifactType operation middleware
+func (siw *ServerInterfaceWrapper) CreateArtifactType(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateArtifactTypeParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-User-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-User-Id")]; found {
+		var XUserId UserId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-User-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-User-Id", valueList[0], &XUserId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-User-Id", Err: err})
+			return
+		}
+
+		params.XUserId = XUserId
+
+	} else {
+		err := fmt.Errorf("Header parameter X-User-Id is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-User-Id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateArtifactType(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetArtifactType operation middleware
+func (siw *ServerInterfaceWrapper) GetArtifactType(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "typeId" -------------
+	var typeId TypeId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "typeId", chi.URLParam(r, "typeId"), &typeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "typeId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetArtifactType(w, r, typeId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -191,6 +395,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/readyz", wrapper.Readyz)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/types", wrapper.ListArtifactTypes)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/types", wrapper.CreateArtifactType)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/types/{typeId}", wrapper.GetArtifactType)
 	})
 
 	return r

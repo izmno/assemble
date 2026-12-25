@@ -112,3 +112,18 @@ sql:
         # Model names stay unprefixed: the package already says mcp.
         rename:
           mcp_connection: Connection
+  - engine: mysql
+    schema:
+      - services/artifacts/internal/store/migrations/000001_types.up.sql
+    queries: services/artifacts/internal/store/query.sql
+    gen:
+      go:
+        package: store
+        out: services/artifacts/internal/store
+        sql_package: database/sql
+        emit_pointers_for_null_types: true
+        emit_empty_slices: true
+        omit_unused_structs: false
+        # Model names stay unprefixed: the package already says artifacts.
+        rename:
+          artifacts_type: ArtifactsType

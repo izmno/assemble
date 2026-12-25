@@ -244,10 +244,31 @@ func TestARTRUN11_MigrateTwice(t *testing.T) {
 		}
 		tables = append(tables, name)
 	}
+	want := map[string]bool{"artifacts_schema_migrations": true, "artifacts_types": true}
 	for _, name := range tables {
-		if name != "artifacts_schema_migrations" {
+		if !want[name] {
 			t.Fatalf("unexpected table %s in %v", name, tables)
 		}
+		delete(want, name)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing tables %v in %v", want, tables)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM artifacts_types`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("built-in types %d", n)
+	}
+	var id, name string
+	var version int
+	var maxBytes sql.NullInt64
+	if err := db.QueryRow(`SELECT id, name, version, max_bytes FROM artifacts_types`).Scan(&id, &name, &version, &maxBytes); err != nil {
+		t.Fatal(err)
+	}
+	if id != "00000000-0000-4000-8000-000000000001" || name != "markdown" || version != 1 || maxBytes.Valid {
+		t.Fatalf("built-in %s %s %d %+v", id, name, version, maxBytes)
 	}
 }
 

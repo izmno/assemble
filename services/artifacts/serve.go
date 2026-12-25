@@ -49,7 +49,7 @@ func Mount(ctx context.Context, a *app.App, _ runtime.Deps) (http.Handler, error
 	return h, err
 }
 
-// Migrate records the artifacts migration history and returns.
+// Migrate applies the SQL migrations and returns.
 func Migrate() error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -105,7 +105,10 @@ func setup(ctx context.Context, a *app.App) (http.Handler, config.Config, error)
 		_ = db.Close()
 		return nil, config.Config{}, err
 	}
-	handler := httpapi.Router(httpapi.New(db, bucket, func() bool {
+	handler := httpapi.Router(httpapi.New(db, bucket, store.NewTypes(db), httpapi.Limits{
+		MaxArtifactBytes: cfg.MaxArtifactBytes,
+		MaxTypeBytes:     cfg.MaxTypeBytes,
+	}, func() bool {
 		return a.State() == app.StateRunning
 	}, log))
 	// The pool is registered before HTTP so it stops last, after requests drain.
