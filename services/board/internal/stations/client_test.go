@@ -139,3 +139,38 @@ func TestStationsAndConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestStationsWorker(t *testing.T) {
+	const writer = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
+	var mode string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/stations" || r.Method != http.MethodGet {
+			http.NotFound(w, r)
+			return
+		}
+		switch mode {
+		case "null":
+			_, _ = io.WriteString(w, `{"stations":[{"id":"a","position":1,"name":"Spec","artifact":"Page","worker":null}]}`)
+		case "omitted":
+			_, _ = io.WriteString(w, `{"stations":[{"id":"a","position":1,"name":"Spec","artifact":"Page"}]}`)
+		default:
+			_, _ = io.WriteString(w, `{"stations":[{"id":"b","position":2,"name":"Build","artifact":"Code","worker":null},{"id":"a","position":1,"name":"Spec","artifact":"Page","worker":{"id":"`+writer+`","name":"Proposal writer"}}]}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := stations.New(srv.URL)
+	list, err := c.Stations(context.Background())
+	if err != nil || len(list) != 2 || list[0].ID != "a" || list[0].Worker == nil || list[0].Worker.ID != writer || list[0].Worker.Name != "Proposal writer" || list[1].Worker != nil {
+		t.Fatalf("assigned %v %+v", err, list)
+	}
+	mode = "null"
+	list, err = c.Stations(context.Background())
+	if err != nil || len(list) != 1 || list[0].Worker != nil {
+		t.Fatalf("null %v %+v", err, list)
+	}
+	mode = "omitted"
+	list, err = c.Stations(context.Background())
+	if err != nil || len(list) != 1 || list[0].Worker != nil {
+		t.Fatalf("omitted %v %+v", err, list)
+	}
+}

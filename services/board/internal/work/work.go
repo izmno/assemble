@@ -35,6 +35,12 @@ type Station struct{ ID, Name, Artifact string }
 // Instructions is the station text for the requested role.
 type Instructions struct{ Guidelines, Role string }
 
+// WorkerRef is the agent assigned to a station.
+type WorkerRef struct {
+	ID   string
+	Name string
+}
+
 // Entry is one waiting item and the context that role needs.
 type Entry struct {
 	Item         items.Item
@@ -42,6 +48,7 @@ type Entry struct {
 	Instructions Instructions
 	Current      *artifacts.Artifact
 	Feedback     []messages.Message
+	Worker       *WorkerRef
 }
 
 // Project is one project referenced by the returned work, with its current rules.
@@ -403,7 +410,15 @@ func build(role string, c candidate, names map[string]string) Entry {
 		Item:    items.Item{ID: c.row.ID, Number: c.row.Number, Title: c.row.Title, Description: c.row.Description, Source: c.row.Source, CreatedBy: names[c.row.UserID], CreatedAt: c.row.CreatedAt, StationID: c.row.StationID, Status: c.row.Status, StatusChangedAt: c.row.StatusChangedAt, Revision: c.row.Revision, Project: c.row.Project},
 		Station: Station{ID: c.station.ID, Name: c.station.Name, Artifact: c.station.Artifact}, Instructions: Instructions{Guidelines: c.cfg.Guidelines, Role: text},
 		Current: currentOf(c.art, c.insps, names), Feedback: messagesOf(c.fb, names),
+		Worker: workerOf(role, c.station),
 	}
+}
+
+func workerOf(role string, st stations.Station) *WorkerRef {
+	if role != RoleBuilder || st.Worker == nil {
+		return nil
+	}
+	return &WorkerRef{ID: st.Worker.ID, Name: st.Worker.Name}
 }
 
 func currentOf(rec *artifacts.Record, insps []artifacts.InspectionRecord, names map[string]string) *artifacts.Artifact {

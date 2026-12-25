@@ -371,6 +371,7 @@ func toWorkList(list []work.Entry, owned map[string]*Claim, projects []work.Proj
 		out = append(out, WorkEntry{
 			Item: toItem(entry.Item, claim), Station: WorkStation{Id: entry.Station.ID, Name: entry.Station.Name, Artifact: entry.Station.Artifact},
 			Instructions: WorkInstructions{Guidelines: entry.Instructions.Guidelines, Role: entry.Instructions.Role}, CurrentArtifact: current, Feedback: toMessages(entry.Feedback), Claim: claim,
+			Worker: toWorkerRef(entry.Worker),
 		})
 	}
 	held := make([]WorkProject, 0, len(projects))
@@ -378,6 +379,13 @@ func toWorkList(list []work.Entry, owned map[string]*Claim, projects []work.Proj
 		held = append(held, WorkProject{Id: project.ID, Name: project.Name, Rules: project.Rules})
 	}
 	return WorkList{Work: out, Projects: held}
+}
+
+func toWorkerRef(w *work.WorkerRef) *WorkerRef {
+	if w == nil {
+		return nil
+	}
+	return &WorkerRef{Id: w.ID, Name: w.Name}
 }
 
 // CreateItem implements ServerInterface.
