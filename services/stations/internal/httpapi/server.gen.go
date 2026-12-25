@@ -33,6 +33,30 @@ func (e SendBack) Valid() bool {
 	}
 }
 
+// Agent defines model for Agent.
+type Agent struct {
+	// Id Agent id (UUID).
+	Id string `json:"id"`
+
+	// Instructions Free-text instructions. Empty when none were given.
+	Instructions string `json:"instructions"`
+
+	// Name Trimmed agent name, unique ignoring case.
+	Name string `json:"name"`
+
+	// Revision Starts at 1.
+	Revision int `json:"revision"`
+
+	// UpdatedAt RFC 3339 UTC timestamp.
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// AgentList defines model for AgentList.
+type AgentList struct {
+	// Agents Agents sorted by name ascending ignoring case. Empty when there are none.
+	Agents []Agent `json:"agents"`
+}
+
 // BuilderConfig defines model for BuilderConfig.
 type BuilderConfig struct {
 	Instructions string `json:"instructions"`
@@ -49,6 +73,15 @@ type ConfigRevision struct {
 // ConfigRevisionList defines model for ConfigRevisionList.
 type ConfigRevisionList struct {
 	Revisions []ConfigRevision `json:"revisions"`
+}
+
+// CreateAgentRequest defines model for CreateAgentRequest.
+type CreateAgentRequest struct {
+	// Instructions Optional. Omitted or null is stored as an empty string. At most 10000 characters.
+	Instructions *string `json:"instructions"`
+
+	// Name Agent name. Trimmed, 1 to 80 characters, unique ignoring case.
+	Name string `json:"name"`
 }
 
 // CreateStationRequest defines model for CreateStationRequest.
@@ -150,6 +183,9 @@ type UpdateStationConfigParams struct {
 	XUserId *string `json:"X-User-Id,omitempty"`
 }
 
+// CreateAgentJSONRequestBody defines body for CreateAgent for application/json ContentType.
+type CreateAgentJSONRequestBody = CreateAgentRequest
+
 // CreateStationJSONRequestBody defines body for CreateStation for application/json ContentType.
 type CreateStationJSONRequestBody = CreateStationRequest
 
@@ -167,6 +203,12 @@ type ServerInterface interface {
 	// Readyz Readiness.
 	// (GET /readyz)
 	Readyz(w http.ResponseWriter, r *http.Request)
+	// ListAgents List agents by name, ignoring case.
+	// (GET /v1/agents)
+	ListAgents(w http.ResponseWriter, r *http.Request)
+	// CreateAgent Store a named agent.
+	// (POST /v1/agents)
+	CreateAgent(w http.ResponseWriter, r *http.Request)
 	// ListStations List stations ordered by position.
 	// (GET /v1/stations)
 	ListStations(w http.ResponseWriter, r *http.Request)
@@ -205,6 +247,18 @@ func (_ Unimplemented) Healthz(w http.ResponseWriter, r *http.Request) {
 // Readyz Readiness.
 // (GET /readyz)
 func (_ Unimplemented) Readyz(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListAgents List agents by name, ignoring case.
+// (GET /v1/agents)
+func (_ Unimplemented) ListAgents(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateAgent Store a named agent.
+// (POST /v1/agents)
+func (_ Unimplemented) CreateAgent(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -284,6 +338,34 @@ func (siw *ServerInterfaceWrapper) Readyz(w http.ResponseWriter, r *http.Request
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.Readyz(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAgents operation middleware
+func (siw *ServerInterfaceWrapper) ListAgents(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAgents(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateAgent operation middleware
+func (siw *ServerInterfaceWrapper) CreateAgent(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateAgent(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -653,6 +735,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/stations/{stationId}/config/history/{revision}", wrapper.GetStationConfigRevision)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/agents", wrapper.ListAgents)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/agents", wrapper.CreateAgent)
 	})
 
 	return r

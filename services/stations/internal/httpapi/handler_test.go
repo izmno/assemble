@@ -9,12 +9,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Izmno/assemble/services/stations/internal/agents"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/stations/internal/httpapi" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/stations/internal/line"    // pragma: allowlist secret
 )
 
 func TestHealthzAndReadyz(t *testing.T) {
-	srv := httptest.NewServer(httpapi.Router(httpapi.New(line.New(line.NewMemory()), nil, nil, nil)))
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(line.New(line.NewMemory()), agents.New(agents.NewMemory()), nil, nil, nil)))
 	t.Cleanup(srv.Close)
 
 	resp, err := http.Get(srv.URL + "/healthz")
@@ -170,7 +171,7 @@ func TestStationsAPIRejectsTheTwentyFirst(t *testing.T) {
 
 func newStations(t *testing.T) *httptest.Server {
 	t.Helper()
-	srv := httptest.NewServer(httpapi.Router(httpapi.New(line.New(line.NewMemory()), nil, nil, nil)))
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(line.New(line.NewMemory()), agents.New(agents.NewMemory()), nil, nil, nil)))
 	t.Cleanup(srv.Close)
 	return srv
 }
