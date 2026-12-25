@@ -219,7 +219,7 @@ func TestARTTYPE13_BuiltinType(t *testing.T) {
 		t.Fatal(err)
 	}
 	db := openMigrated(t, dsn)
-	h := httpapi.Router(httpapi.New(db, stubBucket{}, store.NewTypes(db), httpapi.Limits{}, func() bool { return true }, nil))
+	h := httpapi.Router(httpapi.New(db, stubBucket{}, store.NewTypes(db), store.NewVersions(db), httpapi.Limits{}, func() bool { return true }, nil))
 	got := listTypes(t, h)
 	if len(got) != 1 {
 		t.Fatalf("list %#v", got)
@@ -249,9 +249,9 @@ func TestARTTYPE_LoweredGlobalLimitReturnsStored(t *testing.T) {
 		t.Fatal(err)
 	}
 	db := openMigrated(t, dsn)
-	high := httpapi.Router(httpapi.New(db, stubBucket{}, store.NewTypes(db), httpapi.Limits{MaxArtifactBytes: 1000, MaxTypeBytes: 1048576}, func() bool { return true }, nil))
+	high := httpapi.Router(httpapi.New(db, stubBucket{}, store.NewTypes(db), store.NewVersions(db), httpapi.Limits{MaxArtifactBytes: 1000, MaxTypeBytes: 1048576}, func() bool { return true }, nil))
 	created := postType(t, high, "5b1e", `{"name":"kept","kind":"markdown","maxBytes":100}`, http.StatusCreated)
-	low := httpapi.Router(httpapi.New(db, stubBucket{}, store.NewTypes(db), httpapi.Limits{MaxArtifactBytes: 50, MaxTypeBytes: 1048576}, func() bool { return true }, nil))
+	low := httpapi.Router(httpapi.New(db, stubBucket{}, store.NewTypes(db), store.NewVersions(db), httpapi.Limits{MaxArtifactBytes: 50, MaxTypeBytes: 1048576}, func() bool { return true }, nil))
 	got := getType(t, low, created["id"].(string))
 	if got["maxBytes"] != 100.0 {
 		t.Fatalf("stored %#v", got)
@@ -273,7 +273,7 @@ func newTypesHandler(t *testing.T, limits httpapi.Limits) http.Handler {
 		t.Fatal(err)
 	}
 	db := openMigrated(t, dsn)
-	return httpapi.Router(httpapi.New(db, stubBucket{}, store.NewTypes(db), limits, func() bool { return true }, nil))
+	return httpapi.Router(httpapi.New(db, stubBucket{}, store.NewTypes(db), store.NewVersions(db), limits, func() bool { return true }, nil))
 }
 
 // fallbackTypesDB serializes tests that share the existing database when
@@ -332,10 +332,16 @@ func clearTypesSchema(t *testing.T, dsn string) string {
 		tables = append(tables, table)
 	}
 	rows.Close()
+	if _, err := db.Exec("SET FOREIGN_KEY_CHECKS=0"); err != nil {
+		t.Fatal(err)
+	}
 	for _, table := range tables {
 		if _, err := db.Exec("DROP TABLE IF EXISTS `" + table + "`"); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err := db.Exec("SET FOREIGN_KEY_CHECKS=1"); err != nil {
+		t.Fatal(err)
 	}
 	return dsn
 }

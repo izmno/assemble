@@ -13,6 +13,9 @@ info:
 
     POST /v1/types requires X-User-Id. GET requests do not.
 
+    POST /v1/artifacts requires X-User-Id. Artifact reads do not.
+    An artifact is stored as version 1. Content is Markdown.
+
     Errors use `{ "error": { "code": string, "message": string } }`.
 servers:
   - url: /
@@ -81,6 +84,73 @@ paths:
                 $ref: "#/components/schemas/ArtifactType"
         "404":
           $ref: "#/components/responses/Error"
+  /v1/artifacts:
+    post:
+      operationId: createArtifact
+      summary: Add an artifact.
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateArtifact"
+      responses:
+        "201":
+          description: The stored version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactVersion"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /v1/artifacts/{artifactId}/versions/{version}:
+    parameters:
+      - $ref: "#/components/parameters/ArtifactId"
+      - $ref: "#/components/parameters/Version"
+    get:
+      operationId: getArtifactVersion
+      summary: Read the facts of one version.
+      responses:
+        "200":
+          description: The stored version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactVersion"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /v1/artifacts/{artifactId}/versions/{version}/raw:
+    parameters:
+      - $ref: "#/components/parameters/ArtifactId"
+      - $ref: "#/components/parameters/Version"
+    get:
+      operationId: getArtifactVersionRaw
+      summary: Read the raw bytes of one version.
+      responses:
+        "200":
+          description: The stored Markdown bytes.
+          content:
+            text/markdown:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
 components:
   parameters:
     UserId:
@@ -96,6 +166,18 @@ components:
       required: true
       schema:
         type: string
+    ArtifactId:
+      name: artifactId
+      in: path
+      required: true
+      schema:
+        type: string
+    Version:
+      name: version
+      in: path
+      required: true
+      schema:
+        type: integer
   responses:
     Error:
       description: Request failed.
@@ -155,6 +237,56 @@ components:
           type:
             - string
             - "null"
+        createdAt:
+          type: string
+          format: date-time
+    CreateArtifact:
+      type: object
+      additionalProperties: false
+      required:
+        - content
+      properties:
+        content:
+          type: string
+        typeId:
+          type: string
+        typeVersion:
+          type: integer
+    ArtifactVersion:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - version
+        - typeId
+        - typeVersion
+        - mediaType
+        - sizeBytes
+        - sha256
+        - createdBy
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        typeId:
+          type: string
+          format: uuid
+        typeVersion:
+          type: integer
+        mediaType:
+          type: string
+          enum:
+            - text/markdown
+        sizeBytes:
+          type: integer
+        sha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        createdBy:
+          type: string
         createdAt:
           type: string
           format: date-time

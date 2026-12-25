@@ -41,6 +41,45 @@ func (q *Queries) GetType(ctx context.Context, id string) (ArtifactsType, error)
 	return i, err
 }
 
+const getVersion = `-- name: GetVersion :one
+SELECT
+    artifact_id,
+    version,
+    type_id,
+    type_version,
+    media_type,
+    size_bytes,
+    sha256,
+    object_key,
+    created_by,
+    created_at
+FROM artifacts_versions
+WHERE artifact_id = ? AND version = ?
+`
+
+type GetVersionParams struct {
+	ArtifactID string
+	Version    int32
+}
+
+func (q *Queries) GetVersion(ctx context.Context, arg GetVersionParams) (ArtifactsVersion, error) {
+	row := q.db.QueryRowContext(ctx, getVersion, arg.ArtifactID, arg.Version)
+	var i ArtifactsVersion
+	err := row.Scan(
+		&i.ArtifactID,
+		&i.Version,
+		&i.TypeID,
+		&i.TypeVersion,
+		&i.MediaType,
+		&i.SizeBytes,
+		&i.Sha256,
+		&i.ObjectKey,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const insertType = `-- name: InsertType :exec
 INSERT INTO artifacts_types (
     id,
@@ -75,6 +114,52 @@ func (q *Queries) InsertType(ctx context.Context, arg InsertTypeParams) error {
 		arg.Version,
 		arg.MediaType,
 		arg.MaxBytes,
+		arg.CreatedBy,
+		arg.CreatedAt,
+	)
+	return err
+}
+
+const insertVersion = `-- name: InsertVersion :exec
+INSERT INTO artifacts_versions (
+    artifact_id,
+    version,
+    type_id,
+    type_version,
+    media_type,
+    size_bytes,
+    sha256,
+    object_key,
+    created_by,
+    created_at
+) VALUES (
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+)
+`
+
+type InsertVersionParams struct {
+	ArtifactID  string
+	Version     int32
+	TypeID      string
+	TypeVersion int32
+	MediaType   string
+	SizeBytes   int64
+	Sha256      string
+	ObjectKey   string
+	CreatedBy   string
+	CreatedAt   time.Time
+}
+
+func (q *Queries) InsertVersion(ctx context.Context, arg InsertVersionParams) error {
+	_, err := q.db.ExecContext(ctx, insertVersion,
+		arg.ArtifactID,
+		arg.Version,
+		arg.TypeID,
+		arg.TypeVersion,
+		arg.MediaType,
+		arg.SizeBytes,
+		arg.Sha256,
+		arg.ObjectKey,
 		arg.CreatedBy,
 		arg.CreatedAt,
 	)
