@@ -9,6 +9,19 @@ import (
 	"time"
 )
 
+type Agent struct {
+	ID           string
+	Name         string
+	NameKey      string
+	Instructions string
+	Revision     int32
+	UpdatedAt    time.Time
+}
+
+type AgentLock struct {
+	ID int8
+}
+
 type ConfigRevision struct {
 	StationID               string
 	Revision                int32
@@ -38,6 +51,7 @@ type Station struct {
 	ActiveNameKey  sql.NullString
 	ActivePosition sql.NullInt32
 	WipLimit       sql.NullInt16
+	WorkerID       sql.NullString
 }
 
 type StationConfig struct {

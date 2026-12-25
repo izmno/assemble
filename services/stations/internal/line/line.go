@@ -36,7 +36,14 @@ func (e *Invalid) Error() string {
 
 func (e *Invalid) Unwrap() error { return ErrInvalid }
 
+// WorkerRef is the agent assigned to a station. Name is the agent's current name.
+type WorkerRef struct {
+	ID   string
+	Name string
+}
+
 // Station is one step on the line. WipLimit is nil when the station has no limit.
+// Worker is nil when no agent is assigned.
 type Station struct {
 	ID        string
 	Name      string
@@ -44,6 +51,7 @@ type Station struct {
 	Position  int
 	CreatedAt time.Time
 	WipLimit  *int
+	Worker    *WorkerRef
 }
 
 // Create is a request to add a station. A nil Position means the end of the
@@ -64,11 +72,15 @@ type OptionalInt struct {
 
 // UpdateStation is an edit to one station. A nil Name, Artifact, or Position
 // is left unchanged. WipLimit.Set reports whether that field was sent.
+// HasWorkerID reports whether workerId was sent. A nil WorkerID with
+// HasWorkerID set clears the worker.
 type UpdateStation struct {
-	Name     *string
-	Artifact *string
-	Position *int
-	WipLimit OptionalInt
+	Name        *string
+	Artifact    *string
+	Position    *int
+	WipLimit    OptionalInt
+	WorkerID    *string
+	HasWorkerID bool
 }
 
 // Tx is the locked view of the line used while changing stations.
@@ -201,7 +213,15 @@ func (s *Service) Update(ctx context.Context, id string, in UpdateStation) (Stat
 		if err := tx.Update(ctx, id, next); err != nil {
 			return err
 		}
-		updated = applyUpdate(cur, next)
+		rows, err = tx.Stations(ctx)
+		if err != nil {
+			return err
+		}
+		idx = stationIndex(rows, id)
+		if idx < 0 {
+			return ErrNotFound
+		}
+		updated = rows[idx]
 		return nil
 	})
 	if err != nil {
@@ -240,7 +260,28 @@ func cleanUpdate(in UpdateStation) (UpdateStation, error) {
 		}
 		out.WipLimit = OptionalInt{Set: true, Value: v}
 	}
+	if in.HasWorkerID {
+		out.HasWorkerID = true
+		if in.WorkerID != nil {
+			id, err := cleanWorkerID(*in.WorkerID)
+			if err != nil {
+				return UpdateStation{}, err
+			}
+			out.WorkerID = &id
+		}
+	}
 	return out, nil
+}
+
+func cleanWorkerID(id string) (string, error) {
+	if len(id) != 36 {
+		return "", &Invalid{Message: "invalid request"}
+	}
+	parsed, err := uuid.Parse(id)
+	if err != nil {
+		return "", &Invalid{Message: "invalid request"}
+	}
+	return parsed.String(), nil
 }
 
 func cleanWip(v *int) (*int, error) {
@@ -266,22 +307,6 @@ func checkUpdate(rows []Station, cur Station, in UpdateStation) error {
 		return &Invalid{Message: "position is out of range"}
 	}
 	return nil
-}
-
-func applyUpdate(cur Station, in UpdateStation) Station {
-	if in.Name != nil {
-		cur.Name = *in.Name
-	}
-	if in.Artifact != nil {
-		cur.Artifact = *in.Artifact
-	}
-	if in.Position != nil {
-		cur.Position = *in.Position
-	}
-	if in.WipLimit.Set {
-		cur.WipLimit = in.WipLimit.Value
-	}
-	return cur
 }
 
 // reposition moves rows[index] to to and shifts stations between the two positions.

@@ -1,15 +1,25 @@
 -- name: ListStations :many
-SELECT id, name, artifact, position, created_at, wip_limit
-FROM stations_stations
-WHERE deleted_at IS NULL
-ORDER BY position ASC;
+SELECT s.id, s.name, s.artifact, s.position, s.created_at, s.wip_limit, s.worker_id, a.name AS worker_name
+FROM stations_stations s
+LEFT JOIN stations_agents a ON a.id = s.worker_id
+WHERE s.deleted_at IS NULL
+ORDER BY s.position ASC;
 
 -- name: ListStationsForUpdate :many
-SELECT id, name, artifact, position, created_at, wip_limit
-FROM stations_stations
-WHERE deleted_at IS NULL
-ORDER BY position ASC
+SELECT s.id, s.name, s.artifact, s.position, s.created_at, s.wip_limit, s.worker_id, a.name AS worker_name
+FROM stations_stations s
+LEFT JOIN stations_agents a ON a.id = s.worker_id
+WHERE s.deleted_at IS NULL
+ORDER BY s.position ASC
 FOR UPDATE;
+
+-- name: AgentID :one
+SELECT id FROM stations_agents WHERE id = ?;
+
+-- name: SetStationWorker :exec
+UPDATE stations_stations
+SET worker_id = ?
+WHERE id = ? AND deleted_at IS NULL;
 
 -- name: InsertStation :exec
 INSERT INTO stations_stations (

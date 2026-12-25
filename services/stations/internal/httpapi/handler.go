@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	"github.com/Izmno/assemble/services/stations/internal/agents" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/stations/internal/line"   // pragma: allowlist secret
@@ -278,7 +279,7 @@ func readBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 }
 
 func toStation(s line.Station) Station {
-	return Station{
+	out := Station{
 		Id:        s.ID,
 		Name:      s.Name,
 		Artifact:  s.Artifact,
@@ -286,6 +287,14 @@ func toStation(s line.Station) Station {
 		WipLimit:  s.WipLimit,
 		CreatedAt: s.CreatedAt,
 	}
+	if s.Worker != nil {
+		id, err := uuid.Parse(s.Worker.ID)
+		if err != nil {
+			id = uuid.Nil
+		}
+		out.Worker = &WorkerRef{Id: id, Name: s.Worker.Name}
+	}
+	return out
 }
 
 // integerToken matches a JSON number that is a base-10 integer without an
@@ -297,6 +306,7 @@ type rawStationFields struct {
 	Artifact json.RawMessage `json:"artifact"`
 	Position json.RawMessage `json:"position"`
 	WipLimit json.RawMessage `json:"wipLimit"`
+	WorkerID json.RawMessage `json:"workerId"`
 }
 
 func decodeCreate(body []byte) (line.Create, error) {
@@ -358,7 +368,35 @@ func decodeUpdate(body []byte) (line.UpdateStation, error) {
 	if err != nil {
 		return line.UpdateStation{}, err
 	}
-	return line.UpdateStation{Name: name, Artifact: artifact, Position: position, WipLimit: wip}, nil
+	workerID, hasWorker, err := jsonWorkerID(raw.WorkerID)
+	if err != nil {
+		return line.UpdateStation{}, err
+	}
+	return line.UpdateStation{Name: name, Artifact: artifact, Position: position, WipLimit: wip, WorkerID: workerID, HasWorkerID: hasWorker}, nil
+}
+
+// jsonWorkerID parses a workerId token. An omitted field is unset. JSON null
+// is set with a nil value, which clears the worker. Any other non-string
+// token, an empty string, or a malformed UUID is rejected.
+func jsonWorkerID(raw json.RawMessage) (*string, bool, error) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return nil, false, nil
+	}
+	if bytes.Equal(raw, []byte("null")) {
+		return nil, true, nil
+	}
+	id, err := jsonString(raw)
+	if err != nil {
+		return nil, false, err
+	}
+	if id == "" {
+		return nil, false, errors.New("expected worker id")
+	}
+	if _, err := uuid.Parse(id); err != nil || len(id) != 36 {
+		return nil, false, errors.New("expected worker id")
+	}
+	return &id, true, nil
 }
 
 // jsonWipLimit parses a wipLimit token. An omitted field is unset. JSON null

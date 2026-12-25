@@ -18,7 +18,8 @@ import (
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/testcontainers/testcontainers-go/modules/mysql"
 
-	"github.com/Izmno/assemble/services/stations/internal/line" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/stations/internal/agents" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/stations/internal/line"   // pragma: allowlist secret
 )
 
 var testDSN string
@@ -77,7 +78,7 @@ func TestMigrationUpDownAndIdempotent(t *testing.T) {
 	if err := db.QueryRow(`SELECT version FROM stations_schema_migrations`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 7 {
+	if version != 8 {
 		t.Fatalf("version %d", version)
 	}
 	if err := Migrate(testDSN); err != nil {
@@ -645,19 +646,6 @@ func TestWipLimitMigrationLeavesExistingNull(t *testing.T) {
 	if nulls != 0 {
 		t.Fatal(nulls)
 	}
-	svc := line.New(NewMySQL(db))
-	rows, err := svc.List(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) != 3 {
-		t.Fatalf("len %d", len(rows))
-	}
-	for i, row := range rows {
-		if row.WipLimit != nil || row.Name != []string{"Spec", "Build", "Review"}[i] {
-			t.Fatalf("row %d %+v", i, row)
-		}
-	}
 	var guidelines string
 	var revision int
 	var updated time.Time
@@ -667,7 +655,26 @@ func TestWipLimitMigrationLeavesExistingNull(t *testing.T) {
 	}
 	db.Close()
 
-	steps(t, -1)
+	if err := Migrate(testDSN); err != nil {
+		t.Fatal(err)
+	}
+	db = mustOpen(t)
+	svc := line.New(NewMySQL(db))
+	rows, err := svc.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("len %d", len(rows))
+	}
+	for i, row := range rows {
+		if row.WipLimit != nil || row.Worker != nil || row.Name != []string{"Spec", "Build", "Review"}[i] {
+			t.Fatalf("row %d %+v", i, row)
+		}
+	}
+	db.Close()
+
+	steps(t, -4)
 	db = mustOpen(t)
 	t.Cleanup(func() { _ = db.Close() })
 	var column, stations int
@@ -914,11 +921,11 @@ func wipe(t *testing.T) {
 	}
 	defer db.Close()
 	for _, stmt := range []string{
-		`DROP TABLE IF EXISTS stations_agents`,
-		`DROP TABLE IF EXISTS stations_agent_lock`,
 		`DROP TABLE IF EXISTS stations_config_revisions`,
 		`DROP TABLE IF EXISTS stations_station_configs`,
 		`DROP TABLE IF EXISTS stations_stations`,
+		`DROP TABLE IF EXISTS stations_agents`,
+		`DROP TABLE IF EXISTS stations_agent_lock`,
 		`DROP TABLE IF EXISTS stations_line_lock`,
 		// Left by tests that step down below 000004_prefix_tables.
 		`DROP TABLE IF EXISTS station_configs`,
@@ -1001,3 +1008,133 @@ func reset(t *testing.T) *sql.DB {
 	t.Cleanup(func() { _ = db.Close() })
 	return db
 }
+
+func TestStationWorkerMigrationUpDown(t *testing.T) {
+	wipe(t)
+	steps(t, 7)
+	db := mustOpen(t)
+	created := time.Date(2026, 12, 25, 8, 0, 0, 0, time.UTC)
+	const id = "11111111-1111-4111-8111-111111111111"
+	mustExec(t, db, `INSERT INTO stations_stations (id, name, name_key, artifact, position, created_at) VALUES (?, 'Spec', 'spec', 'page', 1, ?)`, id, created)
+	db.Close()
+
+	steps(t, 1)
+	db = mustOpen(t)
+	var dataType, nullable string
+	mustScan(t, db, `SELECT DATA_TYPE, IS_NULLABLE FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'stations_stations' AND column_name = 'worker_id'`, []any{&dataType, &nullable})
+	if dataType != "char" || nullable != "YES" {
+		t.Fatalf("column %s nullable %s", dataType, nullable)
+	}
+	var worker sql.NullString
+	mustScan(t, db, `SELECT worker_id FROM stations_stations WHERE id = ?`, []any{&worker}, id)
+	if worker.Valid {
+		t.Fatalf("existing %+v", worker)
+	}
+	var fk int
+	mustScan(t, db, `SELECT COUNT(*) FROM information_schema.table_constraints WHERE table_schema = DATABASE() AND table_name = 'stations_stations' AND constraint_name = 'stations_stations_worker_fk' AND constraint_type = 'FOREIGN KEY'`, []any{&fk})
+	if fk != 1 {
+		t.Fatalf("fk %d", fk)
+	}
+	svc := line.New(NewMySQL(db))
+	rows, err := svc.List(context.Background())
+	if err != nil || len(rows) != 1 || rows[0].Worker != nil || rows[0].Name != "Spec" {
+		t.Fatalf("list %+v %v", rows, err)
+	}
+	db.Close()
+
+	steps(t, -1)
+	db = mustOpen(t)
+	t.Cleanup(func() { _ = db.Close() })
+	var column, stations int
+	mustScan(t, db, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'stations_stations' AND column_name = 'worker_id'`, []any{&column})
+	mustScan(t, db, `SELECT COUNT(*) FROM stations_stations`, []any{&stations})
+	if column != 0 || stations != 1 {
+		t.Fatalf("down column %d stations %d", column, stations)
+	}
+}
+
+func TestMySQLStationWorkerAssignJoinAndRollback(t *testing.T) {
+	db := reset(t)
+	svc := line.New(NewMySQL(db))
+	named := agents.New(NewAgents(db))
+	ctx := context.Background()
+	spec, err := svc.Add(ctx, line.Create{Name: "Spec", Artifact: "page"})
+	if err != nil || spec.Worker != nil {
+		t.Fatalf("spec %+v %v", spec, err)
+	}
+	review, err := svc.Add(ctx, line.Create{Name: "Review", Artifact: "notes", WipLimit: ptrLimit(3)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, err := named.Create(ctx, "Writer", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := named.Create(ctx, "Reader", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assigned, err := svc.Update(ctx, spec.ID, line.UpdateStation{HasWorkerID: true, WorkerID: sp(writer.ID)})
+	if err != nil || assigned.Worker == nil || assigned.Worker.ID != writer.ID || assigned.Worker.Name != "Writer" {
+		t.Fatalf("assign %+v %v", assigned, err)
+	}
+	shared, err := svc.Update(ctx, review.ID, line.UpdateStation{HasWorkerID: true, WorkerID: sp(writer.ID)})
+	if err != nil || shared.Worker == nil || shared.Worker.ID != writer.ID {
+		t.Fatalf("shared %+v %v", shared, err)
+	}
+	kept, err := svc.Update(ctx, spec.ID, line.UpdateStation{WipLimit: line.OptionalInt{Set: true, Value: ptrLimit(4)}})
+	if err != nil || kept.Worker == nil || kept.Worker.ID != writer.ID || kept.WipLimit == nil || *kept.WipLimit != 4 {
+		t.Fatalf("omit %+v %v", kept, err)
+	}
+	replaced, err := svc.Update(ctx, spec.ID, line.UpdateStation{HasWorkerID: true, WorkerID: sp(reader.ID)})
+	if err != nil || replaced.Worker == nil || replaced.Worker.Name != "Reader" {
+		t.Fatalf("replace %+v %v", replaced, err)
+	}
+	cleared, err := svc.Update(ctx, spec.ID, line.UpdateStation{HasWorkerID: true})
+	if err != nil || cleared.Worker != nil {
+		t.Fatalf("clear %+v %v", cleared, err)
+	}
+	if _, err := svc.Update(ctx, spec.ID, line.UpdateStation{HasWorkerID: true, WorkerID: sp(writer.ID)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := named.Update(ctx, writer.ID, agents.Patch{Revision: 1, HasName: true, Name: sp("Lead writer")}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := svc.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows[0].Worker == nil || rows[0].Worker.Name != "Lead writer" || rows[1].Worker == nil || rows[1].Worker.Name != "Lead writer" {
+		t.Fatalf("join %+v", rows)
+	}
+
+	unknown := "00000000-0000-4000-8000-000000000000"
+	if _, err := svc.Update(ctx, spec.ID, line.UpdateStation{Name: sp("Nope"), HasWorkerID: true, WorkerID: sp(unknown)}); !errors.Is(err, line.ErrInvalid) {
+		t.Fatalf("unknown %v", err)
+	}
+	if _, err := svc.Update(ctx, spec.ID, line.UpdateStation{Name: sp("Nope"), HasWorkerID: true, WorkerID: sp("not-a-uuid")}); !errors.Is(err, line.ErrInvalid) {
+		t.Fatalf("malformed %v", err)
+	}
+	rows, err = svc.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows[0].Name != "Spec" || rows[0].WipLimit == nil || *rows[0].WipLimit != 4 || rows[0].Worker == nil || rows[0].Worker.ID != writer.ID {
+		t.Fatalf("rollback %+v", rows[0])
+	}
+
+	_, err = db.Exec(`UPDATE stations_stations SET worker_id = ? WHERE id = ?`, unknown, spec.ID)
+	if err == nil {
+		t.Fatal("fk accepted unknown worker")
+	}
+
+	if err := svc.Remove(ctx, review.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(ctx, review.ID, line.UpdateStation{HasWorkerID: true}); !errors.Is(err, line.ErrNotFound) {
+		t.Fatal(err)
+	}
+}
+
+func ptrLimit(n int) *int { return &n }

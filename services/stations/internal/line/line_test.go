@@ -463,3 +463,76 @@ func nameN(i int) string {
 func ptr(n int) *int { return &n }
 
 func sp(s string) *string { return &s }
+
+func TestWorkerAssignReplaceClearAndLiveName(t *testing.T) {
+	mem := NewMemory()
+	names := map[string]string{
+		"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa": "Writer",
+		"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb": "Reader",
+	}
+	mem.SetAgents(func(id string) (string, bool) {
+		name, ok := names[id]
+		return name, ok
+	})
+	svc := New(mem)
+	spec := mustAdd(t, svc, "Spec", "page")
+	review := mustAdd(t, svc, "Review", "notes")
+	if spec.Worker != nil || review.Worker != nil {
+		t.Fatalf("created %+v %+v", spec, review)
+	}
+
+	writer, reader := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	assigned, err := svc.Update(context.Background(), spec.ID, UpdateStation{HasWorkerID: true, WorkerID: sp(writer)})
+	if err != nil || assigned.Worker == nil || assigned.Worker.ID != writer || assigned.Worker.Name != "Writer" {
+		t.Fatalf("assign %+v %v", assigned, err)
+	}
+	shared, err := svc.Update(context.Background(), review.ID, UpdateStation{HasWorkerID: true, WorkerID: sp(writer)})
+	if err != nil || shared.Worker == nil || shared.Worker.ID != writer {
+		t.Fatalf("shared %+v %v", shared, err)
+	}
+	kept, err := svc.Update(context.Background(), spec.ID, UpdateStation{WipLimit: OptionalInt{Set: true, Value: ptr(2)}})
+	if err != nil || kept.Worker == nil || kept.Worker.ID != writer || kept.WipLimit == nil || *kept.WipLimit != 2 {
+		t.Fatalf("omit %+v %v", kept, err)
+	}
+	replaced, err := svc.Update(context.Background(), spec.ID, UpdateStation{HasWorkerID: true, WorkerID: sp(reader)})
+	if err != nil || replaced.Worker == nil || replaced.Worker.ID != reader || replaced.Worker.Name != "Reader" {
+		t.Fatalf("replace %+v %v", replaced, err)
+	}
+	cleared, err := svc.Update(context.Background(), spec.ID, UpdateStation{HasWorkerID: true})
+	if err != nil || cleared.Worker != nil {
+		t.Fatalf("clear %+v %v", cleared, err)
+	}
+
+	if _, err := svc.Update(context.Background(), spec.ID, UpdateStation{HasWorkerID: true, WorkerID: sp(writer)}); err != nil {
+		t.Fatal(err)
+	}
+	names[writer] = "Lead writer"
+	rows, err := svc.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows[0].Worker == nil || rows[0].Worker.Name != "Lead writer" || rows[1].Worker == nil || rows[1].Worker.Name != "Lead writer" {
+		t.Fatalf("live %+v", rows)
+	}
+
+	unknown := "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+	if _, err := svc.Update(context.Background(), spec.ID, UpdateStation{Name: sp("Nope"), HasWorkerID: true, WorkerID: sp(unknown)}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unknown %v", err)
+	}
+	if _, err := svc.Update(context.Background(), spec.ID, UpdateStation{Name: sp("Nope"), HasWorkerID: true, WorkerID: sp("not-a-uuid")}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("malformed %v", err)
+	}
+	if _, err := svc.Update(context.Background(), spec.ID, UpdateStation{Name: sp("Nope"), HasWorkerID: true, WorkerID: sp("")}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("empty %v", err)
+	}
+	rows, err = svc.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows[0].Name != "Spec" || rows[0].Worker == nil || rows[0].Worker.ID != writer {
+		t.Fatalf("unchanged %+v", rows[0])
+	}
+	if _, err := svc.Update(context.Background(), "missing", UpdateStation{HasWorkerID: true, WorkerID: sp(writer)}); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+}

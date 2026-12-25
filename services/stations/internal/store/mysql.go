@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/go-sql-driver/mysql"
+	"github.com/google/uuid"
 
 	"github.com/Izmno/assemble/services/stations/internal/line" // pragma: allowlist secret
 )
@@ -80,7 +81,7 @@ func (m *MySQL) List(ctx context.Context) ([]line.Station, error) {
 	}
 	out := make([]line.Station, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, toStation(row.ID, row.Name, row.Artifact, row.Position, row.CreatedAt, row.WipLimit))
+		out = append(out, toStation(row.ID, row.Name, row.Artifact, row.Position, row.CreatedAt, row.WipLimit, row.WorkerID, row.WorkerName))
 	}
 	return out, nil
 }
@@ -115,7 +116,7 @@ func (t *mysqlTx) Stations(ctx context.Context) ([]line.Station, error) {
 	}
 	out := make([]line.Station, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, toStation(row.ID, row.Name, row.Artifact, row.Position, row.CreatedAt, row.WipLimit))
+		out = append(out, toStation(row.ID, row.Name, row.Artifact, row.Position, row.CreatedAt, row.WipLimit, row.WorkerID, row.WorkerName))
 	}
 	return out, nil
 }
@@ -138,6 +139,11 @@ func (t *mysqlTx) Update(ctx context.Context, id string, in line.UpdateStation) 
 	}
 	if !ok {
 		return line.ErrNotFound
+	}
+	if in.HasWorkerID {
+		if err := t.setWorker(ctx, id, in.WorkerID); err != nil {
+			return err
+		}
 	}
 	if in.Name != nil || in.Artifact != nil {
 		name, artifact := cur.Name, cur.Artifact
@@ -257,8 +263,39 @@ func (t *mysqlTx) Insert(ctx context.Context, s line.Station) error {
 	return err
 }
 
-func toStation(id, name, artifact string, position int32, created time.Time, wip sql.NullInt16) line.Station {
-	return line.Station{
+func (t *mysqlTx) setWorker(ctx context.Context, stationID string, workerID *string) error {
+	if workerID != nil {
+		id, err := canonicalWorkerID(*workerID)
+		if err != nil {
+			return err
+		}
+		if _, err := t.q.AgentID(ctx, id); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return &line.Invalid{Message: "invalid request"}
+			}
+			return err
+		}
+		workerID = &id
+	}
+	return t.q.SetStationWorker(ctx, SetStationWorkerParams{
+		WorkerID: nullWorker(workerID),
+		ID:       stationID,
+	})
+}
+
+func canonicalWorkerID(id string) (string, error) {
+	if len(id) != 36 {
+		return "", &line.Invalid{Message: "invalid request"}
+	}
+	parsed, err := uuid.Parse(id)
+	if err != nil {
+		return "", &line.Invalid{Message: "invalid request"}
+	}
+	return parsed.String(), nil
+}
+
+func toStation(id, name, artifact string, position int32, created time.Time, wip sql.NullInt16, workerID, workerName sql.NullString) line.Station {
+	s := line.Station{
 		ID:        id,
 		Name:      name,
 		Artifact:  artifact,
@@ -266,6 +303,17 @@ func toStation(id, name, artifact string, position int32, created time.Time, wip
 		CreatedAt: created.UTC(),
 		WipLimit:  wipPtr(wip),
 	}
+	if workerID.Valid && workerName.Valid {
+		s.Worker = &line.WorkerRef{ID: workerID.String, Name: workerName.String}
+	}
+	return s
+}
+
+func nullWorker(v *string) sql.NullString {
+	if v == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: *v, Valid: true}
 }
 
 func nullWip(v *int) sql.NullInt16 {

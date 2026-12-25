@@ -15,7 +15,10 @@ import (
 )
 
 func TestHealthzAndReadyz(t *testing.T) {
-	srv := httptest.NewServer(httpapi.Router(httpapi.New(line.New(line.NewMemory()), agents.New(agents.NewMemory()), nil, nil, nil)))
+	mem := line.NewMemory()
+	store := agents.NewMemory()
+	mem.SetAgents(store.Name)
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(line.New(mem), agents.New(store), nil, nil, nil)))
 	t.Cleanup(srv.Close)
 
 	resp, err := http.Get(srv.URL + "/healthz")
@@ -49,6 +52,9 @@ func TestStationsAPIContract(t *testing.T) {
 	if _, ok := created["wipLimit"]; !ok {
 		t.Fatal("wipLimit omitted")
 	}
+	if _, ok := created["worker"]; !ok || created["worker"] != nil {
+		t.Fatalf("worker %#v", created["worker"])
+	}
 	if created["id"] == "" || created["createdAt"] == "" {
 		t.Fatalf("missing fields %#v", created)
 	}
@@ -70,6 +76,9 @@ func TestStationsAPIContract(t *testing.T) {
 			t.Fatalf("row %#v", row)
 		}
 		if _, ok := row["wipLimit"]; !ok {
+			t.Fatalf("row %#v", row)
+		}
+		if _, ok := row["worker"]; !ok || row["worker"] != nil {
 			t.Fatalf("row %#v", row)
 		}
 	}
@@ -171,7 +180,10 @@ func TestStationsAPIRejectsTheTwentyFirst(t *testing.T) {
 
 func newStations(t *testing.T) *httptest.Server {
 	t.Helper()
-	srv := httptest.NewServer(httpapi.Router(httpapi.New(line.New(line.NewMemory()), agents.New(agents.NewMemory()), nil, nil, nil)))
+	mem := line.NewMemory()
+	store := agents.NewMemory()
+	mem.SetAgents(store.Name)
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(line.New(mem), agents.New(store), nil, nil, nil)))
 	t.Cleanup(srv.Close)
 	return srv
 }
@@ -290,6 +302,9 @@ func TestUpdateAndDeleteMatrix(t *testing.T) {
 			}
 			if _, ok := got["wipLimit"]; !ok || got["wipLimit"] != nil || got["id"] != idA || got["createdAt"] != a["createdAt"] || got["name"] != "Input" || got["artifact"] != "entry" || got["position"] != 1.0 {
 				t.Fatalf("empty %#v", got)
+			}
+			if _, ok := got["worker"]; !ok || got["worker"] != nil {
+				t.Fatalf("empty worker %#v", got)
 			}
 			continue
 		}
@@ -480,5 +495,116 @@ func assertCode(t *testing.T, resp *http.Response, code string) {
 	}
 	if body.Error.Code != code || body.Error.Message == "" {
 		t.Fatalf("error %+v", body.Error)
+	}
+}
+
+func TestStationWorkerAssignClearAndLiveName(t *testing.T) {
+	srv := newStations(t)
+	spec := postStation(t, srv, `{"name":"Spec","artifact":"page"}`, http.StatusCreated)
+	review := postStation(t, srv, `{"name":"Review","artifact":"notes","wipLimit":3}`, http.StatusCreated)
+	if _, ok := spec["worker"]; !ok || spec["worker"] != nil {
+		t.Fatalf("created %#v", spec)
+	}
+	writer := postAgent(t, srv, `{"name":"Writer"}`, http.StatusCreated)
+	reader := postAgent(t, srv, `{"name":"Reader"}`, http.StatusCreated)
+	specID, reviewID := spec["id"].(string), review["id"].(string)
+	writerID, readerID := writer["id"].(string), reader["id"].(string)
+
+	assigned := patchStation(t, srv, specID, `{"workerId":"`+writerID+`"}`)
+	assertWorker(t, assigned, writerID, "Writer")
+	same := patchStation(t, srv, reviewID, `{"workerId":"`+writerID+`"}`)
+	assertWorker(t, same, writerID, "Writer")
+
+	kept := patchStation(t, srv, specID, `{"wipLimit":4}`)
+	if kept["wipLimit"] != 4.0 || kept["name"] != "Spec" {
+		t.Fatalf("kept %#v", kept)
+	}
+	assertWorker(t, kept, writerID, "Writer")
+
+	replaced := patchStation(t, srv, specID, `{"workerId":"`+readerID+`"}`)
+	assertWorker(t, replaced, readerID, "Reader")
+	cleared := patchStation(t, srv, specID, `{"workerId":null}`)
+	if _, ok := cleared["worker"]; !ok || cleared["worker"] != nil || cleared["wipLimit"] != 4.0 {
+		t.Fatalf("cleared %#v", cleared)
+	}
+
+	patchStation(t, srv, specID, `{"workerId":"`+writerID+`"}`)
+	renamed := patchAgent(t, srv, writerID, `{"revision":1,"name":"Lead writer"}`, http.StatusOK)
+	if renamed["name"] != "Lead writer" {
+		t.Fatalf("rename %#v", renamed)
+	}
+	rows := listStations(t, srv)
+	if len(rows) != 2 {
+		t.Fatalf("list %#v", rows)
+	}
+	assertWorker(t, rows[0], writerID, "Lead writer")
+	assertWorker(t, rows[1], writerID, "Lead writer")
+
+	for _, body := range []string{
+		`{"name":"Nope","workerId":"00000000-0000-4000-8000-000000000000"}`,
+		`{"name":"Nope","workerId":"not-a-uuid"}`,
+		`{"name":"Nope","workerId":""}`,
+		`{"name":"Nope","workerId":123}`,
+		`{"name":"Nope","workerId":true}`,
+		`{"name":"Nope","workerId":[]}`,
+		`{"name":"Nope","workerId":{}}`,
+	} {
+		resp := callStation(t, srv, http.MethodPatch, specID, body)
+		if resp.StatusCode != http.StatusBadRequest {
+			raw, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			t.Fatalf("%s -> %d %s", body, resp.StatusCode, raw)
+		}
+		assertCode(t, resp, "invalid_request")
+	}
+	rows = listStations(t, srv)
+	if rows[0]["name"] != "Spec" || rows[0]["wipLimit"] != 4.0 {
+		t.Fatalf("rejected patch applied %#v", rows[0])
+	}
+	assertWorker(t, rows[0], writerID, "Lead writer")
+
+	missing := callStation(t, srv, http.MethodPatch, "00000000-0000-4000-8000-000000000099", `{"workerId":"`+writerID+`"}`)
+	if missing.StatusCode != http.StatusNotFound {
+		missing.Body.Close()
+		t.Fatalf("missing %d", missing.StatusCode)
+	}
+	assertCode(t, missing, "not_found")
+
+	deleted := callStation(t, srv, http.MethodDelete, reviewID, ``)
+	if deleted.StatusCode != http.StatusNoContent {
+		deleted.Body.Close()
+		t.Fatalf("delete %d", deleted.StatusCode)
+	}
+	deleted.Body.Close()
+	gone := callStation(t, srv, http.MethodPatch, reviewID, `{"workerId":null}`)
+	if gone.StatusCode != http.StatusNotFound {
+		gone.Body.Close()
+		t.Fatalf("deleted patch %d", gone.StatusCode)
+	}
+	assertCode(t, gone, "not_found")
+
+	cfg, err := http.Get(srv.URL + "/v1/stations/" + specID + "/config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cfg.Body.Close()
+	if cfg.StatusCode != http.StatusOK {
+		t.Fatalf("config %d", cfg.StatusCode)
+	}
+	var saved map[string]any
+	if err := json.NewDecoder(cfg.Body).Decode(&saved); err != nil {
+		t.Fatal(err)
+	}
+	builder := saved["builder"].(map[string]any)
+	if builder["instructions"] != "" || saved["revision"] != 0.0 {
+		t.Fatalf("config %#v", saved)
+	}
+}
+
+func assertWorker(t *testing.T, row map[string]any, id, name string) {
+	t.Helper()
+	worker, ok := row["worker"].(map[string]any)
+	if !ok || worker["id"] != id || worker["name"] != name {
+		t.Fatalf("worker %#v want %s %s", row["worker"], id, name)
 	}
 }

@@ -13,8 +13,10 @@ info:
     wipLimit is an optional soft cap of 1 to 99. Null means no limit. The
     service stores and returns it and never refuses a request because of it.
 
-    PATCH changes the name, artifact, position, or wipLimit of one station.
-    An omitted wipLimit is left unchanged, and null clears it. DELETE
+    PATCH changes the name, artifact, position, wipLimit, or worker of one
+    station. An omitted wipLimit is left unchanged, and null clears it. An
+    omitted workerId is left unchanged, a string assigns that agent, and
+    null clears the worker. DELETE
     removes a station from the line. The station row and its configuration
     stay stored, later positions close up, and the name and position can be
     reused. A new station with a reused name starts with wipLimit null.
@@ -88,7 +90,7 @@ paths:
       - $ref: "#/components/parameters/StationId"
     patch:
       operationId: updateStation
-      summary: Change a station's name, artifact, position, or work-in-progress limit.
+      summary: Change a station's name, artifact, position, work-in-progress limit, or worker.
       requestBody:
         required: true
         content:
@@ -322,6 +324,7 @@ components:
         - artifact
         - position
         - wipLimit
+        - worker
         - createdAt
       properties:
         id:
@@ -340,6 +343,11 @@ components:
             - "null"
           minimum: 1
           maximum: 99
+        worker:
+          description: The assigned worker, or null when none is assigned.
+          oneOf:
+            - $ref: "#/components/schemas/WorkerRef"
+            - type: "null"
         createdAt:
           type: string
           format: date-time
@@ -377,7 +385,7 @@ components:
     UpdateStationRequest:
       type: object
       additionalProperties: false
-      description: Any subset of the fields. An empty object changes nothing. Null is rejected for name, artifact, and position. Null wipLimit clears the limit.
+      description: Any subset of the fields. An empty object changes nothing. Null is rejected for name, artifact, and position. Null wipLimit clears the limit. Null workerId clears the worker.
       properties:
         name:
           type: string
@@ -394,6 +402,11 @@ components:
             - "null"
           minimum: 1
           maximum: 99
+        workerId:
+          description: Omitted leaves the worker unchanged. Null clears the worker. A string assigns that agent.
+          type:
+            - string
+            - "null"
     StationConfig:
       type: object
       additionalProperties: false
@@ -513,6 +526,20 @@ components:
         - any_earlier
         - previous_only
         - none
+    WorkerRef:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Agent id (UUID).
+        name:
+          type: string
+          description: The agent's current name.
     Agent:
       type: object
       additionalProperties: false

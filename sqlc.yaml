@@ -28,6 +28,8 @@ sql:
       - services/stations/internal/store/migrations/000004_prefix_tables.up.sql
       - services/stations/internal/store/migrations/000005_station_wip_limit.up.sql
       - services/stations/internal/store/migrations/000006_config_revisions.up.sql
+      - services/stations/internal/store/migrations/000007_agents.up.sql
+      - services/stations/internal/store/migrations/000008_station_worker.up.sql
     queries: services/stations/internal/store/query.sql
     gen:
       go:
@@ -43,12 +45,18 @@ sql:
           stations_station: Station
           stations_station_config: StationConfig
           stations_config_revision: ConfigRevision
+          stations_agent: Agent
+          stations_agent_lock: AgentLock
         # Nullable SMALLINT stays sql.NullInt16 so the store can map it to *int.
         overrides:
           - column: "stations_stations.wip_limit"
             go_type:
               import: "database/sql"
               type: "NullInt16"
+          - column: "stations_stations.worker_id"
+            go_type:
+              import: "database/sql"
+              type: "NullString"
   - engine: mysql
     schema:
       - services/board/internal/store/migrations/000001_items.up.sql

@@ -82,6 +82,19 @@ func (m *Memory) Update(ctx context.Context, id string, in Patch) (Agent, error)
 	return cur, nil
 }
 
+// Name returns the current name of the agent with id. The bool is false
+// when no agent has that id.
+func (m *Memory) Name(id string) (string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, row := range m.rows {
+		if row.ID == id {
+			return row.Name, true
+		}
+	}
+	return "", false
+}
+
 // List implements Store.
 func (m *Memory) List(ctx context.Context) ([]Agent, error) {
 	if err := ctx.Err(); err != nil {
