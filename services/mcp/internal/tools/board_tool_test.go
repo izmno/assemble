@@ -92,7 +92,10 @@ func TestListWork(t *testing.T) {
 				t.Fatalf("%s", mustJSON(body))
 			}
 			raw := mustJSON(body)
-			if strings.Contains(raw, `"itemId"`) || strings.Contains(raw, `"work":null`) || strings.Contains(raw, `"feedback":null`) {
+			if strings.Contains(raw, `"itemId"`) || strings.Contains(raw, `"work":null`) || strings.Contains(raw, `"feedback":null`) || strings.Contains(raw, `"projects":null`) {
+				t.Fatal(raw)
+			}
+			if !strings.Contains(raw, `"project":null`) || !strings.Contains(raw, `"projects":[]`) {
 				t.Fatal(raw)
 			}
 			if !strings.Contains(raw, when) {
@@ -135,7 +138,8 @@ func TestListWork(t *testing.T) {
 	res := callTool(t, cs, "list_work", map[string]any{"role": "builder", "stationId": unknownStation})
 	body := structured(t, res)
 	work, ok := body["work"].([]any)
-	if !ok || len(work) != 0 || fake.work[len(fake.work)-1].stationID != unknownStation {
+	projects, pok := body["projects"].([]any)
+	if !ok || len(work) != 0 || !pok || len(projects) != 0 || fake.work[len(fake.work)-1].stationID != unknownStation {
 		t.Fatalf("%s calls %+v", mustJSON(body), fake.work)
 	}
 }
@@ -1208,11 +1212,11 @@ func builderEntry() board.WorkEntry {
 	station := stationID
 	desc := "Limit requests."
 	return board.WorkEntry{
-		Item: board.Item{
+		Item: board.WorkItem{Item: board.Item{
 			ID: itemAtStation, Title: "Rate limit", Description: &desc, CreatedBy: "Ada", CreatedAt: when,
 			StationID: &station, Status: "in_progress", StatusChangedAt: when,
 			Claim: &board.Claim{By: "Ada", Role: "builder", ExpiresAt: "2026-12-13T14:30:00Z"},
-		},
+		}},
 		Station:      board.WorkStation{ID: stationID, Name: "Spec", Artifact: "Spec page"},
 		Instructions: board.WorkInstructions{Guidelines: "Write it.", Role: "builder"},
 		CurrentArtifact: &board.Artifact{
@@ -1233,10 +1237,10 @@ func builderEntry() board.WorkEntry {
 func inspectorEntry() board.WorkEntry {
 	station := stationID
 	return board.WorkEntry{
-		Item: board.Item{
+		Item: board.WorkItem{Item: board.Item{
 			ID: itemAtStation, Title: "Rate limit", CreatedBy: "Ada", CreatedAt: when,
 			StationID: &station, Status: "inspecting", StatusChangedAt: when,
-		},
+		}},
 		Station:      board.WorkStation{ID: stationID, Name: "Spec", Artifact: "Spec page"},
 		Instructions: board.WorkInstructions{Guidelines: "Check it.", Role: "inspector"},
 	}
@@ -1661,7 +1665,7 @@ func TestListItemsProject(t *testing.T) {
 }
 
 type workCall struct {
-	role, stationID, userID string
+	role, stationID, userID, projectID string
 }
 
 type claimCall struct {
@@ -1734,17 +1738,53 @@ type fakeBoard struct {
 	listedBy    map[string][]board.ProjectedItem
 	projects    []board.Project
 	projectGets int
+	workRules   map[string]string
 }
 
-func (f *fakeBoard) ListWork(_ context.Context, role, stationID, userID string) ([]board.WorkEntry, error) {
-	f.work = append(f.work, workCall{role: role, stationID: stationID, userID: userID})
+func (f *fakeBoard) ListWork(_ context.Context, role, stationID, userID, projectID string) (board.ListedWork, error) {
+	f.work = append(f.work, workCall{role: role, stationID: stationID, userID: userID, projectID: projectID})
 	if f.err != nil && (f.errOn == "" || f.errOn == "work") {
-		return nil, f.err
+		return board.ListedWork{}, f.err
 	}
-	if stationID == unknownStation {
-		return nil, nil
+	if stationID == unknownStation || projectID == unknownProject {
+		return board.ListedWork{Work: []board.WorkEntry{}, Projects: []board.WorkProject{}}, nil
 	}
-	return f.entries[role], nil
+	work := filterWork(f.entries[role], projectID)
+	return board.ListedWork{Work: work, Projects: workProjects(work, f.workRules)}, nil
+}
+
+func filterWork(entries []board.WorkEntry, projectID string) []board.WorkEntry {
+	if projectID == "" {
+		return entries
+	}
+	out := make([]board.WorkEntry, 0, len(entries))
+	for _, entry := range entries {
+		switch {
+		case projectID == "none" && entry.Item.Project == nil:
+			out = append(out, entry)
+		case entry.Item.Project != nil && entry.Item.Project.ID == projectID:
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
+func workProjects(entries []board.WorkEntry, rules map[string]string) []board.WorkProject {
+	seen := map[string]board.WorkProject{}
+	out := make([]board.WorkProject, 0)
+	for _, entry := range entries {
+		if entry.Item.Project == nil || entry.Item.Project.ID == "" {
+			continue
+		}
+		id := entry.Item.Project.ID
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		project := board.WorkProject{ID: id, Name: entry.Item.Project.Name, Rules: rules[id]}
+		seen[id] = project
+		out = append(out, project)
+	}
+	return out
 }
 
 func (f *fakeBoard) CreateItem(_ context.Context, in board.NewItem) (board.ProjectedItem, error) {

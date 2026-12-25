@@ -17,7 +17,9 @@ import (
 type Board interface {
 	// ListWork returns items waiting for role, oldest status change first.
 	// An empty stationID lists every station. userID is the signed-in user.
-	ListWork(ctx context.Context, role, stationID, userID string) ([]board.WorkEntry, error)
+	// An empty projectID lists every project. "none" lists items with no project.
+	// A project id lists that project. An unknown project id is an empty list.
+	ListWork(ctx context.Context, role, stationID, userID, projectID string) (board.ListedWork, error)
 	// GetItem returns one item.
 	GetItem(ctx context.Context, itemID string) (board.Item, error)
 	// CreateItem stores an item for in.UserID.

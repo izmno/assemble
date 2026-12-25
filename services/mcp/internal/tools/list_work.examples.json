@@ -7,5 +7,9 @@
   {
     "title": "List inspector work across the line",
     "input": {"role": "inspector"}
+  },
+  {
+    "title": "List builder work for one project",
+    "input": {"role": "builder", "projectId": "7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}
   }
 ]

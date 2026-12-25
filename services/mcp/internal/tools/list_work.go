@@ -18,12 +18,14 @@ var listWorkDoc string
 var listWorkExamples []byte
 
 type listWorkInput struct {
-	Role      string `json:"role" jsonschema:"builder or inspector. The caller chooses this; how they signed in does not."`
-	StationID string `json:"stationId,omitempty" jsonschema:"Station to list. Omit it to list every station. An unknown station id is an empty list."`
+	Role      string  `json:"role" jsonschema:"builder or inspector. The caller chooses this; how they signed in does not."`
+	StationID string  `json:"stationId,omitempty" jsonschema:"Station to list. Omit it to list every station. An unknown station id is an empty list."`
+	ProjectID *string `json:"projectId,omitempty" jsonschema:"Project id from list_projects, or none for items with no project. Omit it to list work across all projects."`
 }
 
 type listWorkOutput struct {
-	Work []board.WorkEntry `json:"work" jsonschema:"Items waiting for this role, oldest status change first. Empty when there is nothing to do."`
+	Work     []board.WorkEntry   `json:"work" jsonschema:"Items waiting for this role, oldest status change first. Empty when there is nothing to do."`
+	Projects []board.WorkProject `json:"projects" jsonschema:"Each project of the returned items, listed once, with its rules. Empty when none of the items has a project."`
 }
 
 func listWork(d Deps) Tool {
@@ -47,6 +49,13 @@ func listWorkHandler(d Deps) mcp.ToolHandlerFor[listWorkInput, listWorkOutput] {
 		if in.Role != "builder" && in.Role != "inspector" {
 			return nil, listWorkOutput{}, errors.New("invalid_request: role must be builder or inspector")
 		}
+		projectID := ""
+		if in.ProjectID != nil {
+			projectID = *in.ProjectID
+		}
+		if err := checkListProjectID(projectID); err != nil {
+			return nil, listWorkOutput{}, err
+		}
 		user, ok := currentUser(ctx)
 		if !ok || user.ID == "" {
 			return nil, listWorkOutput{}, errors.New("unavailable: no signed-in user")
@@ -54,10 +63,10 @@ func listWorkHandler(d Deps) mcp.ToolHandlerFor[listWorkInput, listWorkOutput] {
 		if d.Board == nil {
 			return nil, listWorkOutput{}, errors.New("unavailable: board is not configured")
 		}
-		work, err := d.Board.ListWork(ctx, in.Role, in.StationID, user.ID)
+		listed, err := d.Board.ListWork(ctx, in.Role, in.StationID, user.ID, projectID)
 		if err != nil {
 			return nil, listWorkOutput{}, boardFailure(err)
 		}
-		return nil, listWorkOutput{Work: normalizeWork(work)}, nil
+		return nil, listWorkOutput{Work: normalizeWork(listed.Work), Projects: nonempty(listed.Projects)}, nil
 	}
 }

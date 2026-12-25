@@ -43,8 +43,8 @@ type Item struct {
 
 // ProjectRef is the project summary stored with an item.
 type ProjectRef struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID   string `json:"id" jsonschema:"Project id."`
+	Name string `json:"name" jsonschema:"Project name."`
 }
 
 // ProjectedItem is an item and the project the board stores with it.
@@ -74,9 +74,29 @@ type WorkInstructions struct {
 	Role       string `json:"role" jsonschema:"Role these instructions are for: builder or inspector."`
 }
 
+// WorkItem is a waiting item and the project it belongs to.
+// Project is null when the item has none.
+type WorkItem struct {
+	Item
+	Project *ProjectRef `json:"project" jsonschema:"Project the item belongs to. Null when the item has none."`
+}
+
+// WorkProject is one project referenced by listed work, with its current rules.
+type WorkProject struct {
+	ID    string `json:"id" jsonschema:"Project id."`
+	Name  string `json:"name" jsonschema:"Project name."`
+	Rules string `json:"rules" jsonschema:"Project rules. Empty when the project has none."`
+}
+
+// ListedWork is waiting work and the distinct projects those items belong to.
+type ListedWork struct {
+	Work     []WorkEntry   `json:"work"`
+	Projects []WorkProject `json:"projects"`
+}
+
 // WorkEntry is one waiting item and the context that role needs.
 type WorkEntry struct {
-	Item            Item             `json:"item" jsonschema:"The waiting item."`
+	Item            WorkItem         `json:"item" jsonschema:"The waiting item."`
 	Station         WorkStation      `json:"station" jsonschema:"Station that holds the item."`
 	Instructions    WorkInstructions `json:"instructions" jsonschema:"Instructions for the role that was requested."`
 	CurrentArtifact *Artifact        `json:"currentArtifact" jsonschema:"Current artifact at the item's station, or null when that station holds none."`
@@ -238,20 +258,27 @@ func NewWithClient(baseURL string, c *http.Client) *Client {
 
 // ListWork returns waiting items for role, oldest status change first.
 // stationID is omitted from the query when it is empty. userID is the signed-in user.
-func (c *Client) ListWork(ctx context.Context, role, stationID, userID string) ([]WorkEntry, error) {
+// projectID is omitted when it is empty. none lists items with no project.
+// A project id lists that project. An unknown project id is an empty list.
+func (c *Client) ListWork(ctx context.Context, role, stationID, userID, projectID string) (ListedWork, error) {
 	q := url.Values{}
 	q.Set("role", role)
 	q.Set("userId", userID)
 	if stationID != "" {
 		q.Set("stationId", stationID)
 	}
-	var out struct {
-		Work []WorkEntry `json:"work"`
+	if projectID != "" {
+		q.Set("projectId", projectID)
 	}
+	var out ListedWork
 	if err := c.do(ctx, http.MethodGet, "/v1/work?"+q.Encode(), nil, http.StatusOK, &out); err != nil {
-		return nil, err
+		return ListedWork{}, err
 	}
-	return readyWork(out.Work), nil
+	out.Work = readyWork(out.Work)
+	if out.Projects == nil {
+		out.Projects = []WorkProject{}
+	}
+	return out, nil
 }
 
 // GetItem returns one item.
