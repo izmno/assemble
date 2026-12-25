@@ -12,19 +12,28 @@ import {
 import { toast } from "sonner";
 import { ConfigHistory } from "@/components/config-history";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api/errors";
 import {
   getStationConfig,
   stationConfigHistoryKey,
   stationConfigKey,
+  stationsQueryKey,
+  type UpdateStationInput,
+  updateStation,
   updateStationConfig,
   useStationConfig,
 } from "@/lib/api/stations";
-import type { Station, StationConfig } from "@/lib/api/types";
+import type { Station, StationConfig, StationList } from "@/lib/api/types";
 import { formatLastSaved } from "@/lib/format";
 
 const guidelinesLimit = 20000;
 const instructionsLimit = 10000;
+const artifactLimit = 64;
+const wipErrorText = "Use a whole number from 1 to 99, or leave it empty.";
+const artifactErrorText = "Use 1 to 64 characters.";
+const historyNotice = "Artifact name and WIP limit are not in the history.";
 
 type SendBack = StationConfig["sendBack"];
 
@@ -35,6 +44,8 @@ type FormState = {
   inspectorInstructions: string;
   blocksApproval: boolean;
   sendBack: SendBack;
+  artifact: string;
+  wipLimit: string;
 };
 
 type Draft = {
@@ -49,6 +60,8 @@ type FieldErrors = {
   guidelines?: string;
   builder?: string;
   inspector?: string;
+  artifact?: string;
+  wip?: string;
 };
 
 type Banner = {
@@ -98,7 +111,7 @@ export function ConfigureStationPage({
     if (!query.data || query.dataUpdatedAt === 0) return;
     setDraft((current) => {
       if (current?.id === station.id) return current;
-      const form = toForm(query.data);
+      const form = toForm(query.data, station);
       return {
         id: station.id,
         form,
@@ -107,7 +120,7 @@ export function ConfigureStationPage({
         updatedAt: query.data.updatedAt,
       };
     });
-  }, [query.data, query.dataUpdatedAt, station.id]);
+  }, [query.data, query.dataUpdatedAt, station]);
 
   useEffect(() => {
     function onBeforeUnload(event: BeforeUnloadEvent) {
@@ -169,7 +182,14 @@ export function ConfigureStationPage({
     const apply = () => {
       setDraft((current) => {
         if (!current || current.id !== station.id) return current;
-        return { ...current, form: toForm(config) };
+        return {
+          ...current,
+          form: {
+            ...toForm(config, station),
+            artifact: current.form.artifact,
+            wipLimit: current.form.wipLimit,
+          },
+        };
       });
       setLimitErrors({});
       setTab("settings");
@@ -193,13 +213,23 @@ export function ConfigureStationPage({
         queryKey: stationConfigKey(station.id),
         queryFn: () => getStationConfig(station.id),
       });
-      const form = toForm(next);
-      setDraft({
-        id: station.id,
-        form,
-        baseline: form,
-        revision: next.revision,
-        updatedAt: next.updatedAt,
+      const loaded = toForm(next, station);
+      setDraft((current) => {
+        const artifact = current?.form.artifact ?? loaded.artifact;
+        const wipLimit = current?.form.wipLimit ?? loaded.wipLimit;
+        const artifactBaseline = current?.baseline.artifact ?? loaded.artifact;
+        const wipBaseline = current?.baseline.wipLimit ?? loaded.wipLimit;
+        return {
+          id: station.id,
+          form: { ...loaded, artifact, wipLimit },
+          baseline: {
+            ...loaded,
+            artifact: artifactBaseline,
+            wipLimit: wipBaseline,
+          },
+          revision: next.revision,
+          updatedAt: next.updatedAt,
+        };
       });
       setConflict(false);
       setLimitErrors({});
@@ -214,53 +244,184 @@ export function ConfigureStationPage({
   async function save(event?: FormEvent) {
     event?.preventDefault();
     if (!ready || saving) return;
+    const form = ready.form;
+    const artifact = readArtifact(form.artifact);
+    const wipLimit = readWip(form.wipLimit);
+    const nextErrors: FieldErrors = {};
+    if (artifact === undefined) nextErrors.artifact = artifactErrorText;
+    if (wipLimit === undefined) nextErrors.wip = wipErrorText;
+    if (nextErrors.artifact || nextErrors.wip) {
+      setLimitErrors(nextErrors);
+      setBanner(null);
+      return;
+    }
+
+    const baselineArtifact = ready.baseline.artifact.trim();
+    const baselineWip = readWip(ready.baseline.wipLimit) ?? null;
+    const stationPatch: UpdateStationInput = {};
+    if (artifact !== baselineArtifact) stationPatch.artifact = artifact;
+    if (wipLimit !== baselineWip) stationPatch.wipLimit = wipLimit;
+    const stationChanged = Object.keys(stationPatch).length > 0;
+    const configChanged = !sameConfig(form, ready.baseline);
+
+    if (!stationChanged && !configChanged) {
+      setDraft((current) => {
+        if (!current || current.id !== station.id) return current;
+        return {
+          ...current,
+          form: {
+            ...current.form,
+            artifact: current.baseline.artifact,
+            wipLimit: current.baseline.wipLimit,
+          },
+        };
+      });
+      setLimitErrors({});
+      return;
+    }
+
     setSaving(true);
     setBanner(null);
     setLimitErrors({});
-    const form = ready.form;
+    setConflict(false);
+
+    let savedStation: Station | null = null;
+    let savedConfig: StationConfig | null = null;
+    let stationError: unknown = null;
+    let configError: unknown = null;
+
+    const stationTask = stationChanged
+      ? updateStation(station.id, stationPatch)
+          .then((saved) => {
+            savedStation = saved;
+          })
+          .catch((error: unknown) => {
+            stationError = error;
+          })
+      : Promise.resolve();
+    const configTask = configChanged
+      ? updateStationConfig(station.id, {
+          guidelines: form.guidelines,
+          builder: { instructions: form.builderInstructions },
+          inspector: {
+            enabled: form.inspectorEnabled,
+            instructions: form.inspectorInstructions,
+            blocksApproval: form.blocksApproval,
+          },
+          sendBack: form.sendBack,
+          revision: ready.revision,
+        })
+          .then((saved) => {
+            savedConfig = saved;
+          })
+          .catch((error: unknown) => {
+            configError = error;
+          })
+      : Promise.resolve();
+
     try {
-      const saved = await updateStationConfig(station.id, {
-        guidelines: form.guidelines,
-        builder: { instructions: form.builderInstructions },
-        inspector: {
-          enabled: form.inspectorEnabled,
-          instructions: form.inspectorInstructions,
-          blocksApproval: form.blocksApproval,
-        },
-        sendBack: form.sendBack,
-        revision: ready.revision,
-      });
-      const next = toForm(saved);
-      setDraft({
-        id: station.id,
-        form: next,
-        baseline: next,
-        revision: saved.revision,
-        updatedAt: saved.updatedAt,
-      });
-      queryClient.setQueryData(stationConfigKey(station.id), saved);
-      void queryClient.invalidateQueries({
-        queryKey: stationConfigHistoryKey(station.id),
-      });
-      setConflict(false);
-      toast.success("Configuration saved");
-    } catch (error) {
-      if (
-        error instanceof ApiError &&
-        error.status === 409 &&
-        error.code === "revision_conflict"
-      ) {
+      await Promise.all([stationTask, configTask]);
+
+      if (savedStation) {
+        const details = stationDetails(savedStation);
+        queryClient.setQueryData<StationList>(stationsQueryKey, (current) => {
+          if (!current) return current;
+          return {
+            stations: current.stations.map((row) =>
+              row.id === savedStation?.id ? savedStation : row,
+            ),
+          };
+        });
+        setDraft((current) => {
+          if (!current || current.id !== station.id) return current;
+          return {
+            ...current,
+            form: { ...current.form, ...details },
+            baseline: { ...current.baseline, ...details },
+          };
+        });
+      }
+
+      if (savedConfig) {
+        const next = toForm(savedConfig, savedStation ?? station);
+        queryClient.setQueryData(stationConfigKey(station.id), savedConfig);
+        void queryClient.invalidateQueries({
+          queryKey: stationConfigHistoryKey(station.id),
+        });
+        setDraft((current) => {
+          if (!current || current.id !== station.id) return current;
+          return {
+            ...current,
+            form: {
+              ...next,
+              artifact: current.form.artifact,
+              wipLimit: current.form.wipLimit,
+            },
+            baseline: {
+              ...next,
+              artifact: current.baseline.artifact,
+              wipLimit: current.baseline.wipLimit,
+            },
+            revision: savedConfig?.revision ?? current.revision,
+            updatedAt: savedConfig?.updatedAt ?? current.updatedAt,
+          };
+        });
+      }
+
+      const stationFailed = stationChanged && stationError !== null;
+      const configFailed = configChanged && configError !== null;
+      const conflict =
+        configError instanceof ApiError &&
+        configError.status === 409 &&
+        configError.code === "revision_conflict";
+
+      if (conflict) {
         setConflict(true);
+        if (stationFailed) {
+          setBanner({
+            kind: "save",
+            message: "Could not save station details.",
+          });
+        }
         return;
       }
-      if (error instanceof ApiError && error.status === 400) {
-        const limits = fieldLimitErrors(form);
-        if (limits.guidelines || limits.builder || limits.inspector) {
-          setLimitErrors(limits);
+
+      if (stationFailed || configFailed) {
+        if (stationChanged && configChanged) {
+          const parts = [
+            stationFailed ? "station details" : null,
+            configFailed ? "configuration" : null,
+          ].filter((part): part is string => part !== null);
+          setBanner({
+            kind: "save",
+            message: `Could not save ${parts.join(" and ")}.`,
+          });
           return;
         }
+        if (
+          configFailed &&
+          configError instanceof ApiError &&
+          configError.status === 400
+        ) {
+          const limits = fieldLimitErrors(form);
+          if (limits.guidelines || limits.builder || limits.inspector) {
+            setLimitErrors(limits);
+            return;
+          }
+        }
+        if (stationFailed && !configChanged) {
+          setBanner({
+            kind: "save",
+            message: "Could not save station details.",
+          });
+          return;
+        }
+        setBanner({ kind: "save", message: "The server cannot be reached." });
+        return;
       }
-      setBanner({ kind: "save", message: "The server cannot be reached." });
+
+      if (configChanged) toast.success("Configuration saved");
+      else toast.success("Station saved");
     } finally {
       setSaving(false);
     }
@@ -415,11 +576,16 @@ export function ConfigureStationPage({
           }
         >
           {tab === "history" ? (
-            <ConfigHistory
-              stationId={station.id}
-              busy={saving}
-              onLoad={loadRevision}
-            />
+            <div className="flex flex-col">
+              <p className="px-4 pt-4 text-sm text-muted-foreground">
+                {historyNotice}
+              </p>
+              <ConfigHistory
+                stationId={station.id}
+                busy={saving}
+                onLoad={loadRevision}
+              />
+            </div>
           ) : (
             <form
               className="grid grid-cols-1 gap-6 md:grid-cols-3"
@@ -433,6 +599,13 @@ export function ConfigureStationPage({
                   1 Worker
                 </h2>
                 <p className="text-sm">Takes: {takes}</p>
+                <StationField
+                  label="Items at the same time (WIP limit)"
+                  value={ready.form.wipLimit}
+                  error={limitErrors.wip}
+                  inputMode="numeric"
+                  onChange={(wipLimit) => updateForm({ wipLimit })}
+                />
                 <TextSection
                   label="Instructions"
                   value={ready.form.builderInstructions}
@@ -451,7 +624,12 @@ export function ConfigureStationPage({
                 <h2 id="station-output" className="text-base font-medium">
                   2 Output
                 </h2>
-                <p className="text-sm">Makes: {station.artifact}</p>
+                <StationField
+                  label="Artifact name"
+                  value={ready.form.artifact}
+                  error={limitErrors.artifact}
+                  onChange={(artifact) => updateForm({ artifact })}
+                />
                 <TextSection
                   label="Guidelines"
                   value={ready.form.guidelines}
@@ -587,6 +765,42 @@ function tabClass(selected: boolean): string {
   return selected
     ? "border-b-2 border-foreground px-1 py-2 text-sm font-medium"
     : "border-b-2 border-transparent px-1 py-2 text-sm text-muted-foreground";
+}
+
+function StationField({
+  label,
+  value,
+  error,
+  inputMode,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  error?: string;
+  inputMode?: "numeric";
+  onChange: (value: string) => void;
+}) {
+  const fieldId = useId();
+  const errorId = useId();
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={fieldId}>{label}</Label>
+      <Input
+        id={fieldId}
+        value={value}
+        autoComplete="off"
+        inputMode={inputMode}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {error ? (
+        <p id={errorId} role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 function TextSection({
@@ -729,7 +943,7 @@ function SendBackSection({
   );
 }
 
-function toForm(config: StationConfig): FormState {
+function toForm(config: StationConfig, station: Station): FormState {
   return {
     guidelines: config.guidelines,
     builderInstructions: config.builder.instructions,
@@ -737,10 +951,21 @@ function toForm(config: StationConfig): FormState {
     inspectorInstructions: config.inspector.instructions,
     blocksApproval: config.inspector.blocksApproval,
     sendBack: config.sendBack,
+    ...stationDetails(station),
   };
 }
 
-function sameForm(a: FormState, b: FormState): boolean {
+function stationDetails(station: Station): {
+  artifact: string;
+  wipLimit: string;
+} {
+  return {
+    artifact: station.artifact,
+    wipLimit: station.wipLimit == null ? "" : String(station.wipLimit),
+  };
+}
+
+function sameConfig(a: FormState, b: FormState): boolean {
   return (
     a.guidelines === b.guidelines &&
     a.builderInstructions === b.builderInstructions &&
@@ -749,6 +974,28 @@ function sameForm(a: FormState, b: FormState): boolean {
     a.blocksApproval === b.blocksApproval &&
     a.sendBack === b.sendBack
   );
+}
+
+function sameForm(a: FormState, b: FormState): boolean {
+  return (
+    sameConfig(a, b) && a.artifact === b.artifact && a.wipLimit === b.wipLimit
+  );
+}
+
+function readArtifact(value: string): string | undefined {
+  const trimmed = value.trim();
+  const length = Array.from(trimmed).length;
+  if (length < 1 || length > artifactLimit) return undefined;
+  return trimmed;
+}
+
+function readWip(value: string): number | null | undefined {
+  const trimmed = value.trim();
+  if (trimmed === "") return null;
+  if (!/^[0-9]+$/.test(trimmed)) return undefined;
+  const limit = Number(trimmed);
+  if (limit < 1 || limit > 99) return undefined;
+  return limit;
 }
 
 function fieldLimitErrors(form: FormState): FieldErrors {
