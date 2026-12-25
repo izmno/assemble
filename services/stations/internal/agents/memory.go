@@ -10,12 +10,28 @@ import (
 	"github.com/google/uuid"
 )
 
+// HistorySink records station history after an agent's instructions change.
+// Lock is taken before the agent mutex so memory updates share one lock order.
+type HistorySink interface {
+	Lock()
+	Unlock()
+	RecordAgentBuilderChange(agentID, text string, savedBy *string, now time.Time)
+}
+
 // Memory is an in-memory Store. Create holds a lock for the whole write,
 // so concurrent creates keep the 100-agent cap and unique names the same
 // way the MySQL store does.
 type Memory struct {
-	mu   sync.Mutex
-	rows []Agent
+	mu      sync.Mutex
+	rows    []Agent
+	history HistorySink
+}
+
+// SetHistory records builder history on stations that use an edited agent.
+func (m *Memory) SetHistory(history HistorySink) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.history = history
 }
 
 // NewMemory returns an empty agent store.
@@ -49,6 +65,13 @@ func (m *Memory) Update(ctx context.Context, id string, in Patch) (Agent, error)
 		return Agent{}, err
 	}
 	m.mu.Lock()
+	history := m.history
+	m.mu.Unlock()
+	if history != nil {
+		history.Lock()
+		defer history.Unlock()
+	}
+	m.mu.Lock()
 	defer m.mu.Unlock()
 	idx := -1
 	for i, row := range m.rows {
@@ -76,11 +99,15 @@ func (m *Memory) Update(ctx context.Context, id string, in Patch) (Agent, error)
 	if name == cur.Name && instructions == cur.Instructions {
 		return cur, nil
 	}
+	changed := instructions != cur.Instructions
 	cur.Name = name
 	cur.Instructions = instructions
 	cur.Revision++
 	cur.UpdatedAt = time.Now().UTC().Truncate(time.Microsecond)
 	m.rows[idx] = cur
+	if changed && history != nil {
+		history.RecordAgentBuilderChange(id, instructions, in.SavedBy, cur.UpdatedAt)
+	}
 	return cur, nil
 }
 

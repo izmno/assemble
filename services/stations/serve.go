@@ -78,6 +78,7 @@ func MemoryHandler() http.Handler {
 	store := agents.NewMemory()
 	mem.SetAgents(store.Name)
 	mem.SetWorkers(store)
+	store.SetHistory(mem)
 	svc := line.New(mem)
 	named := agents.New(store)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))

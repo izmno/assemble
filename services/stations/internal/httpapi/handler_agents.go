@@ -56,7 +56,7 @@ func (h *Server) ListAgents(w http.ResponseWriter, r *http.Request) {
 }
 
 // UpdateAgent implements ServerInterface.
-func (h *Server) UpdateAgent(w http.ResponseWriter, r *http.Request, agentID string) {
+func (h *Server) UpdateAgent(w http.ResponseWriter, r *http.Request, agentID string, params UpdateAgentParams) {
 	if h.agents == nil {
 		h.log.Error("update agent", "err", "agents are not configured")
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
@@ -72,6 +72,12 @@ func (h *Server) UpdateAgent(w http.ResponseWriter, r *http.Request, agentID str
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
+	savedBy, ok := callerID(headerUserID(r, params.XUserId))
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	in.SavedBy = savedBy
 	updated, err := h.agents.Update(r.Context(), agentID, in)
 	if err != nil {
 		h.writeAgentError(w, err)

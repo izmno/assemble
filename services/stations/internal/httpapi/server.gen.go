@@ -208,6 +208,18 @@ type StationId = string
 // Error defines model for Error.
 type Error = ErrorResponse
 
+// UpdateAgentParams defines parameters for UpdateAgent.
+type UpdateAgentParams struct {
+	// XUserId User id of the caller. Omitted or blank when unknown.
+	XUserId *string `json:"X-User-Id,omitempty"`
+}
+
+// UpdateStationParams defines parameters for UpdateStation.
+type UpdateStationParams struct {
+	// XUserId User id of the caller. Omitted or blank when unknown.
+	XUserId *string `json:"X-User-Id,omitempty"`
+}
+
 // UpdateStationConfigParams defines parameters for UpdateStationConfig.
 type UpdateStationConfigParams struct {
 	// XUserId User id of the caller. Omitted or blank when unknown.
@@ -245,7 +257,7 @@ type ServerInterface interface {
 	CreateAgent(w http.ResponseWriter, r *http.Request)
 	// UpdateAgent Change an agent's name, instructions, or both.
 	// (PATCH /v1/agents/{agentId})
-	UpdateAgent(w http.ResponseWriter, r *http.Request, agentId AgentId)
+	UpdateAgent(w http.ResponseWriter, r *http.Request, agentId AgentId, params UpdateAgentParams)
 	// ListStations List stations ordered by position.
 	// (GET /v1/stations)
 	ListStations(w http.ResponseWriter, r *http.Request)
@@ -257,7 +269,7 @@ type ServerInterface interface {
 	DeleteStation(w http.ResponseWriter, r *http.Request, stationId StationId)
 	// UpdateStation Change a station's name, artifact, position, work-in-progress limit, or worker.
 	// (PATCH /v1/stations/{stationId})
-	UpdateStation(w http.ResponseWriter, r *http.Request, stationId StationId)
+	UpdateStation(w http.ResponseWriter, r *http.Request, stationId StationId, params UpdateStationParams)
 	// GetStationConfig Read one station's configuration.
 	// (GET /v1/stations/{stationId}/config)
 	GetStationConfig(w http.ResponseWriter, r *http.Request, stationId StationId)
@@ -301,7 +313,7 @@ func (_ Unimplemented) CreateAgent(w http.ResponseWriter, r *http.Request) {
 
 // UpdateAgent Change an agent's name, instructions, or both.
 // (PATCH /v1/agents/{agentId})
-func (_ Unimplemented) UpdateAgent(w http.ResponseWriter, r *http.Request, agentId AgentId) {
+func (_ Unimplemented) UpdateAgent(w http.ResponseWriter, r *http.Request, agentId AgentId, params UpdateAgentParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -325,7 +337,7 @@ func (_ Unimplemented) DeleteStation(w http.ResponseWriter, r *http.Request, sta
 
 // UpdateStation Change a station's name, artifact, position, work-in-progress limit, or worker.
 // (PATCH /v1/stations/{stationId})
-func (_ Unimplemented) UpdateStation(w http.ResponseWriter, r *http.Request, stationId StationId) {
+func (_ Unimplemented) UpdateStation(w http.ResponseWriter, r *http.Request, stationId StationId, params UpdateStationParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -433,8 +445,32 @@ func (siw *ServerInterfaceWrapper) UpdateAgent(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateAgentParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-User-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-User-Id")]; found {
+		var XUserId string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-User-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-User-Id", valueList[0], &XUserId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-User-Id", Err: err})
+			return
+		}
+
+		params.XUserId = &XUserId
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.UpdateAgent(w, r, agentId)
+		siw.Handler.UpdateAgent(w, r, agentId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -513,8 +549,32 @@ func (siw *ServerInterfaceWrapper) UpdateStation(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateStationParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-User-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-User-Id")]; found {
+		var XUserId string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-User-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-User-Id", valueList[0], &XUserId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-User-Id", Err: err})
+			return
+		}
+
+		params.XUserId = &XUserId
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.UpdateStation(w, r, stationId)
+		siw.Handler.UpdateStation(w, r, stationId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {

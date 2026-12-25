@@ -46,7 +46,7 @@ func TestBuilderConfigWritesSharedWorker(t *testing.T) {
 	patchStation(t, srv, specID, `{"workerId":"`+writerID+`"}`)
 	patchStation(t, srv, reviewID, `{"workerId":"`+writerID+`"}`)
 
-	saved := putConfig(t, srv, specID, configJSON(t, "", "new", "", false, false, "any_earlier", 0, nil), http.StatusOK)
+	saved := putConfig(t, srv, specID, configJSON(t, "", "new", "", false, false, "any_earlier", 1, nil), http.StatusOK)
 	if saved["builder"].(map[string]any)["instructions"] != "new" {
 		t.Fatalf("saved %#v", saved)
 	}
@@ -59,13 +59,13 @@ func TestBuilderConfigWritesSharedWorker(t *testing.T) {
 		t.Fatalf("agent %#v", agent)
 	}
 
-	putConfig(t, srv, specID, configJSON(t, "guidelines", "new", "", false, false, "any_earlier", 1, nil), http.StatusOK)
+	putConfig(t, srv, specID, configJSON(t, "guidelines", "new", "", false, false, "any_earlier", 2, nil), http.StatusOK)
 	agent = agentByID(t, srv, writerID)
 	if agent["revision"] != 2.0 || agent["instructions"] != "new" {
 		t.Fatalf("unchanged %#v", agent)
 	}
 	got := getConfig(t, srv, specID)
-	if got["revision"] != 2.0 || got["guidelines"] != "guidelines" {
+	if got["revision"] != 3.0 || got["guidelines"] != "guidelines" {
 		t.Fatalf("station %#v", got)
 	}
 }
