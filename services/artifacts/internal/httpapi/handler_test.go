@@ -69,7 +69,7 @@ func (s stubBucket) Ping(context.Context) error { return s.err }
 
 func TestHealthzAndReadyz(t *testing.T) {
 	db := openDB(t)
-	h := httpapi.Router(httpapi.New(db, stubBucket{}, func() bool { return true }, nil))
+	h := httpapi.Router(httpapi.New(db, stubBucket{}, nil, httpapi.Limits{}, func() bool { return true }, nil))
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
@@ -98,7 +98,7 @@ func TestReadyzNotReady(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			h := httpapi.Router(httpapi.New(tc.db, tc.b, tc.ready, nil))
+			h := httpapi.Router(httpapi.New(tc.db, tc.b, nil, httpapi.Limits{}, tc.ready, nil))
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 			if rec.Code != http.StatusServiceUnavailable {

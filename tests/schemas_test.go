@@ -12,9 +12,10 @@ import (
 	gomysql "github.com/go-sql-driver/mysql"
 	"github.com/testcontainers/testcontainers-go/modules/mysql"
 
-	"github.com/Izmno/assemble/services/accounts" // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board"    // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/stations" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/accounts"  // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/artifacts" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board"     // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/stations"  // pragma: allowlist secret
 )
 
 // service is one logical schema: who owns it, its prefix, and how to migrate it.
@@ -29,6 +30,7 @@ var services = []service{
 	{"accounts", "accounts_", "ACCOUNTS_DB_DSN", accounts.Migrate},
 	{"stations", "stations_", "STATIONS_DB_DSN", stations.Migrate},
 	{"board", "board_", "BOARD_DB_DSN", board.Migrate},
+	{"artifacts", "artifacts_", "ARTIFACTS_DB_DSN", artifacts.Migrate},
 }
 
 // TestLogicalSchemas checks ADR 0001 against the real migrations. Each
@@ -70,11 +72,20 @@ func TestLogicalSchemas(t *testing.T) {
 	migrate := func(t *testing.T, s service, dsn string) {
 		t.Helper()
 		t.Setenv(s.env, dsn)
+		if s.name == "artifacts" {
+			t.Setenv("ARTIFACTS_S3_ENDPOINT", "http://s3.example.com")
+			t.Setenv("ARTIFACTS_S3_BUCKET", "assemble-artifacts")
+			t.Setenv("ARTIFACTS_S3_ACCESS_KEY", "assemble")
+			t.Setenv("ARTIFACTS_S3_SECRET_KEY", "assemble-dev-secret")
+		}
 		if err := s.migrate(); err != nil {
 			t.Fatalf("%s migrate: %v", s.name, err)
 		}
 	}
-	reversed := []service{services[2], services[1], services[0]}
+	reversed := make([]service, len(services))
+	for i, s := range services {
+		reversed[len(services)-1-i] = s
+	}
 
 	// One database per service.
 	var separate []string

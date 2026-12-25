@@ -6,7 +6,14 @@ info:
     Internal API of the artifacts service. The gateway is the only caller.
     The browser does not call it.
 
-    This version serves liveness and readiness only.
+    Artifact type names are stored trimmed. Names are unique under
+    case-insensitive comparison. cafe and café are different names.
+    The built-in type markdown is present after migrate. Types are
+    immutable.
+
+    POST /v1/types requires X-User-Id. GET requests do not.
+
+    Errors use `{ "error": { "code": string, "message": string } }`.
 servers:
   - url: /
 paths:
@@ -26,3 +33,157 @@ paths:
           description: The service can reach MySQL and the artifact bucket.
         "503":
           description: The service is not ready to take traffic.
+  /v1/types:
+    post:
+      operationId: createArtifactType
+      summary: Add an artifact type.
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateArtifactType"
+      responses:
+        "201":
+          description: The stored type.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactType"
+        "400":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+    get:
+      operationId: listArtifactTypes
+      summary: List artifact types by name, ignoring case.
+      responses:
+        "200":
+          description: Every stored type and its current version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactTypeList"
+  /v1/types/{typeId}:
+    parameters:
+      - $ref: "#/components/parameters/TypeId"
+    get:
+      operationId: getArtifactType
+      summary: Read one artifact type.
+      responses:
+        "200":
+          description: The stored type.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactType"
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  parameters:
+    UserId:
+      name: X-User-Id
+      in: header
+      required: true
+      description: Accounts id of the caller, trimmed, 1 to 64 characters.
+      schema:
+        type: string
+    TypeId:
+      name: typeId
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    Error:
+      description: Request failed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    CreateArtifactType:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - kind
+      properties:
+        name:
+          type: string
+        kind:
+          type: string
+        maxBytes:
+          type:
+            - integer
+            - "null"
+    ArtifactType:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - kind
+        - version
+        - mediaType
+        - maxBytes
+        - createdBy
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        kind:
+          type: string
+          enum:
+            - markdown
+        version:
+          type: integer
+        mediaType:
+          type: string
+          enum:
+            - text/markdown
+        maxBytes:
+          type:
+            - integer
+            - "null"
+        createdBy:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+          format: date-time
+    ArtifactTypeList:
+      type: object
+      additionalProperties: false
+      required:
+        - types
+      properties:
+        types:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArtifactType"
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+      properties:
+        error:
+          $ref: "#/components/schemas/ErrorBody"
+    ErrorBody:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+        message:
+          type: string
