@@ -44,6 +44,7 @@ type lineAPI interface {
 type agentsAPI interface {
 	Create(ctx context.Context, name, instructions string) (agents.Agent, error)
 	List(ctx context.Context) ([]agents.Agent, error)
+	Update(ctx context.Context, id string, in agents.Patch) (agents.Agent, error)
 }
 
 // New builds the handler. ready reports whether the process should take

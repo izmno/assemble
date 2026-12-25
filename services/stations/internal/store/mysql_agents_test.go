@@ -184,3 +184,96 @@ func TestMySQLAgentsLimitAndConcurrentCreates(t *testing.T) {
 		t.Fatalf("len %d %v", len(list), err)
 	}
 }
+
+func TestMySQLAgentsUpdateAndConflict(t *testing.T) {
+	db := reset(t)
+	svc := agents.New(NewAgents(db))
+	ctx := context.Background()
+	a, err := svc.Create(ctx, "writer", "draft")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, "editor", "copy"); err != nil {
+		t.Fatal(err)
+	}
+	named, err := svc.Update(ctx, a.ID, agents.Patch{Revision: 1, HasName: true, Name: strPtr("Lead writer")})
+	if err != nil || named.Name != "Lead writer" || named.Instructions != "draft" || named.Revision != 2 {
+		t.Fatalf("name %+v %v", named, err)
+	}
+	cased, err := svc.Update(ctx, a.ID, agents.Patch{Revision: 2, HasName: true, Name: strPtr("lead writer")})
+	if err != nil || cased.Name != "lead writer" || cased.Revision != 3 {
+		t.Fatalf("case %+v %v", cased, err)
+	}
+	cleared, err := svc.Update(ctx, a.ID, agents.Patch{Revision: 3, HasInstructions: true})
+	if err != nil || cleared.Instructions != "" || cleared.Revision != 4 {
+		t.Fatalf("clear %+v %v", cleared, err)
+	}
+	same, err := svc.Update(ctx, a.ID, agents.Patch{Revision: 4, HasName: true, Name: strPtr("  lead writer  "), HasInstructions: true, Instructions: strPtr("")})
+	if err != nil || same.Revision != 4 || !same.UpdatedAt.Equal(cleared.UpdatedAt) {
+		t.Fatalf("noop %+v %v", same, err)
+	}
+	if _, err := svc.Update(ctx, a.ID, agents.Patch{Revision: 1, HasName: true, Name: strPtr("lead writer")}); !errors.Is(err, agents.ErrRevisionConflict) {
+		t.Fatalf("stale %v", err)
+	}
+	if _, err := svc.Update(ctx, a.ID, agents.Patch{Revision: 4, HasName: true, Name: strPtr("EDITOR")}); !errors.Is(err, agents.ErrNameTaken) {
+		t.Fatalf("taken %v", err)
+	}
+	if _, err := svc.Update(ctx, a.ID, agents.Patch{Revision: 1, HasName: true, Name: strPtr("editor")}); !errors.Is(err, agents.ErrRevisionConflict) {
+		t.Fatalf("stale taken %v", err)
+	}
+	if _, err := svc.Update(ctx, "00000000-0000-4000-8000-000000000000", agents.Patch{Revision: 1}); !errors.Is(err, agents.ErrNotFound) {
+		t.Fatalf("missing %v", err)
+	}
+	list, err := svc.List(ctx)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("list %+v %v", list, err)
+	}
+}
+
+func TestMySQLAgentsConcurrentPatch(t *testing.T) {
+	db := reset(t)
+	svc := agents.New(NewAgents(db))
+	ctx := context.Background()
+	created, err := svc.Create(ctx, "writer", "draft")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	got := make([]agents.Agent, 2)
+	start := make(chan struct{})
+	names := []string{"Alpha", "Beta"}
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			got[i], errs[i] = svc.Update(ctx, created.ID, agents.Patch{Revision: 1, HasName: true, Name: strPtr(names[i])})
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	var ok, conflict int
+	for i, err := range errs {
+		switch {
+		case err == nil:
+			ok++
+			if got[i].Revision != 2 {
+				t.Fatalf("winner %+v", got[i])
+			}
+		case errors.Is(err, agents.ErrRevisionConflict):
+			conflict++
+		default:
+			t.Fatalf("err %v", err)
+		}
+	}
+	if ok != 1 || conflict != 1 {
+		t.Fatalf("ok %d conflict %d %v", ok, conflict, errs)
+	}
+	list, err := svc.List(ctx)
+	if err != nil || len(list) != 1 || list[0].Revision != 2 {
+		t.Fatalf("list %+v %v", list, err)
+	}
+}
+
+func strPtr(s string) *string { return &s }
