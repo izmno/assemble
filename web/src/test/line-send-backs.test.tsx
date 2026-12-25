@@ -7,7 +7,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw/http";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { Station } from "@/lib/api/types";
 import { formatLastSaved } from "@/lib/format";
 import { db, type MockSendBack } from "@/mocks/db";
@@ -34,6 +34,15 @@ function lineStations() {
   db.stations = [station("spec", "Spec", 1), station("input", "Input", 2)];
 }
 
+function threeStations() {
+  db.authenticated = true;
+  db.stations = [
+    station("proposal", "Proposal", 1),
+    station("spec", "Spec", 2),
+    station("implementation", "Implementation", 3),
+  ];
+}
+
 function summaryBody(
   sendBacks: { fromStationId: string; toStationId: string; count: number }[],
   stationIds = ["spec", "input"],
@@ -56,56 +65,75 @@ function entry(
   return { itemId, title, status, at };
 }
 
-function arcButton(count: number, from: string, to: string, days = 7) {
-  const items = count === 1 ? "item" : "items";
+function sendBackButton(from: string, to: string, count: number, days = 7) {
   const dayWord = days === 1 ? "day" : "days";
   return screen.findByRole("button", {
-    name: `${count} ${items} sent back from ${from} to ${to} in the last ${days} ${dayWord}`,
+    name: `${from} sent back to ${to}: ${count} in the last ${days} ${dayWord}`,
   });
 }
 
-describe("send-back arcs", () => {
-  it.each([
-    { count: 1, tier: "thin", stroke: "1.5", items: "item" },
-    { count: 2, tier: "medium", stroke: "2.5", items: "items" },
-    { count: 3, tier: "medium", stroke: "2.5", items: "items" },
-    { count: 4, tier: "medium", stroke: "2.5", items: "items" },
-    { count: 5, tier: "thick", stroke: "4", items: "items" },
-  ])(
-    "draws $count sent back as $tier",
-    async ({ count, tier, stroke, items }) => {
-      lineStations();
-      server.use(
-        http.get("/api/line/summary", () =>
-          HttpResponse.json(
-            summaryBody([
-              { fromStationId: "spec", toStationId: "input", count },
-            ]),
+describe("send-back lists", () => {
+  it("shows each outgoing pair on the sending station in line order", async () => {
+    threeStations();
+    server.use(
+      http.get("/api/line/summary", () =>
+        HttpResponse.json(
+          summaryBody(
+            [
+              {
+                fromStationId: "implementation",
+                toStationId: "spec",
+                count: 2,
+              },
+              {
+                fromStationId: "implementation",
+                toStationId: "proposal",
+                count: 1,
+              },
+            ],
+            ["proposal", "spec", "implementation"],
           ),
         ),
-      );
-      renderApp("/line");
+      ),
+    );
+    renderApp("/line");
 
-      const button = await arcButton(count, "Spec", "Input");
-      expect(button).toHaveTextContent(`${count} sent back, 7 days`);
-      expect(button).toHaveAttribute("type", "button");
-      expect(button).toHaveAttribute("aria-haspopup", "dialog");
-      expect(button).toHaveAttribute("aria-expanded", "false");
-      expect(button.className).toContain("focus-visible:ring-3");
-      expect(button).toHaveAccessibleName(
-        `${count} ${items} sent back from Spec to Input in the last 7 days`,
-      );
-      const region = screen.getByRole("region", { name: "Assembly line" });
-      const path = region.querySelector("[data-thickness]");
-      expect(path).toHaveAttribute("data-thickness", tier);
-      expect(path).toHaveAttribute("stroke-width", stroke);
-      expect(region.querySelector("svg")).toHaveAttribute(
-        "aria-hidden",
-        "true",
-      );
-      expect(button.closest("svg")).toBeNull();
-    },
-  );
+    const implementation = await screen.findByRole("article", {
+      name: "Implementation",
+    });
+    expect(
+      await within(implementation).findByText("Sent back to"),
+    ).toBeInTheDocument();
+    const lines = within(implementation).getAllByRole("button", {
+      name: /sent back to/,
+    });
+    expect(lines.map((button) => button.textContent)).toEqual([
+      "Proposal1",
+      "Spec2",
+    ]);
+    expect(lines[0]).toHaveAccessibleName(
+      "Implementation sent back to Proposal: 1 in the last 7 days",
+    );
+    expect(lines[1]).toHaveAccessibleName(
+      "Implementation sent back to Spec: 2 in the last 7 days",
+    );
+    expect(lines[0]).toHaveAttribute("type", "button");
+    expect(lines[0]).toHaveAttribute("aria-haspopup", "dialog");
+    expect(lines[0]).toHaveAttribute("aria-expanded", "false");
+    expect(lines[0]?.className).toContain("focus-visible:ring-3");
+
+    const proposal = screen.getByRole("article", { name: "Proposal" });
+    expect(
+      within(proposal).queryByText("Sent back to"),
+    ).not.toBeInTheDocument();
+    const spec = screen.getByRole("article", { name: "Spec" });
+    expect(within(spec).queryByText("Sent back to")).not.toBeInTheDocument();
+
+    const region = screen.getByRole("region", { name: "Assembly line" });
+    expect(region.querySelector("svg")).toBeNull();
+    expect(region.querySelector("[data-send-backs]")).toBeNull();
+    expect(region.querySelector("[data-thickness]")).toBeNull();
+  });
 
   it("skips unknown stations, self-loops, and counts below 1", async () => {
     lineStations();
@@ -124,85 +152,42 @@ describe("send-back arcs", () => {
     );
     renderApp("/line");
 
-    expect(await arcButton(2, "Input", "Spec")).toBeInTheDocument();
+    expect(await sendBackButton("Input", "Spec", 2)).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /from Spec to Input/ }),
+      screen.queryByRole("button", { name: /Spec sent back to Input/ }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /from Spec to Spec/ }),
+      screen.queryByRole("button", { name: /Spec sent back to Spec/ }),
     ).not.toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /sent back/ })).toHaveLength(
-      1,
-    );
+    expect(
+      screen.getAllByRole("button", { name: /sent back to/ }),
+    ).toHaveLength(1);
+    expect(
+      within(screen.getByRole("article", { name: "Spec" })).queryByText(
+        "Sent back to",
+      ),
+    ).not.toBeInTheDocument();
   });
 
-  it("gives the arc layer no height when nothing is drawn", async () => {
+  it("omits the list when no station sent work back", async () => {
     lineStations();
     renderApp("/line");
 
     expect(
       await screen.findByRole("link", { name: "Building at Spec: 0" }),
     ).toBeInTheDocument();
-    const layer = document.querySelector("[data-send-backs]");
-    expect(layer).toBeInstanceOf(HTMLElement);
-    expect((layer as HTMLElement).style.height).toBe("0px");
+    expect(screen.queryByText("Sent back to")).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /sent back/ }),
+      screen.queryByRole("button", { name: /sent back to/ }),
     ).not.toBeInTheDocument();
+    expect(
+      screen
+        .getByRole("region", { name: "Assembly line" })
+        .querySelector("svg"),
+    ).toBeNull();
   });
 
-  it("measures arcs from the station cards and stacks overlaps", async () => {
-    db.authenticated = true;
-    db.stations = [
-      station("spec", "Spec", 1),
-      station("input", "Input", 2),
-      station("review", "Review", 3),
-    ];
-    const rects = new Map<string, DOMRect>([
-      ["station-spec", new DOMRect(0, 0, 200, 100)],
-      ["station-input", new DOMRect(320, 10, 200, 80)],
-      ["station-review", new DOMRect(640, 0, 200, 100)],
-    ]);
-    const spy = vi
-      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
-      .mockImplementation(function mockRect(this: HTMLElement) {
-        return rects.get(this.id) ?? new DOMRect(0, 0, 0, 0);
-      });
-    server.use(
-      http.get("/api/line/summary", () =>
-        HttpResponse.json(
-          summaryBody(
-            [
-              { fromStationId: "spec", toStationId: "input", count: 1 },
-              { fromStationId: "review", toStationId: "input", count: 1 },
-            ],
-            ["spec", "input", "review"],
-          ),
-        ),
-      ),
-    );
-    try {
-      renderApp("/line");
-      await waitFor(() => {
-        expect(paths().map((path) => path.getAttribute("d"))).toEqual([
-          "M 100 100 L 100 128 L 420 128 L 420 96 M 414 96 L 420 90 L 426 96",
-          "M 740 100 L 740 168 L 420 168 L 420 96 M 414 96 L 420 90 L 426 96",
-        ]);
-      });
-
-      rects.set("station-input", new DOMRect(320, 10, 200, 140));
-      window.dispatchEvent(new Event("resize"));
-      await waitFor(() => {
-        expect(paths()[0]?.getAttribute("d")).toBe(
-          "M 100 100 L 100 178 L 420 178 L 420 156 M 414 156 L 420 150 L 426 156",
-        );
-      });
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  it("opens from the keyboard and from the arc stroke", async () => {
+  it("opens from the keyboard and returns focus to the line", async () => {
     const user = userEvent.setup();
     lineStations();
     server.use(
@@ -219,8 +204,8 @@ describe("send-back arcs", () => {
     );
     renderApp("/line");
 
-    const button = await arcButton(1, "Spec", "Input");
-    screen.getByRole("button", { name: "Add station at position 3" }).focus();
+    const button = await sendBackButton("Spec", "Input", 1);
+    screen.getByRole("link", { name: "Building at Spec: 0" }).focus();
     await user.tab();
     expect(button).toHaveFocus();
     await user.keyboard("{Enter}");
@@ -241,18 +226,10 @@ describe("send-back arcs", () => {
       }),
     ).toBeInTheDocument();
     await user.keyboard("{Escape}");
-
-    const hit = document.querySelector('path[stroke="transparent"]');
-    expect(hit).not.toBeNull();
-    await user.click(hit as Element);
-    expect(
-      await screen.findByRole("dialog", {
-        name: "Sent back from Spec to Input",
-      }),
-    ).toBeInTheDocument();
+    expect(button).toHaveFocus();
   });
 
-  it("hides arcs while the summary loads and after it fails", async () => {
+  it("hides lists while the summary loads and after it fails", async () => {
     lineStations();
     let release = () => {};
     const pending = new Promise<void>((resolve) => {
@@ -274,12 +251,12 @@ describe("send-back arcs", () => {
       await screen.findByRole("article", { name: "Spec" }),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Window")).toBeInTheDocument();
-    expect(document.querySelector("[data-send-backs]")).not.toBeInTheDocument();
+    expect(screen.queryByText("Sent back to")).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /sent back/ }),
+      screen.queryByRole("button", { name: /sent back to/ }),
     ).not.toBeInTheDocument();
     release();
-    expect(await arcButton(1, "Spec", "Input")).toBeInTheDocument();
+    expect(await sendBackButton("Spec", "Input", 1)).toBeInTheDocument();
 
     server.use(
       http.get("/api/line/summary", () =>
@@ -294,10 +271,42 @@ describe("send-back arcs", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Could not load the counts.",
     );
+    expect(screen.queryByText("Sent back to")).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /sent back/ }),
+      screen.queryByRole("button", { name: /sent back to/ }),
     ).not.toBeInTheDocument();
     expect(screen.getByLabelText("Window")).toBeInTheDocument();
+  });
+
+  it("restores send-back lists after Retry", async () => {
+    const user = userEvent.setup();
+    lineStations();
+    let fail = true;
+    server.use(
+      http.get("/api/line/summary", () => {
+        if (fail) {
+          return HttpResponse.json(
+            { error: { code: "internal", message: "down" } },
+            { status: 500 },
+          );
+        }
+        return HttpResponse.json(
+          summaryBody([
+            { fromStationId: "input", toStationId: "spec", count: 2 },
+          ]),
+        );
+      }),
+    );
+    renderApp("/line");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load the counts.",
+    );
+    expect(screen.queryByText("Sent back to")).not.toBeInTheDocument();
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await sendBackButton("Input", "Spec", 2)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
 
@@ -347,18 +356,14 @@ describe("send-back window", () => {
 
     await user.selectOptions(picker, "14");
     await waitFor(() => expect(days).toContain("14"));
-    expect(
-      await screen.findByRole("button", {
-        name: "2 items sent back from Input to Spec in the last 14 days",
-      }),
-    ).toHaveTextContent("2 sent back, 14 days");
+    expect(await sendBackButton("Input", "Spec", 2, 14)).toHaveTextContent(
+      "Spec2",
+    );
 
     await user.selectOptions(picker, "1");
-    expect(
-      await screen.findByRole("button", {
-        name: "2 items sent back from Input to Spec in the last 1 day",
-      }),
-    ).toHaveTextContent("2 sent back, 1 day");
+    expect(await sendBackButton("Input", "Spec", 2, 1)).toHaveAccessibleName(
+      "Input sent back to Spec: 2 in the last 1 day",
+    );
   });
 
   it("keeps station counts while the next window loads", async () => {
@@ -404,7 +409,7 @@ describe("send-back window", () => {
 });
 
 describe("send-back dialog", () => {
-  it("lists send-backs for the clicked arc", async () => {
+  it("lists send-backs for the clicked line", async () => {
     const user = userEvent.setup();
     const urls: string[] = [];
     const newer = "2026-12-12T09:14:03.000Z";
@@ -430,7 +435,7 @@ describe("send-back dialog", () => {
     );
     renderApp("/line");
 
-    await user.click(await arcButton(2, "Spec", "Input"));
+    await user.click(await sendBackButton("Spec", "Input", 2));
     const dialog = await screen.findByRole("dialog", {
       name: "Sent back from Spec to Input",
     });
@@ -479,7 +484,7 @@ describe("send-back dialog", () => {
     );
     renderApp("/line");
 
-    await user.click(await arcButton(1, "Spec", "Input"));
+    await user.click(await sendBackButton("Spec", "Input", 1));
     const loading = await screen.findByText("Loading send-backs…");
     expect(loading).toHaveAttribute("role", "status");
     expect(
@@ -511,7 +516,7 @@ describe("send-back dialog", () => {
     );
     renderApp("/line");
 
-    await user.click(await arcButton(1, "Spec", "Input"));
+    await user.click(await sendBackButton("Spec", "Input", 1));
     const dialog = await screen.findByRole("dialog", {
       name: "Sent back from Spec to Input",
     });
@@ -548,7 +553,7 @@ describe("send-back dialog", () => {
     );
     renderApp("/line");
 
-    await user.click(await arcButton(1, "Spec", "Input"));
+    await user.click(await sendBackButton("Spec", "Input", 1));
     const dialog = await screen.findByRole("dialog", {
       name: "Sent back from Spec to Input",
     });
@@ -585,7 +590,7 @@ describe("send-back dialog", () => {
     );
     renderApp("/line");
 
-    await user.click(await arcButton(1, "Spec", "Input"));
+    await user.click(await sendBackButton("Spec", "Input", 1));
     const link = await screen.findByRole("link", { name: "Sign in" });
     expect(decodeURIComponent(link.getAttribute("href") ?? "")).toContain(
       "redirect=/line",
@@ -595,7 +600,7 @@ describe("send-back dialog", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("returns focus to the arc when the dialog closes", async () => {
+  it("returns focus to the line when the dialog closes", async () => {
     const user = userEvent.setup();
     lineStations();
     server.use(
@@ -612,7 +617,7 @@ describe("send-back dialog", () => {
     );
     renderApp("/line");
 
-    const button = await arcButton(1, "Spec", "Input");
+    const button = await sendBackButton("Spec", "Input", 1);
     await user.click(button);
     const dialog = await screen.findByRole("dialog", {
       name: "Sent back from Spec to Input",
@@ -632,7 +637,7 @@ describe("send-back dialog", () => {
     expect(button).toHaveFocus();
   });
 
-  it("reloads the open list when the window changes and the arc remains", async () => {
+  it("reloads the open list when the window changes and the pair remains", async () => {
     const listDays: string[] = [];
     lineStations();
     server.use(
@@ -661,7 +666,7 @@ describe("send-back dialog", () => {
     const user = userEvent.setup();
     renderApp("/line");
 
-    await user.click(await arcButton(2, "Spec", "Input"));
+    await user.click(await sendBackButton("Spec", "Input", 2));
     expect(await screen.findByText("Draft")).toBeInTheDocument();
     expect(listDays).toEqual(["7"]);
     fireEvent.change(
@@ -678,13 +683,13 @@ describe("send-back dialog", () => {
     expect(await screen.findByText("Draft")).toBeInTheDocument();
     expect(
       await screen.findByRole("button", {
-        name: "4 items sent back from Spec to Input in the last 3 days",
+        name: "Spec sent back to Input: 4 in the last 3 days",
         hidden: true,
       }),
     ).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("closes the dialog and focuses the window when the arc disappears", async () => {
+  it("closes the dialog and focuses the window when the pair disappears", async () => {
     lineStations();
     server.use(
       http.get("/api/line/summary", ({ request }) => {
@@ -708,7 +713,7 @@ describe("send-back dialog", () => {
     const user = userEvent.setup();
     renderApp("/line");
 
-    await user.click(await arcButton(1, "Spec", "Input"));
+    await user.click(await sendBackButton("Spec", "Input", 1));
     expect(await screen.findByText("Draft")).toBeInTheDocument();
     fireEvent.change(
       screen.getByRole("combobox", { name: "Window", hidden: true }),
@@ -718,7 +723,7 @@ describe("send-back dialog", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
     expect(
-      screen.queryByRole("button", { name: /sent back/ }),
+      screen.queryByRole("button", { name: /sent back to/ }),
     ).not.toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getByLabelText("Window")).toHaveFocus();
@@ -899,7 +904,3 @@ describe("line send-backs mock", () => {
     ]);
   });
 });
-
-function paths() {
-  return [...document.querySelectorAll("[data-thickness]")] as SVGPathElement[];
-}
