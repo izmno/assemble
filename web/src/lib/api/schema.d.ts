@@ -1542,6 +1542,18 @@ export interface components {
             feedback: components["schemas"]["Message"][];
             /** @description Active claim, or null when the item is not claimed. */
             claim: components["schemas"]["Claim"] | null;
+            /**
+             * @description Assigned worker of the station this entry is reported at, or
+             *     null. For a builder, an Inbox item uses the first station's
+             *     worker. Always null for an inspector.
+             */
+            worker: components["schemas"]["WorkerRef"] | null;
+        };
+        WorkerRef: {
+            /** @description Agent id (UUID). */
+            id: string;
+            /** @description The agent's current name. */
+            name: string;
         };
         WorkList: {
             work: components["schemas"]["WorkEntry"][];

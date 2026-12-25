@@ -94,7 +94,14 @@ type WorkInstructions struct {
 	Role       string `json:"role"`
 }
 
+// WorkerRef is the agent assigned to a station. Name is the agent's current name.
+type WorkerRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // WorkEntry is one waiting item and the context that role needs.
+// Worker is nil when the board omits it or sends null.
 type WorkEntry struct {
 	Item            Item             `json:"item"`
 	Station         WorkStation      `json:"station"`
@@ -102,6 +109,7 @@ type WorkEntry struct {
 	CurrentArtifact *Artifact        `json:"currentArtifact"`
 	Feedback        []Message        `json:"feedback"`
 	Claim           *Claim           `json:"claim"`
+	Worker          *WorkerRef       `json:"worker"`
 }
 
 // NewItem is the create body. UserID is the accounts user id.

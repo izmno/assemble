@@ -17,6 +17,7 @@ import (
 const (
 	workItemID    = "4f1c0b4e-6c2a-4f0a-9d1e-2b7a6c8d9e10"
 	workStationID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	workWriterID  = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
 )
 
 func TestListWork(t *testing.T) {
@@ -58,6 +59,9 @@ func TestListWork(t *testing.T) {
 	if got.CurrentArtifact == nil || got.CurrentArtifact.Content != "# spec" || got.CurrentArtifact.Inspections == nil || len(got.Feedback) != 1 || got.Feedback[0].Body != "Tighten it." {
 		t.Fatalf("artifact %+v feedback %+v", got.CurrentArtifact, got.Feedback)
 	}
+	if got.Worker != nil || !strings.Contains(raw, `"worker":null`) {
+		t.Fatalf("omitted worker %s", raw)
+	}
 
 	items.workEntries = []board.WorkEntry{{
 		Item:         board.Item{ID: workItemID, Title: "Rate limit", CreatedBy: "Ada", CreatedAt: when, StationID: &station, Status: "inspecting", StatusChangedAt: when},
@@ -69,7 +73,7 @@ func TestListWork(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || items.workRole != "inspector" || items.workStation != "" || items.workUser != "user-ada" {
 		t.Fatalf("inspector %d station %q %s", resp.StatusCode, items.workStation, raw)
 	}
-	if strings.Contains(raw, `"work":null`) || strings.Contains(raw, `"feedback":null`) || !strings.Contains(raw, `"currentArtifact":null`) || !strings.Contains(raw, `"feedback":[]`) || !strings.Contains(raw, `"claim":null`) {
+	if strings.Contains(raw, `"work":null`) || strings.Contains(raw, `"feedback":null`) || !strings.Contains(raw, `"currentArtifact":null`) || !strings.Contains(raw, `"feedback":[]`) || !strings.Contains(raw, `"claim":null`) || !strings.Contains(raw, `"worker":null`) {
 		t.Fatalf("nulls %s", raw)
 	}
 	if json.Unmarshal([]byte(raw), &list) != nil || len(list.Work) != 1 || list.Work[0].CurrentArtifact != nil || list.Work[0].Feedback == nil || list.Work[0].Claim != nil || list.Work[0].Item.Claim != nil || list.Work[0].Item.Status == nil || *list.Work[0].Item.Status != httpapi.ItemStatus("inspecting") || !strings.Contains(raw, `"status":"inspecting"`) {
@@ -87,6 +91,97 @@ func TestListWorkAPIKey(t *testing.T) {
 	raw := readBody(t, resp)
 	if resp.StatusCode != http.StatusOK || items.workUser != apiOwner || items.workRole != "inspector" || items.workStation != workStationID || items.workProject != "" || !strings.Contains(raw, `"work":[]`) || !strings.Contains(raw, `"projects":[]`) {
 		t.Fatalf("%d user %s %s", resp.StatusCode, items.workUser, raw)
+	}
+}
+
+func TestListWorkWorker(t *testing.T) {
+	when := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	station := workStationID
+	writer := &board.WorkerRef{ID: workWriterID, Name: "Proposal writer"}
+	items := &fakeBoard{workEntries: []board.WorkEntry{{
+		Item: board.Item{
+			ID: workItemID, Title: "Rate limit", CreatedBy: "Ada", CreatedAt: when,
+			StationID: &station, Status: "in_progress", StatusChangedAt: when,
+		},
+		Station:      board.WorkStation{ID: station, Name: "Spec", Artifact: "Spec page"},
+		Instructions: board.WorkInstructions{Guidelines: "Write the spec.", Role: "builder"},
+		Worker:       writer,
+	}}}
+	srv := keyGateway(t, adaUser(), nil, items, nil)
+
+	resp := keyCall(t, srv, http.MethodGet, "/api/work?role=builder", "", "", "", "sess")
+	raw := readBody(t, resp)
+	if resp.StatusCode != http.StatusOK || items.workRole != "builder" || items.workUser != "user-ada" {
+		t.Fatalf("builder session %d %s", resp.StatusCode, raw)
+	}
+	assertWorkWorker(t, raw, workWriterID, "Proposal writer")
+
+	items.workEntries[0].Worker = nil
+	resp = keyCall(t, srv, http.MethodGet, "/api/work?role=builder", "", "", "", "sess")
+	raw = readBody(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("unassigned %d %s", resp.StatusCode, raw)
+	}
+	assertWorkWorkerNull(t, raw)
+
+	items.workEntries[0].Instructions = board.WorkInstructions{Guidelines: "Check it.", Role: "inspector"}
+	items.workEntries[0].Item.Status = "inspecting"
+	items.workEntries[0].Worker = nil
+	resp = keyCall(t, srv, http.MethodGet, "/api/work?role=inspector", "", "", "", "sess")
+	raw = readBody(t, resp)
+	if resp.StatusCode != http.StatusOK || items.workRole != "inspector" {
+		t.Fatalf("inspector %d %s", resp.StatusCode, raw)
+	}
+	assertWorkWorkerNull(t, raw)
+
+	items.workEntries[0].Instructions = board.WorkInstructions{Guidelines: "Write the spec.", Role: "builder"}
+	items.workEntries[0].Item.Status = "in_progress"
+	items.workEntries[0].Worker = writer
+	keySrv := keyGateway(t, keyAccounts(), nil, items, nil)
+	resp = keyCall(t, keySrv, http.MethodGet, "/api/work?role=builder", "", bearer(apiKeySecret), "", "")
+	raw = readBody(t, resp)
+	if resp.StatusCode != http.StatusOK || items.workUser != apiOwner || items.workRole != "builder" {
+		t.Fatalf("api key %d user %s %s", resp.StatusCode, items.workUser, raw)
+	}
+	assertWorkWorker(t, raw, workWriterID, "Proposal writer")
+
+	resp = keyCall(t, srv, http.MethodGet, "/api/work?role=builder", "", "", "", "")
+	assertExactError(t, resp, "unauthenticated", "authentication required")
+}
+
+func assertWorkWorker(t *testing.T, raw, id, name string) {
+	t.Helper()
+	var listed struct {
+		Work []map[string]any `json:"work"`
+	}
+	if err := json.Unmarshal([]byte(raw), &listed); err != nil || len(listed.Work) != 1 {
+		t.Fatalf("decode %v %s", err, raw)
+	}
+	if _, ok := listed.Work[0]["worker"]; !ok {
+		t.Fatalf("worker omitted %s", raw)
+	}
+	worker, ok := listed.Work[0]["worker"].(map[string]any)
+	if !ok || worker["id"] != id || worker["name"] != name {
+		t.Fatalf("worker %+v %s", listed.Work[0]["worker"], raw)
+	}
+	if !strings.Contains(raw, `"worker":{"id":"`+id+`","name":"`+name+`"}`) {
+		t.Fatalf("wire %s", raw)
+	}
+}
+
+func assertWorkWorkerNull(t *testing.T, raw string) {
+	t.Helper()
+	var listed struct {
+		Work []map[string]any `json:"work"`
+	}
+	if err := json.Unmarshal([]byte(raw), &listed); err != nil || len(listed.Work) != 1 {
+		t.Fatalf("decode %v %s", err, raw)
+	}
+	if _, ok := listed.Work[0]["worker"]; !ok {
+		t.Fatalf("worker omitted %s", raw)
+	}
+	if listed.Work[0]["worker"] != nil || !strings.Contains(raw, `"worker":null`) {
+		t.Fatalf("worker %+v %s", listed.Work[0]["worker"], raw)
 	}
 }
 

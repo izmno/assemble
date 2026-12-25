@@ -141,6 +141,7 @@ func toWork(list []board.WorkEntry) []WorkEntry {
 			CurrentArtifact: current,
 			Feedback:        toMessages(entry.Feedback),
 			Claim:           toClaimPtr(entry.Claim),
+			Worker:          toWorkerPtr(entry.Worker),
 		})
 	}
 	return out
@@ -164,4 +165,11 @@ func toClaimPtr(in *board.Claim) *Claim {
 	}
 	out := toClaim(*in)
 	return &out
+}
+
+func toWorkerPtr(in *board.WorkerRef) *WorkerRef {
+	if in == nil {
+		return nil
+	}
+	return &WorkerRef{Id: in.ID, Name: in.Name}
 }
