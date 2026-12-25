@@ -434,7 +434,11 @@ describe("line counts", () => {
     server.use(
       http.get("/api/line/summary", async () => {
         await pending;
-        return HttpResponse.json({ stations: [], sendBacks: [] });
+        return HttpResponse.json({
+          inbox: { waiting: 0 },
+          stations: [],
+          sendBacks: [],
+        });
       }),
     );
     renderApp("/line");
@@ -628,6 +632,7 @@ describe("line summary mock", () => {
     const response = await fetch(summaryUrl());
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
+      inbox: { waiting: 1 },
       stations: [
         {
           stationId: "input",
@@ -638,6 +643,7 @@ describe("line summary mock", () => {
             awaiting_review: 0,
             done: 0,
           },
+          working: [],
         },
         {
           stationId: "spec",
@@ -648,6 +654,7 @@ describe("line summary mock", () => {
             awaiting_review: 1,
             done: 2,
           },
+          working: [],
         },
       ],
       sendBacks: [],

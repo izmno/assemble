@@ -1,10 +1,20 @@
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api/errors";
-import { useLineSummary } from "@/lib/api/line";
+import {
+  getLineSummary,
+  lineSummaryQueryKey,
+  useLineSummary,
+} from "@/lib/api/line";
 import { getStationConfig, stationConfigKey } from "@/lib/api/stations";
-import type { LineCounts, Station, StationConfig } from "@/lib/api/types";
+import type {
+  LineCounts,
+  LineWorker,
+  Station,
+  StationConfig,
+} from "@/lib/api/types";
 
 const countLink =
   "inline-flex w-fit items-center gap-2 rounded-md text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
@@ -28,10 +38,13 @@ export type LineCountRow = {
   inspector: boolean;
   inspectorKnown: boolean;
   inspectorEnabled: boolean;
+  working: LineWorker[];
 };
 
 function countsFor(
-  stations: { stationId: string; counts: LineCounts }[] | undefined,
+  stations:
+    | { stationId: string; counts: LineCounts; working?: LineWorker[] }[]
+    | undefined,
   stationId: string,
 ): LineCounts {
   return (
@@ -39,13 +52,32 @@ function countsFor(
   );
 }
 
+function workingFor(
+  stations: { stationId: string; working?: LineWorker[] }[] | undefined,
+  stationId: string,
+): LineWorker[] {
+  return stations?.find((row) => row.stationId === stationId)?.working ?? [];
+}
+
 function inspectorShown(query: ConfigState | undefined, inspecting: number) {
   if (inspecting > 0) return true;
   return query?.status === "success" && query.data?.inspector.enabled === true;
 }
 
+export function claimActive(entry: LineWorker, now: number) {
+  const end = Date.parse(entry.expiresAt);
+  return Number.isFinite(end) && end > now;
+}
+
+export function workerLabel(entry: LineWorker) {
+  const name = entry.by.trim() === "" ? "Someone" : entry.by;
+  return `${name} on #${entry.itemNumber}`;
+}
+
 export function useLineCounts(stations: Station[], days: number) {
   const summary = useLineSummary(days);
+  const queryClient = useQueryClient();
+  const [now, setNow] = useState(() => Date.now());
   const configs = useQueries({
     queries: stations.map((station) => ({
       queryKey: stationConfigKey(station.id),
@@ -57,10 +89,16 @@ export function useLineCounts(stations: Station[], days: number) {
   const ready =
     summary.data !== undefined &&
     (summary.isSuccess || summary.isPlaceholderData);
+  const failed =
+    summary.isError &&
+    !(summary.error instanceof ApiError && summary.error.status === 401);
   const rows: LineCountRow[] = stations.map((station, index) => {
     const counts = countsFor(summary.data?.stations, station.id);
     const query = configs[index];
     const inspectorKnown = query?.status === "success";
+    const working = workingFor(summary.data?.stations, station.id).filter(
+      (entry) => claimActive(entry, Date.now()),
+    );
     return {
       station,
       counts,
@@ -68,15 +106,57 @@ export function useLineCounts(stations: Station[], days: number) {
       inspectorKnown,
       inspectorEnabled:
         inspectorKnown && query?.data?.inspector.enabled === true,
+      working,
     };
   });
-  const failed =
-    summary.isError &&
-    !(summary.error instanceof ApiError && summary.error.status === 401);
+  const waiting =
+    ready && !failed && typeof summary.data?.inbox?.waiting === "number"
+      ? summary.data.inbox.waiting
+      : null;
+
+  const refreshSummary = useCallback(() => {
+    void getLineSummary(days)
+      .then((data) => {
+        queryClient.setQueryData(lineSummaryQueryKey(days), data);
+      })
+      .catch(() => {
+        // Keep the last successful counts. Expired names are already hidden.
+      });
+  }, [days, queryClient]);
+
+  const expiryKey = (summary.data?.stations ?? [])
+    .flatMap((station) =>
+      (station.working ?? []).map((entry) => entry.expiresAt),
+    )
+    .join("|");
+
+  useEffect(() => {
+    if (!ready || failed) return;
+    const current = Math.max(now, Date.now());
+    let soonest = Number.POSITIVE_INFINITY;
+    if (expiryKey !== "") {
+      for (const value of expiryKey.split("|")) {
+        const end = Date.parse(value);
+        if (Number.isFinite(end) && end > current && end < soonest) {
+          soonest = end;
+        }
+      }
+    }
+    if (!Number.isFinite(soonest)) return;
+    const remaining = Math.max(0, soonest - Date.now());
+    const delay = Math.min(remaining, 2_147_483_647);
+    const id = window.setTimeout(() => {
+      setNow(Date.now());
+      if (Date.now() >= soonest) refreshSummary();
+    }, delay);
+    return () => window.clearTimeout(id);
+  }, [ready, failed, expiryKey, now, refreshSummary]);
+
   return {
     ready,
     failed,
     rows,
+    waiting,
     sendBacks: summary.data?.sendBacks ?? [],
     summaryCurrent: summary.isSuccess && !summary.isPlaceholderData,
     retry: () => {
@@ -123,6 +203,32 @@ export function reviewPolicyText(row: LineCountRow) {
   return row.inspectorEnabled ? "Inspector, then a person" : "A person";
 }
 
+function WorkingNames({
+  entries,
+  claimRole,
+}: {
+  entries: LineWorker[];
+  claimRole: LineWorker["role"];
+}) {
+  const visible = entries.filter((entry) => entry.role === claimRole);
+  if (visible.length === 0) return null;
+  return (
+    <ul className="flex flex-col gap-1">
+      {visible.map((entry) => (
+        <li key={`${entry.itemId}-${entry.role}-${entry.expiresAt}`}>
+          <Link
+            to="/items/$itemId"
+            params={{ itemId: entry.itemId }}
+            className={countLink}
+          >
+            {workerLabel(entry)}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function WorkerCounts({ row }: { row: LineCountRow }) {
   const { station, counts } = row;
   return (
@@ -145,6 +251,7 @@ export function WorkerCounts({ row }: { row: LineCountRow }) {
           {counts.changes_requested} changes requested
         </Link>
       ) : null}
+      <WorkingNames entries={row.working} claimRole="builder" />
     </div>
   );
 }
@@ -171,6 +278,7 @@ export function ReviewedByCounts({ row }: { row: LineCountRow }) {
       >
         {counts.awaiting_review} to review
       </Link>
+      <WorkingNames entries={row.working} claimRole="inspector" />
     </div>
   );
 }
