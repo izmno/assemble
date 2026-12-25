@@ -24,7 +24,7 @@ type listWorkInput struct {
 }
 
 type listWorkOutput struct {
-	Work     []board.WorkEntry   `json:"work" jsonschema:"Items waiting for this role, oldest status change first. Empty when there is nothing to do."`
+	Work     []board.WorkEntry   `json:"work" jsonschema:"Items waiting for this role, oldest status change first. Empty when there is nothing to do. Each entry includes worker, or null."`
 	Projects []board.WorkProject `json:"projects" jsonschema:"Each project of the returned items, listed once, with its rules. Empty when none of the items has a project."`
 }
 

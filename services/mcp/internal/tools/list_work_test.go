@@ -157,3 +157,110 @@ func assertWorkProject(t *testing.T, entry any, id, name string) {
 		t.Fatalf("%v", entry)
 	}
 }
+
+const workerWriter = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
+
+func TestListWorkWorker(t *testing.T) {
+	assigned := builderEntry()
+	assigned.Worker = &board.WorkerRef{ID: workerWriter, Name: "Proposal writer"}
+	none := builderEntry()
+	none.Item.ID = itemInbox
+	none.Item.Title = "No worker"
+	inspect := inspectorEntry()
+	omitted := builderEntry()
+	omitted.Item.Title = "Older board"
+	fake := &fakeBoard{entries: map[string][]board.WorkEntry{
+		"builder":   {assigned, none, omitted},
+		"inspector": {inspect},
+	}}
+	cs := connectBoard(t, fake, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"})
+
+	body := structured(t, callTool(t, cs, "list_work", map[string]any{"role": "builder"}))
+	raw := mustJSON(body)
+	work, _ := body["work"].([]any)
+	if len(work) != 3 {
+		t.Fatalf("%s", raw)
+	}
+	assertWorkWorker(t, work[0], workerWriter, "Proposal writer")
+	assertWorkWorkerNull(t, work[1], raw)
+	assertWorkWorkerNull(t, work[2], raw)
+	if !strings.Contains(raw, `"worker":{"id":"`+workerWriter+`","name":"Proposal writer"}`) || strings.Count(raw, `"worker":null`) != 2 {
+		t.Fatalf("%s", raw)
+	}
+
+	body = structured(t, callTool(t, cs, "list_work", map[string]any{"role": "inspector"}))
+	raw = mustJSON(body)
+	work, _ = body["work"].([]any)
+	if len(work) != 1 {
+		t.Fatalf("%s", raw)
+	}
+	assertWorkWorkerNull(t, work[0], raw)
+	if !strings.Contains(raw, `"worker":null`) {
+		t.Fatalf("%s", raw)
+	}
+}
+
+func TestListWorkWorkerDescription(t *testing.T) {
+	cs := connectBoard(t, &fakeBoard{}, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"})
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var desc string
+	var inProps, outProps map[string]any
+	for _, tool := range res.Tools {
+		if tool.Name != "list_work" {
+			continue
+		}
+		desc = tool.Description
+		in, _ := tool.InputSchema.(map[string]any)
+		inProps, _ = in["properties"].(map[string]any)
+		out, _ := tool.OutputSchema.(map[string]any)
+		outProps, _ = out["properties"].(map[string]any)
+	}
+	if desc == "" {
+		t.Fatal("list_work description missing")
+	}
+	want := "`worker` is the agent this station uses for the work. Act as that worker and follow `instructions.role`, which are its instructions. It is null when the station has no worker or when you ask as inspector."
+	if !strings.Contains(desc, want) {
+		t.Fatalf("missing worker guidance in %s", desc)
+	}
+	if !strings.Contains(desc, `"worker":{"id":"...","name":"..."}`) {
+		t.Fatalf("missing worker example in %s", desc)
+	}
+	for _, key := range []string{"role", "stationId", "projectId"} {
+		if _, ok := inProps[key]; !ok {
+			t.Fatalf("input missing %s: %s", key, mustJSON(inProps))
+		}
+	}
+	if len(inProps) != 3 {
+		t.Fatalf("input schema changed: %s", mustJSON(inProps))
+	}
+	work, _ := outProps["work"].(map[string]any)
+	items, _ := work["items"].(map[string]any)
+	props, _ := items["properties"].(map[string]any)
+	if _, ok := props["worker"]; !ok {
+		t.Fatalf("output schema missing worker: %s", mustJSON(outProps))
+	}
+}
+
+func assertWorkWorker(t *testing.T, entry any, id, name string) {
+	t.Helper()
+	got, _ := entry.(map[string]any)
+	worker, ok := got["worker"].(map[string]any)
+	if !ok || worker["id"] != id || worker["name"] != name {
+		t.Fatalf("%v", entry)
+	}
+}
+
+func assertWorkWorkerNull(t *testing.T, entry any, raw string) {
+	t.Helper()
+	got, ok := entry.(map[string]any)
+	if !ok {
+		t.Fatalf("%s", raw)
+	}
+	worker, present := got["worker"]
+	if !present || worker != nil {
+		t.Fatalf("%s", raw)
+	}
+}

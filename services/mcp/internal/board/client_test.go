@@ -80,6 +80,9 @@ func TestClientReads(t *testing.T) {
 	if got.Work[0].Feedback == nil || len(got.Work[0].Feedback) != 1 || got.Work[0].Feedback[0].Author != "Grace" || got.Work[0].Feedback[0].CreatedAt != "2026-12-13T12:04:00Z" {
 		t.Fatalf("feedback %+v", got.Work[0].Feedback)
 	}
+	if got.Work[0].Worker != nil {
+		t.Fatalf("omitted worker %+v", got.Work[0].Worker)
+	}
 	raw, err := json.Marshal(got.Work[0].Feedback[0])
 	if err != nil || strings.Contains(string(raw), `"itemId"`) || strings.Contains(string(raw), `"createdBy"`) {
 		t.Fatalf("message %s %v", raw, err)
@@ -95,6 +98,9 @@ func TestClientReads(t *testing.T) {
 	}
 	if len(got.Projects) != 1 || got.Projects[0].Rules != "Keep maps printable." {
 		t.Fatalf("rules %+v", got.Projects)
+	}
+	if got.Work[0].Worker != nil {
+		t.Fatalf("inspector worker %+v", got.Work[0].Worker)
 	}
 	_, err = c.ListWork(context.Background(), "builder", "", "11111111-1111-4111-8111-111111111111", "none")
 	if err != nil || rawQuery != "projectId=none&role=builder&userId=11111111-1111-4111-8111-111111111111" {
@@ -163,6 +169,45 @@ func TestClientReads(t *testing.T) {
 	gotArt, err = c.GetArtifact(context.Background(), "item", 2, "station")
 	if err != nil || gotArt.Content != "version two" || gotArt.Note != nil || gotArt.Inspections == nil || len(gotArt.Inspections) != 0 || path != "/v1/items/item/artifacts/2" || rawQuery != "stationId=station" {
 		t.Fatalf("%+v %v %s %s", gotArt, err, path, rawQuery)
+	}
+}
+
+func TestClientListWorkWorker(t *testing.T) {
+	const writer = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
+	var reply string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, reply)
+	}))
+	defer srv.Close()
+	c := New(srv.URL)
+
+	entry := func(worker string) string {
+		return `{"work":[{"item":{"id":"33333333-3333-4333-8333-333333333333","title":"Rate limit","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","status":"in_progress","statusChangedAt":"2026-12-13T12:00:00Z","claim":null},"station":{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Spec","artifact":"Spec page"},"instructions":{"guidelines":"Write it.","role":"builder"},"currentArtifact":null,"feedback":[],"claim":null` + worker + `}]}`
+	}
+
+	reply = entry(`,"worker":{"id":"` + writer + `","name":"Proposal writer"}`)
+	got, err := c.ListWork(context.Background(), "builder", "", "11111111-1111-4111-8111-111111111111", "")
+	if err != nil || len(got.Work) != 1 || got.Work[0].Worker == nil || got.Work[0].Worker.ID != writer || got.Work[0].Worker.Name != "Proposal writer" {
+		t.Fatalf("assigned %+v %v", got, err)
+	}
+
+	reply = entry(`,"worker":null`)
+	got, err = c.ListWork(context.Background(), "builder", "", "11111111-1111-4111-8111-111111111111", "")
+	if err != nil || len(got.Work) != 1 || got.Work[0].Worker != nil {
+		t.Fatalf("none %+v %v", got, err)
+	}
+
+	reply = `{"work":[{"item":{"id":"33333333-3333-4333-8333-333333333333","title":"Check","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","status":"inspecting","statusChangedAt":"2026-12-13T12:00:00Z","claim":null},"station":{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Spec","artifact":"Spec page"},"instructions":{"guidelines":"Check it.","role":"inspector"},"currentArtifact":null,"feedback":[],"claim":null,"worker":null}]}`
+	got, err = c.ListWork(context.Background(), "inspector", "", "11111111-1111-4111-8111-111111111111", "")
+	if err != nil || len(got.Work) != 1 || got.Work[0].Worker != nil {
+		t.Fatalf("inspector %+v %v", got, err)
+	}
+
+	reply = entry(``)
+	got, err = c.ListWork(context.Background(), "builder", "", "11111111-1111-4111-8111-111111111111", "")
+	if err != nil || len(got.Work) != 1 || got.Work[0].Worker != nil {
+		t.Fatalf("omitted %+v %v", got, err)
 	}
 }
 
