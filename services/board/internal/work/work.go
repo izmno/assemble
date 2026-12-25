@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/Izmno/assemble/services/board/internal/artifacts" // pragma: allowlist secret
@@ -43,6 +44,17 @@ type Entry struct {
 	Feedback     []messages.Message
 }
 
+// Project is one project referenced by the returned work, with its current rules.
+type Project struct {
+	ID, Name, Rules string
+}
+
+// Listed is the waiting work and the distinct projects those items belong to.
+type Listed struct {
+	Work     []Entry
+	Projects []Project
+}
+
 // Store reads waiting items, the current artifact, its inspections, and the conversation.
 type Store interface {
 	ListBuilder(ctx context.Context, stationID string) ([]items.Record, error)
@@ -55,6 +67,9 @@ type Store interface {
 	// An Inbox item stays there until its first artifact is submitted, so its
 	// open questions are not yet stored at the station the work list reports.
 	InboxMessages(ctx context.Context, itemID string) ([]messages.Record, error)
+	// RulesByProjectIDs returns saved rules for the given project ids.
+	// A project with no saved rules is omitted; the caller treats that as "".
+	RulesByProjectIDs(ctx context.Context, ids []string) (map[string]string, error)
 }
 
 // Stations reads the line and one station's configuration.
@@ -91,23 +106,73 @@ type candidate struct {
 }
 
 // List returns waiting items. An empty stationID means every station. Parameter errors are *Invalid.
-func (s *Service) List(ctx context.Context, role, stationID, userID string, projectID *string) ([]Entry, error) {
+func (s *Service) List(ctx context.Context, role, stationID, userID string, projectID *string) (Listed, error) {
 	stationID, err := prepare(role, stationID, userID)
 	if err != nil {
-		return nil, err
+		return Listed{}, err
 	}
 	project, err := parseProject(projectID)
 	if err != nil {
-		return nil, err
+		return Listed{}, err
 	}
 	if s.line == nil {
-		return nil, errors.New("stations client is not configured")
+		return Listed{}, errors.New("stations client is not configured")
 	}
 	picked, err := s.pick(ctx, role, stationID, userID, project)
 	if err != nil {
+		return Listed{}, err
+	}
+	entries, err := s.assemble(ctx, role, picked)
+	if err != nil {
+		return Listed{}, err
+	}
+	projects, err := s.workProjects(ctx, entries)
+	if err != nil {
+		return Listed{}, err
+	}
+	return Listed{Work: entries, Projects: projects}, nil
+}
+
+// workProjects returns one entry per distinct project on the assembled work,
+// with current rules, sorted by name ignoring case and then by id.
+func (s *Service) workProjects(ctx context.Context, entries []Entry) ([]Project, error) {
+	ids, names := distinctProjects(entries)
+	out := make([]Project, 0, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rules, err := s.store.RulesByProjectIDs(ctx, ids)
+	if err != nil {
 		return nil, err
 	}
-	return s.assemble(ctx, role, picked)
+	for _, id := range ids {
+		out = append(out, Project{ID: id, Name: names[id], Rules: rules[id]})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		ni, nj := strings.ToLower(out[i].Name), strings.ToLower(out[j].Name)
+		if ni != nj {
+			return ni < nj
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
+}
+
+func distinctProjects(entries []Entry) ([]string, map[string]string) {
+	names := map[string]string{}
+	ids := make([]string, 0)
+	for _, entry := range entries {
+		if entry.Item.Project == nil || entry.Item.Project.ID == "" {
+			continue
+		}
+		id := entry.Item.Project.ID
+		if _, seen := names[id]; seen {
+			continue
+		}
+		names[id] = entry.Item.Project.Name
+		ids = append(ids, id)
+	}
+	return ids, names
 }
 
 func prepare(role, stationID, userID string) (string, error) {

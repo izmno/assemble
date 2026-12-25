@@ -79,7 +79,11 @@ info:
     builder list for any other station omits Inbox items. An empty line
     lists none of them. Entries include the station, role instructions,
     current artifact, and open feedback. Oldest first, at most 200;
-    feedback keeps the newest 50.
+    feedback keeps the newest 50. The response also includes projects:
+    one {id, name, rules} entry for each distinct project on the returned
+    work, with that project's current rules. Items with no project do
+    not add an entry. projects is [] when none of the returned items
+    has a project.
 
     POST /v1/work/{itemId}/claim leases an item to one accounts user as a builder or an inspector for 30 minutes. A builder may claim an Inbox item; the claim is for the first station on the line and the item stays in the Inbox until the first artifact is submitted. An empty line is 409 no_stations. An inspector cannot claim an Inbox item. The claimer renews the lease by claiming the same role again. DELETE releases it. While the lease is active, only the claimer may submit an artifact or record an inspection. Item and work responses include that claim, or null.
 
@@ -952,7 +956,7 @@ paths:
     get:
       operationId: listWork
       summary: List items waiting for a builder or one inspector.
-      description: role is builder or inspector. stationId is optional. userId is required for an inspector and ignored for a builder. An unknown station id is an empty list. A builder list with no station, or with the first station, includes Inbox items in progress, reported at the first station after that station's items. A builder list for any other station, the inspector list, and an empty line do not include them.
+      description: role is builder or inspector. stationId is optional. userId is required for an inspector and ignored for a builder. An unknown station id is an empty list. A builder list with no station, or with the first station, includes Inbox items in progress, reported at the first station after that station's items. A builder list for any other station, the inspector list, and an empty line do not include them. projects lists each distinct project on the returned work once, with its current rules, sorted by name ignoring case.
       parameters:
         - name: role
           in: query
@@ -2038,12 +2042,35 @@ components:
     WorkList:
       type: object
       additionalProperties: false
-      required: [work]
+      required: [work, projects]
       properties:
         work:
           type: array
           maxItems: 200
           items: {$ref: "#/components/schemas/WorkEntry"}
+        projects:
+          type: array
+          description: |
+            Distinct projects referenced by the returned work, each with
+            its current rules. Sorted by name ascending ignoring case,
+            then by id. Empty when none of the returned items has a
+            project.
+          items:
+            $ref: "#/components/schemas/WorkProject"
+    WorkProject:
+      type: object
+      additionalProperties: false
+      required: [id, name, rules]
+      properties:
+        id:
+          type: string
+          description: Project id (UUID).
+        name:
+          type: string
+          description: Current project name.
+        rules:
+          type: string
+          description: Current rules text. Empty when the project has none.
     WorkEntry:
       type: object
       additionalProperties: false
