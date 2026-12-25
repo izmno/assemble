@@ -75,4 +75,43 @@ func TestProjectClient(t *testing.T) {
 	if !board.IsStatus(err, http.StatusServiceUnavailable) {
 		t.Fatalf("unavailable err %v", err)
 	}
+
+	status = http.StatusOK
+	reply = `{"rules":"Keep it short.","revision":2}`
+	rules, err := c.GetProjectRules(context.Background(), "p2")
+	if err != nil || method != http.MethodGet || path != "/v1/projects/p2/rules" || rules.Rules != "Keep it short." || rules.Revision != 2 {
+		t.Fatalf("get rules method %s path %s rules %+v err %v", method, path, rules, err)
+	}
+
+	status = http.StatusOK
+	reply = `{"rules":"Updated.","revision":3}`
+	saved, err := c.PutProjectRules(context.Background(), "p2", []byte(`{"rules":"Updated.","revision":2}`))
+	if err != nil || method != http.MethodPut || path != "/v1/projects/p2/rules" || body != `{"rules":"Updated.","revision":2}` || saved.Rules != "Updated." || saved.Revision != 3 {
+		t.Fatalf("put rules method %s path %s body %s saved %+v err %v", method, path, body, saved, err)
+	}
+
+	status = http.StatusNotFound
+	reply = `{"error":{"code":"not_found","message":"project not found"}}`
+	_, err = c.GetProjectRules(context.Background(), "missing")
+	if !board.IsStatus(err, http.StatusNotFound) {
+		t.Fatalf("missing get err %v", err)
+	}
+	_, err = c.PutProjectRules(context.Background(), "missing", []byte(`{"rules":"","revision":0}`))
+	if !board.IsStatus(err, http.StatusNotFound) {
+		t.Fatalf("missing put err %v", err)
+	}
+
+	status = http.StatusConflict
+	reply = `{"error":{"code":"stale_revision","message":"rules were changed by someone else"}}`
+	_, err = c.PutProjectRules(context.Background(), "p2", []byte(`{"rules":"Updated.","revision":1}`))
+	if !board.IsStatus(err, http.StatusConflict) || !strings.Contains(err.Error(), "stale_revision") {
+		t.Fatalf("stale err %v", err)
+	}
+
+	status = http.StatusBadRequest
+	reply = `{"error":{"code":"invalid_request","message":"invalid request"}}`
+	_, err = c.PutProjectRules(context.Background(), "p2", []byte(`{"rules":"`+strings.Repeat("a", 10001)+`","revision":2}`))
+	if !board.IsStatus(err, http.StatusBadRequest) {
+		t.Fatalf("too long err %v", err)
+	}
 }

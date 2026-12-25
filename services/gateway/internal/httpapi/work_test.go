@@ -75,6 +75,9 @@ func TestListWork(t *testing.T) {
 	if json.Unmarshal([]byte(raw), &list) != nil || len(list.Work) != 1 || list.Work[0].CurrentArtifact != nil || list.Work[0].Feedback == nil || list.Work[0].Claim != nil || list.Work[0].Item.Claim != nil || list.Work[0].Item.Status == nil || *list.Work[0].Item.Status != httpapi.ItemStatus("inspecting") || !strings.Contains(raw, `"status":"inspecting"`) {
 		t.Fatalf("empty %+v", list.Work)
 	}
+	if list.Projects == nil || strings.Contains(raw, `"projects":null`) || !strings.Contains(raw, `"projects":[]`) {
+		t.Fatalf("projects %s", raw)
+	}
 }
 
 func TestListWorkAPIKey(t *testing.T) {
@@ -82,7 +85,7 @@ func TestListWorkAPIKey(t *testing.T) {
 	srv := keyGateway(t, keyAccounts(), nil, items, nil)
 	resp := keyCall(t, srv, http.MethodGet, "/api/work?role=inspector&stationId="+workStationID, "", bearer(apiKeySecret), "", "")
 	raw := readBody(t, resp)
-	if resp.StatusCode != http.StatusOK || items.workUser != apiOwner || items.workRole != "inspector" || items.workStation != workStationID || !strings.Contains(raw, `"work":[]`) {
+	if resp.StatusCode != http.StatusOK || items.workUser != apiOwner || items.workRole != "inspector" || items.workStation != workStationID || items.workProject != "" || !strings.Contains(raw, `"work":[]`) || !strings.Contains(raw, `"projects":[]`) {
 		t.Fatalf("%d user %s %s", resp.StatusCode, items.workUser, raw)
 	}
 }
@@ -120,9 +123,73 @@ func TestListWorkQuery(t *testing.T) {
 	unknown := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 	resp := keyCall(t, srv, http.MethodGet, "/api/work?role=builder&stationId="+unknown, "", "", "", "sess")
 	raw := readBody(t, resp)
-	if resp.StatusCode != http.StatusOK || items.workStation != unknown || !strings.Contains(raw, `"work":[]`) || strings.Contains(raw, `"work":null`) {
+	if resp.StatusCode != http.StatusOK || items.workStation != unknown || !strings.Contains(raw, `"work":[]`) || strings.Contains(raw, `"work":null`) || !strings.Contains(raw, `"projects":[]`) {
 		t.Fatalf("unknown %d station %s %s", resp.StatusCode, items.workStation, raw)
 	}
+}
+
+func TestListWorkProjectFilter(t *testing.T) {
+	when := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	station := workStationID
+	projectID := "7a31c0b4-6c2a-4f0a-9d1e-2b7a6c8d9e10"
+	items := &fakeBoard{
+		workEntries: []board.WorkEntry{{
+			Item: board.Item{
+				ID: workItemID, Title: "Rate limit", CreatedBy: "Ada", CreatedAt: when,
+				StationID: &station, Status: "in_progress", StatusChangedAt: when,
+				Project: &board.ItemProject{ID: projectID, Name: "Goblinery"},
+			},
+			Station:      board.WorkStation{ID: station, Name: "Spec", Artifact: "Spec page"},
+			Instructions: board.WorkInstructions{Guidelines: "Write the spec.", Role: "builder"},
+		}},
+		workProjects: []board.WorkProject{{ID: projectID, Name: "Goblinery", Rules: "Keep it short."}},
+	}
+	srv := keyGateway(t, adaUser(), nil, items, nil)
+
+	resp := keyCall(t, srv, http.MethodGet, "/api/work?role=builder&projectId="+projectID, "", "", "", "sess")
+	raw := readBody(t, resp)
+	var list httpapi.WorkList
+	if resp.StatusCode != http.StatusOK || items.workProject != projectID || items.workRole != "builder" || json.Unmarshal([]byte(raw), &list) != nil || len(list.Work) != 1 || len(list.Projects) != 1 {
+		t.Fatalf("uuid %d project %s %s", resp.StatusCode, items.workProject, raw)
+	}
+	if list.Projects[0].Id != projectID || list.Projects[0].Name != "Goblinery" || list.Projects[0].Rules != "Keep it short." {
+		t.Fatalf("projects %+v", list.Projects)
+	}
+
+	items.workEntries = nil
+	items.workProjects = nil
+	resp = keyCall(t, srv, http.MethodGet, "/api/work?role=builder&projectId=none", "", "", "", "sess")
+	raw = readBody(t, resp)
+	if resp.StatusCode != http.StatusOK || items.workProject != "none" || !strings.Contains(raw, `"work":[]`) || !strings.Contains(raw, `"projects":[]`) {
+		t.Fatalf("none %d project %s %s", resp.StatusCode, items.workProject, raw)
+	}
+
+	unknown := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	resp = keyCall(t, srv, http.MethodGet, "/api/work?role=builder&projectId="+unknown, "", "", "", "sess")
+	raw = readBody(t, resp)
+	if resp.StatusCode != http.StatusOK || items.workProject != unknown || !strings.Contains(raw, `"work":[]`) || !strings.Contains(raw, `"projects":[]`) {
+		t.Fatalf("unknown %d project %s %s", resp.StatusCode, items.workProject, raw)
+	}
+
+	n := items.workN
+	for _, query := range []string{"role=builder&projectId=not-a-uuid", "role=builder&projectId=NONE"} {
+		resp = keyCall(t, srv, http.MethodGet, "/api/work?"+query, "", "", "", "sess")
+		if resp.StatusCode != http.StatusBadRequest {
+			resp.Body.Close()
+			t.Fatalf("%s %d", query, resp.StatusCode)
+		}
+		assertExactError(t, resp, "invalid_request", "invalid request")
+	}
+	if items.workN != n {
+		t.Fatalf("board calls %d want %d", items.workN, n)
+	}
+
+	resp = keyCall(t, srv, http.MethodGet, "/api/work?role=builder&projectId="+projectID+"&projectId=none", "", "", "", "sess")
+	if resp.StatusCode != http.StatusBadRequest {
+		resp.Body.Close()
+		t.Fatalf("repeated %d", resp.StatusCode)
+	}
+	assertExactError(t, resp, "invalid_request", "invalid request")
 }
 
 func TestClaimAndReleaseWork(t *testing.T) {

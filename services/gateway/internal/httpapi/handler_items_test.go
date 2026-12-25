@@ -585,7 +585,9 @@ type fakeBoard struct {
 	workRole     string
 	workStation  string
 	workUser     string
+	workProject  string
 	workEntries  []board.WorkEntry
+	workProjects []board.WorkProject
 	workErr      error
 	claimN       int
 	claimItem    string
@@ -1125,20 +1127,25 @@ func (f *fakeBoard) decisionPage(call decisionCall, cursor *string) (board.Decis
 	return page, nil
 }
 
-func (f *fakeBoard) ListWork(_ context.Context, role, stationID, userID string) ([]board.WorkEntry, error) {
+func (f *fakeBoard) ListWork(_ context.Context, role, stationID, userID, projectID string) (board.WorkList, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.workN++
-	f.workRole, f.workStation, f.workUser = role, stationID, userID
+	f.workRole, f.workStation, f.workUser, f.workProject = role, stationID, userID, projectID
 	if f.workErr != nil {
-		return nil, f.workErr
+		return board.WorkList{}, f.workErr
 	}
-	if f.workEntries == nil {
-		return []board.WorkEntry{}, nil
+	work := []board.WorkEntry{}
+	if f.workEntries != nil {
+		work = make([]board.WorkEntry, len(f.workEntries))
+		copy(work, f.workEntries)
 	}
-	out := make([]board.WorkEntry, len(f.workEntries))
-	copy(out, f.workEntries)
-	return out, nil
+	projects := []board.WorkProject{}
+	if f.workProjects != nil {
+		projects = make([]board.WorkProject, len(f.workProjects))
+		copy(projects, f.workProjects)
+	}
+	return board.WorkList{Work: work, Projects: projects}, nil
 }
 
 func (f *fakeBoard) ClaimWork(_ context.Context, itemID, role, userID string) (board.Claim, error) {

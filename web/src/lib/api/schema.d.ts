@@ -407,6 +407,38 @@ export interface paths {
         patch: operations["updateProject"];
         trace?: never;
     };
+    "/api/projects/{projectId}/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read a project's rules.
+         * @description Cookie session or API key. Returns the project's current rules text
+         *     and revision. A project whose rules have never been saved returns
+         *     rules "" and revision 0. An unknown or malformed projectId is 404.
+         */
+        get: operations["getProjectRules"];
+        /**
+         * Replace a project's rules.
+         * @description Cookie callers send `X-Requested-With: assemble`. API key callers do
+         *     not. rules is required and is stored verbatim. revision is required
+         *     and must equal the project's current revision. Unknown fields and
+         *     invalid JSON are 400. An unknown or malformed projectId is 404. A
+         *     revision that is not current is 409 stale_revision.
+         */
+        put: operations["putProjectRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/line/summary": {
         parameters: {
             query?: never;
@@ -486,7 +518,11 @@ export interface paths {
          *     A builder list with no station, or with the first station, includes
          *     Inbox items in progress, reported at the first station after that
          *     station's items. A builder list for any other station, the inspector
-         *     list, and an empty line do not include them.
+         *     list, and an empty line do not include them. projectId is optional:
+         *     a canonical UUID lists that project's waiting items, and none lists
+         *     items with no project. An unknown project id is an empty list.
+         *     Anything else is 400 invalid_request. projects lists each distinct
+         *     project on the returned work once, with its current rules.
          */
         get: operations["listWork"];
         put?: never;
@@ -1180,6 +1216,18 @@ export interface components {
             name?: string;
             description?: string | null;
         };
+        ProjectRules: {
+            /** @description Free-text Markdown rules. Empty when the project has none. */
+            rules: string;
+            /** @description Current rules revision. Starts at 0 and increments by 1 on each text change. */
+            revision: number;
+        };
+        PutProjectRulesRequest: {
+            /** @description Replacement rules text, stored verbatim. 0 to 10,000 Unicode code points. Empty clears the rules. */
+            rules: string;
+            /** @description Expected current revision. */
+            revision: number;
+        };
         CreateStationRequest: {
             name: string;
             artifact: string;
@@ -1497,6 +1545,20 @@ export interface components {
         };
         WorkList: {
             work: components["schemas"]["WorkEntry"][];
+            /**
+             * @description Distinct projects referenced by the returned work, each with
+             *     its current rules. Empty when none of the returned items has a
+             *     project.
+             */
+            projects: components["schemas"]["WorkProject"][];
+        };
+        WorkProject: {
+            /** @description Project id (UUID). */
+            id: string;
+            /** @description Current project name. */
+            name: string;
+            /** @description Current rules text. Empty when the project has none. */
+            rules: string;
         };
         ReviewRequest: {
             /**
@@ -2459,6 +2521,66 @@ export interface operations {
             409: components["responses"]["Error"];
         };
     };
+    getProjectRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project's current rules and revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRules"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    putProjectRules: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutProjectRulesRequest"];
+            };
+        };
+        responses: {
+            /** @description The project's rules and revision after the write. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRules"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
     getLineSummary: {
         parameters: {
             query?: {
@@ -2522,6 +2644,11 @@ export interface operations {
                 role?: string;
                 /** @description Station id. Omit it to list every station. */
                 stationId?: string;
+                /**
+                 * @description A project id, or none for items without a project. Omit the
+                 *     parameter to list waiting work across all projects.
+                 */
+                projectId?: string;
             };
             header?: never;
             path?: never;

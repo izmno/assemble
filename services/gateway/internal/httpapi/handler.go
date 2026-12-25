@@ -403,8 +403,8 @@ func (h *Server) requireSession(next http.Handler) http.Handler {
 
 // sessionBeforeHeader reports whether the session is resolved before the
 // CSRF header. That is the station collection, the project collection,
-// PATCH of one project, and PATCH or DELETE of one station, not station
-// configuration.
+// PATCH of one project, PUT of one project's rules, and PATCH or DELETE
+// of one station, not station configuration.
 func sessionBeforeHeader(r *http.Request) bool {
 	if r.URL.Path == "/api/stations" || r.URL.Path == "/api/projects" {
 		return true
@@ -412,6 +412,12 @@ func sessionBeforeHeader(r *http.Request) bool {
 	if r.Method == http.MethodPatch {
 		if id, ok := strings.CutPrefix(r.URL.Path, "/api/projects/"); ok {
 			return id != "" && !strings.Contains(id, "/")
+		}
+	}
+	if r.Method == http.MethodPut {
+		if rest, ok := strings.CutPrefix(r.URL.Path, "/api/projects/"); ok {
+			id, tail, found := strings.Cut(rest, "/")
+			return found && id != "" && tail == "rules"
 		}
 	}
 	if r.Method != http.MethodPatch && r.Method != http.MethodDelete {

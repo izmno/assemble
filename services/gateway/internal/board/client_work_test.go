@@ -41,30 +41,36 @@ func TestWorkClient(t *testing.T) {
 			"claim":{"by":"Ada","role":"builder","expiresAt":"2026-12-13T14:30:00Z"}
 		}]
 	}`
-	got, err := c.ListWork(context.Background(), "builder", "s 1", "user/ada")
+	got, err := c.ListWork(context.Background(), "builder", "s 1", "user/ada", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if method != http.MethodGet || path != "/v1/work" || rawQuery != "role=builder&stationId=s+1&userId=user%2Fada" {
 		t.Fatalf("%s %s %s", method, path, rawQuery)
 	}
-	if len(got) != 1 || got[0].Feedback == nil || len(got[0].Feedback) != 0 || got[0].Claim == nil || got[0].Claim.By != "Ada" || !got[0].Claim.ExpiresAt.Equal(exp) || got[0].Item.Claim == nil || got[0].Item.Claim.Role != "builder" {
+	if len(got.Work) != 1 || got.Work[0].Feedback == nil || len(got.Work[0].Feedback) != 0 || got.Work[0].Claim == nil || got.Work[0].Claim.By != "Ada" || !got.Work[0].Claim.ExpiresAt.Equal(exp) || got.Work[0].Item.Claim == nil || got.Work[0].Item.Claim.Role != "builder" {
 		t.Fatalf("entry %+v", got)
 	}
-	if got[0].Station.Name != "Spec" || got[0].Instructions.Role != "builder" || got[0].CurrentArtifact == nil || got[0].CurrentArtifact.Inspections == nil || len(got[0].CurrentArtifact.Inspections) != 1 || got[0].CurrentArtifact.Inspections[0].Findings == nil {
-		t.Fatalf("shape %+v", got[0])
+	if got.Work[0].Station.Name != "Spec" || got.Work[0].Instructions.Role != "builder" || got.Work[0].CurrentArtifact == nil || got.Work[0].CurrentArtifact.Inspections == nil || len(got.Work[0].CurrentArtifact.Inspections) != 1 || got.Work[0].CurrentArtifact.Inspections[0].Findings == nil {
+		t.Fatalf("shape %+v", got.Work[0])
+	}
+	if got.Projects == nil || len(got.Projects) != 0 {
+		t.Fatalf("projects %+v", got.Projects)
 	}
 
-	reply = `{"work":[{"item":{"id":"item-2","title":"Check","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","stationId":"s1","status":"inspecting","statusChangedAt":"2026-12-13T12:00:00Z","claim":null},"station":{"id":"s1","name":"Spec","artifact":"Spec page"},"instructions":{"guidelines":"Check it.","role":"inspector"},"currentArtifact":null,"feedback":[],"claim":null}]}`
-	got, err = c.ListWork(context.Background(), "inspector", "", "user-ada")
-	if err != nil || method != http.MethodGet || rawQuery != "role=inspector&userId=user-ada" || len(got) != 1 || got[0].CurrentArtifact != nil || got[0].Claim != nil || got[0].Item.Claim != nil || got[0].Feedback == nil {
+	reply = `{"work":[{"item":{"id":"item-2","title":"Check","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","stationId":"s1","status":"inspecting","statusChangedAt":"2026-12-13T12:00:00Z","claim":null},"station":{"id":"s1","name":"Spec","artifact":"Spec page"},"instructions":{"guidelines":"Check it.","role":"inspector"},"currentArtifact":null,"feedback":[],"claim":null}],"projects":[{"id":"p1","name":"Assemble","rules":"Keep it short."}]}`
+	got, err = c.ListWork(context.Background(), "inspector", "", "user-ada", "p1")
+	if err != nil || method != http.MethodGet || rawQuery != "projectId=p1&role=inspector&userId=user-ada" || len(got.Work) != 1 || got.Work[0].CurrentArtifact != nil || got.Work[0].Claim != nil || got.Work[0].Item.Claim != nil || got.Work[0].Feedback == nil {
 		t.Fatalf("%v %s %+v", err, rawQuery, got)
 	}
-	for _, body := range []string{`{"work":null}`, `{}`} {
+	if len(got.Projects) != 1 || got.Projects[0].ID != "p1" || got.Projects[0].Name != "Assemble" || got.Projects[0].Rules != "Keep it short." {
+		t.Fatalf("projects %+v", got.Projects)
+	}
+	for _, body := range []string{`{"work":null}`, `{}`, `{"work":[],"projects":null}`} {
 		reply = body
-		got, err = c.ListWork(context.Background(), "builder", "", "user-ada")
-		if err != nil || got == nil || len(got) != 0 {
-			t.Fatalf("%s %#v %v", body, got, err)
+		got, err = c.ListWork(context.Background(), "builder", "", "user-ada", "none")
+		if err != nil || got.Work == nil || len(got.Work) != 0 || got.Projects == nil || len(got.Projects) != 0 || rawQuery != "projectId=none&role=builder&userId=user-ada" {
+			t.Fatalf("%s %#v %v %s", body, got, err, rawQuery)
 		}
 	}
 
