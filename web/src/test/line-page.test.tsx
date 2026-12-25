@@ -125,16 +125,19 @@ describe("line page", () => {
     renderApp("/line");
 
     const card = await screen.findByRole("article", { name: "Proposal" });
-    expect(await within(card).findByText("(!)")).toBeInTheDocument();
-    expect(within(card).getByText("1")).toBeInTheDocument();
+    const header = card.firstElementChild;
+    expect(header).toBeInstanceOf(HTMLElement);
+    const rowHeader = header as HTMLElement;
+    expect(await within(rowHeader).findByText("(!)")).toBeInTheDocument();
+    expect(within(rowHeader).getByText("1")).toBeInTheDocument();
     expect(
-      within(card).getByRole("heading", { level: 2, name: "Proposal" }),
+      within(rowHeader).getByRole("heading", { level: 2, name: "Proposal" }),
     ).toBeInTheDocument();
     expect(
-      within(card).getByRole("button", { name: "Configure" }),
+      within(rowHeader).getByRole("button", { name: "Configure" }),
     ).toBeInTheDocument();
     expect(
-      within(card).getByRole("button", { name: "Actions for Proposal" }),
+      within(rowHeader).getByRole("button", { name: "Actions for Proposal" }),
     ).toBeInTheDocument();
   });
 
@@ -182,6 +185,38 @@ describe("line page", () => {
       name: "MAKES",
     }).parentElement;
     expect(makes).toHaveTextContent("Change proposal");
+  });
+
+  it("WEB-ROW-01 WEB-ROW-04 WEB-ROW-10 covers a single station on the line", async () => {
+    db.authenticated = true;
+    db.stations = [station(1, "Proposal", "Change proposal")];
+    const user = userEvent.setup();
+    renderApp("/line");
+
+    const card = await screen.findByRole("article", { name: "Proposal" });
+    expect(
+      within(card).getByRole("heading", { name: "TAKES" }).parentElement,
+    ).toHaveTextContent("Inbox item");
+    expect(
+      screen.queryByRole("button", { name: "Add station at position 1" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add station at position 2" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("button", { name: /Add station at position/ }),
+    ).toHaveLength(1);
+
+    await user.click(
+      screen.getByRole("button", { name: "Actions for Proposal" }),
+    );
+    const menu = await screen.findByRole("menu");
+    expect(
+      within(menu).getByRole("menuitem", { name: "Move up" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      within(menu).getByRole("menuitem", { name: "Move down" }),
+    ).toHaveAttribute("aria-disabled", "true");
   });
 
   it("WEB-ROW-11 stacks the four parts in one column below the md breakpoint", async () => {

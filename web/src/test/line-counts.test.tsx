@@ -362,6 +362,10 @@ describe("line counts", () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByText("nope")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Inspector, then a person"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("A person")).not.toBeInTheDocument();
   });
 
   it("treats a station missing from the summary as zeros", async () => {
