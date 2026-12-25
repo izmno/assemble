@@ -280,10 +280,7 @@ describe("station card menu", () => {
     );
     const user = userEvent.setup();
     renderApp("/line");
-    const card = await screen.findByRole("article", { name: "Spec" });
-    await user.click(within(card).getByRole("button", { name: "Configure" }));
-    await screen.findByRole("dialog", { name: "Configure: Spec" });
-    await user.type(await screen.findByLabelText("Guidelines"), "Keep this");
+    await screen.findByRole("article", { name: "Spec" });
     await user.click(screen.getByRole("button", { name: "Actions for Input" }));
     await user.click(
       await screen.findByRole("menuitem", { name: "Remove station" }),
@@ -313,7 +310,7 @@ describe("station card menu", () => {
     await pressRemove(await pick("Spec", "Remove station"));
     await waitFor(() =>
       expect(
-        screen.queryByRole("dialog", { name: "Configure: Spec" }),
+        screen.queryByRole("article", { name: "Spec" }),
       ).not.toBeInTheDocument(),
     );
     expect(screen.queryByText("Discard your changes?")).not.toBeInTheDocument();

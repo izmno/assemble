@@ -6,9 +6,9 @@ import type { ConfigRevision, StationConfig } from "@/lib/api/types";
 import { formatLastSaved } from "@/lib/format";
 
 const sectionLabels: Record<string, string> = {
-  guidelines: "Guidelines",
-  builder: "Builder",
-  inspector: "Inspector",
+  guidelines: "Output guidelines",
+  builder: "Worker",
+  inspector: "Review",
   sendBack: "Send-back",
 };
 
@@ -183,16 +183,16 @@ function RevisionView({
         {data ? (
           <>
             <p className="text-sm text-muted-foreground">{savedLine(entry)}</p>
-            <Section heading="Guidelines" changed={changed.has("guidelines")}>
+            <Section
+              heading="Output guidelines"
+              changed={changed.has("guidelines")}
+            >
               <ReadText value={data.guidelines} />
             </Section>
-            <Section heading="Builder agent" changed={changed.has("builder")}>
+            <Section heading="Worker" changed={changed.has("builder")}>
               <ReadText value={data.builder.instructions} />
             </Section>
-            <Section
-              heading="Inspector agent"
-              changed={changed.has("inspector")}
-            >
+            <Section heading="Review" changed={changed.has("inspector")}>
               <p className="text-sm">
                 {data.inspector.enabled
                   ? "Inspection is on"

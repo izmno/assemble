@@ -14,10 +14,11 @@ import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
 import { Route as AuthenticatedSplatRouteImport } from './routes/_authenticated/$'
 import { Route as AuthenticatedBoardRouteImport } from './routes/_authenticated/board'
-import { Route as AuthenticatedLineRouteImport } from './routes/_authenticated/line'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedItemsIndexRouteImport } from './routes/_authenticated/items.index'
 import { Route as AuthenticatedItemsItemIdRouteImport } from './routes/_authenticated/items.$itemId'
+import { Route as AuthenticatedLineIndexRouteImport } from './routes/_authenticated/line.index'
+import { Route as AuthenticatedLineStationIdRouteImport } from './routes/_authenticated/line.$stationId'
 
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
@@ -43,11 +44,6 @@ const AuthenticatedBoardRoute = AuthenticatedBoardRouteImport.update({
   path: '/board',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
-const AuthenticatedLineRoute = AuthenticatedLineRouteImport.update({
-  id: '/line',
-  path: '/line',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
 const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -64,26 +60,39 @@ const AuthenticatedItemsItemIdRoute =
     path: '/items/$itemId',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedLineIndexRoute = AuthenticatedLineIndexRouteImport.update({
+  id: '/line/',
+  path: '/line/',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedLineStationIdRoute =
+  AuthenticatedLineStationIdRouteImport.update({
+    id: '/line/$stationId',
+    path: '/line/$stationId',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
   '/sign-in': typeof SignInRoute
   '/$': typeof AuthenticatedSplatRoute
   '/board': typeof AuthenticatedBoardRoute
-  '/line': typeof AuthenticatedLineRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/items/$itemId': typeof AuthenticatedItemsItemIdRoute
+  '/line/$stationId': typeof AuthenticatedLineStationIdRoute
   '/items/': typeof AuthenticatedItemsIndexRoute
+  '/line/': typeof AuthenticatedLineIndexRoute
 }
 export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/$': typeof AuthenticatedSplatRoute
   '/board': typeof AuthenticatedBoardRoute
-  '/line': typeof AuthenticatedLineRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/': typeof AuthenticatedIndexRoute
   '/items/$itemId': typeof AuthenticatedItemsItemIdRoute
+  '/line/$stationId': typeof AuthenticatedLineStationIdRoute
   '/items': typeof AuthenticatedItemsIndexRoute
+  '/line': typeof AuthenticatedLineIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -91,11 +100,12 @@ export interface FileRoutesById {
   '/sign-in': typeof SignInRoute
   '/_authenticated/$': typeof AuthenticatedSplatRoute
   '/_authenticated/board': typeof AuthenticatedBoardRoute
-  '/_authenticated/line': typeof AuthenticatedLineRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/items/$itemId': typeof AuthenticatedItemsItemIdRoute
+  '/_authenticated/line/$stationId': typeof AuthenticatedLineStationIdRoute
   '/_authenticated/items/': typeof AuthenticatedItemsIndexRoute
+  '/_authenticated/line/': typeof AuthenticatedLineIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -104,31 +114,34 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/$'
     | '/board'
-    | '/line'
     | '/settings'
     | '/items/$itemId'
+    | '/line/$stationId'
     | '/items/'
+    | '/line/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/sign-in'
     | '/$'
     | '/board'
-    | '/line'
     | '/settings'
     | '/'
     | '/items/$itemId'
+    | '/line/$stationId'
     | '/items'
+    | '/line'
   id:
     | '__root__'
     | '/_authenticated'
     | '/sign-in'
     | '/_authenticated/$'
     | '/_authenticated/board'
-    | '/_authenticated/line'
     | '/_authenticated/settings'
     | '/_authenticated/'
     | '/_authenticated/items/$itemId'
+    | '/_authenticated/line/$stationId'
     | '/_authenticated/items/'
+    | '/_authenticated/line/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -173,13 +186,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedBoardRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
-    '/_authenticated/line': {
-      id: '/_authenticated/line'
-      path: '/line'
-      fullPath: '/line'
-      preLoaderRoute: typeof AuthenticatedLineRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
     '/_authenticated/settings': {
       id: '/_authenticated/settings'
       path: '/settings'
@@ -201,27 +207,43 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedItemsItemIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/line/': {
+      id: '/_authenticated/line/'
+      path: '/line'
+      fullPath: '/line/'
+      preLoaderRoute: typeof AuthenticatedLineIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/line/$stationId': {
+      id: '/_authenticated/line/$stationId'
+      path: '/line/$stationId'
+      fullPath: '/line/$stationId'
+      preLoaderRoute: typeof AuthenticatedLineStationIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
   }
 }
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedSplatRoute: typeof AuthenticatedSplatRoute
   AuthenticatedBoardRoute: typeof AuthenticatedBoardRoute
-  AuthenticatedLineRoute: typeof AuthenticatedLineRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedItemsItemIdRoute: typeof AuthenticatedItemsItemIdRoute
+  AuthenticatedLineStationIdRoute: typeof AuthenticatedLineStationIdRoute
   AuthenticatedItemsIndexRoute: typeof AuthenticatedItemsIndexRoute
+  AuthenticatedLineIndexRoute: typeof AuthenticatedLineIndexRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSplatRoute: AuthenticatedSplatRoute,
   AuthenticatedBoardRoute: AuthenticatedBoardRoute,
-  AuthenticatedLineRoute: AuthenticatedLineRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedItemsItemIdRoute: AuthenticatedItemsItemIdRoute,
+  AuthenticatedLineStationIdRoute: AuthenticatedLineStationIdRoute,
   AuthenticatedItemsIndexRoute: AuthenticatedItemsIndexRoute,
+  AuthenticatedLineIndexRoute: AuthenticatedLineIndexRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =
