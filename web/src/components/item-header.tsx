@@ -5,6 +5,7 @@ import { ClaimBadge } from "@/components/claim-badge";
 import { DeleteItemDialog } from "@/components/delete-item-dialog";
 import { ItemEditForm } from "@/components/item-edit-form";
 import { ItemNumber } from "@/components/item-number";
+import { HeaderProjectLabel } from "@/components/item-project-label";
 import { ItemVersions } from "@/components/item-versions";
 import { MarkdownView } from "@/components/markdown-view";
 import { RejectItemDialog } from "@/components/reject-item-dialog";
@@ -80,6 +81,7 @@ export function ItemHeader({ item }: { item: Item }) {
         {stationName ? (
           <p className="text-sm text-muted-foreground">{stationName}</p>
         ) : null}
+        <HeaderProjectLabel item={item} />
         <StatusChip status={item.status} />
         <ClaimBadge claim={item.claim} />
       </div>

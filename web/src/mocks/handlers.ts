@@ -555,7 +555,8 @@ export const handlers = [
         key !== "title" &&
         key !== "description" &&
         key !== "source" &&
-        key !== "stationId"
+        key !== "stationId" &&
+        key !== "projectId"
       ) {
         return error(400, "invalid_request", "invalid request");
       }
@@ -615,6 +616,14 @@ export const handlers = [
       }
       stationId = record.stationId;
     }
+    const assigned = assignedProject(record.projectId);
+    if (!assigned.ok) {
+      return error(
+        400,
+        "invalid_request",
+        "projectId must name a stored project",
+      );
+    }
     const createdAt = new Date().toISOString();
     const item: MockItem = {
       id: crypto.randomUUID(),
@@ -628,11 +637,11 @@ export const handlers = [
       statusChangedAt: createdAt,
       revision: 1,
       properties: {},
-      project: null,
+      project: assigned.project,
     };
     db.items = [item, ...db.items].slice(0, 200);
     return HttpResponse.json(
-      { ...item, createdBy: db.user.displayName },
+      { ...withLinks(item, false), createdBy: db.user.displayName },
       { status: 201 },
     );
   }),
@@ -782,7 +791,8 @@ export const handlers = [
         key !== "revision" &&
         key !== "title" &&
         key !== "description" &&
-        key !== "source"
+        key !== "source" &&
+        key !== "projectId"
       ) {
         return error(400, "invalid_request", "invalid request");
       }
@@ -803,37 +813,56 @@ export const handlers = [
     }
     const next = editedText(item, record);
     if (!next.ok) return error(400, "invalid_request", next.message);
-    if (!next.changed) {
+    const assigned =
+      "projectId" in record
+        ? assignedProject(record.projectId)
+        : { ok: true as const, project: item.project ?? null };
+    if (!assigned.ok) {
+      return error(
+        400,
+        "invalid_request",
+        "projectId must name a stored project",
+      );
+    }
+    const projectChanged =
+      "projectId" in record &&
+      (assigned.project?.id ?? null) !== (item.project?.id ?? null);
+    if (!next.changed && !projectChanged) {
       return HttpResponse.json({
-        ...item,
-        revision: current,
+        ...withLinks({ ...item, revision: current }, false),
         createdBy: db.user.displayName,
       });
     }
     const now = new Date().toISOString();
-    db.itemRevisions = {
-      ...db.itemRevisions,
-      [itemId]: [
-        {
-          revision: current,
-          title: item.title,
-          description: item.description ?? null,
-          source: item.source ?? null,
-          editedBy: db.user.displayName,
-          editedAt: now,
-        },
-        ...(db.itemRevisions[itemId] ?? []),
-      ],
-    };
+    if (next.changed) {
+      db.itemRevisions = {
+        ...db.itemRevisions,
+        [itemId]: [
+          {
+            revision: current,
+            title: item.title,
+            description: item.description ?? null,
+            source: item.source ?? null,
+            editedBy: db.user.displayName,
+            editedAt: now,
+          },
+          ...(db.itemRevisions[itemId] ?? []),
+        ],
+      };
+    }
     const updated: MockItem = {
       ...item,
       title: next.title,
       description: next.description,
       source: next.source,
-      revision: current + 1,
+      revision: next.changed ? current + 1 : current,
+      project: assigned.project,
     };
     db.items = db.items.map((row) => (row.id === itemId ? updated : row));
-    return HttpResponse.json({ ...updated, createdBy: db.user.displayName });
+    return HttpResponse.json({
+      ...withLinks(updated, false),
+      createdBy: db.user.displayName,
+    });
   }),
 
   http.get("/api/items/:itemId/revisions", ({ params }) => {
@@ -1274,6 +1303,16 @@ export const handlers = [
   ...decisionHandlers,
   ...linkHandlers,
 ];
+
+function assignedProject(
+  value: unknown,
+): { ok: true; project: MockItem["project"] } | { ok: false } {
+  if (value == null) return { ok: true, project: null };
+  if (typeof value !== "string" || value === "") return { ok: false };
+  const stored = db.projects.find((row) => row.id === value);
+  if (!stored) return { ok: false };
+  return { ok: true, project: { id: stored.id, name: stored.name } };
+}
 
 function listedProjects(): Project[] {
   return [...db.projects].sort((a, b) =>

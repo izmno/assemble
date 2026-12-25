@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { MarkdownField } from "@/components/markdown-view";
+import { ProjectSelect } from "@/components/project-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9,6 +10,11 @@ import { ApiError } from "@/lib/api/errors";
 import { itemRevisionsQueryKey, useUpdateItem } from "@/lib/api/item-actions";
 import { invalidateItemLists, itemsQueryKey } from "@/lib/api/items";
 import type { Item } from "@/lib/api/types";
+import {
+  itemProjectId,
+  noProjectValue,
+  useProjectCatalog,
+} from "@/lib/item-project";
 
 const descriptionLimit = 50_000;
 
@@ -42,12 +48,16 @@ export function ItemEditForm({
 }) {
   const queryClient = useQueryClient();
   const save = useUpdateItem(item.id);
+  const catalog = useProjectCatalog();
   const titleId = `edit-title-${item.id}`;
   const descriptionId = `edit-description-${item.id}`;
+  const projectFieldId = `edit-project-${item.id}`;
   const counterId = `edit-description-count-${item.id}`;
   const [revision] = useState(() => loadedRevision(item));
   const [title, setTitle] = useState(item.title);
   const [description, setDescription] = useState(item.description ?? "");
+  const [projectId, setProjectId] = useState(() => itemProjectId(item));
+  const loadedProjectId = itemProjectId(item);
   const [conflict, setConflict] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [reloading, setReloading] = useState(false);
@@ -91,6 +101,11 @@ export function ItemEditForm({
             revision,
             title: title.trim(),
             description: description === "" ? null : description,
+            ...(catalog.exists && projectId !== loadedProjectId
+              ? {
+                  projectId: projectId === noProjectValue ? null : projectId,
+                }
+              : {}),
           },
           {
             onSuccess: () => onClose(),
@@ -123,6 +138,14 @@ export function ItemEditForm({
           onChange={(event) => setTitle(event.target.value)}
         />
       </div>
+      {catalog.exists ? (
+        <ProjectSelect
+          id={projectFieldId}
+          value={projectId}
+          projects={catalog.projects}
+          onChange={setProjectId}
+        />
+      ) : null}
       <MarkdownField
         id={descriptionId}
         name="description"
