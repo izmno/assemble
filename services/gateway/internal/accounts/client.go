@@ -131,13 +131,31 @@ func (c *Client) DeleteSession(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/v1/sessions/"+url.PathEscape(id), nil, http.StatusNoContent, nil)
 }
 
+// maxUserLookup is the most ids the accounts API accepts in one request.
+const maxUserLookup = 200
+
 // Users returns the accounts records for ids. An empty ids slice returns an
 // empty slice and does not call accounts. Ids that accounts does not know
-// are omitted.
+// are omitted. Duplicate ids are sent once. More than 200 distinct ids are
+// sent in several requests.
 func (c *Client) Users(ctx context.Context, ids []string) ([]User, error) {
 	if len(ids) == 0 {
 		return []User{}, nil
 	}
+	ids = distinctIDs(ids)
+	out := make([]User, 0)
+	for start := 0; start < len(ids); start += maxUserLookup {
+		end := min(start+maxUserLookup, len(ids))
+		batch, err := c.usersBatch(ctx, ids[start:end])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, batch...)
+	}
+	return out, nil
+}
+
+func (c *Client) usersBatch(ctx context.Context, ids []string) ([]User, error) {
 	q := url.Values{}
 	for _, id := range ids {
 		q.Add("id", id)
@@ -149,9 +167,22 @@ func (c *Client) Users(ctx context.Context, ids []string) ([]User, error) {
 		return nil, err
 	}
 	if out.Users == nil {
-		out.Users = []User{}
+		return []User{}, nil
 	}
 	return out.Users, nil
+}
+
+func distinctIDs(ids []string) []string {
+	seen := make(map[string]struct{}, len(ids))
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
 }
 
 // VerifyAPIKey checks key with POST /v1/api-keys/verify.

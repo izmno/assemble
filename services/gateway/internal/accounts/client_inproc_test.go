@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -77,5 +78,31 @@ func TestUsersLookup(t *testing.T) {
 	users, err = c.Users(context.Background(), []string{"u1", "u2"})
 	if err != nil || called != 1 || len(ids) != 2 || ids[0] != "u1" || ids[1] != "u2" || len(users) != 1 || users[0].DisplayName != "Ada" || users[0].Email != "ada@example.com" {
 		t.Fatalf("users %+v ids %v called %d err %v", users, ids, called, err)
+	}
+}
+
+func TestUsersLookupBatches(t *testing.T) {
+	var batches [][]string
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/users" || r.Method != http.MethodGet {
+			t.Errorf("request %s %s", r.Method, r.URL.Path)
+		}
+		got := r.URL.Query()["id"]
+		if len(got) > 200 {
+			t.Errorf("batch %d", len(got))
+		}
+		batches = append(batches, append([]string(nil), got...))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"users":[]}`)
+	})
+	c := accounts.NewWithClient(inproc.BaseURL, inproc.Client(h))
+	ids := make([]string, 0, 202)
+	for i := 0; i < 201; i++ {
+		ids = append(ids, "u"+strconv.Itoa(i))
+	}
+	ids = append(ids, "u0")
+	users, err := c.Users(context.Background(), ids)
+	if err != nil || len(users) != 0 || len(batches) != 2 || len(batches[0]) != 200 || len(batches[1]) != 1 || batches[0][0] != "u0" || batches[1][0] != "u200" {
+		t.Fatalf("users %+v batches %d err %v", users, len(batches), err)
 	}
 }

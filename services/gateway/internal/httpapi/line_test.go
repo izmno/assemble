@@ -7,11 +7,13 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Izmno/assemble/services/gateway/internal/auth"                // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway/internal/board"               // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway/internal/httpapi"             // pragma: allowlist secret
 	gwstations "github.com/Izmno/assemble/services/gateway/internal/stations" // pragma: allowlist secret
@@ -71,8 +73,11 @@ func TestLineSummary(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Stations == nil || got.SendBacks == nil || strings.Contains(raw, `"stations":null`) || strings.Contains(raw, `"sendBacks":null`) {
+	if got.Stations == nil || got.SendBacks == nil || strings.Contains(raw, `"stations":null`) || strings.Contains(raw, `"sendBacks":null`) || strings.Contains(raw, `"working":null`) {
 		t.Fatalf("null array %s", raw)
+	}
+	if got.Inbox.Waiting != 1 {
+		t.Fatalf("inbox %+v", got.Inbox)
 	}
 	wantCounts := []httpapi.LineCounts{
 		{InProgress: 3, ChangesRequested: 1},
@@ -83,7 +88,7 @@ func TestLineSummary(t *testing.T) {
 		t.Fatalf("stations %+v", got.Stations)
 	}
 	for i, id := range []string{from, mid, to} {
-		if got.Stations[i].StationId != id || got.Stations[i].Counts != wantCounts[i] {
+		if got.Stations[i].StationId != id || got.Stations[i].Counts != wantCounts[i] || got.Stations[i].Working == nil || len(got.Stations[i].Working) != 0 {
 			t.Fatalf("station %d %+v", i, got.Stations[i])
 		}
 	}
@@ -119,7 +124,7 @@ func TestLineSummaryDays(t *testing.T) {
 		raw := readBody(t, resp)
 		end := time.Now().UTC()
 		var got httpapi.LineSummary
-		if resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(raw), &got) != nil || len(got.Stations) != 1 || got.Stations[0].Counts != (httpapi.LineCounts{}) || got.SendBacks == nil || len(got.SendBacks) != 0 {
+		if resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(raw), &got) != nil || len(got.Stations) != 1 || got.Stations[0].Counts != (httpapi.LineCounts{}) || got.Stations[0].Working == nil || len(got.Stations[0].Working) != 0 || got.Inbox.Waiting != 0 || got.SendBacks == nil || len(got.SendBacks) != 0 {
 			t.Fatalf("days %d %d %s", days, resp.StatusCode, raw)
 		}
 		if len(items.decIn) != 1 || items.decIn[0].Decision != "send_back" || items.decIn[0].Cursor != nil || !near(items.decIn[0].Since, start, end, days) {
@@ -138,8 +143,8 @@ func TestLineSummaryDays(t *testing.T) {
 		}
 		assertExactError(t, resp, "invalid_request", daysMessage)
 	}
-	if items.lists != 0 || len(items.decIn) != 0 {
-		t.Fatalf("lists %d decisions %d", items.lists, len(items.decIn))
+	if items.lists != 0 || len(items.decIn) != 0 || len(items.pageQueries) != 0 {
+		t.Fatalf("lists %d decisions %d pages %d", items.lists, len(items.decIn), len(items.pageQueries))
 	}
 
 	line = &fakeStations{rows: []gwstations.Station{}}
@@ -151,7 +156,7 @@ func TestLineSummaryDays(t *testing.T) {
 	srv = keyGateway(t, adaUser(), line, items, nil)
 	resp := keyCall(t, srv, http.MethodGet, "/api/line/summary", "", "", "", "sess")
 	raw := readBody(t, resp)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(raw, `"stations":[]`) || !strings.Contains(raw, `"sendBacks":[]`) {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(raw, `"stations":[]`) || !strings.Contains(raw, `"sendBacks":[]`) || !strings.Contains(raw, `"waiting":0`) {
 		t.Fatalf("empty %d %s", resp.StatusCode, raw)
 	}
 }
@@ -165,7 +170,7 @@ func TestLineSummaryAuth(t *testing.T) {
 	if ok.StatusCode != http.StatusOK || strings.Contains(raw, apiKeySecret) {
 		t.Fatalf("key %d %s", ok.StatusCode, raw)
 	}
-	lists, decisions := items.lists, len(items.decIn)
+	lists, decisions, pages := items.lists, len(items.decIn), len(items.pageQueries)
 	line.listErr = errors.New("stations down")
 	items.fail = errors.New("items down")
 	none := keyCall(t, srv, http.MethodGet, "/api/line/summary", "", "", "", "")
@@ -184,8 +189,8 @@ func TestLineSummaryAuth(t *testing.T) {
 		}
 		assertExactError(t, resp, "unauthenticated", "authentication required")
 	}
-	if items.lists != lists || len(items.decIn) != decisions {
-		t.Fatalf("upstream lists %d decisions %d", items.lists, len(items.decIn))
+	if items.lists != lists || len(items.decIn) != decisions || len(items.pageQueries) != pages {
+		t.Fatalf("upstream lists %d decisions %d pages %d", items.lists, len(items.decIn), len(items.pageQueries))
 	}
 }
 
@@ -204,6 +209,8 @@ func TestLineSummaryUpstreamErrors(t *testing.T) {
 	}{
 		{"stations", &fakeStations{listErr: errors.New("stations exploded")}, &fakeBoard{}, "list stations", "exploded"},
 		{"items", &fakeStations{rows: summaryStations()}, &fakeBoard{fail: errors.New("items exploded")}, "list items", "exploded"},
+		{"inbox", &fakeStations{rows: summaryStations()}, &fakeBoard{pageErr: errors.New("inbox exploded")}, "list inbox", "exploded"},
+		{"working", &fakeStations{rows: summaryStations()}, &fakeBoard{pageErr: errors.New("working exploded"), pageFail: 2}, "list working", "working"},
 		{"decisions", &fakeStations{rows: summaryStations()}, &fakeBoard{decErr: errors.New("decisions exploded")}, "list decisions", "exploded"},
 		{"page", &fakeStations{rows: summaryStations()}, &fakeBoard{decPages: []board.DecisionPage{page}, decFail: 2, decErr: errors.New("page two down")}, "list decisions", "page two"},
 		{"cursor", &fakeStations{rows: summaryStations()}, &fakeBoard{decPages: []board.DecisionPage{page, page}}, "list decisions", "repeated cursor"},
@@ -238,3 +245,208 @@ func near(got, start, end time.Time, days int) bool {
 }
 
 func sp(s string) *string { return &s }
+
+func TestLineSummaryInboxAndWorking(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	live := now.Add(20 * time.Minute)
+	expired := now.Add(-time.Minute)
+	from, mid, to, gone := stationFrom, stationMid, stationTo, stationGone
+
+	t.Run("waiting pages past 200", func(t *testing.T) {
+		items := &fakeBoard{}
+		for i := 0; i < 205; i++ {
+			items.items = append(items.items, board.Item{ID: "in-" + strconv.Itoa(i), Number: int64(i + 1), Status: "in_progress"})
+		}
+		rejectedAt := now
+		items.items = append(items.items, board.Item{ID: "rej", Number: 300, Status: "rejected", RejectedAt: &rejectedAt})
+		items.userIDs = make([]string, len(items.items))
+		srv := clockGateway(t, now, adaUser(), &fakeStations{rows: summaryStations()}, items)
+		got, raw := readSummary(t, srv)
+		if got.Inbox.Waiting != 205 {
+			t.Fatalf("waiting %d %s", got.Inbox.Waiting, raw)
+		}
+	})
+
+	t.Run("claimed rejected and expired", func(t *testing.T) {
+		rejectedAt := now
+		items := withUsers(&fakeBoard{items: []board.Item{
+			{ID: "free", Number: 1, Status: "in_progress"},
+			{ID: "held", Number: 2, Status: "in_progress", Claim: &board.Claim{By: "Ada Lovelace", Role: "builder", ExpiresAt: live}},
+			{ID: "stale", Number: 3, Status: "in_progress", Claim: &board.Claim{By: "Ada Lovelace", Role: "builder", ExpiresAt: expired}},
+			{ID: "rej", Number: 4, Status: "rejected", RejectedAt: &rejectedAt},
+		}})
+		srv := clockGateway(t, now, adaUser(), &fakeStations{rows: summaryStations()[:1]}, items)
+		got, raw := readSummary(t, srv)
+		if got.Inbox.Waiting != 2 {
+			t.Fatalf("waiting %d %s", got.Inbox.Waiting, raw)
+		}
+	})
+
+	t.Run("working per station", func(t *testing.T) {
+		items := withUsers(&fakeBoard{items: []board.Item{
+			{ID: "a1", Number: 8, StationID: &from, Status: "in_progress", Claim: &board.Claim{By: "Ada Lovelace", Role: "builder", ExpiresAt: live}},
+			{ID: "b1", Number: 9, StationID: &mid, Status: "in_progress"},
+		}})
+		srv := clockGateway(t, now, adaUser(), &fakeStations{rows: summaryStations()}, items)
+		got, raw := readSummary(t, srv)
+		if len(got.Stations) != 3 || len(got.Stations[0].Working) != 1 || got.Stations[0].Working[0].ItemId != "a1" || len(got.Stations[1].Working) != 0 || len(got.Stations[2].Working) != 0 {
+			t.Fatalf("working %s", raw)
+		}
+		if !hasWorkingStatusQuery(items) {
+			t.Fatalf("status queries %+v", items.pageQueries)
+		}
+	})
+
+	t.Run("working fields and order", func(t *testing.T) {
+		items := withUsers(&fakeBoard{items: []board.Item{
+			{ID: "n15", Number: 15, StationID: &from, Status: "inspecting", Claim: &board.Claim{By: "Ada Lovelace", Role: "inspector", ExpiresAt: live}},
+			{ID: "n4", Number: 4, StationID: &from, Status: "in_progress", Claim: &board.Claim{By: "Grace Hopper", Role: "builder", ExpiresAt: live}},
+		}})
+		srv := clockGateway(t, now, adaUser(), &fakeStations{rows: summaryStations()[:1]}, items)
+		got, raw := readSummary(t, srv)
+		if len(got.Stations[0].Working) != 2 {
+			t.Fatalf("working %s", raw)
+		}
+		first, second := got.Stations[0].Working[0], got.Stations[0].Working[1]
+		if first.ItemNumber != 4 || first.ItemId != "n4" || first.By != "Grace Hopper" || first.Role != "builder" || !first.ExpiresAt.Equal(live) {
+			t.Fatalf("first %+v", first)
+		}
+		if second.ItemNumber != 15 || second.ItemId != "n15" || second.By != "Ada Lovelace" || second.Role != "inspector" || !second.ExpiresAt.Equal(live) {
+			t.Fatalf("second %+v", second)
+		}
+	})
+
+	t.Run("claimed inbox on first station", func(t *testing.T) {
+		items := withUsers(&fakeBoard{items: []board.Item{
+			{ID: "inbox-12", Number: 12, Status: "in_progress", Claim: &board.Claim{By: "Ada Lovelace", Role: "builder", ExpiresAt: live}},
+		}})
+		srv := clockGateway(t, now, adaUser(), &fakeStations{rows: summaryStations()[:1]}, items)
+		got, raw := readSummary(t, srv)
+		if got.Inbox.Waiting != 0 || len(got.Stations[0].Working) != 1 || got.Stations[0].Working[0].ItemNumber != 12 || got.Stations[0].Counts.InProgress != 0 {
+			t.Fatalf("inbox claim %s", raw)
+		}
+	})
+
+	t.Run("empty line counts claimed inbox as waiting", func(t *testing.T) {
+		items := withUsers(&fakeBoard{items: []board.Item{
+			{ID: "free", Number: 1, Status: "in_progress"},
+			{ID: "held", Number: 2, Status: "in_progress", Claim: &board.Claim{By: "Ada Lovelace", Role: "builder", ExpiresAt: live}},
+		}})
+		srv := clockGateway(t, now, adaUser(), &fakeStations{rows: []gwstations.Station{}}, items)
+		got, raw := readSummary(t, srv)
+		if len(got.Stations) != 0 || got.Inbox.Waiting != 2 || !strings.Contains(raw, `"stations":[]`) {
+			t.Fatalf("empty line %s", raw)
+		}
+	})
+
+	t.Run("display names", func(t *testing.T) {
+		items := withUsers(&fakeBoard{items: []board.Item{
+			{ID: "u1", Number: 1, StationID: &from, Status: "in_progress", Claim: &board.Claim{By: "Ada Lovelace", Role: "builder", ExpiresAt: live}},
+			{ID: "u2", Number: 2, StationID: &from, Status: "in_progress", Claim: &board.Claim{By: "", Role: "builder", ExpiresAt: live}},
+		}})
+		srv := clockGateway(t, now, adaUser(), &fakeStations{rows: summaryStations()[:1]}, items)
+		got, raw := readSummary(t, srv)
+		if len(got.Stations[0].Working) != 2 || got.Stations[0].Working[0].By != "Ada Lovelace" || got.Stations[0].Working[1].By != "" {
+			t.Fatalf("names %s", raw)
+		}
+	})
+
+	t.Run("expired equal now and deleted station", func(t *testing.T) {
+		items := withUsers(&fakeBoard{items: []board.Item{
+			{ID: "eq", Number: 1, StationID: &from, Status: "in_progress", Claim: &board.Claim{By: "Ada Lovelace", Role: "builder", ExpiresAt: now}},
+			{ID: "gone", Number: 2, StationID: &gone, Status: "in_progress", Claim: &board.Claim{By: "Ada Lovelace", Role: "builder", ExpiresAt: live}},
+			{ID: "old", Number: 3, Status: "in_progress", Claim: &board.Claim{By: "Ada Lovelace", Role: "builder", ExpiresAt: now}},
+		}})
+		srv := clockGateway(t, now, adaUser(), &fakeStations{rows: summaryStations()[:1]}, items)
+		got, raw := readSummary(t, srv)
+		if len(got.Stations[0].Working) != 0 || got.Inbox.Waiting != 1 {
+			t.Fatalf("omitted %s", raw)
+		}
+	})
+
+	t.Run("claim older than newest 200", func(t *testing.T) {
+		items := &fakeBoard{}
+		items.items = append(items.items, board.Item{ID: "old-claim", Number: 1, StationID: &to, Status: "in_progress", Claim: &board.Claim{By: "Ada Lovelace", Role: "builder", ExpiresAt: live}})
+		for i := 0; i < 200; i++ {
+			items.items = append(items.items, board.Item{ID: "new-" + strconv.Itoa(i), Number: int64(i + 2), StationID: &from, Status: "done"})
+		}
+		items.userIDs = make([]string, len(items.items))
+		srv := clockGateway(t, now, adaUser(), &fakeStations{rows: summaryStations()}, items)
+		got, raw := readSummary(t, srv)
+		if len(got.Stations[2].Working) != 1 || got.Stations[2].Working[0].ItemId != "old-claim" || got.Stations[2].Counts.InProgress != 0 {
+			t.Fatalf("old claim %s", raw)
+		}
+	})
+
+	t.Run("inbox page failure", func(t *testing.T) {
+		var logs bytes.Buffer
+		items := &fakeBoard{pageErr: errors.New("inbox down")}
+		srv := clockGatewayLog(t, now, adaUser(), &fakeStations{rows: summaryStations()}, items, slog.New(slog.NewTextHandler(&logs, nil)))
+		resp := keyCall(t, srv, http.MethodGet, "/api/line/summary", "", "", "", "sess")
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusInternalServerError || !strings.Contains(string(body), `"internal"`) || strings.Contains(string(body), "inbox down") || !strings.Contains(logs.String(), "list inbox") {
+			t.Fatalf("inbox fail %d %s log %s", resp.StatusCode, body, logs.String())
+		}
+	})
+}
+
+func TestLineSummaryRepeatedInboxCursor(t *testing.T) {
+	same := "same"
+	items := &fakeBoard{pageNext: &same}
+	var logs bytes.Buffer
+	srv := keyGateway(t, adaUser(), &fakeStations{rows: summaryStations()}, items, slog.New(slog.NewTextHandler(&logs, nil)))
+	resp := keyCall(t, srv, http.MethodGet, "/api/line/summary", "", "", "", "sess")
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusInternalServerError || !strings.Contains(logs.String(), "repeated cursor") {
+		t.Fatalf("cursor %d %s log %s", resp.StatusCode, body, logs.String())
+	}
+}
+
+func readSummary(t *testing.T, srv *httptest.Server) (httpapi.LineSummary, string) {
+	t.Helper()
+	resp := keyCall(t, srv, http.MethodGet, "/api/line/summary", "", "", "", "sess")
+	raw := readBody(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("%d %s", resp.StatusCode, raw)
+	}
+	var got httpapi.LineSummary
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatal(err)
+	}
+	return got, raw
+}
+
+func clockGateway(t *testing.T, now time.Time, users *fakeAccounts, line *fakeStations, items *fakeBoard) *httptest.Server {
+	t.Helper()
+	return clockGatewayLog(t, now, users, line, items, nil)
+}
+
+func clockGatewayLog(t *testing.T, now time.Time, users *fakeAccounts, line *fakeStations, items *fakeBoard, log *slog.Logger) *httptest.Server {
+	t.Helper()
+	h := httpapi.New(&fakeOIDC{}, users, line, items, auth.Cookies{
+		SessionName: "assemble_session",
+		TxnName:     "assemble_oidc",
+		Secret:      []byte("0123456789abcdef0123456789abcdef"),
+		Secure:      false,
+	}, nil, log).WithClock(func() time.Time { return now })
+	srv := httptest.NewServer(httpapi.Router(h))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func withUsers(items *fakeBoard) *fakeBoard {
+	items.userIDs = make([]string, len(items.items))
+	return items
+}
+
+func hasWorkingStatusQuery(items *fakeBoard) bool {
+	want := "in_progress,changes_requested,inspecting,awaiting_review"
+	for _, q := range items.pageQueries {
+		if q.Status != nil && *q.Status == want && q.Limit != nil && *q.Limit == "200" {
+			return true
+		}
+	}
+	return false
+}

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -629,6 +630,8 @@ type fakeBoard struct {
 	pageQueries  []board.ItemQuery
 	pageNext     *string
 	pageErr      error
+	pageFail     int
+	pageAt       int
 	linkCalls    []linkCall
 	linkErr      error
 }
@@ -765,6 +768,18 @@ func canonicalStationID(s string) bool {
 	return true
 }
 
+func (f *fakeBoard) newestLocked() []board.Item {
+	out := make([]board.Item, 0, len(f.items))
+	for i := len(f.items) - 1; i >= 0; i-- {
+		item := f.items[i]
+		if i < len(f.userIDs) {
+			item.CreatedBy = f.lookup(f.userIDs[i])
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
 func (f *fakeBoard) List(context.Context) ([]board.Item, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -772,23 +787,24 @@ func (f *fakeBoard) List(context.Context) ([]board.Item, error) {
 	if f.fail != nil {
 		return nil, f.fail
 	}
-	out := make([]board.Item, 0, len(f.items))
-	for i := len(f.items) - 1; i >= 0; i-- {
-		item := f.items[i]
-		item.CreatedBy = f.lookup(f.userIDs[i])
-		out = append(out, item)
+	out := f.newestLocked()
+	if len(out) > 200 {
+		out = out[:200]
 	}
 	return out, nil
 }
 
 // ListPage records the query. Without a station it lists every item,
-// otherwise it filters as ListAtStation does.
+// otherwise it filters as ListAtStation does. A numeric limit pages the
+// matching items unless pageNext is set.
 func (f *fakeBoard) ListPage(ctx context.Context, in board.ItemQuery) (board.ItemPage, error) {
 	f.mu.Lock()
 	f.pageQueries = append(f.pageQueries, in)
-	next, failure := f.pageNext, f.pageErr
+	f.pageAt++
+	n := f.pageAt
+	next, failure, failAt := f.pageNext, f.pageErr, f.pageFail
 	f.mu.Unlock()
-	if failure != nil {
+	if failure != nil && (failAt == 0 || failAt == n) {
 		return board.ItemPage{}, failure
 	}
 	var (
@@ -797,10 +813,61 @@ func (f *fakeBoard) ListPage(ctx context.Context, in board.ItemQuery) (board.Ite
 	)
 	if in.StationID != nil {
 		list, err = f.ListAtStation(ctx, *in.StationID)
-	} else {
+	} else if in.Limit == nil {
 		list, err = f.List(ctx)
+	} else {
+		f.mu.Lock()
+		if f.fail != nil {
+			err = f.fail
+		} else {
+			list = f.newestLocked()
+		}
+		f.mu.Unlock()
 	}
-	return board.ItemPage{Items: list, NextCursor: next}, err
+	if err != nil {
+		return board.ItemPage{}, err
+	}
+	if next != nil || in.Limit == nil {
+		return board.ItemPage{Items: list, NextCursor: next}, nil
+	}
+	limit, limitOK := pageLimit(*in.Limit)
+	if !limitOK {
+		return board.ItemPage{Items: list, NextCursor: next}, nil
+	}
+	offset := 0
+	if in.Cursor != nil {
+		parsed, cursorOK := pageOffset(*in.Cursor, len(list))
+		if !cursorOK {
+			return board.ItemPage{}, errors.New("invalid cursor")
+		}
+		offset = parsed
+	}
+	end := offset + limit
+	if end > len(list) {
+		end = len(list)
+	}
+	page := board.ItemPage{Items: list[offset:end]}
+	if end < len(list) {
+		cursor := strconv.Itoa(end)
+		page.NextCursor = &cursor
+	}
+	return page, nil
+}
+
+func pageLimit(raw string) (int, bool) {
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 {
+		return 0, false
+	}
+	return n, true
+}
+
+func pageOffset(raw string, n int) (int, bool) {
+	offset, err := strconv.Atoi(raw)
+	if err != nil || offset < 0 || offset > n {
+		return 0, false
+	}
+	return offset, true
 }
 
 func (f *fakeBoard) lookup(id string) string {
