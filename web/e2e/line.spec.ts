@@ -91,7 +91,9 @@ test("adds a station from the empty line", async ({ page }) => {
   await expect(card).toContainText("Input entry");
 });
 
-test("configures a station from its card", async ({ page }) => {
+test("WEB-CFG-01 WEB-CFG-02 WEB-CFG-04 configures a station from its card", async ({
+  page,
+}) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Sign in" }).click();
   await page.getByRole("link", { name: "Line" }).click();
@@ -103,26 +105,39 @@ test("configures a station from its card", async ({ page }) => {
   await expect(add).toBeHidden();
 
   await page.getByRole("button", { name: "Configure" }).click();
-  const panel = page.getByRole("dialog", { name: "Configure: Proposal" });
-  await expect(panel).toBeVisible();
-  await expect(page.getByRole("article", { name: "Proposal" })).toBeVisible();
-  const guidelines = panel.getByLabel("Guidelines");
+  await expect(page).toHaveURL(/\/line\/.+/);
+  await expect(
+    page.getByRole("dialog", { name: "Configure: Proposal" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Proposal" }),
+  ).toBeVisible();
+  const crumb = page.getByRole("navigation", { name: "Breadcrumb" });
+  await expect(crumb).toContainText("Line / Proposal");
+  await expect(crumb.getByRole("link", { name: "Line" })).toHaveAttribute(
+    "href",
+    "/line",
+  );
+  const output = page.getByRole("region", { name: "2 Output" });
+  const guidelines = output.getByLabel("Guidelines");
   await expect(guidelines).toHaveAttribute(
     "placeholder",
     "Describe how this artifact must be written",
   );
   await guidelines.fill("A proposal has a goal");
-  await panel.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Configuration saved")).toBeVisible();
-  await expect(panel.getByText(/Last saved/)).toBeVisible();
+  await expect(page.getByText(/Last saved/)).toBeVisible();
+  await crumb.getByRole("link", { name: "Line" }).click();
+  await expect(page.getByRole("article", { name: "Proposal" })).toBeVisible();
   await expect(
     page.getByRole("article", { name: "Proposal" }),
   ).not.toContainText("A proposal has a goal");
-  await panel.getByRole("button", { name: "Close" }).click();
-  await expect(panel).toBeHidden();
 });
 
-test("loads an earlier revision from history", async ({ page }) => {
+test("WEB-CFG-08 WEB-CFG-09 loads an earlier revision from history", async ({
+  page,
+}) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Sign in" }).click();
   await page.getByRole("link", { name: "Line" }).click();
@@ -134,38 +149,49 @@ test("loads an earlier revision from history", async ({ page }) => {
   await expect(add).toBeHidden();
 
   await page.getByRole("button", { name: "Configure" }).click();
-  const panel = page.getByRole("dialog", { name: "Configure: Proposal" });
-  const guidelines = panel.getByLabel("Guidelines");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Proposal" }),
+  ).toBeVisible();
+  const guidelines = page
+    .getByRole("region", { name: "2 Output" })
+    .getByLabel("Guidelines");
   await guidelines.fill("First");
-  await panel.getByRole("button", { name: "Save" }).click();
-  await expect(panel.getByRole("button", { name: "Save" })).toBeDisabled();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
   await page.mouse.move(0, 0);
   await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
   await guidelines.fill("Second");
-  await panel.getByRole("button", { name: "Save" }).click();
-  await expect(panel.getByRole("button", { name: "Save" })).toBeDisabled();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
   await page.mouse.move(0, 0);
   await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
 
-  await panel.getByRole("tab", { name: "History" }).click();
-  const list = panel.getByRole("list", { name: "Configuration revisions" });
+  await page.getByRole("tab", { name: "History" }).click();
+  const list = page.getByRole("list", { name: "Configuration revisions" });
   const rows = list.getByRole("listitem");
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText("r2");
   await expect(rows.nth(1)).toContainText("r1");
   await expect(rows.nth(1)).toContainText("(first)");
-  await panel.getByRole("button", { name: "View revision 1" }).click();
-  await panel.getByRole("button", { name: "Load into form" }).click();
-  await expect(panel.getByRole("tab", { name: "Settings" })).toHaveAttribute(
+  await expect(rows.nth(0)).toContainText("Output guidelines");
+  await page.getByRole("button", { name: "View revision 1" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Output guidelines" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Load into form" }).click();
+  await expect(page.getByRole("tab", { name: "Settings" })).toHaveAttribute(
     "aria-selected",
     "true",
   );
-  await expect(panel.getByLabel("Guidelines")).toHaveValue("First");
-  await expect(panel.getByRole("button", { name: "Save" })).toBeEnabled();
+  await expect(
+    page.getByRole("region", { name: "2 Output" }).getByLabel("Guidelines"),
+  ).toHaveValue("First");
+  await expect(page.getByRole("button", { name: "Save" })).toBeEnabled();
 });
 
-test("configure panel covers a narrow screen", async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 800 });
+test("WEB-CFG-03 stacks Worker, Output, and Review on a phone and places them side by side on desktop", async ({
+  page,
+}) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Sign in" }).click();
   await page.getByRole("link", { name: "Line" }).click();
@@ -175,22 +201,44 @@ test("configure panel covers a narrow screen", async ({ page }) => {
   await add.getByLabel("Artifact").fill("proposal");
   await add.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("button", { name: "Configure" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Proposal" }),
+  ).toBeVisible();
 
-  const panel = page.getByRole("dialog", { name: "Configure: Proposal" });
-  await expect(panel).toBeVisible();
-  const box = await panel.boundingBox();
-  expect(box?.x).toBe(0);
-  expect(box?.width).toBe(375);
-  expect(box?.height).toBe(800);
-  await panel.getByRole("button", { name: "Close" }).focus();
-  await page.keyboard.press("Tab");
-  await expect(panel.getByRole("tab", { name: "Settings" })).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(panel.getByLabel("Guidelines")).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
-  await expect(panel.getByRole("tab", { name: "Settings" })).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
-  await expect(panel.getByRole("button", { name: "Close" })).toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const desktopWorker = await page
+    .getByRole("heading", { name: "1 Worker" })
+    .boundingBox();
+  const desktopOutput = await page
+    .getByRole("heading", { name: "2 Output" })
+    .boundingBox();
+  const desktopReview = await page
+    .getByRole("heading", { name: "3 Review" })
+    .boundingBox();
+  if (!desktopWorker || !desktopOutput || !desktopReview) {
+    throw new Error("station sections are missing on desktop");
+  }
+  expect(Math.abs(desktopWorker.y - desktopOutput.y)).toBeLessThan(8);
+  expect(Math.abs(desktopOutput.y - desktopReview.y)).toBeLessThan(8);
+  expect(desktopWorker.x).toBeLessThan(desktopOutput.x);
+  expect(desktopOutput.x).toBeLessThan(desktopReview.x);
+
+  await page.setViewportSize({ width: 375, height: 800 });
+  const phoneWorker = await page
+    .getByRole("heading", { name: "1 Worker" })
+    .boundingBox();
+  const phoneOutput = await page
+    .getByRole("heading", { name: "2 Output" })
+    .boundingBox();
+  const phoneReview = await page
+    .getByRole("heading", { name: "3 Review" })
+    .boundingBox();
+  if (!phoneWorker || !phoneOutput || !phoneReview) {
+    throw new Error("station sections are missing on a phone");
+  }
+  expect(phoneOutput.y).toBeGreaterThan(phoneWorker.y);
+  expect(phoneReview.y).toBeGreaterThan(phoneOutput.y);
+  expect(Math.abs(phoneWorker.x - phoneOutput.x)).toBeLessThan(8);
 });
 
 test("renames, moves, and removes stations from the card menu", async ({
@@ -277,12 +325,17 @@ test("opens a station's board from a line count", async ({ page }) => {
 
   const spec = page.getByRole("article", { name: "Spec" });
   await spec.getByRole("button", { name: "Configure" }).click();
-  const panel = page.getByRole("dialog", { name: "Configure: Spec" });
-  await panel.getByRole("checkbox", { name: "Inspect this artifact" }).check();
-  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Spec" }),
+  ).toBeVisible();
+  await page.getByRole("checkbox", { name: "Inspect this artifact" }).check();
+  await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Configuration saved")).toBeVisible();
-  await panel.getByRole("button", { name: "Close" }).click();
-  await expect(panel).toBeHidden();
+  await page
+    .getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("link", { name: "Line" })
+    .click();
+  await expect(page.getByRole("article", { name: "Spec" })).toBeVisible();
 
   await expect(
     page.getByRole("link", { name: "0 building at Input" }),

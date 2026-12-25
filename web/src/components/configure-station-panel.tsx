@@ -1,14 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { XIcon } from "lucide-react";
+import { Link, useBlocker } from "@tanstack/react-router";
 import {
   type FormEvent,
   type KeyboardEvent,
-  type ReactNode,
-  type Ref,
   type RefObject,
   useEffect,
   useId,
-  useImperativeHandle,
   useRef,
   useState,
 } from "react";
@@ -63,28 +60,21 @@ type ConfigTab = "settings" | "history";
 
 type ConfirmKind = null | "discard" | "replace";
 
-export type ConfigureHandle = {
-  confirmIfDirty: (next: () => void) => boolean;
-};
-
-export function ConfigureStationPanel({
+export function ConfigureStationPage({
   station,
-  onClose,
-  ref,
+  takes,
 }: {
   station: Station;
-  onClose: () => void;
-  ref?: Ref<ConfigureHandle>;
+  takes: string;
 }) {
   const queryClient = useQueryClient();
   const query = useStationConfig(station.id);
-  const titleId = useId();
   const confirmId = useId();
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
   const pending = useRef<(() => void) | null>(null);
   const settingsTabRef = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const dirtyRef = useRef(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [tab, setTab] = useState<ConfigTab>("settings");
   const [settingsFocus, setSettingsFocus] = useState(0);
@@ -96,19 +86,13 @@ export function ConfigureStationPanel({
 
   const ready = draft?.id === station.id ? draft : null;
   const dirty = ready ? !sameForm(ready.form, ready.baseline) : false;
+  dirtyRef.current = dirty;
 
-  useImperativeHandle(
-    ref,
-    () => ({
-      confirmIfDirty(next) {
-        if (!dirty) return false;
-        pending.current = next;
-        setConfirm("discard");
-        return true;
-      },
-    }),
-    [dirty],
-  );
+  const blocker = useBlocker({
+    shouldBlockFn: () => dirtyRef.current,
+    enableBeforeUnload: false,
+    withResolver: true,
+  });
 
   useEffect(() => {
     if (!query.data || query.dataUpdatedAt === 0) return;
@@ -126,12 +110,18 @@ export function ConfigureStationPanel({
   }, [query.data, query.dataUpdatedAt, station.id]);
 
   useEffect(() => {
-    if (confirm) {
-      keepRef.current?.focus();
-      return;
+    function onBeforeUnload(event: BeforeUnloadEvent) {
+      if (!dirtyRef.current) return;
+      event.preventDefault();
     }
-    closeRef.current?.focus();
-  }, [confirm]);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, []);
+
+  useEffect(() => {
+    if (blocker.status !== "blocked" && !confirm) return;
+    keepRef.current?.focus();
+  }, [blocker.status, confirm]);
 
   useEffect(() => {
     if (settingsFocus === 0) return;
@@ -141,26 +131,22 @@ export function ConfigureStationPanel({
     return () => cancelAnimationFrame(frame);
   }, [settingsFocus]);
 
-  function requestClose() {
-    if (dirty) {
-      pending.current = null;
-      setConfirm("discard");
-      return;
-    }
-    onClose();
+  function keepEditing() {
+    pending.current = null;
+    setConfirm(null);
+    if (blocker.status === "blocked") blocker.reset();
   }
 
   function acceptDiscard() {
     setConfirm(null);
     const next = pending.current;
     pending.current = null;
-    if (next) next();
-    else onClose();
-  }
-
-  function keepEditing() {
-    pending.current = null;
-    setConfirm(null);
+    if (blocker.status === "blocked") {
+      dirtyRef.current = false;
+      blocker.proceed();
+      return;
+    }
+    next?.();
   }
 
   function discardEdits() {
@@ -293,218 +279,236 @@ export function ConfigureStationPanel({
     void save();
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      if (confirm) {
-        keepEditing();
-        return;
-      }
-      requestClose();
-      return;
-    }
-    if (event.key === "Tab") trapTab(event, dialogRef.current);
-  }
-
   const loadFailed = query.isError && !ready;
+  const showLeavePrompt = confirm !== null || blocker.status === "blocked";
+  const leavePrompt =
+    confirm === "replace"
+      ? "Replace your unsaved changes?"
+      : "Discard your changes?";
+  const leaveAction =
+    confirm === "replace" ? "Replace changes" : "Discard changes";
 
   return (
-    <div className="fixed inset-0 z-50">
-      <button
-        type="button"
-        aria-hidden="true"
-        tabIndex={-1}
-        className="absolute inset-0 hidden cursor-default bg-foreground/20 sm:block"
-        onClick={requestClose}
-      />
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-        className="absolute inset-0 flex w-full flex-col bg-popover text-popover-foreground outline-none sm:left-auto sm:w-96 sm:border-l sm:shadow-xl"
-        onKeyDown={onKeyDown}
-      >
-        <div className="flex items-start justify-between gap-3 border-b px-4 py-3">
-          <h2 id={titleId} className="text-base font-medium">
-            Configure: {station.name}
-          </h2>
-          <Button
-            ref={closeRef}
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Close"
-            onClick={requestClose}
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <nav aria-label="Breadcrumb" className="text-sm text-muted-foreground">
+          <Link
+            to="/line"
+            className="underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            <XIcon />
-          </Button>
+            Line
+          </Link>
+          <span aria-hidden="true"> / </span>
+          <span>{station.name}</span>
+        </nav>
+        {ready ? (
+          <p className="text-sm text-muted-foreground">
+            {ready.updatedAt
+              ? `Last saved ${formatLastSaved(ready.updatedAt)}`
+              : "Not saved yet"}
+          </p>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-4">
+          <h1 className="text-2xl font-medium tracking-tight">
+            {station.name}
+          </h1>
+          {ready ? (
+            <ConfigTabs
+              tab={tab}
+              onSelect={setTab}
+              settingsRef={settingsTabRef}
+              panelId={panelId}
+            />
+          ) : null}
         </div>
-        {conflict ? (
-          <div
-            role="alert"
-            className="mx-4 mt-4 flex flex-col gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm"
-          >
-            <p>
-              This station was changed by someone else. Reload to see their
-              version.
-            </p>
-            <div>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void reload()}
-              >
-                Reload
-              </Button>
-            </div>
-          </div>
-        ) : null}
-        {banner ? (
-          <div
-            role="alert"
-            className="mx-4 mt-4 flex flex-col gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm"
-          >
-            <p>{banner.message}</p>
-            <div>
-              <Button type="button" variant="outline" onClick={retry}>
-                Retry
-              </Button>
-            </div>
-          </div>
-        ) : null}
-        {loadFailed ? (
-          <div className="flex flex-1 flex-col gap-3 px-4 py-4">
-            {!banner ? (
-              <div role="alert" className="flex flex-col gap-2 text-sm">
-                <p>The server cannot be reached.</p>
-                <div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => void query.refetch()}
-                  >
-                    Retry
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-          </div>
-        ) : !ready ? (
-          <div
-            role="status"
-            aria-label="Loading configuration"
-            className="flex flex-1 flex-col gap-3 px-4 py-4"
-          >
-            <p className="text-sm text-muted-foreground">
-              Loading configuration…
-            </p>
-            <div className="h-24 animate-pulse rounded-lg bg-muted" />
-            <div className="h-24 animate-pulse rounded-lg bg-muted" />
-            <div className="h-16 animate-pulse rounded-lg bg-muted" />
-          </div>
-        ) : (
-          <ConfigTabs tab={tab} onSelect={setTab} settingsRef={settingsTabRef}>
-            {tab === "history" ? (
-              <ConfigHistory
-                stationId={station.id}
-                busy={saving}
-                onLoad={loadRevision}
-              />
-            ) : (
-              <form
-                className="flex min-h-0 flex-1 flex-col"
-                onSubmit={(event) => void save(event)}
-              >
-                <div className="flex flex-1 flex-col gap-6 overflow-y-auto px-4 py-4">
-                  <TextSection
-                    heading="Guidelines"
-                    label="Guidelines"
-                    value={ready.form.guidelines}
-                    max={guidelinesLimit}
-                    placeholder="Describe how this artifact must be written"
-                    error={limitErrors.guidelines}
-                    onChange={(guidelines) => updateForm({ guidelines })}
-                  />
-                  <TextSection
-                    heading="Builder agent"
-                    label="Instructions"
-                    value={ready.form.builderInstructions}
-                    max={instructionsLimit}
-                    placeholder="Tell the builder how to draft this artifact"
-                    error={limitErrors.builder}
-                    onChange={(builderInstructions) =>
-                      updateForm({ builderInstructions })
-                    }
-                  />
-                  <InspectorSection
-                    form={ready.form}
-                    error={limitErrors.inspector}
-                    onChange={updateForm}
-                  />
-                  <SendBackSection
-                    value={ready.form.sendBack}
-                    onChange={(sendBack) => updateForm({ sendBack })}
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-3 border-t px-4 py-3">
-                  <p className="text-sm text-muted-foreground">
-                    {ready.updatedAt
-                      ? `Last saved ${formatLastSaved(ready.updatedAt)}`
-                      : "Not saved yet"}
-                  </p>
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={!dirty || saving}
-                      onClick={discardEdits}
-                    >
-                      Discard
-                    </Button>
-                    <Button type="submit" disabled={!dirty || saving}>
-                      {saving ? "Saving…" : "Save"}
-                    </Button>
-                  </div>
-                </div>
-              </form>
-            )}
-          </ConfigTabs>
-        )}
-        {confirm ? (
-          <div className="absolute inset-0 z-10 flex items-center justify-center bg-foreground/20 p-4">
-            <div
-              role="alertdialog"
-              aria-modal="true"
-              aria-labelledby={confirmId}
-              className="w-full max-w-sm rounded-xl bg-popover p-4 shadow-lg ring-1 ring-foreground/10"
+        {ready ? (
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!dirty || saving}
+              onClick={discardEdits}
             >
-              <h3 id={confirmId} className="text-base font-medium">
-                {confirm === "replace"
-                  ? "Replace your unsaved changes?"
-                  : "Discard your changes?"}
-              </h3>
-              <div className="mt-4 flex justify-end gap-2">
-                <Button
-                  ref={keepRef}
-                  type="button"
-                  variant="outline"
-                  onClick={keepEditing}
-                >
-                  Keep editing
-                </Button>
-                <Button type="button" onClick={acceptDiscard}>
-                  {confirm === "replace"
-                    ? "Replace changes"
-                    : "Discard changes"}
-                </Button>
-              </div>
-            </div>
+              Discard
+            </Button>
+            <Button
+              type="button"
+              disabled={!dirty || saving}
+              onClick={() => void save()}
+            >
+              {saving ? "Saving…" : "Save"}
+            </Button>
           </div>
         ) : null}
       </div>
+      {conflict ? (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm"
+        >
+          <p>
+            This station was changed by someone else. Reload to see their
+            version.
+          </p>
+          <div>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void reload()}
+            >
+              Reload
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {banner ? (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm"
+        >
+          <p>{banner.message}</p>
+          <div>
+            <Button type="button" variant="outline" onClick={retry}>
+              Retry
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {loadFailed ? (
+        <div className="flex flex-col gap-3">
+          {!banner ? (
+            <div role="alert" className="flex flex-col gap-2 text-sm">
+              <p>The server cannot be reached.</p>
+              <div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void query.refetch()}
+                >
+                  Retry
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : !ready ? (
+        <div
+          role="status"
+          aria-label="Loading configuration"
+          className="flex flex-col gap-3"
+        >
+          <p className="text-sm text-muted-foreground">
+            Loading configuration…
+          </p>
+          <div className="h-24 animate-pulse rounded-lg bg-muted" />
+          <div className="h-24 animate-pulse rounded-lg bg-muted" />
+          <div className="h-16 animate-pulse rounded-lg bg-muted" />
+        </div>
+      ) : (
+        <div
+          role="tabpanel"
+          id={panelId}
+          aria-labelledby={
+            tab === "settings" ? "station-settings-tab" : "station-history-tab"
+          }
+        >
+          {tab === "history" ? (
+            <ConfigHistory
+              stationId={station.id}
+              busy={saving}
+              onLoad={loadRevision}
+            />
+          ) : (
+            <form
+              className="grid grid-cols-1 gap-6 md:grid-cols-3"
+              onSubmit={(event) => void save(event)}
+            >
+              <section
+                aria-labelledby="station-worker"
+                className="flex min-w-0 flex-col gap-3"
+              >
+                <h2 id="station-worker" className="text-base font-medium">
+                  1 Worker
+                </h2>
+                <p className="text-sm">Takes: {takes}</p>
+                <TextSection
+                  label="Instructions"
+                  value={ready.form.builderInstructions}
+                  max={instructionsLimit}
+                  placeholder="Tell the builder how to draft this artifact"
+                  error={limitErrors.builder}
+                  onChange={(builderInstructions) =>
+                    updateForm({ builderInstructions })
+                  }
+                />
+              </section>
+              <section
+                aria-labelledby="station-output"
+                className="flex min-w-0 flex-col gap-3"
+              >
+                <h2 id="station-output" className="text-base font-medium">
+                  2 Output
+                </h2>
+                <p className="text-sm">Makes: {station.artifact}</p>
+                <TextSection
+                  label="Guidelines"
+                  value={ready.form.guidelines}
+                  max={guidelinesLimit}
+                  placeholder="Describe how this artifact must be written"
+                  error={limitErrors.guidelines}
+                  onChange={(guidelines) => updateForm({ guidelines })}
+                />
+              </section>
+              <section
+                aria-labelledby="station-review"
+                className="flex min-w-0 flex-col gap-3"
+              >
+                <h2 id="station-review" className="text-base font-medium">
+                  3 Review
+                </h2>
+                <InspectorSection
+                  form={ready.form}
+                  error={limitErrors.inspector}
+                  onChange={updateForm}
+                />
+                <SendBackSection
+                  value={ready.form.sendBack}
+                  onChange={(sendBack) => updateForm({ sendBack })}
+                />
+              </section>
+            </form>
+          )}
+        </div>
+      )}
+      {showLeavePrompt ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/20 p-4">
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby={confirmId}
+            className="w-full max-w-sm rounded-xl bg-popover p-4 shadow-lg ring-1 ring-foreground/10"
+          >
+            <h2 id={confirmId} className="text-base font-medium">
+              {leavePrompt}
+            </h2>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button
+                ref={keepRef}
+                type="button"
+                variant="outline"
+                onClick={keepEditing}
+              >
+                Keep editing
+              </Button>
+              <Button type="button" onClick={acceptDiscard}>
+                {leaveAction}
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -513,16 +517,13 @@ function ConfigTabs({
   tab,
   onSelect,
   settingsRef,
-  children,
+  panelId,
 }: {
   tab: ConfigTab;
   onSelect: (next: ConfigTab) => void;
   settingsRef: RefObject<HTMLButtonElement | null>;
-  children: ReactNode;
+  panelId: string;
 }) {
-  const settingsTabId = useId();
-  const historyTabId = useId();
-  const panelId = useId();
   const historyRef = useRef<HTMLButtonElement>(null);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -545,50 +546,39 @@ function ConfigTabs({
     node?.focus();
   }
 
-  const selectedId = tab === "settings" ? settingsTabId : historyTabId;
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div
-        role="tablist"
-        aria-label="Configuration"
-        className="flex shrink-0 gap-4 border-b px-4"
-        onKeyDown={onKeyDown}
+    <div
+      role="tablist"
+      aria-label="Configuration"
+      className="flex shrink-0 gap-4"
+      onKeyDown={onKeyDown}
+    >
+      <button
+        ref={settingsRef}
+        type="button"
+        role="tab"
+        id="station-settings-tab"
+        aria-controls={panelId}
+        aria-selected={tab === "settings"}
+        tabIndex={tab === "settings" ? 0 : -1}
+        className={tabClass(tab === "settings")}
+        onClick={() => onSelect("settings")}
       >
-        <button
-          ref={settingsRef}
-          type="button"
-          role="tab"
-          id={settingsTabId}
-          aria-selected={tab === "settings"}
-          aria-controls={panelId}
-          tabIndex={tab === "settings" ? 0 : -1}
-          className={tabClass(tab === "settings")}
-          onClick={() => onSelect("settings")}
-        >
-          Settings
-        </button>
-        <button
-          ref={historyRef}
-          type="button"
-          role="tab"
-          id={historyTabId}
-          aria-selected={tab === "history"}
-          aria-controls={panelId}
-          tabIndex={tab === "history" ? 0 : -1}
-          className={tabClass(tab === "history")}
-          onClick={() => onSelect("history")}
-        >
-          History
-        </button>
-      </div>
-      <div
-        role="tabpanel"
-        id={panelId}
-        aria-labelledby={selectedId}
-        className="flex min-h-0 flex-1 flex-col"
+        Settings
+      </button>
+      <button
+        ref={historyRef}
+        type="button"
+        role="tab"
+        id="station-history-tab"
+        aria-controls={panelId}
+        aria-selected={tab === "history"}
+        tabIndex={tab === "history" ? 0 : -1}
+        className={tabClass(tab === "history")}
+        onClick={() => onSelect("history")}
       >
-        {children}
-      </div>
+        History
+      </button>
     </div>
   );
 }
@@ -600,7 +590,6 @@ function tabClass(selected: boolean): string {
 }
 
 function TextSection({
-  heading,
   label,
   value,
   max,
@@ -609,7 +598,6 @@ function TextSection({
   disabled = false,
   onChange,
 }: {
-  heading?: string;
   label: string;
   value: string;
   max: number;
@@ -618,35 +606,19 @@ function TextSection({
   disabled?: boolean;
   onChange: (value: string) => void;
 }) {
-  const headingId = useId();
   const fieldId = useId();
   const counterId = useId();
   const errorId = useId();
   const describedBy = error ? `${counterId} ${errorId}` : counterId;
-  const labelIsHeading = heading === label;
   return (
-    <section
-      aria-labelledby={heading && !labelIsHeading ? headingId : undefined}
-      className="flex flex-col gap-2"
-    >
-      {heading && !labelIsHeading ? (
-        <h3 id={headingId} className="text-sm font-medium">
-          {heading}
-        </h3>
-      ) : null}
-      {labelIsHeading ? (
-        <h3 className="text-sm font-medium">
-          <label htmlFor={fieldId}>{label}</label>
-        </h3>
-      ) : (
-        <label htmlFor={fieldId} className="text-sm text-muted-foreground">
-          {label}
-        </label>
-      )}
+    <div className="flex flex-col gap-2">
+      <label htmlFor={fieldId} className="text-sm text-muted-foreground">
+        {label}
+      </label>
       <textarea
         id={fieldId}
         value={value}
-        rows={heading === "Guidelines" ? 6 : 4}
+        rows={label === "Guidelines" ? 6 : 4}
         disabled={disabled}
         placeholder={placeholder}
         aria-invalid={error ? true : undefined}
@@ -662,7 +634,7 @@ function TextSection({
           {error}
         </p>
       ) : null}
-    </section>
+    </div>
   );
 }
 
@@ -675,13 +647,9 @@ function InspectorSection({
   error?: string;
   onChange: (patch: Partial<FormState>) => void;
 }) {
-  const headingId = useId();
   const radioName = useId();
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-3">
-      <h3 id={headingId} className="text-sm font-medium">
-        Inspector agent
-      </h3>
+    <div className="flex flex-col gap-3">
       <label className="flex items-center gap-2 text-sm">
         <input
           type="checkbox"
@@ -730,7 +698,7 @@ function InspectorSection({
           Findings block approval
         </label>
       </fieldset>
-    </section>
+    </div>
   );
 }
 
@@ -743,9 +711,9 @@ function SendBackSection({
 }) {
   const fieldId = useId();
   return (
-    <section className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2">
       <label htmlFor={fieldId} className="text-sm font-medium">
-        When a human sends work back from this station
+        When a human sends work back
       </label>
       <select
         id={fieldId}
@@ -757,7 +725,7 @@ function SendBackSection({
         <option value="previous_only">Previous station only</option>
         <option value="none">No send-back</option>
       </select>
-    </section>
+    </div>
   );
 }
 
@@ -799,30 +767,4 @@ function fieldLimitErrors(form: FormState): FieldErrors {
 
 function codePointCount(value: string): number {
   return Array.from(value).length;
-}
-
-function trapTab(
-  event: KeyboardEvent<HTMLDivElement>,
-  root: HTMLElement | null,
-) {
-  if (!root) return;
-  const items = [
-    ...root.querySelectorAll<HTMLElement>("button, textarea, input, select"),
-  ].filter((el) => !isControlDisabled(el));
-  if (items.length === 0) return;
-  const first = items[0];
-  const last = items[items.length - 1];
-  const active = root.ownerDocument.activeElement;
-  if (event.shiftKey && active === first) {
-    event.preventDefault();
-    last?.focus();
-  } else if (!event.shiftKey && active === last) {
-    event.preventDefault();
-    first?.focus();
-  }
-}
-
-function isControlDisabled(el: HTMLElement): boolean {
-  if (el.closest("fieldset:disabled")) return true;
-  return "disabled" in el && Boolean((el as HTMLButtonElement).disabled);
 }

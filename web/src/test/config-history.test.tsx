@@ -70,9 +70,8 @@ function hold() {
 
 async function renderConfigureHistory(form = true) {
   const user = userEvent.setup();
-  const app = renderApp("/line");
-  await user.click(await screen.findByRole("button", { name: "Configure" }));
-  await screen.findByRole("dialog", { name: "Configure: Proposal" });
+  const app = renderApp("/line/station-1");
+  await screen.findByRole("heading", { level: 1, name: "Proposal" });
   if (form) await screen.findByLabelText("Guidelines");
   return { user, qc: app.queryClient, close: app.unmount };
 }
@@ -80,7 +79,7 @@ async function renderConfigureHistory(form = true) {
 const box = () => screen.getByLabelText("Guidelines");
 const btn = (name: string) => screen.getByRole("button", { name });
 const tabEl = (name: string) => screen.getByRole("tab", { name });
-const dialogText = () => screen.getByRole("dialog").textContent ?? "";
+const dialogText = () => document.body.textContent ?? "";
 
 async function play(user: UserEvent, steps: string[]) {
   for (const raw of steps) {
@@ -115,7 +114,7 @@ async function play(user: UserEvent, steps: string[]) {
 }
 
 describe("configuration history", () => {
-  it("renders tabs, keeps edits, and waits to show tabs", async () => {
+  it("WEB-CFG-08 renders tabs, keeps edits, and waits to show tabs", async () => {
     seed([], "Saved", 3);
     const ui = await renderConfigureHistory();
     await play(ui.user, [
@@ -158,7 +157,7 @@ describe("configuration history", () => {
     expect(box()).toHaveValue("Loaded");
   });
 
-  it("lists revisions after a loading status", async () => {
+  it("WEB-CFG-08 lists revisions after a loading status", async () => {
     seed();
     const held = hold();
     server.use(
@@ -181,7 +180,7 @@ describe("configuration history", () => {
     ).getAllByRole("listitem");
     const clock = formatLastSaved;
     expect(items[0]?.textContent).toContain(`r3 ${ada} ${clock(now)}`);
-    expect(items[0]?.textContent).toContain("Guidelines, Inspector");
+    expect(items[0]?.textContent).toContain("Output guidelines, Review");
     expect(items[0]?.textContent).not.toContain("nope");
     expect(items[0]?.textContent).not.toContain("(first)");
     expect(
@@ -192,10 +191,10 @@ describe("configuration history", () => {
     expect(items[1]?.textContent).toContain(`Unknown user ${clock(mid)}`);
     expect(items[1]?.textContent).toContain("No section changes");
     expect(items[2]?.textContent).toContain(`r1 ${ada} ${clock(old)} (first)`);
-    expect(items[2]?.textContent).toContain("Guidelines");
+    expect(items[2]?.textContent).toContain("Output guidelines");
   });
 
-  it("shows a revision read-only and marks changed sections", async () => {
+  it("WEB-CFG-08 shows a revision read-only and marks changed sections", async () => {
     const off = { enabled: false, instructions: "", blocksApproval: true };
     const on = {
       enabled: true,
@@ -222,10 +221,10 @@ describe("configuration history", () => {
       "has|Findings inform only",
       "has|Any earlier station",
     ]);
-    expect([mark("Guidelines"), mark("Inspector agent")]).toEqual([true, true]);
-    expect([mark("Builder agent"), mark("Send-back")]).toEqual([false, false]);
+    expect([mark("Output guidelines"), mark("Review")]).toEqual([true, true]);
+    expect([mark("Worker"), mark("Send-back")]).toEqual([false, false]);
     expect(
-      screen.getByRole("dialog").querySelector("textarea, input, select"),
+      screen.getByRole("tabpanel").querySelector("textarea, input, select"),
     ).toBeNull();
     await play(ui.user, [
       "click|Back to history",
@@ -247,7 +246,7 @@ describe("configuration history", () => {
     expect(dialogText()).toContain("Draft it");
   });
 
-  it("loads, saves, and asks before replacing unsaved edits", async () => {
+  it("WEB-CFG-09 loads, saves, and asks before replacing unsaved edits", async () => {
     seed([row(1, "First", old, ["guidelines"])], "Current", 3);
     const puts: { revision?: number; guidelines?: string }[] = [];
     server.events.on("request:start", ({ request }: { request: Request }) => {
@@ -316,12 +315,13 @@ describe("configuration history", () => {
       within(ask).getByRole("button", { name: "Keep editing" }),
     );
     expect(screen.getByRole("heading", { name: "Revision 1" })).toBeVisible();
-    await play(dirty.user, [
-      "tab|Settings",
-      "value|Current!",
-      "tab|History",
-      "keys|{Escape}",
-    ]);
+    await play(dirty.user, ["tab|Settings", "value|Current!", "tab|History"]);
+    await dirty.user.click(
+      within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole(
+        "link",
+        { name: "Line" },
+      ),
+    );
     ask = await screen.findByRole("alertdialog");
     expect(ask.textContent).toContain("Discard your changes?");
     expect(
@@ -464,7 +464,7 @@ describe("configuration history", () => {
       await screen.findByRole("list", { name: revs }),
     ).getAllByRole("listitem");
     expect(items[0]?.textContent).toContain(`r2 ${ada}`);
-    expect(items[0]?.textContent).toContain("Guidelines");
+    expect(items[0]?.textContent).toContain("Output guidelines");
     expect(items[1]?.textContent).toContain(`r1`);
     expect(items[1]?.textContent).toContain("(first)");
     for (const [path, status, code, message] of reads) {

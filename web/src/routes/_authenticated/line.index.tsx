@@ -1,11 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AddStationDialog } from "@/components/add-station-dialog";
-import {
-  type ConfigureHandle,
-  ConfigureStationPanel,
-} from "@/components/configure-station-panel";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import {
@@ -33,7 +29,7 @@ import { useStations, useUpdateStation } from "@/lib/api/stations";
 import type { SendBackCount, Station } from "@/lib/api/types";
 import { wipFromLineCounts, wipState } from "@/lib/wip";
 
-export const Route = createFileRoute("/_authenticated/line")({
+export const Route = createFileRoute("/_authenticated/line/")({
   staticData: { title: "Line" },
   component: LinePage,
 });
@@ -41,22 +37,18 @@ export const Route = createFileRoute("/_authenticated/line")({
 function LinePage() {
   const stations = useStations();
   const update = useUpdateStation();
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState(1);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [focusEmpty, setFocusEmpty] = useState(false);
-  const [configuringId, setConfiguringId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Station | null>(null);
   const [removing, setRemoving] = useState<Station | null>(null);
-  const panelRef = useRef<ConfigureHandle>(null);
-  const returnFocus = useRef<HTMLElement | null>(null);
   const actionsId = useRef<string | null>(null);
   const rows = stations.data?.stations ?? [];
   const [days, setDays] = useState(7);
   const [sendBack, setSendBack] = useState<SendBackSelection | null>(null);
   const line = useLineCounts(rows, days);
-  const configured =
-    rows.find((station) => station.id === configuringId) ?? null;
 
   useEffect(() => {
     if (!focusId) return;
@@ -76,12 +68,6 @@ function LinePage() {
   }, [focusEmpty, rows.length]);
 
   useEffect(() => {
-    if (!configuringId || !stations.data) return;
-    if (rows.some((station) => station.id === configuringId)) return;
-    setConfiguringId(null);
-  }, [configuringId, rows, stations.data]);
-
-  useEffect(() => {
     if (!sendBack || !line.summaryCurrent) return;
     const still = visibleSendBacks(rows, line.sendBacks).some(
       (entry) =>
@@ -97,19 +83,11 @@ function LinePage() {
     setOpen(true);
   }
 
-  function closePanel() {
-    const el = returnFocus.current;
-    setConfiguringId(null);
-    requestAnimationFrame(() => el?.focus());
-  }
-
-  function openConfigure(station: Station, button: HTMLElement) {
-    const openPanel = () => {
-      returnFocus.current = button;
-      setConfiguringId(station.id);
-    };
-    if (panelRef.current?.confirmIfDirty(openPanel)) return;
-    openPanel();
+  function openConfigure(station: Station) {
+    void navigate({
+      to: "/line/$stationId",
+      params: { stationId: station.id },
+    });
   }
 
   function restoreActions() {
@@ -220,8 +198,7 @@ function LinePage() {
                       onOpenSendBack={setSendBack}
                       isFirst={index === 0}
                       isLast={index === rows.length - 1}
-                      selected={configuringId === station.id}
-                      onConfigure={(button) => openConfigure(station, button)}
+                      onConfigure={() => openConfigure(station)}
                       onEdit={() => {
                         remember(station);
                         setEditing(station);
@@ -285,14 +262,6 @@ function LinePage() {
         }}
         onRestoreFocus={restoreActions}
       />
-      {configured ? (
-        <ConfigureStationPanel
-          key={configured.id}
-          ref={panelRef}
-          station={configured}
-          onClose={closePanel}
-        />
-      ) : null}
     </>
   );
 }
@@ -339,7 +308,6 @@ function StationRow({
   onOpenSendBack,
   isFirst,
   isLast,
-  selected,
   onConfigure,
   onEdit,
   onMoveUp,
@@ -357,8 +325,7 @@ function StationRow({
   onOpenSendBack: (pair: SendBackSelection) => void;
   isFirst: boolean;
   isLast: boolean;
-  selected: boolean;
-  onConfigure: (button: HTMLElement) => void;
+  onConfigure: () => void;
   onEdit: () => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
@@ -372,7 +339,7 @@ function StationRow({
       id={`station-${station.id}`}
       tabIndex={-1}
       aria-labelledby={titleId}
-      className={`flex w-full min-w-0 flex-col gap-4 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10 focus:ring-2 focus:ring-ring focus:outline-none ${selected ? "ring-2 ring-ring" : ""}`}
+      className="flex w-full min-w-0 flex-col gap-4 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10 focus:ring-2 focus:ring-ring focus:outline-none"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-1.5">
@@ -391,11 +358,7 @@ function StationRow({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={(event) => onConfigure(event.currentTarget)}
-          >
+          <Button type="button" variant="outline" onClick={() => onConfigure()}>
             Configure
           </Button>
           <StationCardMenu
