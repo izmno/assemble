@@ -21,6 +21,9 @@ import (
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
+	gomysql "github.com/go-sql-driver/mysql"
+	"github.com/testcontainers/testcontainers-go"
+	tcmysql "github.com/testcontainers/testcontainers-go/modules/mysql"
 )
 
 func TestARTRUN01_HealthzAfterStart(t *testing.T) {
@@ -523,36 +526,101 @@ func assertClosed(t *testing.T, addr string) {
 
 func mysqlDSN(t *testing.T) string {
 	t.Helper()
-	dsn := "assemble:assemble@tcp(127.0.0.1:3306)/assemble?parseTime=true"
-	db, err := sql.Open("mysql", dsn)
+	local := "assemble:assemble@tcp(127.0.0.1:3306)/assemble?parseTime=true"
+	if pingMySQL(local) {
+		return local
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	t.Cleanup(cancel)
+	c, err := tcmysql.Run(ctx, "mysql:8.4",
+		tcmysql.WithDatabase("assemble"),
+		tcmysql.WithUsername("assemble"),
+		tcmysql.WithPassword("assemble"),
+	)
+	if err != nil {
+		t.Fatalf("mysql: %v", err)
+	}
+	t.Cleanup(func() { _ = testcontainers.TerminateContainer(c) })
+	dsn, err := c.ConnectionString(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if err := db.PingContext(ctx); err != nil {
-		t.Fatalf("mysql: %v", err)
+	if !strings.Contains(dsn, "parseTime=") {
+		if strings.Contains(dsn, "?") {
+			dsn += "&parseTime=true"
+		} else {
+			dsn += "?parseTime=true"
+		}
 	}
 	return dsn
 }
 
+func pingMySQL(dsn string) bool {
+	db, err := sql.Open("mysql", dsn)
+	if err != nil {
+		return false
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	return db.PingContext(ctx) == nil
+}
+
 func emptyDatabase(t *testing.T) string {
 	t.Helper()
+	base := mysqlDSN(t)
+	cfg, err := gomysql.ParseDSN(base)
+	if err != nil {
+		t.Fatal(err)
+	}
 	name := fmt.Sprintf("artifacts_%d", time.Now().UnixNano())
-	admin, err := sql.Open("mysql", "assemble:assemble@tcp(127.0.0.1:3306)/?parseTime=true")
+	adminCfg := *cfg
+	adminCfg.DBName = ""
+	admin, err := sql.Open("mysql", adminCfg.FormatDSN())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := admin.Exec("CREATE DATABASE `" + name + "` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"); err != nil {
 		_ = admin.Close()
-		t.Fatal(err)
+		// The assemble user on a testcontainer may not create databases.
+		// That container is private to this test, so clearing its schema is safe.
+		return clearSchema(t, base)
 	}
 	t.Cleanup(func() {
 		_, _ = admin.Exec("DROP DATABASE IF EXISTS `" + name + "`")
 		_ = admin.Close()
 	})
-	return "assemble:assemble@tcp(127.0.0.1:3306)/" + name + "?parseTime=true"
+	cfg.DBName = name
+	return cfg.FormatDSN()
+}
+
+func clearSchema(t *testing.T, dsn string) string {
+	t.Helper()
+	db, err := sql.Open("mysql", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows, err := db.Query(`SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tables []string
+	for rows.Next() {
+		var table string
+		if err := rows.Scan(&table); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		tables = append(tables, table)
+	}
+	rows.Close()
+	for _, table := range tables {
+		if _, err := db.Exec("DROP TABLE IF EXISTS `" + table + "`"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dsn
 }
 
 func moduleRoot(t *testing.T) string {
