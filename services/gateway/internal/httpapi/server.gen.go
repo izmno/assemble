@@ -649,6 +649,21 @@ func (e UpdateProjectParamsXRequestedWith) Valid() bool {
 	}
 }
 
+// Defines values for PutProjectRulesParamsXRequestedWith.
+const (
+	PutProjectRulesParamsXRequestedWithAssemble PutProjectRulesParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the PutProjectRulesParamsXRequestedWith enum.
+func (e PutProjectRulesParamsXRequestedWith) Valid() bool {
+	switch e {
+	case PutProjectRulesParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateStationParamsXRequestedWith.
 const (
 	CreateStationParamsXRequestedWithAssemble CreateStationParamsXRequestedWith = "assemble"
@@ -1409,6 +1424,15 @@ type ProjectList struct {
 	Projects []Project `json:"projects"`
 }
 
+// ProjectRules defines model for ProjectRules.
+type ProjectRules struct {
+	// Revision Current rules revision. Starts at 0 and increments by 1 on each text change.
+	Revision int `json:"revision"`
+
+	// Rules Free-text Markdown rules. Empty when the project has none.
+	Rules string `json:"rules"`
+}
+
 // PutItemPropertiesRequest defines model for PutItemPropertiesRequest.
 type PutItemPropertiesRequest struct {
 	// Properties Keys to set or remove. A null value removes that key. A string
@@ -1418,6 +1442,15 @@ type PutItemPropertiesRequest struct {
 	// At most 30 keys remain after the merge. Keys not named here stay.
 	// The board checks the values.
 	Properties map[string]any `json:"properties"`
+}
+
+// PutProjectRulesRequest defines model for PutProjectRulesRequest.
+type PutProjectRulesRequest struct {
+	// Revision Expected current revision.
+	Revision int `json:"revision"`
+
+	// Rules Replacement rules text, stored verbatim. 0 to 10,000 Unicode code points. Empty clears the rules.
+	Rules string `json:"rules"`
 }
 
 // RecordInspectionRequest defines model for RecordInspectionRequest.
@@ -1657,7 +1690,23 @@ type WorkInstructions struct {
 
 // WorkList defines model for WorkList.
 type WorkList struct {
-	Work []WorkEntry `json:"work"`
+	// Projects Distinct projects referenced by the returned work, each with
+	// its current rules. Empty when none of the returned items has a
+	// project.
+	Projects []WorkProject `json:"projects"`
+	Work     []WorkEntry   `json:"work"`
+}
+
+// WorkProject defines model for WorkProject.
+type WorkProject struct {
+	// Id Project id (UUID).
+	Id string `json:"id"`
+
+	// Name Current project name.
+	Name string `json:"name"`
+
+	// Rules Current rules text. Empty when the project has none.
+	Rules string `json:"rules"`
 }
 
 // WorkStation defines model for WorkStation.
@@ -1929,6 +1978,15 @@ type UpdateProjectParams struct {
 // UpdateProjectParamsXRequestedWith defines parameters for UpdateProject.
 type UpdateProjectParamsXRequestedWith string
 
+// PutProjectRulesParams defines parameters for PutProjectRules.
+type PutProjectRulesParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *PutProjectRulesParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// PutProjectRulesParamsXRequestedWith defines parameters for PutProjectRules.
+type PutProjectRulesParamsXRequestedWith string
+
 // CreateStationParams defines parameters for CreateStation.
 type CreateStationParams struct {
 	// XRequestedWith Required for cookie callers. Ignored for API key callers.
@@ -1972,6 +2030,10 @@ type ListWorkParams struct {
 
 	// StationId Station id. Omit it to list every station.
 	StationId *string `form:"stationId,omitempty" json:"stationId,omitempty"`
+
+	// ProjectId A project id, or none for items without a project. Omit the
+	// parameter to list waiting work across all projects.
+	ProjectId *string `form:"projectId,omitempty" json:"projectId,omitempty"`
 }
 
 // ReleaseWorkParams defines parameters for ReleaseWork.
@@ -2053,6 +2115,9 @@ type CreateProjectJSONRequestBody = CreateProjectRequest
 
 // UpdateProjectJSONRequestBody defines body for UpdateProject for application/json ContentType.
 type UpdateProjectJSONRequestBody = UpdateProjectRequest
+
+// PutProjectRulesJSONRequestBody defines body for PutProjectRules for application/json ContentType.
+type PutProjectRulesJSONRequestBody = PutProjectRulesRequest
 
 // CreateStationJSONRequestBody defines body for CreateStation for application/json ContentType.
 type CreateStationJSONRequestBody = CreateStationRequest
@@ -2170,6 +2235,12 @@ type ServerInterface interface {
 	// UpdateProject Change a project's name or description.
 	// (PATCH /api/projects/{projectId})
 	UpdateProject(w http.ResponseWriter, r *http.Request, projectId ProjectId, params UpdateProjectParams)
+	// GetProjectRules Read a project's rules.
+	// (GET /api/projects/{projectId}/rules)
+	GetProjectRules(w http.ResponseWriter, r *http.Request, projectId ProjectId)
+	// PutProjectRules Replace a project's rules.
+	// (PUT /api/projects/{projectId}/rules)
+	PutProjectRules(w http.ResponseWriter, r *http.Request, projectId ProjectId, params PutProjectRulesParams)
 	// ListStations List the stations of the line, ordered by position.
 	// (GET /api/stations)
 	ListStations(w http.ResponseWriter, r *http.Request)
@@ -2421,6 +2492,18 @@ func (_ Unimplemented) CreateProject(w http.ResponseWriter, r *http.Request, par
 // UpdateProject Change a project's name or description.
 // (PATCH /api/projects/{projectId})
 func (_ Unimplemented) UpdateProject(w http.ResponseWriter, r *http.Request, projectId ProjectId, params UpdateProjectParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetProjectRules Read a project's rules.
+// (GET /api/projects/{projectId}/rules)
+func (_ Unimplemented) GetProjectRules(w http.ResponseWriter, r *http.Request, projectId ProjectId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PutProjectRules Replace a project's rules.
+// (PUT /api/projects/{projectId}/rules)
+func (_ Unimplemented) PutProjectRules(w http.ResponseWriter, r *http.Request, projectId ProjectId, params PutProjectRulesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3972,6 +4055,82 @@ func (siw *ServerInterfaceWrapper) UpdateProject(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// GetProjectRules operation middleware
+func (siw *ServerInterfaceWrapper) GetProjectRules(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectId" -------------
+	var projectId ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectId", chi.URLParam(r, "projectId"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProjectRules(w, r, projectId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutProjectRules operation middleware
+func (siw *ServerInterfaceWrapper) PutProjectRules(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectId" -------------
+	var projectId ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectId", chi.URLParam(r, "projectId"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PutProjectRulesParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith PutProjectRulesParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutProjectRules(w, r, projectId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListStations operation middleware
 func (siw *ServerInterfaceWrapper) ListStations(w http.ResponseWriter, r *http.Request) {
 
@@ -4309,6 +4468,19 @@ func (siw *ServerInterfaceWrapper) ListWork(w http.ResponseWriter, r *http.Reque
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stationId"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stationId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "projectId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "projectId", r.URL.Query(), &params.ProjectId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "projectId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectId", Err: err})
 		}
 		return
 	}
@@ -4743,6 +4915,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/api/projects/{projectId}", wrapper.UpdateProject)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/projects/{projectId}/rules", wrapper.GetProjectRules)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/api/projects/{projectId}/rules", wrapper.PutProjectRules)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/line/summary", wrapper.GetLineSummary)

@@ -404,23 +404,30 @@ func callProject(t *testing.T, srv *httptest.Server, method, path, body string, 
 }
 
 type fakeProjects struct {
-	mu         sync.Mutex
-	list       []board.Project
-	byID       map[string]board.Project
-	listErr    error
-	createErr  error
-	updateErr  error
-	creates    int
-	updates    int
-	lists      int
-	lastCreate []byte
-	lastUpdate []byte
+	mu          sync.Mutex
+	list        []board.Project
+	byID        map[string]board.Project
+	rules       map[string]board.ProjectRules
+	listErr     error
+	createErr   error
+	updateErr   error
+	ruleGetErr  error
+	rulePutErr  error
+	creates     int
+	updates     int
+	lists       int
+	ruleGets    int
+	rulePuts    int
+	lastCreate  []byte
+	lastUpdate  []byte
+	lastRules   []byte
+	lastRulesID string
 }
 
 func (f *fakeProjects) calls() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.lists + f.creates + f.updates
+	return f.lists + f.creates + f.updates + f.ruleGets + f.rulePuts
 }
 
 func (f *fakeProjects) ListProjects(context.Context) ([]board.Project, error) {
@@ -456,6 +463,54 @@ func (f *fakeProjects) CreateProject(_ context.Context, body []byte) (board.Proj
 	f.byID[p.ID] = p
 	f.list = append(f.list, p)
 	return p, nil
+}
+
+func (f *fakeProjects) GetProjectRules(_ context.Context, id string) (board.ProjectRules, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ruleGets++
+	f.lastRulesID = id
+	if f.ruleGetErr != nil {
+		return board.ProjectRules{}, f.ruleGetErr
+	}
+	if rules, ok := f.rules[id]; ok {
+		return rules, nil
+	}
+	if _, ok := f.byID[id]; ok {
+		return board.ProjectRules{}, nil
+	}
+	return board.ProjectRules{}, &board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "project not found"}
+}
+
+func (f *fakeProjects) PutProjectRules(_ context.Context, id string, body []byte) (board.ProjectRules, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.rulePuts++
+	f.lastRulesID = id
+	f.lastRules = append([]byte{}, body...)
+	if f.rulePutErr != nil {
+		return board.ProjectRules{}, f.rulePutErr
+	}
+	if _, ok := f.byID[id]; !ok {
+		if _, known := f.rules[id]; !known {
+			return board.ProjectRules{}, &board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "project not found"}
+		}
+	}
+	var in board.ProjectRules
+	_ = json.Unmarshal(body, &in)
+	current := f.rules[id]
+	if in.Revision != current.Revision {
+		return board.ProjectRules{}, &board.APIError{Status: http.StatusConflict, Code: "stale_revision", Message: "rules were changed by someone else"}
+	}
+	if in.Rules != current.Rules {
+		current.Rules = in.Rules
+		current.Revision++
+	}
+	if f.rules == nil {
+		f.rules = map[string]board.ProjectRules{}
+	}
+	f.rules[id] = current
+	return current, nil
 }
 
 func (f *fakeProjects) UpdateProject(_ context.Context, id string, body []byte) (board.Project, error) {

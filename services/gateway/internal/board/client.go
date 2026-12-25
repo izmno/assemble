@@ -322,6 +322,25 @@ type Project struct {
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
+// ProjectRules is a project's current rules text and revision.
+type ProjectRules struct {
+	Rules    string `json:"rules"`
+	Revision int    `json:"revision"`
+}
+
+// WorkProject is one project referenced by waiting work, with its current rules.
+type WorkProject struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Rules string `json:"rules"`
+}
+
+// WorkList is waiting work and the projects those items belong to.
+type WorkList struct {
+	Work     []WorkEntry
+	Projects []WorkProject
+}
+
 // APIError is an error response from the board service.
 type APIError struct {
 	Status  int
@@ -677,21 +696,28 @@ func (c *Client) ListAtStation(ctx context.Context, stationID string) ([]Item, e
 }
 
 // ListWork returns waiting items for role, oldest status change first.
-// stationID is omitted from the query when it is empty.
-func (c *Client) ListWork(ctx context.Context, role, stationID, userID string) ([]WorkEntry, error) {
+// stationID and projectID are omitted from the query when they are empty.
+func (c *Client) ListWork(ctx context.Context, role, stationID, userID, projectID string) (WorkList, error) {
 	q := url.Values{}
 	q.Set("role", role)
 	q.Set("userId", userID)
 	if stationID != "" {
 		q.Set("stationId", stationID)
 	}
+	if projectID != "" {
+		q.Set("projectId", projectID)
+	}
 	var out struct {
-		Work []WorkEntry `json:"work"`
+		Work     []WorkEntry   `json:"work"`
+		Projects []WorkProject `json:"projects"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/v1/work?"+q.Encode(), nil, http.StatusOK, &out); err != nil {
-		return nil, err
+		return WorkList{}, err
 	}
-	return readyWork(out.Work), nil
+	if out.Projects == nil {
+		out.Projects = []WorkProject{}
+	}
+	return WorkList{Work: readyWork(out.Work), Projects: out.Projects}, nil
 }
 
 // ClaimWork leases itemID to userID for role and returns the claim.
@@ -864,6 +890,26 @@ func (c *Client) UpdateProject(ctx context.Context, id string, body []byte) (Pro
 	path := "/v1/projects/" + url.PathEscape(id)
 	if err := c.doRaw(ctx, http.MethodPatch, path, body, http.StatusOK, &out); err != nil {
 		return Project{}, err
+	}
+	return out, nil
+}
+
+// GetProjectRules returns projectID's current rules and revision.
+func (c *Client) GetProjectRules(ctx context.Context, projectID string) (ProjectRules, error) {
+	var out ProjectRules
+	path := "/v1/projects/" + url.PathEscape(projectID) + "/rules"
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return ProjectRules{}, err
+	}
+	return out, nil
+}
+
+// PutProjectRules replaces projectID's rules. body is the raw JSON object from the public request.
+func (c *Client) PutProjectRules(ctx context.Context, projectID string, body []byte) (ProjectRules, error) {
+	var out ProjectRules
+	path := "/v1/projects/" + url.PathEscape(projectID) + "/rules"
+	if err := c.doRaw(ctx, http.MethodPut, path, body, http.StatusOK, &out); err != nil {
+		return ProjectRules{}, err
 	}
 	return out, nil
 }

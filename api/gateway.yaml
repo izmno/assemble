@@ -19,7 +19,8 @@ info:
     DELETE /api/me/mcp-sessions/{sessionId}, POST /api/stations,
     PATCH /api/stations/{stationId}, DELETE /api/stations/{stationId},
     PUT /api/stations/{stationId}/config, POST /api/projects,
-    PATCH /api/projects/{projectId}, POST /api/items,
+    PATCH /api/projects/{projectId}, PUT /api/projects/{projectId}/rules,
+    POST /api/items,
     POST /api/items/{itemId}/artifacts,
     POST /api/items/{itemId}/artifacts/{version}/inspection,
     POST /api/items/{itemId}/messages,
@@ -620,6 +621,65 @@ paths:
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
+  /api/projects/{projectId}/rules:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: getProjectRules
+      summary: Read a project's rules.
+      description: |
+        Cookie session or API key. Returns the project's current rules text
+        and revision. A project whose rules have never been saved returns
+        rules "" and revision 0. An unknown or malformed projectId is 404.
+      responses:
+        "200":
+          description: The project's current rules and revision.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectRules"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: putProjectRules
+      summary: Replace a project's rules.
+      description: |
+        Cookie callers send `X-Requested-With: assemble`. API key callers do
+        not. rules is required and is stored verbatim. revision is required
+        and must equal the project's current revision. Unknown fields and
+        invalid JSON are 400. An unknown or malformed projectId is 404. A
+        revision that is not current is 409 stale_revision.
+      parameters:
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PutProjectRulesRequest"
+      responses:
+        "200":
+          description: The project's rules and revision after the write.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectRules"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
   /api/line/summary:
     get:
       operationId: getLineSummary
@@ -719,7 +779,11 @@ paths:
         A builder list with no station, or with the first station, includes
         Inbox items in progress, reported at the first station after that
         station's items. A builder list for any other station, the inspector
-        list, and an empty line do not include them.
+        list, and an empty line do not include them. projectId is optional:
+        a canonical UUID lists that project's waiting items, and none lists
+        items with no project. An unknown project id is an empty list.
+        Anything else is 400 invalid_request. projects lists each distinct
+        project on the returned work once, with its current rules.
       parameters:
         - name: role
           in: query
@@ -731,6 +795,14 @@ paths:
           in: query
           required: false
           description: Station id. Omit it to list every station.
+          schema:
+            type: string
+        - name: projectId
+          in: query
+          required: false
+          description: |
+            A project id, or none for items without a project. Omit the
+            parameter to list waiting work across all projects.
           schema:
             type: string
       responses:
@@ -1953,6 +2025,34 @@ components:
           type:
             - string
             - "null"
+    ProjectRules:
+      type: object
+      additionalProperties: false
+      required:
+        - rules
+        - revision
+      properties:
+        rules:
+          type: string
+          description: Free-text Markdown rules. Empty when the project has none.
+        revision:
+          type: integer
+          minimum: 0
+          description: Current rules revision. Starts at 0 and increments by 1 on each text change.
+    PutProjectRulesRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - rules
+        - revision
+      properties:
+        rules:
+          type: string
+          description: Replacement rules text, stored verbatim. 0 to 10,000 Unicode code points. Empty clears the rules.
+        revision:
+          type: integer
+          minimum: 0
+          description: Expected current revision.
     CreateStationRequest:
       type: object
       additionalProperties: false
@@ -2598,12 +2698,38 @@ components:
       additionalProperties: false
       required:
         - work
+        - projects
       properties:
         work:
           type: array
           maxItems: 200
           items:
             $ref: "#/components/schemas/WorkEntry"
+        projects:
+          type: array
+          description: |
+            Distinct projects referenced by the returned work, each with
+            its current rules. Empty when none of the returned items has a
+            project.
+          items:
+            $ref: "#/components/schemas/WorkProject"
+    WorkProject:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - rules
+      properties:
+        id:
+          type: string
+          description: Project id (UUID).
+        name:
+          type: string
+          description: Current project name.
+        rules:
+          type: string
+          description: Current rules text. Empty when the project has none.
     ReviewRequest:
       type: object
       additionalProperties: false

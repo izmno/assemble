@@ -14,16 +14,21 @@ func (h *Server) ListWork(w http.ResponseWriter, r *http.Request, _ ListWorkPara
 		return
 	}
 	q := r.URL.Query()
-	if len(q["role"]) > 1 || len(q["stationId"]) > 1 {
+	if len(q["role"]) > 1 || len(q["stationId"]) > 1 || len(q["projectId"]) > 1 {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
-	list, err := h.items.ListWork(r.Context(), firstQuery(q["role"]), firstQuery(q["stationId"]), user.ID)
+	projectID := firstQuery(q["projectId"])
+	if projectID != "" && !validProjectFilter(projectID) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	list, err := h.items.ListWork(r.Context(), firstQuery(q["role"]), firstQuery(q["stationId"]), user.ID, projectID)
 	if err != nil {
 		h.writeWorkError(w, "list work", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, WorkList{Work: toWork(list)})
+	writeJSON(w, http.StatusOK, WorkList{Work: toWork(list.Work), Projects: toWorkProjects(list.Projects)})
 }
 
 // ClaimWork implements ServerInterface.
@@ -101,8 +106,8 @@ func (h *Server) writeWorkError(w http.ResponseWriter, op string, err error) {
 	writeError(w, http.StatusInternalServerError, "internal", "internal error")
 }
 
-// workQueryRejected reports that the generated binder refused role or stationId
-// on GET /api/work before the handler. ListWork still authenticates first.
+// workQueryRejected reports that the generated binder refused role, stationId,
+// or projectId on GET /api/work before the handler. ListWork still authenticates first.
 func workQueryRejected(r *http.Request, err error) bool {
 	if r == nil || r.Method != http.MethodGet || r.URL.Path != "/api/work" {
 		return false
@@ -111,7 +116,7 @@ func workQueryRejected(r *http.Request, err error) bool {
 	if !errors.As(err, &invalid) {
 		return false
 	}
-	return invalid.ParamName == "role" || invalid.ParamName == "stationId"
+	return invalid.ParamName == "role" || invalid.ParamName == "stationId" || invalid.ParamName == "projectId"
 }
 
 func firstQuery(v []string) string {
@@ -137,6 +142,14 @@ func toWork(list []board.WorkEntry) []WorkEntry {
 			Feedback:        toMessages(entry.Feedback),
 			Claim:           toClaimPtr(entry.Claim),
 		})
+	}
+	return out
+}
+
+func toWorkProjects(list []board.WorkProject) []WorkProject {
+	out := make([]WorkProject, 0, len(list))
+	for _, p := range list {
+		out = append(out, WorkProject{Id: p.ID, Name: p.Name, Rules: p.Rules})
 	}
 	return out
 }
