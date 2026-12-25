@@ -811,7 +811,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List items waiting for a builder or an inspector.\n\nYou choose the role. Pass builder for work a builder can pick up, or inspector for work the signed-in user has not yet inspected. How the user signed in does not choose the role.\n\nPass stationId to limit the list to one station. Omit it to list every station. An unknown station id is an empty list.\n\nOmit projectId to list work across all projects. Pass a project id from list_projects, or none for items with no project. An unknown project id is an empty list.\n\nEach entry has the item, the station, the instructions for the role you asked for, the current artifact at that station or null, open feedback oldest first, and the active claim or null. item.project is {\"id\",\"name\"} or null.\n\nprojects lists each project of the returned items once, with id, name, and rules. It is [] when none of the items has a project.\n\nFollow the rules of the item's project alongside the station's instructions. Where the two differ, the project's rules win.\n\n```json\n{\"role\":\"builder\",\"projectId\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n{\"work\":[{\"item\":{\"project\":{\"id\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"name\":\"Goblinery\"}}}],\"projects\":[{\"id\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"name\":\"Goblinery\",\"rules\":\"Keep maps printable.\"}]}\n```\n\n## Examples\n\nList builder work at one station:\n\n```json\n{\"role\":\"builder\",\"stationId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n```\n\nOmit stationId to list every station.\n\nList inspector work across the line:\n\n```json\n{\"role\":\"inspector\"}\n```\n\nList builder work for one project:\n\n```json\n{\"role\":\"builder\",\"projectId\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n```",
+      "description": "List items waiting for a builder or an inspector.\n\nYou choose the role. Pass builder for work a builder can pick up, or inspector for work the signed-in user has not yet inspected. How the user signed in does not choose the role.\n\nPass stationId to limit the list to one station. Omit it to list every station. An unknown station id is an empty list.\n\nOmit projectId to list work across all projects. Pass a project id from list_projects, or none for items with no project. An unknown project id is an empty list.\n\nEach entry has the item, the station, the instructions for the role you asked for, the current artifact at that station or null, open feedback oldest first, the active claim or null, and worker. item.project is {\"id\",\"name\"} or null.\n\n`worker` is the agent this station uses for the work. Act as that worker and follow `instructions.role`, which are its instructions. It is null when the station has no worker or when you ask as inspector.\n\nprojects lists each project of the returned items once, with id, name, and rules. It is [] when none of the items has a project.\n\nFollow the rules of the item's project alongside the station's instructions. Where the two differ, the project's rules win.\n\n```json\n{\"role\":\"builder\",\"projectId\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n{\"work\":[{\"item\":{\"project\":{\"id\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"name\":\"Goblinery\"}},\"worker\":{\"id\":\"...\",\"name\":\"...\"}}],\"projects\":[{\"id\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"name\":\"Goblinery\",\"rules\":\"Keep maps printable.\"}]}\n```\n\n## Examples\n\nList builder work at one station:\n\n```json\n{\"role\":\"builder\",\"stationId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n```\n\nOmit stationId to list every station.\n\nList inspector work across the line:\n\n```json\n{\"role\":\"inspector\"}\n```\n\nList builder work for one project:\n\n```json\n{\"role\":\"builder\",\"projectId\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n```",
       "inputSchema": {
         "additionalProperties": false,
         "examples": [
@@ -885,7 +885,7 @@
             "type": "array"
           },
           "work": {
-            "description": "Items waiting for this role, oldest status change first. Empty when there is nothing to do.",
+            "description": "Items waiting for this role, oldest status change first. Empty when there is nothing to do. Each entry includes worker, or null.",
             "items": {
               "additionalProperties": false,
               "properties": {
@@ -1259,6 +1259,28 @@
                     "artifact"
                   ],
                   "type": "object"
+                },
+                "worker": {
+                  "additionalProperties": false,
+                  "description": "The agent this station uses for the work. Null when the station has no worker or the role is inspector.",
+                  "properties": {
+                    "id": {
+                      "description": "Agent id.",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "The agent's current name.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ],
+                  "type": [
+                    "null",
+                    "object"
+                  ]
                 }
               },
               "required": [
@@ -1267,7 +1289,8 @@
                 "instructions",
                 "currentArtifact",
                 "feedback",
-                "claim"
+                "claim",
+                "worker"
               ],
               "type": "object"
             },

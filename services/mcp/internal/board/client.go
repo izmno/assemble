@@ -61,6 +61,12 @@ type Project struct {
 	Description *string `json:"description"`
 }
 
+// WorkerRef is the agent assigned to a station.
+type WorkerRef struct {
+	ID   string `json:"id" jsonschema:"Agent id."`
+	Name string `json:"name" jsonschema:"The agent's current name."`
+}
+
 // WorkStation is the station shown on a work entry.
 type WorkStation struct {
 	ID       string `json:"id" jsonschema:"Station id."`
@@ -95,6 +101,8 @@ type ListedWork struct {
 }
 
 // WorkEntry is one waiting item and the context that role needs.
+// Worker is the agent this station uses for the work, or null when the
+// station has none, the role is inspector, or the board omitted the field.
 type WorkEntry struct {
 	Item            WorkItem         `json:"item" jsonschema:"The waiting item."`
 	Station         WorkStation      `json:"station" jsonschema:"Station that holds the item."`
@@ -102,6 +110,7 @@ type WorkEntry struct {
 	CurrentArtifact *Artifact        `json:"currentArtifact" jsonschema:"Current artifact at the item's station, or null when that station holds none."`
 	Feedback        []Message        `json:"feedback" jsonschema:"Open feedback, oldest first. Empty when there is none."`
 	Claim           *Claim           `json:"claim" jsonschema:"Active claim, or null when the item is not claimed."`
+	Worker          *WorkerRef       `json:"worker" jsonschema:"The agent this station uses for the work. Null when the station has no worker or the role is inspector."`
 }
 
 // ArtifactSummary is one version of an item without its content.
