@@ -561,6 +561,15 @@ type CreateMessageRequestKind string
 // CreateMessageRequestRole defines model for CreateMessageRequest.Role.
 type CreateMessageRequestRole string
 
+// CreateProjectRequest defines model for CreateProjectRequest.
+type CreateProjectRequest struct {
+	// Description Optional. Null or an empty string means none. At most 500 characters.
+	Description *string `json:"description"`
+
+	// Name Project name. Trimmed, 1 to 64 characters, unique ignoring case.
+	Name string `json:"name"`
+}
+
 // DecisionList defines model for DecisionList.
 type DecisionList struct {
 	Decisions []DecisionRecord `json:"decisions"`
@@ -819,6 +828,27 @@ type MessageList struct {
 	Messages []Message `json:"messages"`
 }
 
+// Project defines model for Project.
+type Project struct {
+	// CreatedAt RFC 3339 UTC timestamp.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Description Optional description. Null when the project has none.
+	Description *string `json:"description"`
+
+	// Id Project id (UUID).
+	Id string `json:"id"`
+
+	// Name Trimmed project name, unique ignoring case.
+	Name string `json:"name"`
+}
+
+// ProjectList defines model for ProjectList.
+type ProjectList struct {
+	// Projects Projects sorted by name ascending ignoring case. Empty when there are none.
+	Projects []Project `json:"projects"`
+}
+
 // PutItemPropertiesRequest defines model for PutItemPropertiesRequest.
 type PutItemPropertiesRequest struct {
 	// Properties Keys to set or remove. A null value removes that key. A string,
@@ -897,6 +927,15 @@ type UpdateItemRequest struct {
 	// UserId Accounts user id of the editor. The board checks with accounts
 	// that the user exists; an unknown user is a 400.
 	UserId string `json:"userId"`
+}
+
+// UpdateProjectRequest defines model for UpdateProjectRequest.
+type UpdateProjectRequest struct {
+	// Description Replaces the description. Null or an empty string clears it. Omit it to keep the current description.
+	Description *string `json:"description"`
+
+	// Name Replaces the name. Null is 400. Omit it to keep the current name.
+	Name *string `json:"name,omitempty"`
 }
 
 // WorkEntry defines model for WorkEntry.
@@ -1061,6 +1100,12 @@ type ReopenItemJSONRequestBody = ReopenItemRequest
 // ReviewItemJSONRequestBody defines body for ReviewItem for application/json ContentType.
 type ReviewItemJSONRequestBody = ReviewRequest
 
+// CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
+type CreateProjectJSONRequestBody = CreateProjectRequest
+
+// UpdateProjectJSONRequestBody defines body for UpdateProject for application/json ContentType.
+type UpdateProjectJSONRequestBody = UpdateProjectRequest
+
 // ClaimWorkJSONRequestBody defines body for ClaimWork for application/json ContentType.
 type ClaimWorkJSONRequestBody = ClaimRequest
 
@@ -1135,6 +1180,15 @@ type ServerInterface interface {
 	// ListItemRevisions List earlier text for an item, newest first, at most 100.
 	// (GET /v1/items/{itemId}/revisions)
 	ListItemRevisions(w http.ResponseWriter, r *http.Request, itemId string)
+	// ListProjects List projects by name, ignoring case.
+	// (GET /v1/projects)
+	ListProjects(w http.ResponseWriter, r *http.Request)
+	// CreateProject Store a project.
+	// (POST /v1/projects)
+	CreateProject(w http.ResponseWriter, r *http.Request)
+	// UpdateProject Change a project's name or description.
+	// (PATCH /v1/projects/{projectId})
+	UpdateProject(w http.ResponseWriter, r *http.Request, projectId string)
 	// ListWork List items waiting for a builder or one inspector.
 	// (GET /v1/work)
 	ListWork(w http.ResponseWriter, r *http.Request, params ListWorkParams)
@@ -1284,6 +1338,24 @@ func (_ Unimplemented) ReviewItem(w http.ResponseWriter, r *http.Request, itemId
 // ListItemRevisions List earlier text for an item, newest first, at most 100.
 // (GET /v1/items/{itemId}/revisions)
 func (_ Unimplemented) ListItemRevisions(w http.ResponseWriter, r *http.Request, itemId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListProjects List projects by name, ignoring case.
+// (GET /v1/projects)
+func (_ Unimplemented) ListProjects(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateProject Store a project.
+// (POST /v1/projects)
+func (_ Unimplemented) CreateProject(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateProject Change a project's name or description.
+// (PATCH /v1/projects/{projectId})
+func (_ Unimplemented) UpdateProject(w http.ResponseWriter, r *http.Request, projectId string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2126,6 +2198,60 @@ func (siw *ServerInterfaceWrapper) ListItemRevisions(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// ListProjects operation middleware
+func (siw *ServerInterfaceWrapper) ListProjects(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListProjects(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateProject operation middleware
+func (siw *ServerInterfaceWrapper) CreateProject(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateProject(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateProject operation middleware
+func (siw *ServerInterfaceWrapper) UpdateProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectId" -------------
+	var projectId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectId", chi.URLParam(r, "projectId"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateProject(w, r, projectId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListWork operation middleware
 func (siw *ServerInterfaceWrapper) ListWork(w http.ResponseWriter, r *http.Request) {
 
@@ -2444,6 +2570,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/work/{itemId}/claim", wrapper.ClaimWork)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/projects", wrapper.ListProjects)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/projects", wrapper.CreateProject)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/v1/projects/{projectId}", wrapper.UpdateProject)
 	})
 
 	return r

@@ -68,7 +68,7 @@ func emptyDB(ctx context.Context, t *testing.T) *sql.DB {
 	if err := store.Wait(ctx, db, 30*time.Second); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, `DROP TABLE IF EXISTS board_item_flags, board_item_links, board_item_properties, board_item_revisions, board_changes, board_change_log, board_claims, board_inspections, board_decisions, board_artifacts, board_messages, board_items, items, board_schema_migrations, users`); err != nil {
+	if _, err := db.ExecContext(ctx, `DROP TABLE IF EXISTS board_project_lock, board_projects, board_item_flags, board_item_links, board_item_properties, board_item_revisions, board_changes, board_change_log, board_claims, board_inspections, board_decisions, board_artifacts, board_messages, board_items, items, board_schema_migrations, users`); err != nil {
 		t.Fatal(err)
 	}
 	return db
@@ -112,12 +112,12 @@ func TestMySQLItemsSurviveRestart(t *testing.T) {
 	if err := db.QueryRowContext(ctx, `SELECT version, dirty FROM board_schema_migrations`).Scan(&version, &dirty); err != nil {
 		t.Fatal(err)
 	}
-	if version != 18 || dirty {
+	if version != 19 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
 	// The board migrates into a database without any accounts table, and
 	// creates nothing but its own.
-	if got := tables(ctx, t, db); got != "board_artifacts,board_change_log,board_changes,board_claims,board_decisions,board_inspections,board_item_flags,board_item_links,board_item_properties,board_item_revisions,board_items,board_messages,board_schema_migrations" {
+	if got := tables(ctx, t, db); got != "board_artifacts,board_change_log,board_changes,board_claims,board_decisions,board_inspections,board_item_flags,board_item_links,board_item_properties,board_item_revisions,board_items,board_messages,board_project_lock,board_projects,board_schema_migrations" {
 		t.Fatalf("tables %s", got)
 	}
 
@@ -370,7 +370,7 @@ func TestMigrateAddsStationStatusToExistingRows(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -15); err != nil {
+	if err := store.Steps(testDSN, -16); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 3 || dirty {
@@ -384,7 +384,7 @@ func TestMigrateAddsStationStatusToExistingRows(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 18 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 19 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
 	if got := stationColumns(ctx, t, db); got != 3 {
@@ -414,7 +414,7 @@ func TestMigrateDownDropsStationStatus(t *testing.T) {
 		VALUES ('11111111-1111-4111-8111-111111111111', 'Kept', 'user-ada', '2026-12-11 12:00:00.123456', 'in_progress', '2026-12-11 12:00:00.123456')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -15); err != nil {
+	if err := store.Steps(testDSN, -16); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 3 || dirty {
