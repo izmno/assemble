@@ -204,10 +204,12 @@ func TestARTDOC11_UnknownVersion(t *testing.T) {
 	for _, path := range []string{
 		"/v1/artifacts/" + id + "/versions/2",
 		"/v1/artifacts/" + id + "/versions/0",
+		"/v1/artifacts/" + id + "/versions/4294967297",
 		"/v1/artifacts/00000000-0000-4000-8000-000000000099/versions/1",
 		"/v1/artifacts/not-a-uuid/versions/1",
 		"/v1/artifacts/" + id + "/versions/2/raw",
 		"/v1/artifacts/" + id + "/versions/0/raw",
+		"/v1/artifacts/" + id + "/versions/4294967297/raw",
 		"/v1/artifacts/00000000-0000-4000-8000-000000000099/versions/1/raw",
 		"/v1/artifacts/not-a-uuid/versions/1/raw",
 	} {

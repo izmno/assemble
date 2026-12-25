@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 
 	"github.com/Izmno/assemble/services/artifacts/internal/docs" // pragma: allowlist secret
 )
@@ -36,6 +37,9 @@ func (v *Versions) Insert(ctx context.Context, row docs.VersionFacts) error {
 
 // Get implements docs.Store.
 func (v *Versions) Get(ctx context.Context, artifactID string, version int) (docs.VersionFacts, error) {
+	if version < 1 || version > math.MaxInt32 {
+		return docs.VersionFacts{}, docs.ErrNotFound
+	}
 	row, err := v.q.GetVersion(ctx, GetVersionParams{ArtifactID: artifactID, Version: int32(version)})
 	if errors.Is(err, sql.ErrNoRows) {
 		return docs.VersionFacts{}, docs.ErrNotFound

@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -142,7 +143,7 @@ func (s *Service) Create(ctx context.Context, in Create) (VersionFacts, error) {
 		CreatedAt:   s.now().UTC().Truncate(time.Microsecond),
 	}
 	if err := s.store.Insert(ctx, facts); err != nil {
-		_ = s.objects.Delete(ctx, key)
+		s.deleteObject(ctx, key)
 		return VersionFacts{}, err
 	}
 	return facts, nil
@@ -155,7 +156,17 @@ func (s *Service) Get(ctx context.Context, artifactID string, version int) (Vers
 	if err != nil {
 		return VersionFacts{}, ErrNotFound
 	}
+	if version < 1 || version > math.MaxInt32 {
+		return VersionFacts{}, ErrNotFound
+	}
 	return s.store.Get(ctx, parsed.String(), version)
+}
+
+// deleteObject removes key even when the request context is already canceled.
+func (s *Service) deleteObject(ctx context.Context, key string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+	defer cancel()
+	_ = s.objects.Delete(ctx, key)
 }
 
 // Raw returns the stored bytes of one version.
