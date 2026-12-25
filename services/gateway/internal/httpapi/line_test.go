@@ -490,14 +490,29 @@ func TestGWREJ02_AllRejectedStationCountsAreZero(t *testing.T) {
 
 func TestGWREJ03_ReopenedItemCountedInRestoredStatus(t *testing.T) {
 	from := stationFrom
+	rejectedAt := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 	items := withUsers(&fakeBoard{items: []board.Item{
-		{ID: "reopened", Number: 1, StationID: &from, Status: "awaiting_review"},
+		{ID: "review", Number: 1, StationID: &from, Status: "awaiting_review"},
+		{ID: "rejected", Number: 2, StationID: &from, Status: "rejected", RejectedAt: &rejectedAt},
 	}})
 	srv := keyGateway(t, adaUser(), &fakeStations{rows: summaryStations()[:1]}, items, nil)
 	got, raw := readSummary(t, srv)
-	want := httpapi.LineCounts{AwaitingReview: 1}
-	if len(got.Stations) != 1 || got.Stations[0].Counts != want {
-		t.Fatalf("GW-REJ-03 counts %+v %s", got.Stations, raw)
+	if len(got.Stations) != 1 || got.Stations[0].Counts.AwaitingReview != 1 || got.Stations[0].Counts.InProgress != 0 {
+		t.Fatalf("GW-REJ-03 before reopen %+v %s", got.Stations, raw)
+	}
+
+	items.mu.Lock()
+	for i := range items.items {
+		if items.items[i].ID == "rejected" {
+			items.items[i].Status = "awaiting_review"
+			items.items[i].RejectedAt = nil
+		}
+	}
+	items.mu.Unlock()
+
+	got, raw = readSummary(t, srv)
+	if len(got.Stations) != 1 || got.Stations[0].Counts.AwaitingReview != 2 || got.Stations[0].Counts.InProgress != 0 {
+		t.Fatalf("GW-REJ-03 after reopen %+v %s", got.Stations, raw)
 	}
 }
 
