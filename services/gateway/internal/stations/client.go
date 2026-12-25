@@ -24,6 +24,20 @@ type Station struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+// Agent is a named worker the line can assign to a station.
+type Agent struct {
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Instructions string    `json:"instructions"`
+	Revision     int       `json:"revision"`
+	UpdatedAt    time.Time `json:"updatedAt"`
+}
+
+const (
+	defaultBodyLimit = 1 << 20
+	agentListLimit   = 8 << 20
+)
+
 // APIError is an error response from the stations service.
 type APIError struct {
 	Status  int
@@ -138,8 +152,49 @@ func (c *Client) PutConfig(ctx context.Context, id, userID string, body []byte) 
 	return out, nil
 }
 
+// ListAgents returns the named agents, ordered by name ignoring case.
+// The response may hold 100 agents with 10,000-character instructions,
+// so the body is read with a larger limit than other stations calls.
+func (c *Client) ListAgents(ctx context.Context) ([]Agent, error) {
+	var out struct {
+		Agents []Agent `json:"agents"`
+	}
+	if err := c.doLimit(ctx, http.MethodGet, "/v1/agents", nil, "", http.StatusOK, agentListLimit, &out); err != nil {
+		return nil, err
+	}
+	if out.Agents == nil {
+		out.Agents = []Agent{}
+	}
+	return out.Agents, nil
+}
+
+// CreateAgent stores a named agent. body is the raw JSON object from the public request.
+func (c *Client) CreateAgent(ctx context.Context, body []byte) (Agent, error) {
+	var out Agent
+	if err := c.do(ctx, http.MethodPost, "/v1/agents", body, http.StatusCreated, &out); err != nil {
+		return Agent{}, err
+	}
+	return out, nil
+}
+
+// UpdateAgent changes an agent. body is the raw JSON object from the public
+// request. A non-empty userID is sent as X-User-Id so stations can record who
+// changed a worker. The header is omitted when userID is empty, and this
+// client never copies an X-User-Id header from the public request.
+func (c *Client) UpdateAgent(ctx context.Context, id, userID string, body []byte) (Agent, error) {
+	var out Agent
+	if err := c.doUser(ctx, http.MethodPatch, agentPath(id), body, userID, http.StatusOK, &out); err != nil {
+		return Agent{}, err
+	}
+	return out, nil
+}
+
 func stationPath(id string) string {
 	return "/v1/stations/" + url.PathEscape(id)
+}
+
+func agentPath(id string) string {
+	return "/v1/agents/" + url.PathEscape(id)
 }
 
 func configPath(id string) string {
@@ -169,6 +224,10 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte, want 
 }
 
 func (c *Client) doUser(ctx context.Context, method, path string, body []byte, userID string, want int, dst any) error {
+	return c.doLimit(ctx, method, path, body, userID, want, defaultBodyLimit, dst)
+}
+
+func (c *Client) doLimit(ctx context.Context, method, path string, body []byte, userID string, want, limit int, dst any) error {
 	var r io.Reader
 	if body != nil {
 		r = bytes.NewReader(body)
@@ -188,7 +247,7 @@ func (c *Client) doUser(ctx context.Context, method, path string, body []byte, u
 		return err
 	}
 	defer resp.Body.Close()
-	payload, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	payload, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)))
 	if err != nil {
 		return err
 	}

@@ -449,22 +449,31 @@ func (f *fakeAccounts) DeleteAPIKey(_ context.Context, userID, keyID string) err
 func (f *fakeAccounts) Ready(context.Context) error { return nil }
 
 type fakeStations struct {
-	historyFn     func(id string) (json.RawMessage, error)
-	configFn      func(id string, revision int) (json.RawMessage, error)
-	historyN      int
-	configN       int
-	putUser       string
-	putBody       []byte
-	putN          int
-	rows          []gwstations.Station
-	listErr       error
-	listN         int
-	createStation gwstations.Station
-	createErr     error
-	updateStation gwstations.Station
-	updateErr     error
-	deleteErr     error
-	putErr        error
+	historyFn       func(id string) (json.RawMessage, error)
+	configFn        func(id string, revision int) (json.RawMessage, error)
+	historyN        int
+	configN         int
+	putUser         string
+	putBody         []byte
+	putN            int
+	rows            []gwstations.Station
+	listErr         error
+	listN           int
+	createStation   gwstations.Station
+	createErr       error
+	updateStation   gwstations.Station
+	updateErr       error
+	deleteErr       error
+	putErr          error
+	agents          []gwstations.Agent
+	listAgentsErr   error
+	createAgent     gwstations.Agent
+	createAgentErr  error
+	updateAgent     gwstations.Agent
+	updateAgentErr  error
+	updateAgentUser string
+	updateAgentID   string
+	updateAgentBody []byte
 }
 
 func (f *fakeStations) List(context.Context) ([]gwstations.Station, error) {
@@ -522,6 +531,33 @@ func (f *fakeStations) PutConfig(_ context.Context, _ string, userID string, bod
 		return nil, f.putErr
 	}
 	return json.RawMessage(`{"guidelines":"","builder":{"instructions":""},"inspector":{"enabled":false,"instructions":"","blocksApproval":false},"sendBack":"any_earlier","revision":1,"updatedAt":"2026-12-11T20:00:00Z"}`), nil
+}
+
+func (f *fakeStations) ListAgents(context.Context) ([]gwstations.Agent, error) {
+	if f.listAgentsErr != nil {
+		return nil, f.listAgentsErr
+	}
+	if f.agents == nil {
+		return []gwstations.Agent{}, nil
+	}
+	return f.agents, nil
+}
+
+func (f *fakeStations) CreateAgent(context.Context, []byte) (gwstations.Agent, error) {
+	if f.createAgentErr != nil {
+		return gwstations.Agent{}, f.createAgentErr
+	}
+	return f.createAgent, nil
+}
+
+func (f *fakeStations) UpdateAgent(_ context.Context, id, userID string, body []byte) (gwstations.Agent, error) {
+	f.updateAgentID = id
+	f.updateAgentUser = userID
+	f.updateAgentBody = append([]byte(nil), body...)
+	if f.updateAgentErr != nil {
+		return gwstations.Agent{}, f.updateAgentErr
+	}
+	return f.updateAgent, nil
 }
 
 func (f *fakeStations) Ready(context.Context) error { return nil }

@@ -66,6 +66,9 @@ type stationAPI interface {
 	History(ctx context.Context, id string) (json.RawMessage, error)
 	ConfigAt(ctx context.Context, id string, revision int) (json.RawMessage, error)
 	PutConfig(ctx context.Context, id, userID string, body []byte) (json.RawMessage, error)
+	ListAgents(ctx context.Context) ([]stations.Agent, error)
+	CreateAgent(ctx context.Context, body []byte) (stations.Agent, error)
+	UpdateAgent(ctx context.Context, id, userID string, body []byte) (stations.Agent, error)
 	Ready(ctx context.Context) error
 }
 
@@ -402,12 +405,18 @@ func (h *Server) requireSession(next http.Handler) http.Handler {
 }
 
 // sessionBeforeHeader reports whether the session is resolved before the
-// CSRF header. That is the station collection, the project collection,
-// PATCH of one project, PUT of one project's rules, and PATCH or DELETE
-// of one station, not station configuration.
+// CSRF header. That is the station collection, the agent collection,
+// the project collection, PATCH of one project, PUT of one project's
+// rules, PATCH of one agent, and PATCH or DELETE of one station, not
+// station configuration.
 func sessionBeforeHeader(r *http.Request) bool {
-	if r.URL.Path == "/api/stations" || r.URL.Path == "/api/projects" {
+	if r.URL.Path == "/api/stations" || r.URL.Path == "/api/agents" || r.URL.Path == "/api/projects" {
 		return true
+	}
+	if r.Method == http.MethodPatch {
+		if id, ok := strings.CutPrefix(r.URL.Path, "/api/agents/"); ok {
+			return id != "" && !strings.Contains(id, "/")
+		}
 	}
 	if r.Method == http.MethodPatch {
 		if id, ok := strings.CutPrefix(r.URL.Path, "/api/projects/"); ok {
@@ -527,6 +536,16 @@ func toStation(s stations.Station) Station {
 		Position:  s.Position,
 		WipLimit:  s.WipLimit,
 		CreatedAt: s.CreatedAt,
+	}
+}
+
+func toAgent(a stations.Agent) Agent {
+	return Agent{
+		Id:           a.ID,
+		Name:         a.Name,
+		Instructions: a.Instructions,
+		Revision:     a.Revision,
+		UpdatedAt:    a.UpdatedAt,
 	}
 }
 
