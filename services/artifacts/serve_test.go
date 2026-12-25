@@ -128,8 +128,9 @@ func TestARTRUN06_MissingBucketNamed(t *testing.T) {
 	bin := assembleBin(t)
 	s3 := startS3(t, "")
 	addr := freeAddr(t)
+	dsn := mysqlDSN(t)
 	start := time.Now()
-	out, code := runAssemble(t, bin, []string{"artifacts"}, artifactsEnv(addr, mysqlDSN(t), s3.URL, "missing-bucket"), 70*time.Second)
+	out, code := runAssemble(t, bin, []string{"artifacts"}, artifactsEnv(addr, dsn, s3.URL, "missing-bucket"), 70*time.Second)
 	if code == 0 {
 		t.Fatalf("exit %d output %s", code, out)
 	}
