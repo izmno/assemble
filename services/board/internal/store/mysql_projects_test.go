@@ -111,3 +111,74 @@ func TestBD_PRJ_05_MySQLLimitAndUniqueIndex(t *testing.T) {
 		t.Fatalf("down %d dirty %v", version, dirty)
 	}
 }
+
+func TestBD_PRJ_04_MySQLAccentSensitiveNames(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	db := emptyDB(ctx, t)
+	if err := store.Migrate(testDSN); err != nil {
+		t.Fatal(err)
+	}
+	var collation string
+	if err := db.QueryRowContext(ctx, `SELECT collation_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'board_projects' AND column_name = 'name'`).Scan(&collation); err != nil {
+		t.Fatal(err)
+	}
+	if collation != "utf8mb4_0900_as_ci" {
+		t.Fatalf("collation %s", collation)
+	}
+	svc := projects.New(store.NewProjects(db))
+	if _, err := svc.Create(ctx, "cafe", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, "café", nil); err != nil {
+		t.Fatalf("accent %v", err)
+	}
+	_, err := svc.Create(ctx, "Cafe", nil)
+	if !errors.Is(err, projects.ErrNameTaken) {
+		t.Fatalf("case %v", err)
+	}
+	list, err := svc.List(ctx)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("%v %+v", err, list)
+	}
+}
+
+func TestBD_PRJ_07_MySQLConcurrentPatchKeepsBothFields(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	db := emptyDB(ctx, t)
+	if err := store.Migrate(testDSN); err != nil {
+		t.Fatal(err)
+	}
+	svc := projects.New(store.NewProjects(db))
+	old := "old"
+	created, err := svc.Create(ctx, "Keep", &old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		<-start
+		name := "Renamed"
+		_, errs[0] = svc.Update(ctx, created.ID, projects.Patch{HasName: true, Name: &name})
+	}()
+	go func() {
+		defer wg.Done()
+		<-start
+		desc := "new"
+		_, errs[1] = svc.Update(ctx, created.ID, projects.Patch{HasDescription: true, Description: &desc})
+	}()
+	close(start)
+	wg.Wait()
+	if errs[0] != nil || errs[1] != nil {
+		t.Fatalf("patch %v", errs)
+	}
+	got, err := store.NewProjects(db).Get(ctx, created.ID)
+	if err != nil || got.Name != "Renamed" || got.Description == nil || *got.Description != "new" {
+		t.Fatalf("lost update %v %+v", err, got)
+	}
+}

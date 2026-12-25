@@ -83,9 +83,10 @@ func (p *Projects) Get(ctx context.Context, id string) (projects.Project, error)
 	return rec, err
 }
 
-// Update implements projects.Store. Existing rows are locked so a rename
-// cannot race the unique index or another writer of the same name.
-func (p *Projects) Update(ctx context.Context, id, name string, description *string) (projects.Project, error) {
+// Update implements projects.Store. The write lock is taken first, then
+// omitted fields are copied from the row as it is at that moment, so two
+// PATCHes of different fields cannot overwrite each other.
+func (p *Projects) Update(ctx context.Context, id string, in projects.Patch) (projects.Project, error) {
 	var out projects.Project
 	err := retryDeadlock(func() error {
 		tx, err := p.db.BeginTx(ctx, nil)
@@ -109,26 +110,43 @@ func (p *Projects) Update(ctx context.Context, id, name string, description *str
 		if !found {
 			return projects.ErrNotFound
 		}
+		name := cur.Name
+		if in.HasName && in.Name != nil {
+			name = *in.Name
+		}
+		desc := cur.Description
+		if in.HasDescription {
+			desc = in.Description
+		}
 		if nameTaken(held, name, id) {
 			return projects.ErrNameTaken
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE board_projects SET name = ?, description = ? WHERE id = ?`,
-			name, nullString(description), id)
-		if dupProject(err) {
-			return projects.ErrNameTaken
-		}
-		if err != nil {
-			return err
+		if name != cur.Name || !sameDescription(desc, cur.Description) {
+			_, err = tx.ExecContext(ctx, `UPDATE board_projects SET name = ?, description = ? WHERE id = ?`,
+				name, nullString(desc), id)
+			if dupProject(err) {
+				return projects.ErrNameTaken
+			}
+			if err != nil {
+				return err
+			}
 		}
 		if err := tx.Commit(); err != nil {
 			return err
 		}
 		cur.Name = name
-		cur.Description = description
+		cur.Description = desc
 		out = cur
 		return nil
 	})
 	return out, err
+}
+
+func sameDescription(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }
 
 type projectScanner interface {

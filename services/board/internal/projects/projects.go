@@ -69,9 +69,10 @@ type Store interface {
 	Create(ctx context.Context, p Project) error
 	// List returns every project sorted by name ascending ignoring case.
 	List(ctx context.Context) ([]Project, error)
-	// Update replaces the name and description of id. A missing id is
-	// ErrNotFound. A name taken by another project is ErrNameTaken.
-	Update(ctx context.Context, id, name string, description *string) (Project, error)
+	// Update applies in to id inside one locked write. Omitted fields stay
+	// as they are at that moment. A missing id is ErrNotFound. A name taken
+	// by another project is ErrNameTaken.
+	Update(ctx context.Context, id string, in Patch) (Project, error)
 	// Get returns the project. A missing id is ErrNotFound.
 	Get(ctx context.Context, id string) (Project, error)
 }
@@ -152,20 +153,14 @@ func (s *Service) Update(ctx context.Context, id string, in Patch) (Project, err
 		return Project{}, ErrNotFound
 	}
 	id = strings.ToLower(id)
-	cur, err := s.store.Get(ctx, id)
-	if err != nil {
-		return Project{}, err
+	patch := Patch{HasName: in.HasName, HasDescription: in.HasDescription}
+	if in.HasName {
+		patch.Name = &name
 	}
-	if !in.HasName {
-		name = cur.Name
+	if in.HasDescription {
+		patch.Description = desc
 	}
-	if !in.HasDescription {
-		desc = cur.Description
-	}
-	if name == cur.Name && sameDescription(desc, cur.Description) {
-		return cur, nil
-	}
-	return s.store.Update(ctx, id, name, desc)
+	return s.store.Update(ctx, id, patch)
 }
 
 func normalizeName(name string) (string, error) {
@@ -185,13 +180,6 @@ func normalizeDescription(description *string) (*string, error) {
 	}
 	value := *description
 	return &value, nil
-}
-
-func sameDescription(a, b *string) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return *a == *b
 }
 
 func canonicalUUID(s string) bool {

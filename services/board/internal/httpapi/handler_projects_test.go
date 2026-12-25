@@ -245,6 +245,43 @@ func TestBD_PRJ_07_PatchReplacesSentFields(t *testing.T) {
 	}
 }
 
+func TestBD_PRJ_07_ConcurrentPatchKeepsBothFields(t *testing.T) {
+	srv := projectSrv(t)
+	status, raw := callJSON(t, srv, http.MethodPost, "/v1/projects", `{"name":"Keep","description":"old"}`)
+	var created projectBody
+	if status != http.StatusCreated || json.Unmarshal([]byte(raw), &created) != nil {
+		t.Fatalf("create %d %s", status, raw)
+	}
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	codes := make([]int, 2)
+	bodies := []string{`{"name":"Renamed"}`, `{"description":"new"}`}
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			codes[i], _ = patchProject(srv, created.ID, bodies[i])
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	if codes[0] != http.StatusOK || codes[1] != http.StatusOK {
+		t.Fatalf("patch status %v", codes)
+	}
+	status, raw = callJSON(t, srv, http.MethodGet, "/v1/projects", "")
+	var list struct {
+		Projects []projectBody `json:"projects"`
+	}
+	if status != http.StatusOK || json.Unmarshal([]byte(raw), &list) != nil || len(list.Projects) != 1 {
+		t.Fatalf("list %d %s", status, raw)
+	}
+	got := list.Projects[0]
+	if got.Name != "Renamed" || got.Description == nil || *got.Description != "new" {
+		t.Fatalf("lost update %+v %s", got, raw)
+	}
+}
+
 func TestBD_PRJ_08_PatchClearsDescription(t *testing.T) {
 	srv := projectSrv(t)
 	status, raw := callJSON(t, srv, http.MethodPost, "/v1/projects", `{"name":"Clear","description":"keep"}`)
@@ -322,22 +359,89 @@ func TestBD_PRJ_12_ExistingItemRoutesUnchanged(t *testing.T) {
 		t.Fatalf("project %d %s", status, raw)
 	}
 	status, raw = callJSON(t, srv, http.MethodPost, "/v1/items", `{"userId":"user-ada","title":"Rate-limit login","description":"Too many tries."}`)
-	var created struct {
-		ID         string         `json:"id"`
-		Title      string         `json:"title"`
-		Properties map[string]any `json:"properties"`
-	}
-	if status != http.StatusCreated || json.Unmarshal([]byte(raw), &created) != nil || created.Title != "Rate-limit login" || !strings.Contains(raw, `"properties":{}`) {
+	created := decodeObject(t, raw)
+	if status != http.StatusCreated || created["title"] != "Rate-limit login" {
 		t.Fatalf("item %d %s", status, raw)
 	}
-	status, raw = callJSON(t, srv, http.MethodPut, "/v1/items/"+created.ID+"/properties", `{"userId":"user-ada","properties":{"component":"board"}}`)
-	if status != http.StatusOK || !strings.Contains(raw, `"component":"board"`) {
+	assertKeys(t, created, itemKeys)
+	if props, _ := created["properties"].(map[string]any); len(props) != 0 {
+		t.Fatalf("properties %s", raw)
+	}
+	id, _ := created["id"].(string)
+	if id == "" {
+		t.Fatalf("id %s", raw)
+	}
+	status, raw = callJSON(t, srv, http.MethodPut, "/v1/items/"+id+"/properties", `{"userId":"user-ada","properties":{"project":"Goblinery"}}`)
+	updated := decodeObject(t, raw)
+	if status != http.StatusOK {
 		t.Fatalf("properties %d %s", status, raw)
 	}
+	assertKeys(t, updated, itemKeys)
+	props, _ := updated["properties"].(map[string]any)
+	if props["project"] != "Goblinery" {
+		t.Fatalf("project property %s", raw)
+	}
+	status, raw = callJSON(t, srv, http.MethodGet, "/v1/items/"+id, "")
+	one := decodeObject(t, raw)
+	if status != http.StatusOK || one["title"] != "Rate-limit login" {
+		t.Fatalf("get %d %s", status, raw)
+	}
+	assertKeys(t, one, itemKeys)
+	gotProps, _ := one["properties"].(map[string]any)
+	if gotProps["project"] != "Goblinery" {
+		t.Fatalf("get properties %s", raw)
+	}
 	status, raw = callJSON(t, srv, http.MethodGet, "/v1/items", "")
-	if status != http.StatusOK || !strings.Contains(raw, `"title":"Rate-limit login"`) {
+	listed := decodeObject(t, raw)
+	if status != http.StatusOK {
 		t.Fatalf("list %d %s", status, raw)
 	}
+	assertKeys(t, listed, []string{"items", "nextCursor"})
+	items, _ := listed["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("list %s", raw)
+	}
+	first, _ := items[0].(map[string]any)
+	assertKeys(t, first, itemKeys)
+	if first["title"] != "Rate-limit login" {
+		t.Fatalf("list title %s", raw)
+	}
+}
+
+var itemKeys = []string{
+	"id", "number", "title", "description", "source", "createdBy", "createdAt",
+	"stationId", "status", "statusChangedAt", "rejectedAt", "claim", "revision",
+	"properties", "flags",
+}
+
+func decodeObject(t *testing.T, raw string) map[string]any {
+	t.Helper()
+	var body map[string]any
+	if err := json.Unmarshal([]byte(raw), &body); err != nil {
+		t.Fatalf("json %v %s", err, raw)
+	}
+	return body
+}
+
+func assertKeys(t *testing.T, body map[string]any, want []string) {
+	t.Helper()
+	if len(body) != len(want) {
+		t.Fatalf("keys %v want %v", keysOf(body), want)
+	}
+	for _, key := range want {
+		if _, ok := body[key]; !ok {
+			t.Fatalf("missing %s in %v", key, keysOf(body))
+		}
+	}
+}
+
+func keysOf(body map[string]any) []string {
+	out := make([]string, 0, len(body))
+	for key := range body {
+		out = append(out, key)
+	}
+	sort.Strings(out)
+	return out
 }
 
 type projectBody struct {
@@ -345,6 +449,24 @@ type projectBody struct {
 	Name        string    `json:"name"`
 	Description *string   `json:"description"`
 	CreatedAt   time.Time `json:"createdAt"`
+}
+
+func patchProject(srv *httptest.Server, id, body string) (int, string) {
+	req, err := http.NewRequest(http.MethodPatch, srv.URL+"/v1/projects/"+id, strings.NewReader(body))
+	if err != nil {
+		return 0, err.Error()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, err.Error()
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return resp.StatusCode, err.Error()
+	}
+	return resp.StatusCode, string(raw)
 }
 
 func postProject(srv *httptest.Server, body string) (int, string) {
@@ -415,21 +537,33 @@ func (m *projectMem) Get(_ context.Context, id string) (projects.Project, error)
 	return projects.Project{}, projects.ErrNotFound
 }
 
-func (m *projectMem) Update(_ context.Context, id, name string, description *string) (projects.Project, error) {
+func (m *projectMem) Update(_ context.Context, id string, in projects.Patch) (projects.Project, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	idx := -1
 	for i, row := range m.rows {
 		if row.ID == id {
 			idx = i
-		} else if strings.EqualFold(row.Name, name) {
-			return projects.Project{}, projects.ErrNameTaken
+			break
 		}
 	}
 	if idx < 0 {
 		return projects.Project{}, projects.ErrNotFound
 	}
+	name := m.rows[idx].Name
+	if in.HasName && in.Name != nil {
+		name = *in.Name
+	}
+	desc := m.rows[idx].Description
+	if in.HasDescription {
+		desc = in.Description
+	}
+	for i, row := range m.rows {
+		if i != idx && strings.EqualFold(row.Name, name) {
+			return projects.Project{}, projects.ErrNameTaken
+		}
+	}
 	m.rows[idx].Name = name
-	m.rows[idx].Description = description
+	m.rows[idx].Description = desc
 	return m.rows[idx], nil
 }
