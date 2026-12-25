@@ -2670,6 +2670,7 @@ components:
         - currentArtifact
         - feedback
         - claim
+        - worker
       properties:
         item:
           $ref: "#/components/schemas/Item"
@@ -2693,6 +2694,27 @@ components:
           anyOf:
             - $ref: "#/components/schemas/Claim"
             - type: "null"
+        worker:
+          description: |
+            Assigned worker of the station this entry is reported at, or
+            null. For a builder, an Inbox item uses the first station's
+            worker. Always null for an inspector.
+          oneOf:
+            - $ref: "#/components/schemas/WorkerRef"
+            - type: "null"
+    WorkerRef:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          description: Agent id (UUID).
+        name:
+          type: string
+          description: The agent's current name.
     WorkList:
       type: object
       additionalProperties: false

@@ -1678,6 +1678,11 @@ type WorkEntry struct {
 	Instructions WorkInstructions `json:"instructions"`
 	Item         Item             `json:"item"`
 	Station      WorkStation      `json:"station"`
+
+	// Worker Assigned worker of the station this entry is reported at, or
+	// null. For a builder, an Inbox item uses the first station's
+	// worker. Always null for an inspector.
+	Worker *WorkerRef `json:"worker"`
 }
 
 // WorkInstructions defines model for WorkInstructions.
@@ -1714,6 +1719,15 @@ type WorkStation struct {
 	Artifact string `json:"artifact"`
 	Id       string `json:"id"`
 	Name     string `json:"name"`
+}
+
+// WorkerRef defines model for WorkerRef.
+type WorkerRef struct {
+	// Id Agent id (UUID).
+	Id string `json:"id"`
+
+	// Name The agent's current name.
+	Name string `json:"name"`
 }
 
 // CSRF defines model for CSRF.
