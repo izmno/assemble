@@ -21,6 +21,7 @@ import (
 	"github.com/Izmno/assemble/services/board/internal/items"     // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/links"     // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/messages"  // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/projects"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/review"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/work"      // pragma: allowlist secret
 )
@@ -37,6 +38,7 @@ type Server struct {
 	changes   changeAPI
 	links     linkAPI
 	flags     flagAPI
+	projects  projectAPI
 	db        *sql.DB
 	ready     func() bool
 	log       *slog.Logger
@@ -101,6 +103,12 @@ type flagAPI interface {
 	Clear(ctx context.Context, itemID, flagID, userID string) error
 }
 
+type projectAPI interface {
+	Create(ctx context.Context, name string, description *string) (projects.Project, error)
+	List(ctx context.Context) ([]projects.Project, error)
+	Update(ctx context.Context, id string, in projects.Patch) (projects.Project, error)
+}
+
 // New builds the handler. ready reports whether the process should take
 // traffic; a nil ready func is treated as ready. db is pinged by /readyz.
 func New(items itemAPI, msgs messageAPI, artifacts artifactAPI, reviews reviewAPI, db *sql.DB, ready func() bool, log *slog.Logger) *Server {
@@ -147,6 +155,13 @@ func (h *Server) WithLinks(api linkAPI) *Server {
 // was never called. Item responses then report flags as [].
 func (h *Server) WithFlags(api flagAPI) *Server {
 	h.flags = api
+	return h
+}
+
+// WithProjects sets the project service. Project routes answer 500 when it
+// was never called.
+func (h *Server) WithProjects(api projectAPI) *Server {
+	h.projects = api
 	return h
 }
 

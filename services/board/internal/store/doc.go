@@ -1,5 +1,5 @@
 // Package store is the MySQL persistence for board items, conversations,
-// artifact versions, and review decisions.
+// artifact versions, review decisions, and projects.
 //
 // The board prefix is board_ (ADR 0001). Every table, and every index and
 // constraint the migrations name, starts with it, and migrations record
@@ -21,5 +21,8 @@
 // and writes item.changed for the other item. A flag is a notice on an item,
 // at most one per item, kind, and source item. A new version at the same
 // station or a send-back writes one on every item that depends on the
-// changed item, in the same transaction.
+// changed item, in the same transaction. A project has a trimmed name,
+// unique ignoring case, and an optional description. At most 100 projects
+// are stored. Writes take board_project_lock so the limit and the unique
+// name stay correct when two requests arrive together.
 package store

@@ -148,7 +148,11 @@ info:
     not_reviewable, open_questions, send_back_not_allowed, not_inspectable,
     inspection_blocking, already_claimed, not_claimable, no_stations,
     stale_revision, already_rejected, not_rejected, has_history, link_cycle,
-    and link_exists are 409.
+    link_exists, and name_taken are 409.
+    A project has an id, a trimmed name unique ignoring case, an optional
+    description, and createdAt. POST /v1/projects stores one. GET /v1/projects
+    lists them by name ignoring case. PATCH /v1/projects/{projectId} changes
+    the name or description. At most 100 projects are stored.
     no_stations means the line has no stations.
     stale_revision means the item was changed by someone else.
     has_history means the item has an artifact version, a decision, or an
@@ -1002,6 +1006,92 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /v1/projects:
+    post:
+      operationId: createProject
+      summary: Store a project.
+      description: |
+        name is required, trimmed, and 1 to 64 characters. description is
+        optional; omitted, null, or an empty string means none, and at most
+        500 characters. A name that matches another project ignoring case is
+        409 name_taken. While 100 projects are stored the answer is 400
+        invalid_request, including when the name is also taken. Unknown
+        fields and invalid JSON are 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProjectRequest"
+      responses:
+        "201":
+          description: The stored project.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: Another project already has this name, ignoring case.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    get:
+      operationId: listProjects
+      summary: List projects by name, ignoring case.
+      description: |
+        projects is sorted by name ascending ignoring case, and [] when
+        there are none.
+      responses:
+        "200":
+          description: The projects.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectList"
+  /v1/projects/{projectId}:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        description: Project id.
+        schema:
+          type: string
+    patch:
+      operationId: updateProject
+      summary: Change a project's name or description.
+      description: |
+        Only sent fields change. An empty object is a no-op. name uses the
+        same checks as create; null is 400. A name that matches this
+        project's current name ignoring case stores the new trimmed
+        spelling. description omitted keeps the current value; null or an
+        empty string clears it. An unknown or malformed projectId is 404.
+        A name taken by another project is 409 name_taken.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProjectRequest"
+      responses:
+        "200":
+          description: The project after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Another project already has this name, ignoring case.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   responses:
     Error:
@@ -1902,6 +1992,67 @@ components:
       properties:
         claim:
           $ref: "#/components/schemas/Claim"
+    Project:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - description
+        - createdAt
+      properties:
+        id:
+          type: string
+          description: Project id (UUID).
+        name:
+          type: string
+          description: Trimmed project name, unique ignoring case.
+        description:
+          type:
+            - string
+            - "null"
+          description: Optional description. Null when the project has none.
+        createdAt:
+          type: string
+          format: date-time
+          description: RFC 3339 UTC timestamp.
+    ProjectList:
+      type: object
+      additionalProperties: false
+      required:
+        - projects
+      properties:
+        projects:
+          type: array
+          description: Projects sorted by name ascending ignoring case. Empty when there are none.
+          items:
+            $ref: "#/components/schemas/Project"
+    CreateProjectRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          description: Project name. Trimmed, 1 to 64 characters, unique ignoring case.
+        description:
+          type:
+            - string
+            - "null"
+          description: Optional. Null or an empty string means none. At most 500 characters.
+    UpdateProjectRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          description: Replaces the name. Null is 400. Omit it to keep the current name.
+        description:
+          type:
+            - string
+            - "null"
+          description: Replaces the description. Null or an empty string clears it. Omit it to keep the current description.
     ErrorResponse:
       type: object
       additionalProperties: false
