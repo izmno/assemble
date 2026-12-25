@@ -90,7 +90,10 @@ describe("line counts", () => {
     const building = await within(worker).findByRole("link", {
       name: "2 building at Spec",
     });
-    expect(building).toHaveAttribute("href", "/board?stationId=spec");
+    expect(building).toHaveAttribute(
+      "href",
+      "/board?stationId=spec&project=all",
+    );
     expect(building).toHaveTextContent("2 building");
     expect(
       within(worker).getByRole("link", {
@@ -173,7 +176,7 @@ describe("line counts", () => {
     expect(await within(reviewed).findByText("A person")).toBeInTheDocument();
     expect(
       within(reviewed).getByRole("link", { name: "1 inspecting at Spec" }),
-    ).toHaveAttribute("href", "/board?stationId=spec");
+    ).toHaveAttribute("href", "/board?stationId=spec&project=all");
     expect(
       within(reviewed).getByRole("link", { name: "2 to review at Spec" }),
     ).toHaveTextContent("2 to review");
@@ -187,7 +190,10 @@ describe("line counts", () => {
     const building = await screen.findByRole("link", {
       name: "2 building at Spec",
     });
-    expect(building).toHaveAttribute("href", "/board?stationId=spec");
+    expect(building).toHaveAttribute(
+      "href",
+      "/board?stationId=spec&project=all",
+    );
     expect(building).toHaveClass("focus-visible:outline-2");
     expect(building).toHaveTextContent("2 building");
     expect(screen.getByText("1 changes requested")).toBeInTheDocument();

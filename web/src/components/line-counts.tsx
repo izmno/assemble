@@ -235,7 +235,7 @@ export function WorkerCounts({ row }: { row: LineCountRow }) {
     <div className="flex flex-col gap-1">
       <Link
         to="/board"
-        search={{ stationId: station.id }}
+        search={{ stationId: station.id, project: "all" }}
         aria-label={`${counts.in_progress} building at ${station.name}`}
         className={countLink}
       >
@@ -244,7 +244,7 @@ export function WorkerCounts({ row }: { row: LineCountRow }) {
       {counts.changes_requested > 0 ? (
         <Link
           to="/board"
-          search={{ stationId: station.id }}
+          search={{ stationId: station.id, project: "all" }}
           aria-label={`${counts.changes_requested} changes requested at ${station.name}`}
           className={countLink}
         >
@@ -263,7 +263,7 @@ export function ReviewedByCounts({ row }: { row: LineCountRow }) {
       {inspector ? (
         <Link
           to="/board"
-          search={{ stationId: station.id }}
+          search={{ stationId: station.id, project: "all" }}
           aria-label={`${counts.inspecting} inspecting at ${station.name}`}
           className={countLink}
         >
@@ -272,7 +272,7 @@ export function ReviewedByCounts({ row }: { row: LineCountRow }) {
       ) : null}
       <Link
         to="/board"
-        search={{ stationId: station.id }}
+        search={{ stationId: station.id, project: "all" }}
         aria-label={`${counts.awaiting_review} to review at ${station.name}`}
         className={countLink}
       >

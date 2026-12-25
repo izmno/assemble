@@ -1,6 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { itemNumberText } from "@/components/item-number";
 import { ItemSearch } from "@/components/item-search";
+import {
+  ProjectFilterMenu,
+  ProjectsLoadError,
+  UnknownProjectNotice,
+} from "@/components/project-filter";
 import { StatusChip, statusOptions } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
 import { useItemPages } from "@/lib/api/items";
@@ -13,6 +18,7 @@ import {
   parseStatuses,
 } from "@/lib/item-search";
 import { formatRelativeTime } from "@/lib/relative-time";
+import { useProjectFilter } from "@/lib/use-project-filter";
 
 export const Route = createFileRoute("/_authenticated/items/")({
   staticData: { title: "Items" },
@@ -65,22 +71,51 @@ function FilterSelect({
 function ItemsPage() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  const pages = useItemPages(search);
+  const projectFilter = useProjectFilter(search, navigate);
+  const pages = useItemPages(
+    {
+      q: search.q,
+      status: search.status,
+      stationId: search.stationId,
+      ...(projectFilter.apiProjectId
+        ? { projectId: projectFilter.apiProjectId }
+        : {}),
+    },
+    { enabled: projectFilter.ready && !projectFilter.unknown },
+  );
   const stations = useStations();
   const catalog = useProjectCatalog();
   const stationRows = stations.isSuccess ? stations.data.stations : [];
-  const rows = pages.data?.pages.flatMap((page) => page.items) ?? [];
+  const rows =
+    projectFilter.unknown ||
+    !projectFilter.ready ||
+    (projectFilter.apiProjectId && pages.isPlaceholderData)
+      ? []
+      : (pages.data?.pages.flatMap((page) => page.items) ?? []);
   const update = (patch: ItemSearchParams) =>
     navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 
   return (
     <div className="flex w-full flex-col gap-6">
       <h1 className="text-2xl font-medium tracking-tight">Items</h1>
+      {projectFilter.projectsFailed ? (
+        <ProjectsLoadError onRetry={projectFilter.retryProjects} />
+      ) : null}
+      {projectFilter.unknown ? (
+        <UnknownProjectNotice onShowAll={projectFilter.showAll} />
+      ) : null}
       <div className="flex flex-wrap items-center gap-4">
         <ItemSearch
           value={search.q ?? ""}
           onSearch={(q) => update({ q: q || undefined })}
         />
+        {projectFilter.showMenu ? (
+          <ProjectFilterMenu
+            value={projectFilter.value}
+            projects={projectFilter.projects}
+            onChange={projectFilter.select}
+          />
+        ) : null}
         <FilterSelect
           label="Station"
           value={search.stationId ?? ""}
@@ -97,14 +132,17 @@ function ItemsPage() {
           onChange={(status) => update({ status })}
         />
       </div>
-      {pages.isError ? (
+      {pages.isError && !projectFilter.unknown ? (
         <p role="alert" className="text-sm text-destructive">
           {pages.error instanceof Error
             ? pages.error.message
             : "Could not load items."}
         </p>
       ) : null}
-      {pages.isSuccess && rows.length === 0 ? (
+      {pages.isSuccess &&
+      rows.length === 0 &&
+      !projectFilter.unknown &&
+      projectFilter.ready ? (
         <p className="text-sm text-muted-foreground">No items match</p>
       ) : null}
       {rows.length > 0 ? (
@@ -170,7 +208,9 @@ function ItemsPage() {
           </table>
         </div>
       ) : null}
-      {pages.hasNextPage && !pages.isPlaceholderData ? (
+      {pages.hasNextPage &&
+      !pages.isPlaceholderData &&
+      !projectFilter.unknown ? (
         <Button
           type="button"
           variant="outline"

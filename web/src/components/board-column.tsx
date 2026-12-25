@@ -18,6 +18,8 @@ export function BoardColumn({
   emptyText,
   wipLimit,
   inbox = false,
+  wipTotal,
+  showVisibleCount = false,
 }: {
   headingId: string;
   title: string;
@@ -25,8 +27,10 @@ export function BoardColumn({
   emptyText: string;
   wipLimit?: number | null;
   inbox?: boolean;
+  wipTotal?: number;
+  showVisibleCount?: boolean;
 }) {
-  const count = wipCount(items);
+  const count = wipTotal ?? wipCount(items);
   const limited = typeof wipLimit === "number";
   const heading = limited
     ? `${title} ${count} / ${wipLimit}`
@@ -48,6 +52,9 @@ export function BoardColumn({
           />
         ) : null}
       </div>
+      {limited && showVisibleCount ? (
+        <p className="text-sm text-muted-foreground">{items.length} shown</p>
+      ) : null}
       {items.length === 0 ? (
         <p className="text-sm text-muted-foreground">{emptyText}</p>
       ) : (

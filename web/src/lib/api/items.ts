@@ -23,12 +23,15 @@ export type ItemFilters = {
   q?: string;
   status?: string;
   stationId?: string;
+  projectId?: string;
 };
 
 export const itemsPageSize = 50;
 
 function hasFilters(filters: ItemFilters): boolean {
-  return Boolean(filters.q || filters.status || filters.stationId);
+  return Boolean(
+    filters.q || filters.status || filters.stationId || filters.projectId,
+  );
 }
 
 async function fetchItems(
@@ -50,16 +53,23 @@ export async function listItems(filters: ItemFilters = {}): Promise<Item[]> {
 
 // Without filters the list keeps the plain items key, which the item
 // actions update in place.
-export function useItems(filters: ItemFilters = {}) {
+export function useItems(
+  filters: ItemFilters = {},
+  options?: { enabled?: boolean },
+) {
   const filtered = hasFilters(filters);
   return useQuery({
     queryKey: filtered ? [...itemListsQueryKey, filters] : itemsQueryKey,
     queryFn: () => listItems(filters),
     placeholderData: filtered ? keepPreviousData : undefined,
+    enabled: options?.enabled ?? true,
   });
 }
 
-export function useItemPages(filters: ItemFilters) {
+export function useItemPages(
+  filters: ItemFilters,
+  options?: { enabled?: boolean },
+) {
   return useInfiniteQuery({
     queryKey: [...itemListsQueryKey, "pages", filters],
     queryFn: ({ pageParam }) =>
@@ -71,6 +81,7 @@ export function useItemPages(filters: ItemFilters) {
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     placeholderData: keepPreviousData,
+    enabled: options?.enabled ?? true,
   });
 }
 

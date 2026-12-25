@@ -4,6 +4,7 @@ export type ItemSearchParams = {
   q?: string;
   status?: string;
   stationId?: string;
+  project?: string;
 };
 
 function text(value: unknown): string | undefined {
@@ -30,9 +31,11 @@ export function joinStatuses(statuses: string[]): string | undefined {
 export function parseItemSearch(
   search: Record<string, unknown>,
 ): ItemSearchParams {
+  const project = text(search.project);
   return {
     q: text(search.q),
     status: joinStatuses(parseStatuses(search.status)),
     stationId: text(search.stationId),
+    ...(project ? { project } : {}),
   };
 }

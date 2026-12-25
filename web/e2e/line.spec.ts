@@ -723,7 +723,7 @@ test("WEB-INB-01 WEB-INB-02 shows the Inbox row on the Line", async ({
   await expect(emptyInbox.getByText(/takes these/)).toHaveCount(0);
   await expect(
     emptyInbox.getByRole("link", { name: "Open Inbox" }),
-  ).toHaveAttribute("href", "/board?stationId=inbox");
+  ).toHaveAttribute("href", "/board?stationId=inbox&project=all");
   await expect(
     page.getByRole("button", { name: "Add your first station" }),
   ).toBeVisible();

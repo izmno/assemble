@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { MarkdownField } from "@/components/markdown-view";
 import {
   ProjectSelect,
@@ -22,9 +22,11 @@ import { noProjectValue, useProjectCatalog } from "@/lib/item-project";
 export function AddItemDialog({
   open,
   onOpenChange,
+  defaultProjectId = noProjectValue,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  defaultProjectId?: string;
 }) {
   const create = useCreateItem();
   const stations = useStations();
@@ -33,7 +35,7 @@ export function AddItemDialog({
   const [description, setDescription] = useState("");
   const [source, setSource] = useState("");
   const [startAt, setStartAt] = useState("inbox");
-  const [projectId, setProjectId] = useState(noProjectValue);
+  const [projectId, setProjectId] = useState(defaultProjectId);
   const [formError, setFormError] = useState<string | null>(null);
   const startAtId = useId();
   const projectFieldId = useId();
@@ -45,9 +47,13 @@ export function AddItemDialog({
     setDescription("");
     setSource("");
     setStartAt("inbox");
-    setProjectId(noProjectValue);
+    setProjectId(defaultProjectId);
     setFormError(null);
   }
+
+  useEffect(() => {
+    if (open) setProjectId(defaultProjectId);
+  }, [defaultProjectId, open]);
 
   function handleOpenChange(next: boolean) {
     if (!next) reset();

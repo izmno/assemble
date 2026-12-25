@@ -4,6 +4,11 @@ import { useState } from "react";
 import { AddItemDialog } from "@/components/add-item-dialog";
 import { BoardColumn } from "@/components/board-column";
 import { ItemSearch } from "@/components/item-search";
+import {
+  ProjectFilterMenu,
+  ProjectsLoadError,
+  UnknownProjectNotice,
+} from "@/components/project-filter";
 import { statusOptions } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
 import { useItems } from "@/lib/api/items";
@@ -16,6 +21,8 @@ import {
   parseItemSearch,
   parseStatuses,
 } from "@/lib/item-search";
+import { useProjectFilter } from "@/lib/use-project-filter";
+import { wipCount } from "@/lib/wip";
 
 const showRejectedKey = "assemble.board.showRejected";
 
@@ -50,6 +57,7 @@ type BoardColumnModel = {
   emptyText: string;
   wipLimit?: number | null;
   inbox?: boolean;
+  wipTotal?: number;
 };
 
 function atStation(items: Item[], stationId: string) {
@@ -60,7 +68,11 @@ function inboxItems(items: Item[]) {
   return items.filter((item) => item.stationId == null);
 }
 
-function stationColumn(station: Station, items: Item[]): BoardColumnModel {
+function stationColumn(
+  station: Station,
+  items: Item[],
+  wipTotal?: number,
+): BoardColumnModel {
   return {
     key: station.id,
     headingId: `column-${station.id}`,
@@ -68,6 +80,7 @@ function stationColumn(station: Station, items: Item[]): BoardColumnModel {
     items: atStation(items, station.id),
     emptyText: "No items",
     wipLimit: station.wipLimit,
+    wipTotal,
   };
 }
 
@@ -92,16 +105,23 @@ export const Route = createFileRoute("/_authenticated/board")({
 function columnsFor(
   stationRows: Station[],
   list: Item[],
-  stationId?: string,
+  stationId: string | undefined,
+  allProjects: Item[] | null,
 ): BoardColumnModel[] {
   if (stationRows.length === 0) return [];
+  const wipTotalFor = (station: Station) =>
+    allProjects && typeof station.wipLimit === "number"
+      ? wipCount(atStation(allProjects, station.id))
+      : undefined;
   if (stationId === "inbox") return [inboxColumn(inboxItems(list))];
   const station = stationId
     ? stationRows.find((row) => row.id === stationId)
     : undefined;
-  if (station) return [stationColumn(station, list)];
+  if (station) {
+    return [stationColumn(station, list, wipTotalFor(station))];
+  }
   const columns = buildColumns(stationRows, list).map((column) =>
-    stationColumn(column.station, column.items),
+    stationColumn(column.station, column.items, wipTotalFor(column.station)),
   );
   const inbox = inboxItems(list);
   if (inbox.length === 0) return columns;
@@ -160,20 +180,51 @@ function BoardPage() {
   const navigate = Route.useNavigate();
   const { stationId, q, status } = search;
   const statuses = parseStatuses(status);
-  const items = useItems({ q, status });
+  const projectFilter = useProjectFilter(search, navigate);
+  const items = useItems(
+    {
+      q,
+      status,
+      ...(projectFilter.apiProjectId
+        ? { projectId: projectFilter.apiProjectId }
+        : {}),
+    },
+    { enabled: projectFilter.ready && !projectFilter.unknown },
+  );
+  const allProjectItems = useItems(
+    { q, status },
+    {
+      enabled:
+        projectFilter.ready &&
+        !projectFilter.unknown &&
+        projectFilter.singleProject,
+    },
+  );
   const stations = useStations();
   const [addOpen, setAddOpen] = useState(false);
   const [showRejected, setShowRejected] = useState(readShowRejected);
   const filtered = Boolean(q || status);
+  const showRejectedItems = showRejected || statuses.length > 0;
   // Picking statuses shows exactly those, rejected included.
-  const list = items.isSuccess
-    ? withoutRejected(items.data, showRejected || statuses.length > 0)
-    : null;
+  const list =
+    items.isSuccess && (!items.isPlaceholderData || !projectFilter.apiProjectId)
+      ? withoutRejected(items.data, showRejectedItems)
+      : null;
+  const allProjectsList =
+    projectFilter.singleProject &&
+    allProjectItems.isSuccess &&
+    !allProjectItems.isPlaceholderData
+      ? withoutRejected(allProjectItems.data, showRejectedItems)
+      : null;
   const stationRows = stations.isSuccess ? stations.data.stations : null;
-  const ready = !items.isPending && !stations.isPending;
+  const ready =
+    projectFilter.ready &&
+    !projectFilter.unknown &&
+    !items.isPending &&
+    !stations.isPending;
   const columns =
     list !== null && stationRows !== null
-      ? columnsFor(stationRows, list, stationId)
+      ? columnsFor(stationRows, list, stationId, allProjectsList)
       : [];
   const showInbox = ready && list !== null && columns.length === 0;
   const chip = filterLabel(stationRows, stationId);
@@ -216,6 +267,12 @@ function BoardPage() {
             : "Could not load the stations."}
         </p>
       ) : null}
+      {projectFilter.projectsFailed ? (
+        <ProjectsLoadError onRetry={projectFilter.retryProjects} />
+      ) : null}
+      {projectFilter.unknown ? (
+        <UnknownProjectNotice onShowAll={projectFilter.showAll} />
+      ) : null}
       <div className="flex flex-wrap items-center gap-4">
         <ItemSearch
           value={q ?? ""}
@@ -226,6 +283,13 @@ function BoardPage() {
             })
           }
         />
+        {projectFilter.showMenu ? (
+          <ProjectFilterMenu
+            value={projectFilter.value}
+            projects={projectFilter.projects}
+            onChange={projectFilter.select}
+          />
+        ) : null}
         <StatusChips
           selected={statuses}
           onChange={(next) =>
@@ -281,11 +345,20 @@ function BoardPage() {
               emptyText={filtered ? "No items match" : column.emptyText}
               wipLimit={column.wipLimit}
               inbox={column.inbox}
+              wipTotal={column.wipTotal}
+              showVisibleCount={
+                projectFilter.singleProject &&
+                typeof column.wipLimit === "number"
+              }
             />
           ))}
         </div>
       ) : null}
-      <AddItemDialog open={addOpen} onOpenChange={setAddOpen} />
+      <AddItemDialog
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        defaultProjectId={projectFilter.defaultAddProjectId}
+      />
     </div>
   );
 }
