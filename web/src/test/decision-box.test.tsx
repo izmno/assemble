@@ -818,7 +818,13 @@ describe("decision box", () => {
 
   it("keeps the narrow comment draft after a decision", async () => {
     setViewportWidth(800);
-    seedLine([item("s1", "Spec wait", { number: 1 })]);
+    seedLine([
+      item("s1", "Spec wait", { number: 1 }),
+      item("s2", "Second spec", {
+        number: 2,
+        statusChangedAt: "2026-12-02T00:00:00.000Z",
+      }),
+    ]);
     const user = userEvent.setup();
     renderApp("/review");
     await startAll(user);
@@ -830,11 +836,15 @@ describe("decision box", () => {
       await screen.findByRole("button", { name: "Approve and move to Build" }),
     );
     expect(
-      await screen.findByRole("dialog", { name: "Leave review?" }),
+      await screen.findByRole("heading", { name: /Second spec/ }),
     ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Previous" }));
     expect(
-      screen.getByRole("textbox", { name: "Message", hidden: true }),
-    ).toHaveValue("Keep this note");
+      await screen.findByRole("heading", { name: /Spec wait/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue(
+      "Keep this note",
+    );
   });
 
   it.each([1280, 1024, 1023, 800])(
