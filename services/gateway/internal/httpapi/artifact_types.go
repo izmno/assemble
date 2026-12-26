@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -17,6 +18,8 @@ type artifactTypeAPI interface {
 	List(ctx context.Context) ([]artifacts.Type, error)
 	Create(ctx context.Context, userID string, body []byte) (artifacts.Type, error)
 	Get(ctx context.Context, id string) (artifacts.Type, error)
+	AddTypeVersion(ctx context.Context, userID, id string, body []byte) (artifacts.Type, error)
+	GetTypeVersion(ctx context.Context, id string, version int) (artifacts.Type, error)
 	CreateArtifact(ctx context.Context, userID string, body []byte) (artifacts.Version, error)
 	GetArtifactVersion(ctx context.Context, artifactID string, version int) (artifacts.Version, error)
 	GetArtifactVersionRaw(ctx context.Context, artifactID string, version int) ([]byte, error)
@@ -136,6 +139,62 @@ func (h *Server) GetArtifactType(w http.ResponseWriter, r *http.Request, typeID 
 	writeJSON(w, http.StatusOK, converted)
 }
 
+// AddArtifactTypeVersion implements ServerInterface.
+// Checks run in order: 401, 403, then 400.
+func (h *Server) AddArtifactTypeVersion(w http.ResponseWriter, r *http.Request, typeID string, _ AddArtifactTypeVersionParams) {
+	user, ok := h.currentUser(w, r)
+	if !ok {
+		return
+	}
+	if h.csrfRejected(r) {
+		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil || !validAddArtifactTypeVersion(body) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	if h.artifacts == nil {
+		h.writeArtifactsError(w, errors.New("artifacts client is not configured"))
+		return
+	}
+	// user.ID is the session or API-key user. The public X-User-Id header is not forwarded.
+	created, err := h.artifacts.AddTypeVersion(r.Context(), user.ID, typeID, body)
+	if err != nil {
+		h.writeArtifactsError(w, err)
+		return
+	}
+	converted, convErr := toArtifactType(created)
+	if convErr != nil {
+		h.writeArtifactsError(w, convErr)
+		return
+	}
+	writeJSON(w, http.StatusCreated, converted)
+}
+
+// GetArtifactTypeVersion implements ServerInterface.
+func (h *Server) GetArtifactTypeVersion(w http.ResponseWriter, r *http.Request, typeID string, version int) {
+	if _, ok := h.currentUser(w, r); !ok {
+		return
+	}
+	if h.artifacts == nil {
+		h.writeArtifactsError(w, errors.New("artifacts client is not configured"))
+		return
+	}
+	row, err := h.artifacts.GetTypeVersion(r.Context(), typeID, version)
+	if err != nil {
+		h.writeArtifactsError(w, err)
+		return
+	}
+	converted, convErr := toArtifactType(row)
+	if convErr != nil {
+		h.writeArtifactsError(w, convErr)
+		return
+	}
+	writeJSON(w, http.StatusOK, converted)
+}
+
 // validCreateArtifactType reports whether body is a JSON object whose keys
 // are only name, kind, and maxBytes. The bytes are forwarded unchanged.
 func validCreateArtifactType(body []byte) bool {
@@ -154,6 +213,38 @@ func validCreateArtifactType(body []byte) bool {
 		}
 	}
 	return true
+}
+
+// validAddArtifactTypeVersion reports whether body is a JSON object whose keys
+// are only baseVersion and maxBytes. The bytes are forwarded unchanged.
+func validAddArtifactTypeVersion(body []byte) bool {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return false
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	var fields map[string]json.RawMessage
+	if err := dec.Decode(&fields); err != nil || dec.More() || fields == nil {
+		return false
+	}
+	for key := range fields {
+		if key != "baseVersion" && key != "maxBytes" {
+			return false
+		}
+	}
+	return true
+}
+
+func artifactTypeVersionRejected(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	rest, ok := strings.CutPrefix(r.URL.Path, "/api/artifact-types/")
+	if !ok {
+		return false
+	}
+	id, tail, found := strings.Cut(rest, "/")
+	return found && id != "" && strings.HasPrefix(tail, "versions/")
 }
 
 func toArtifactType(row artifacts.Type) (ArtifactType, error) {

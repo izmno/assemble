@@ -113,6 +113,26 @@ func (c *Client) Get(ctx context.Context, id string) (Type, error) {
 	return out, nil
 }
 
+// AddTypeVersion stores the next version of an artifact type. body is the raw
+// JSON object from the public request. A non-empty userID is sent as X-User-Id.
+func (c *Client) AddTypeVersion(ctx context.Context, userID, id string, body []byte) (Type, error) {
+	var out Type
+	if err := c.do(ctx, http.MethodPost, typePath(id)+"/versions", body, userID, http.StatusCreated, &out); err != nil {
+		return Type{}, err
+	}
+	return out, nil
+}
+
+// GetTypeVersion returns one exact version of an artifact type.
+func (c *Client) GetTypeVersion(ctx context.Context, id string, version int) (Type, error) {
+	var out Type
+	path := typePath(id) + "/versions/" + strconv.Itoa(version)
+	if err := c.do(ctx, http.MethodGet, path, nil, "", http.StatusOK, &out); err != nil {
+		return Type{}, err
+	}
+	return out, nil
+}
+
 func typePath(id string) string {
 	return "/v1/types/" + url.PathEscape(id)
 }

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -267,13 +268,18 @@ func TestGWTYPE_CheckOrder(t *testing.T) {
 type fakeArtifacts struct {
 	mu       sync.Mutex
 	types    []map[string]any
+	history  map[string][]map[string]any
 	hits     atomic.Int64
 	lastUser string
+	lastPath string
+	lastBody []byte
 }
 
 func newFakeArtifacts() *fakeArtifacts {
+	builtin := builtinType()
 	return &fakeArtifacts{
-		types: []map[string]any{builtinType()},
+		types:   []map[string]any{builtin},
+		history: map[string][]map[string]any{builtinTypeID: {cloneType(builtin)}},
 	}
 }
 
@@ -336,7 +342,15 @@ func (f *fakeArtifacts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"createdAt": "2026-12-08T12:00:00Z",
 		}
 		f.types = append(f.types, created)
+		if f.history == nil {
+			f.history = map[string][]map[string]any{}
+		}
+		f.history[notesTypeID] = []map[string]any{cloneType(created)}
 		writeJSON(w, http.StatusCreated, created)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/types/") && strings.HasSuffix(r.URL.Path, "/versions"):
+		f.addVersion(w, r)
+	case r.Method == http.MethodGet && strings.Contains(strings.TrimPrefix(r.URL.Path, "/v1/types/"), "/versions/"):
+		f.getVersion(w, r)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/types/"):
 		id := strings.TrimPrefix(r.URL.Path, "/v1/types/")
 		for _, row := range f.types {
@@ -353,6 +367,104 @@ func (f *fakeArtifacts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		http.NotFound(w, r)
 	}
+}
+
+func (f *fakeArtifacts) addVersion(w http.ResponseWriter, r *http.Request) {
+	f.lastUser = r.Header.Get("X-User-Id")
+	f.lastPath = r.URL.Path
+	raw, _ := io.ReadAll(r.Body)
+	f.lastBody = append([]byte(nil), raw...)
+	id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/types/"), "/versions")
+	if id == builtinTypeID {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": map[string]string{"code": "type_read_only", "message": "built-in type is read-only"}})
+		return
+	}
+	idx := f.typeIndex(id)
+	if idx < 0 {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "type not found"}})
+		return
+	}
+	var body struct {
+		BaseVersion *int `json:"baseVersion"`
+		MaxBytes    *int `json:"maxBytes"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "invalid_request", "message": "invalid request"}})
+		return
+	}
+	if body.MaxBytes != nil && *body.MaxBytes > 10485760 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "limit_above_global", "message": "limit above global"}})
+		return
+	}
+	current := f.types[idx]
+	curVer := 0
+	switch v := current["version"].(type) {
+	case int:
+		curVer = v
+	case float64:
+		curVer = int(v)
+	}
+	if body.BaseVersion != nil && *body.BaseVersion != curVer {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": map[string]string{"code": "version_conflict", "message": "base version does not match"}})
+		return
+	}
+	next := cloneType(current)
+	next["version"] = curVer + 1
+	if body.MaxBytes != nil {
+		next["maxBytes"] = *body.MaxBytes
+	} else if rawHasNull(raw, "maxBytes") {
+		next["maxBytes"] = nil
+	}
+	next["createdBy"] = f.lastUser
+	f.types[idx] = next
+	if f.history == nil {
+		f.history = map[string][]map[string]any{}
+	}
+	f.history[id] = append(f.history[id], cloneType(next))
+	writeJSON(w, http.StatusCreated, next)
+}
+
+func (f *fakeArtifacts) getVersion(w http.ResponseWriter, r *http.Request) {
+	f.lastPath = r.URL.Path
+	rest := strings.TrimPrefix(r.URL.Path, "/v1/types/")
+	id, ver, _ := strings.Cut(rest, "/versions/")
+	n, err := strconv.Atoi(ver)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "invalid_request", "message": "invalid request"}})
+		return
+	}
+	rows := f.history[id]
+	if n < 1 || n > len(rows) {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "type not found"}})
+		return
+	}
+	writeJSON(w, http.StatusOK, rows[n-1])
+}
+
+func (f *fakeArtifacts) typeIndex(id string) int {
+	for i, row := range f.types {
+		if row["id"] == id {
+			return i
+		}
+	}
+	return -1
+}
+
+func cloneType(row map[string]any) map[string]any {
+	out := make(map[string]any, len(row))
+	for k, v := range row {
+		out[k] = v
+	}
+	return out
+}
+
+func rawHasNull(raw []byte, key string) bool {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return false
+	}
+	v, ok := fields[key]
+	return ok && string(bytes.TrimSpace(v)) == "null"
 }
 
 func typeGateway(t *testing.T, fake *fakeArtifacts, log *slog.Logger) *httptest.Server {
