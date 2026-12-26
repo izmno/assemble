@@ -2,6 +2,7 @@ import { HttpResponse, http } from "msw/http";
 import { CSRF_HEADER, CSRF_VALUE } from "@/lib/api/csrf";
 import { moveStation, removeStation } from "@/lib/api/stations";
 import type {
+  Agent,
   ApiKey,
   LineCounts,
   LineWorker,
@@ -29,6 +30,9 @@ import {
 const maxStations = 20;
 const maxApiKeys = 10;
 const maxProjects = 100;
+const maxAgents = 100;
+const maxAgentName = 80;
+const maxAgentInstructions = 10_000;
 const maxProjectName = 64;
 const maxProjectDescription = 500;
 const maxProjectRules = 10_000;
@@ -258,7 +262,7 @@ export const handlers = [
     }
     const stations = [...db.stations]
       .sort((a, b) => a.position - b.position)
-      .map(withWipLimit);
+      .map(withStationDefaults);
     return HttpResponse.json({ stations });
   }),
 
@@ -320,6 +324,7 @@ export const handlers = [
       artifact,
       position,
       wipLimit: parsed.wipLimit ?? null,
+      worker: null,
       createdAt: new Date().toISOString(),
     };
     const next = stations.map((station) =>
@@ -330,7 +335,7 @@ export const handlers = [
     next.push(created);
     next.sort((a, b) => a.position - b.position);
     db.stations = next;
-    return HttpResponse.json(withWipLimit(created), { status: 201 });
+    return HttpResponse.json(withStationDefaults(created), { status: 201 });
   }),
 
   http.patch("/api/stations/:stationId", async ({ params, request }) => {
@@ -381,10 +386,16 @@ export const handlers = [
         return next;
       },
     );
-    db.stations = moved;
-    const saved = moved.find((station) => station.id === stationId);
+    if (parsed.workerId !== undefined) {
+      const assigned = assignWorker(moved, stationId, parsed.workerId);
+      if (!assigned.ok) return error(400, "invalid_request", assigned.message);
+      db.stations = assigned.stations;
+    } else {
+      db.stations = moved;
+    }
+    const saved = db.stations.find((station) => station.id === stationId);
     if (!saved) return error(404, "not_found", "station not found");
-    return HttpResponse.json(withWipLimit(saved));
+    return HttpResponse.json(withStationDefaults(saved));
   }),
 
   http.delete("/api/stations/:stationId", ({ params, request }) => {
@@ -412,7 +423,7 @@ export const handlers = [
     if (!db.stations.some((station) => station.id === stationId)) {
       return error(404, "not_found", "station not found");
     }
-    return HttpResponse.json(db.configs[stationId] ?? defaultConfig());
+    return HttpResponse.json(configFor(stationId));
   }),
 
   http.put("/api/stations/:stationId/config", async ({ params, request }) => {
@@ -434,18 +445,22 @@ export const handlers = [
     if (!db.stations.some((station) => station.id === stationId)) {
       return error(404, "not_found", "station not found");
     }
-    const current = db.configs[stationId] ?? defaultConfig();
+    const current = configFor(stationId);
     if (parsed.config.revision !== current.revision) {
       return error(409, "revision_conflict", "the configuration was changed");
     }
+    const written = writeBuilder(stationId, parsed.config.builder.instructions);
+    if (!written.ok) return error(400, "invalid_request", written.message);
     const saved: StationConfig = {
       ...parsed.config,
+      builder: { instructions: parsed.config.builder.instructions },
       revision: current.revision + 1,
       updatedAt: new Date().toISOString(),
     };
     db.configs = { ...db.configs, [stationId]: saved };
     recordRevision(stationId, current, saved);
-    return HttpResponse.json(saved);
+    propagateSharedBuilder(stationId, saved);
+    return HttpResponse.json(configFor(stationId));
   }),
 
   http.get("/api/stations/:stationId/config/history", ({ params }) => {
@@ -1246,6 +1261,83 @@ export const handlers = [
         days === null ? 7 : Number(days),
       ),
     });
+  }),
+
+  http.get("/api/agents", () => {
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    return HttpResponse.json({ agents: listedAgents() });
+  }),
+
+  http.post("/api/agents", async ({ request }) => {
+    const denied = session(request);
+    if (denied) return denied;
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return error(400, "invalid_request", "invalid request");
+    }
+    const parsed = parseCreateAgent(body);
+    if (!parsed.ok) return error(400, "invalid_request", parsed.message);
+    if (db.agents.length >= maxAgents) {
+      return error(400, "invalid_request", "invalid request");
+    }
+    if (agentNameTaken(parsed.name)) {
+      return error(409, "name_taken", "an agent with this name already exists");
+    }
+    const created: Agent = {
+      id: crypto.randomUUID(),
+      name: parsed.name,
+      instructions: parsed.instructions,
+      revision: 1,
+      updatedAt: new Date().toISOString(),
+    };
+    db.agents = [...db.agents, created];
+    return HttpResponse.json(created, { status: 201 });
+  }),
+
+  http.patch("/api/agents/:agentId", async ({ params, request }) => {
+    const denied = session(request);
+    if (denied) return denied;
+    const agentId = String(params.agentId);
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return error(400, "invalid_request", "invalid request");
+    }
+    const parsed = parseUpdateAgent(body);
+    if (!parsed.ok) return error(400, "invalid_request", parsed.message);
+    const current = db.agents.find((agent) => agent.id === agentId);
+    if (!current) return error(404, "not_found", "agent not found");
+    if (parsed.revision !== current.revision) {
+      return error(409, "revision_conflict", "the agent was changed");
+    }
+    const name = parsed.name ?? current.name;
+    if (parsed.name !== undefined && agentNameTaken(name, current.id)) {
+      return error(409, "name_taken", "an agent with this name already exists");
+    }
+    const instructions = parsed.instructions ?? current.instructions;
+    if (name === current.name && instructions === current.instructions) {
+      return HttpResponse.json(current);
+    }
+    const saved: Agent = {
+      ...current,
+      name,
+      instructions,
+      revision: current.revision + 1,
+      updatedAt: new Date().toISOString(),
+    };
+    db.agents = db.agents.map((agent) =>
+      agent.id === agentId ? saved : agent,
+    );
+    if (parsed.name !== undefined) refreshWorkerNames(agentId, name);
+    if (instructions !== current.instructions) {
+      applyAgentInstructions(agentId, instructions);
+    }
+    return HttpResponse.json(saved);
   }),
 
   http.get("/api/projects", () => {
@@ -2323,8 +2415,275 @@ function objectField(
   return record;
 }
 
-function withWipLimit(station: Station): Station {
-  return { ...station, wipLimit: station.wipLimit ?? null };
+function withStationDefaults(station: Station): Station {
+  const worker = station.worker
+    ? {
+        id: station.worker.id,
+        name:
+          db.agents.find((agent) => agent.id === station.worker?.id)?.name ??
+          station.worker.name,
+      }
+    : null;
+  return { ...station, wipLimit: station.wipLimit ?? null, worker };
+}
+
+function listedAgents(): Agent[] {
+  return [...db.agents].sort((a, b) => {
+    const byName = a.name.localeCompare(b.name, undefined, {
+      sensitivity: "accent",
+    });
+    return byName !== 0 ? byName : a.id.localeCompare(b.id);
+  });
+}
+
+function agentNameTaken(name: string, exceptId?: string) {
+  const needle = name.toLowerCase();
+  return db.agents.some(
+    (agent) => agent.id !== exceptId && agent.name.toLowerCase() === needle,
+  );
+}
+
+function configFor(stationId: string): StationConfig {
+  const stored = db.configs[stationId] ?? defaultConfig();
+  const station = db.stations.find((row) => row.id === stationId);
+  if (!station?.worker) {
+    return { ...stored, builder: { instructions: "" } };
+  }
+  const agent = db.agents.find((row) => row.id === station.worker?.id);
+  return {
+    ...stored,
+    builder: { instructions: agent?.instructions ?? "" },
+  };
+}
+
+function builderText(stationId: string): string {
+  return configFor(stationId).builder.instructions;
+}
+
+function assignWorker(
+  stations: Station[],
+  stationId: string,
+  workerId: string | null,
+): { ok: true; stations: Station[] } | { ok: false; message: string } {
+  let worker: Station["worker"] = null;
+  if (workerId !== null) {
+    const agent = db.agents.find((row) => row.id === workerId);
+    if (!agent) return { ok: false, message: "invalid request" };
+    worker = { id: agent.id, name: agent.name };
+  }
+  const previous = builderText(stationId);
+  const next = stations.map((station) =>
+    station.id === stationId ? { ...station, worker } : station,
+  );
+  db.stations = next;
+  const updated = builderText(stationId);
+  if (updated !== previous) recordWorkerConfig(stationId, updated);
+  else {
+    const stored = db.configs[stationId];
+    if (stored) {
+      db.configs = {
+        ...db.configs,
+        [stationId]: { ...stored, builder: { instructions: updated } },
+      };
+    }
+  }
+  return { ok: true, stations: next };
+}
+
+function recordWorkerConfig(stationId: string, instructions: string) {
+  const current = db.configs[stationId] ?? defaultConfig();
+  const saved: StationConfig = {
+    ...current,
+    builder: { instructions },
+    revision:
+      current.revision === 0 && !db.configs[stationId]
+        ? 1
+        : current.revision + 1,
+    updatedAt: new Date().toISOString(),
+  };
+  if (current.revision === 0 && !db.configs[stationId]) {
+    saved.revision = 1;
+  }
+  db.configs = { ...db.configs, [stationId]: saved };
+  recordRevision(stationId, current, saved);
+}
+
+function writeBuilder(
+  stationId: string,
+  instructions: string,
+): { ok: true } | { ok: false; message: string } {
+  const stations = [...db.stations];
+  const index = stations.findIndex((station) => station.id === stationId);
+  const station = stations[index];
+  if (!station) return { ok: false, message: "station not found" };
+  if (station.worker) {
+    const agent = db.agents.find((row) => row.id === station.worker?.id);
+    if (agent && agent.instructions !== instructions) {
+      const saved: Agent = {
+        ...agent,
+        instructions,
+        revision: agent.revision + 1,
+        updatedAt: new Date().toISOString(),
+      };
+      db.agents = db.agents.map((row) => (row.id === agent.id ? saved : row));
+    }
+    return { ok: true };
+  }
+  if (instructions === "") return { ok: true };
+  if (db.agents.length >= maxAgents) {
+    return { ok: false, message: "invalid request" };
+  }
+  const name = autoWorkerName(station.name);
+  const created: Agent = {
+    id: crypto.randomUUID(),
+    name,
+    instructions,
+    revision: 1,
+    updatedAt: new Date().toISOString(),
+  };
+  db.agents = [...db.agents, created];
+  stations[index] = {
+    ...station,
+    worker: { id: created.id, name: created.name },
+  };
+  db.stations = stations;
+  return { ok: true };
+}
+
+function autoWorkerName(station: string): string {
+  const taken = (name: string) => agentNameTaken(name);
+  const base = `${station.trim()} worker`;
+  if (!taken(base)) return clipName(base);
+  for (let n = 2; ; n++) {
+    const candidate = clipName(`${base} ${n}`);
+    if (!taken(candidate)) return candidate;
+  }
+}
+
+function clipName(value: string): string {
+  const chars = Array.from(value);
+  return chars.length <= maxAgentName
+    ? value
+    : chars.slice(0, maxAgentName).join("");
+}
+
+function propagateSharedBuilder(stationId: string, saved: StationConfig) {
+  const workerId = db.stations.find((row) => row.id === stationId)?.worker?.id;
+  if (!workerId) return;
+  for (const station of db.stations) {
+    if (station.id === stationId || station.worker?.id !== workerId) continue;
+    const current = db.configs[station.id] ?? defaultConfig();
+    if (current.builder.instructions === saved.builder.instructions) continue;
+    const next: StationConfig = {
+      ...current,
+      builder: { instructions: saved.builder.instructions },
+      revision: current.revision + 1,
+      updatedAt: saved.updatedAt,
+    };
+    db.configs = { ...db.configs, [station.id]: next };
+    recordRevision(station.id, current, next);
+  }
+}
+
+function refreshWorkerNames(agentId: string, name: string) {
+  db.stations = db.stations.map((station) =>
+    station.worker?.id === agentId
+      ? { ...station, worker: { id: agentId, name } }
+      : station,
+  );
+}
+
+function applyAgentInstructions(agentId: string, instructions: string) {
+  for (const station of db.stations) {
+    if (station.worker?.id !== agentId) continue;
+    recordWorkerConfig(station.id, instructions);
+  }
+}
+
+function parseCreateAgent(
+  body: unknown,
+):
+  | { ok: true; name: string; instructions: string }
+  | { ok: false; message: string } {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { ok: false, message: "invalid request" };
+  }
+  const record = body as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key !== "name" && key !== "instructions") {
+      return { ok: false, message: "invalid request" };
+    }
+  }
+  if (typeof record.name !== "string") {
+    return { ok: false, message: "invalid request" };
+  }
+  const name = record.name.trim();
+  if ([...name].length < 1 || [...name].length > maxAgentName) {
+    return { ok: false, message: "invalid request" };
+  }
+  let instructions = "";
+  if ("instructions" in record && record.instructions != null) {
+    if (typeof record.instructions !== "string") {
+      return { ok: false, message: "invalid request" };
+    }
+    instructions = record.instructions;
+  }
+  if ([...instructions].length > maxAgentInstructions) {
+    return { ok: false, message: "invalid request" };
+  }
+  return { ok: true, name, instructions };
+}
+
+function parseUpdateAgent(body: unknown):
+  | {
+      ok: true;
+      revision: number;
+      name?: string;
+      instructions?: string;
+    }
+  | { ok: false; message: string } {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { ok: false, message: "invalid request" };
+  }
+  const record = body as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key !== "revision" && key !== "name" && key !== "instructions") {
+      return { ok: false, message: "invalid request" };
+    }
+  }
+  if (
+    typeof record.revision !== "number" ||
+    !Number.isInteger(record.revision) ||
+    record.revision < 1
+  ) {
+    return { ok: false, message: "invalid request" };
+  }
+  const parsed: {
+    ok: true;
+    revision: number;
+    name?: string;
+    instructions?: string;
+  } = { ok: true, revision: record.revision };
+  if ("name" in record) {
+    if (typeof record.name !== "string") {
+      return { ok: false, message: "invalid request" };
+    }
+    const name = record.name.trim();
+    if ([...name].length < 1 || [...name].length > maxAgentName) {
+      return { ok: false, message: "invalid request" };
+    }
+    parsed.name = name;
+  }
+  if ("instructions" in record) {
+    if (record.instructions === null) parsed.instructions = "";
+    else if (typeof record.instructions === "string") {
+      if ([...record.instructions].length > maxAgentInstructions) {
+        return { ok: false, message: "invalid request" };
+      }
+      parsed.instructions = record.instructions;
+    } else return { ok: false, message: "invalid request" };
+  }
+  return parsed;
 }
 
 function parseWipLimit(
@@ -2349,6 +2708,7 @@ function parseUpdate(body: unknown):
       artifact?: string;
       position?: number;
       wipLimit?: number | null;
+      workerId?: string | null;
     }
   | { ok: false; message: string } {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -2361,6 +2721,7 @@ function parseUpdate(body: unknown):
     artifact?: string;
     position?: number;
     wipLimit?: number | null;
+    workerId?: string | null;
   } = { ok: true };
   for (const key of Object.keys(record)) {
     const value = record[key];
@@ -2372,6 +2733,11 @@ function parseUpdate(body: unknown):
       const limit = parseWipLimit(value);
       if (!limit.ok) return limit;
       parsed.wipLimit = limit.wipLimit;
+    } else if (key === "workerId") {
+      if (value !== null && typeof value !== "string") {
+        return { ok: false, message: "invalid request" };
+      }
+      parsed.workerId = value;
     } else return { ok: false, message: "invalid request" };
   }
   return parsed;

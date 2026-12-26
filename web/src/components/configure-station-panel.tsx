@@ -10,10 +10,15 @@ import {
   useState,
 } from "react";
 import { toast } from "sonner";
+import {
+  ChangeAgentDialog,
+  sharedWorkerNotice,
+} from "@/components/change-agent-dialog";
 import { ConfigHistory } from "@/components/config-history";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { agentsQueryKey } from "@/lib/api/agents";
 import { ApiError } from "@/lib/api/errors";
 import {
   getStationConfig,
@@ -24,6 +29,7 @@ import {
   updateStation,
   updateStationConfig,
   useStationConfig,
+  useStations,
 } from "@/lib/api/stations";
 import type { Station, StationConfig, StationList } from "@/lib/api/types";
 import { formatLastSaved } from "@/lib/format";
@@ -82,6 +88,8 @@ export function ConfigureStationPage({
 }) {
   const queryClient = useQueryClient();
   const query = useStationConfig(station.id);
+  const stations = useStations();
+  const [agentOpen, setAgentOpen] = useState(false);
   const confirmId = useId();
   const keepRef = useRef<HTMLButtonElement>(null);
   const pending = useRef<(() => void) | null>(null);
@@ -110,10 +118,27 @@ export function ConfigureStationPage({
   useEffect(() => {
     if (!query.data || query.dataUpdatedAt === 0) return;
     setDraft((current) => {
-      if (current?.id === station.id) return current;
       const form = toForm(query.data, station);
+      if (!current || current.id !== station.id) {
+        return {
+          id: station.id,
+          form,
+          baseline: form,
+          revision: query.data.revision,
+          updatedAt: query.data.updatedAt,
+        };
+      }
+      if (!sameForm(current.form, current.baseline)) return current;
+      if (query.data.revision < current.revision) return current;
+      if (
+        sameForm(current.form, form) &&
+        current.revision === query.data.revision &&
+        current.updatedAt === query.data.updatedAt
+      ) {
+        return current;
+      }
       return {
-        id: station.id,
+        ...current,
         form,
         baseline: form,
         revision: query.data.revision,
@@ -366,6 +391,11 @@ export function ConfigureStationPage({
             updatedAt: savedConfig?.updatedAt ?? current.updatedAt,
           };
         });
+        void queryClient.invalidateQueries({
+          queryKey: stationsQueryKey,
+          exact: true,
+        });
+        void queryClient.invalidateQueries({ queryKey: agentsQueryKey });
       }
 
       const stationFailed = stationChanged && stationError !== null;
@@ -406,6 +436,16 @@ export function ConfigureStationPage({
           const limits = fieldLimitErrors(form);
           if (limits.guidelines || limits.builder || limits.inspector) {
             setLimitErrors(limits);
+            return;
+          }
+          if (
+            (station.worker ?? null) === null &&
+            form.builderInstructions !== ""
+          ) {
+            setBanner({
+              kind: "save",
+              message: "No more agents can be added. Choose an existing one.",
+            });
             return;
           }
         }
@@ -606,6 +646,12 @@ export function ConfigureStationPage({
                   inputMode="numeric"
                   onChange={(wipLimit) => updateForm({ wipLimit })}
                 />
+                <AgentBlock
+                  station={station}
+                  stations={stations.data?.stations ?? []}
+                  dirty={dirty}
+                  onChange={() => setAgentOpen(true)}
+                />
                 <TextSection
                   label="Instructions"
                   value={ready.form.builderInstructions}
@@ -660,6 +706,11 @@ export function ConfigureStationPage({
           )}
         </div>
       )}
+      <ChangeAgentDialog
+        station={station}
+        open={agentOpen}
+        onOpenChange={setAgentOpen}
+      />
       {showLeavePrompt ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/20 p-4">
           <div
@@ -686,6 +737,44 @@ export function ConfigureStationPage({
             </div>
           </div>
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+function AgentBlock({
+  station,
+  stations,
+  dirty,
+  onChange,
+}: {
+  station: Station;
+  stations: Station[];
+  dirty: boolean;
+  onChange: () => void;
+}) {
+  const notice = sharedWorkerNotice(station, stations);
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-sm font-medium">Agent</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-sm">{station.worker?.name ?? "No agent yet"}</p>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={dirty}
+          onClick={onChange}
+        >
+          Change agent
+        </Button>
+      </div>
+      {notice ? (
+        <p className="text-sm text-muted-foreground">{notice}</p>
+      ) : null}
+      {dirty ? (
+        <p className="text-sm text-muted-foreground">
+          Save or discard your changes first.
+        </p>
       ) : null}
     </div>
   );

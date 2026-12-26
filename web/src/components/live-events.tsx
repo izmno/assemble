@@ -1,8 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { agentsQueryKey } from "@/lib/api/agents";
 import { itemQueryKey } from "@/lib/api/artifacts";
 import { itemListsQueryKey, itemsQueryKey } from "@/lib/api/items";
-import { stationsQueryKey } from "@/lib/api/stations";
+import { stationConfigKey, stationsQueryKey } from "@/lib/api/stations";
 
 const streamUrl = "/api/events";
 const coalesceMs = 250;
@@ -22,6 +23,7 @@ function resyncInvalidations(): Invalidation[] {
     { queryKey: itemsQueryKey, exact: false },
     { queryKey: ["line"], exact: false },
     { queryKey: stationsQueryKey, exact: false },
+    { queryKey: agentsQueryKey, exact: false },
   ];
 }
 
@@ -44,9 +46,19 @@ function invalidationsFor(name: string, data: string): Invalidation[] | null {
     return parsed(data) === undefined ? null : resyncInvalidations();
   }
   if (name === "station.changed") {
-    return parsed(data) === undefined
-      ? null
-      : [{ queryKey: stationsQueryKey, exact: false }];
+    const body = parsed(data);
+    if (body === undefined) return null;
+    const items: Invalidation[] = [
+      { queryKey: stationsQueryKey, exact: false },
+      { queryKey: agentsQueryKey, exact: false },
+    ];
+    if (isRecord(body) && typeof body.stationId === "string") {
+      items.push({
+        queryKey: stationConfigKey(body.stationId),
+        exact: true,
+      });
+    }
+    return items;
   }
   if (name !== "item.changed" && name !== "message.created") return null;
   const body = parsed(data);

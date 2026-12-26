@@ -4,6 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { agentsQueryKey } from "./agents";
 import { api, csrfHeader } from "./client";
 import { toApiError } from "./errors";
 import type {
@@ -171,7 +172,24 @@ export type UpdateStationInput = {
   artifact?: string;
   position?: number;
   wipLimit?: number | null;
+  workerId?: string | null;
 };
+
+export async function patchStation(
+  stationId: string,
+  input: UpdateStationInput,
+): Promise<Station> {
+  return updateStation(stationId, input);
+}
+
+export function invalidateStationWorkerQueries(
+  queryClient: ReturnType<typeof useQueryClient>,
+  stationId: string,
+) {
+  void queryClient.invalidateQueries({ queryKey: stationsQueryKey });
+  void queryClient.invalidateQueries({ queryKey: stationConfigKey(stationId) });
+  void queryClient.invalidateQueries({ queryKey: agentsQueryKey });
+}
 
 export async function updateStation(
   id: string,
@@ -260,8 +278,22 @@ export function useUpdateStation() {
         queryClient.setQueryData(stationsQueryKey, context.previous);
       }
     },
-    onSettled: () => {
+    onSettled: (_result, _error, variables) => {
       void queryClient.invalidateQueries({ queryKey: stationsQueryKey });
+      if (variables.input.workerId !== undefined) {
+        invalidateStationWorkerQueries(queryClient, variables.id);
+      }
+    },
+  });
+}
+
+export function usePatchStation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: UpdateStationInput }) =>
+      patchStation(id, input),
+    onSuccess: (_saved, { id }) => {
+      invalidateStationWorkerQueries(queryClient, id);
     },
   });
 }
