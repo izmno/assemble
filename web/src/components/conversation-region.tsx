@@ -88,9 +88,12 @@ export function ConversationRegion({
   const [draft, setDraft] = useState("");
   const [kind, setKind] = useState<ComposerKind>("comment");
   const [sendError, setSendError] = useState<string | null>(null);
-  const [answeringId, setAnsweringId] = useState<string | null>(null);
-  const [answerDraft, setAnswerDraft] = useState("");
-  const [answerError, setAnswerError] = useState<string | null>(null);
+  const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
+  const [answerErrors, setAnswerErrors] = useState<
+    Record<string, string | null>
+  >({});
+  const [sendingAnswerId, setSendingAnswerId] = useState<string | null>(null);
+  const sendingAnswer = useRef(false);
   const [scrollNonce, setScrollNonce] = useState(0);
   const [jumpHost, setJumpHost] = useState<HTMLElement | null>(null);
   const barRef = useRef<HTMLButtonElement>(null);
@@ -146,20 +149,34 @@ export function ConversationRegion({
     );
   }
 
-  function sendAnswer() {
-    const body = answerDraft.trim();
-    if (answeringId == null || body === "" || create.isPending) return;
-    setAnswerError(null);
+  function sendAnswer(questionId: string) {
+    const body = (answerDrafts[questionId] ?? "").trim();
+    if (body === "" || create.isPending || sendingAnswer.current) return;
+    sendingAnswer.current = true;
+    setSendingAnswerId(questionId);
+    setAnswerErrors((current) => ({ ...current, [questionId]: null }));
     create.mutate(
-      { kind: "answer", body, replyTo: answeringId },
+      { kind: "answer", body, replyTo: questionId },
       {
         onSuccess: () => {
-          setAnsweringId(null);
-          setAnswerDraft("");
-          setAnswerError(null);
+          sendingAnswer.current = false;
+          setSendingAnswerId(null);
+          setAnswerDrafts((current) => {
+            const next = { ...current };
+            delete next[questionId];
+            return next;
+          });
+          setAnswerErrors((current) => ({ ...current, [questionId]: null }));
           setScrollNonce((value) => value + 1);
         },
-        onError: (error) => setAnswerError(errorText(error)),
+        onError: (error) => {
+          sendingAnswer.current = false;
+          setSendingAnswerId(null);
+          setAnswerErrors((current) => ({
+            ...current,
+            [questionId]: errorText(error),
+          }));
+        },
       },
     );
   }
@@ -183,24 +200,13 @@ export function ConversationRegion({
       sending={create.isPending}
       sendError={sendError}
       onRetrySend={send}
-      answeringId={answeringId}
-      answerDraft={answerDraft}
-      onAnswerDraft={setAnswerDraft}
-      onStartAnswer={(id) => {
-        if (id !== answeringId) {
-          setAnswerDraft("");
-          setAnswerError(null);
-        }
-        setAnsweringId(id);
-      }}
-      onCancelAnswer={() => {
-        setAnsweringId(null);
-        setAnswerDraft("");
-        setAnswerError(null);
+      answerDrafts={answerDrafts}
+      answerErrors={answerErrors}
+      sendingAnswerId={sendingAnswerId}
+      onAnswerDraft={(id, value) => {
+        setAnswerDrafts((current) => ({ ...current, [id]: value }));
       }}
       onSendAnswer={sendAnswer}
-      answerError={answerError}
-      onRetryAnswer={sendAnswer}
       scrollNonce={scrollNonce}
       fill={layout === "sheet"}
       messages={messages}

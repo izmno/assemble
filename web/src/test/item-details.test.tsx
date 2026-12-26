@@ -246,8 +246,7 @@ describe("item details", () => {
 
     const composer = await screen.findByLabelText("Message");
     await user.type(composer, "draft comment");
-    await user.click(await screen.findByRole("button", { name: "Answer" }));
-    await user.type(screen.getByLabelText("Answer"), "draft answer");
+    await user.type(await screen.findByLabelText("Answer"), "draft answer");
 
     await user.click(screen.getByRole("tab", { name: /Details/ }));
     await user.click(screen.getByRole("button", { name: "+ Add" }));

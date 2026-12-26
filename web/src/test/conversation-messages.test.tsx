@@ -587,9 +587,7 @@ describe("conversation messages", () => {
     const comment = within(aside)
       .getAllByText("Ada Lovelace")
       .map((node) => node.closest("article"))
-      .find(
-        (article) => article?.textContent?.includes("Open question") !== true,
-      );
+      .find((article) => article?.textContent?.includes("asks") !== true);
     expect(comment?.textContent).toContain("8");
     expect(comment?.textContent).not.toContain("9");
     await user.click(
@@ -598,7 +596,7 @@ describe("conversation messages", () => {
     expect(comment?.textContent).toContain("9");
 
     const question = within(aside)
-      .getByText("Open question")
+      .getByPlaceholderText("Write an answer...")
       .closest("article");
     expect(question?.textContent).toContain("l");
     expect(
@@ -679,9 +677,7 @@ describe("conversation messages", () => {
     const comment = within(aside)
       .getAllByText("Ada Lovelace")
       .map((node) => node.closest("article"))
-      .find(
-        (article) => article?.textContent?.includes("Open question") !== true,
-      );
+      .find((article) => article?.textContent?.includes("asks") !== true);
     const commentToggle = within(comment as HTMLElement).getByRole("button", {
       name: "Show all",
     });
@@ -693,7 +689,7 @@ describe("conversation messages", () => {
     expect(comment).toHaveTextContent("commentword199");
 
     const question = within(aside)
-      .getByText("Open question")
+      .getByPlaceholderText("Write an answer...")
       .closest("article");
     expect(question).toHaveTextContent("questionword199");
     expect(

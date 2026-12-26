@@ -5,11 +5,15 @@ import {
   type ComposerKind,
   ConversationComposer,
 } from "@/components/conversation-composer";
-import { ConversationMessage } from "@/components/conversation-message";
+import {
+  ConversationMessage,
+  QuestionCard,
+} from "@/components/conversation-message";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api/errors";
 import { useStationConfig, useStations } from "@/lib/api/stations";
 import type { Item, MessageList, Station } from "@/lib/api/types";
+import { conversationEntries } from "@/lib/conversation-messages";
 
 function openCount(messages: MessageList["messages"] | undefined): number {
   return (messages ?? []).filter(
@@ -84,14 +88,11 @@ export function ConversationPane({
   sending,
   sendError,
   onRetrySend,
-  answeringId,
-  answerDraft,
+  answerDrafts,
+  answerErrors,
+  sendingAnswerId,
   onAnswerDraft,
-  onStartAnswer,
-  onCancelAnswer,
   onSendAnswer,
-  answerError,
-  onRetryAnswer,
   scrollNonce,
   fill,
   messages,
@@ -107,14 +108,11 @@ export function ConversationPane({
   sending: boolean;
   sendError: string | null;
   onRetrySend: () => void;
-  answeringId: string | null;
-  answerDraft: string;
-  onAnswerDraft: (value: string) => void;
-  onStartAnswer: (id: string) => void;
-  onCancelAnswer: () => void;
-  onSendAnswer: () => void;
-  answerError: string | null;
-  onRetryAnswer: () => void;
+  answerDrafts: Record<string, string>;
+  answerErrors: Record<string, string | null>;
+  sendingAnswerId: string | null;
+  onAnswerDraft: (id: string, value: string) => void;
+  onSendAnswer: (id: string) => void;
   scrollNonce: number;
   fill: boolean;
   messages: UseQueryResult<MessageList, Error>;
@@ -140,6 +138,7 @@ export function ConversationPane({
     ? `This is a later station. Switch to ${currentName} to write.`
     : `This is an earlier station. Switch to ${currentName} to write.`;
   const rows = messages.data?.messages ?? [];
+  const entries = conversationEntries(rows);
   const count = openCount(messages.data?.messages);
   const unauthorized =
     messages.isError &&
@@ -218,26 +217,32 @@ export function ConversationPane({
               : "No messages yet. Start the conversation below."}
           </p>
         ) : (
-          rows.map((message) => (
-            <ConversationMessage
-              key={message.id}
-              message={message}
-              itemId={item.id}
-              stationId={viewedStationId}
-              stationName={viewed ?? "this station"}
-              informOnly={informOnly}
-              readOnly={readOnly}
-              answering={answeringId === message.id && !readOnly}
-              answerText={answerDraft}
-              answerError={answeringId === message.id ? answerError : null}
-              pending={sending}
-              onAnswer={() => onStartAnswer(message.id)}
-              onAnswerText={onAnswerDraft}
-              onCancelAnswer={onCancelAnswer}
-              onSendAnswer={onSendAnswer}
-              onRetryAnswer={onRetryAnswer}
-            />
-          ))
+          entries.map((entry) =>
+            entry.type === "question" ? (
+              <QuestionCard
+                key={entry.question.id}
+                question={entry.question}
+                answers={entry.answers}
+                readOnly={readOnly}
+                draft={answerDrafts[entry.question.id] ?? ""}
+                error={answerErrors[entry.question.id] ?? null}
+                pending={sending || sendingAnswerId === entry.question.id}
+                onDraftChange={(value) =>
+                  onAnswerDraft(entry.question.id, value)
+                }
+                onSend={() => onSendAnswer(entry.question.id)}
+              />
+            ) : (
+              <ConversationMessage
+                key={entry.message.id}
+                message={entry.message}
+                itemId={item.id}
+                stationId={viewedStationId}
+                stationName={viewed ?? "this station"}
+                informOnly={informOnly}
+              />
+            ),
+          )
         )}
         <div ref={endRef} />
       </div>
