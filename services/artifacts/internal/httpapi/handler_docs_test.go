@@ -478,3 +478,15 @@ func (f failEverySecond) Insert(ctx context.Context, v docs.VersionFacts) error 
 func (f failEverySecond) Get(ctx context.Context, artifactID string, version int) (docs.VersionFacts, error) {
 	return f.inner.Get(ctx, artifactID, version)
 }
+
+func (f failEverySecond) Latest(ctx context.Context, artifactID string) (docs.VersionFacts, error) {
+	return f.inner.Latest(ctx, artifactID)
+}
+
+func (f failEverySecond) List(ctx context.Context, artifactID string) ([]docs.VersionFacts, error) {
+	return f.inner.List(ctx, artifactID)
+}
+
+func (f failEverySecond) Append(ctx context.Context, v docs.VersionFacts) (docs.VersionFacts, error) {
+	return f.inner.Append(ctx, v)
+}

@@ -64,6 +64,11 @@ type AddArtifactTypeVersion struct {
 	MaxBytes    *int `json:"maxBytes"`
 }
 
+// AddArtifactVersion defines model for AddArtifactVersion.
+type AddArtifactVersion struct {
+	Content string `json:"content"`
+}
+
 // ArtifactType defines model for ArtifactType.
 type ArtifactType struct {
 	CreatedAt time.Time             `json:"createdAt"`
@@ -102,6 +107,11 @@ type ArtifactVersion struct {
 
 // ArtifactVersionMediaType defines model for ArtifactVersion.MediaType.
 type ArtifactVersionMediaType string
+
+// ArtifactVersionList defines model for ArtifactVersionList.
+type ArtifactVersionList struct {
+	Versions []ArtifactVersion `json:"versions"`
+}
 
 // CreateArtifact defines model for CreateArtifact.
 type CreateArtifact struct {
@@ -152,6 +162,12 @@ type CreateArtifactParams struct {
 	XUserId UserId `json:"X-User-Id"`
 }
 
+// AddArtifactVersionParams defines parameters for AddArtifactVersion.
+type AddArtifactVersionParams struct {
+	// XUserId Accounts id of the caller, trimmed, 1 to 64 characters.
+	XUserId UserId `json:"X-User-Id"`
+}
+
 // CreateArtifactTypeParams defines parameters for CreateArtifactType.
 type CreateArtifactTypeParams struct {
 	// XUserId Accounts id of the caller, trimmed, 1 to 64 characters.
@@ -166,6 +182,9 @@ type AddArtifactTypeVersionParams struct {
 
 // CreateArtifactJSONRequestBody defines body for CreateArtifact for application/json ContentType.
 type CreateArtifactJSONRequestBody = CreateArtifact
+
+// AddArtifactVersionJSONRequestBody defines body for AddArtifactVersion for application/json ContentType.
+type AddArtifactVersionJSONRequestBody = AddArtifactVersion
 
 // CreateArtifactTypeJSONRequestBody defines body for CreateArtifactType for application/json ContentType.
 type CreateArtifactTypeJSONRequestBody = CreateArtifactType
@@ -184,6 +203,15 @@ type ServerInterface interface {
 	// CreateArtifact Add an artifact.
 	// (POST /v1/artifacts)
 	CreateArtifact(w http.ResponseWriter, r *http.Request, params CreateArtifactParams)
+	// GetArtifact Read the latest version of an artifact.
+	// (GET /v1/artifacts/{artifactId})
+	GetArtifact(w http.ResponseWriter, r *http.Request, artifactId ArtifactId)
+	// ListArtifactVersions List artifact versions, newest first.
+	// (GET /v1/artifacts/{artifactId}/versions)
+	ListArtifactVersions(w http.ResponseWriter, r *http.Request, artifactId ArtifactId)
+	// AddArtifactVersion Add the next version of an artifact.
+	// (POST /v1/artifacts/{artifactId}/versions)
+	AddArtifactVersion(w http.ResponseWriter, r *http.Request, artifactId ArtifactId, params AddArtifactVersionParams)
 	// GetArtifactVersion Read the facts of one version.
 	// (GET /v1/artifacts/{artifactId}/versions/{version})
 	GetArtifactVersion(w http.ResponseWriter, r *http.Request, artifactId ArtifactId, version Version)
@@ -231,6 +259,24 @@ func (_ Unimplemented) Readyz(w http.ResponseWriter, r *http.Request) {
 // CreateArtifact Add an artifact.
 // (POST /v1/artifacts)
 func (_ Unimplemented) CreateArtifact(w http.ResponseWriter, r *http.Request, params CreateArtifactParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetArtifact Read the latest version of an artifact.
+// (GET /v1/artifacts/{artifactId})
+func (_ Unimplemented) GetArtifact(w http.ResponseWriter, r *http.Request, artifactId ArtifactId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListArtifactVersions List artifact versions, newest first.
+// (GET /v1/artifacts/{artifactId}/versions)
+func (_ Unimplemented) ListArtifactVersions(w http.ResponseWriter, r *http.Request, artifactId ArtifactId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AddArtifactVersion Add the next version of an artifact.
+// (POST /v1/artifacts/{artifactId}/versions)
+func (_ Unimplemented) AddArtifactVersion(w http.ResponseWriter, r *http.Request, artifactId ArtifactId, params AddArtifactVersionParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -361,6 +407,112 @@ func (siw *ServerInterfaceWrapper) CreateArtifact(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateArtifact(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetArtifact operation middleware
+func (siw *ServerInterfaceWrapper) GetArtifact(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "artifactId" -------------
+	var artifactId ArtifactId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "artifactId", chi.URLParam(r, "artifactId"), &artifactId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artifactId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetArtifact(w, r, artifactId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListArtifactVersions operation middleware
+func (siw *ServerInterfaceWrapper) ListArtifactVersions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "artifactId" -------------
+	var artifactId ArtifactId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "artifactId", chi.URLParam(r, "artifactId"), &artifactId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artifactId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListArtifactVersions(w, r, artifactId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddArtifactVersion operation middleware
+func (siw *ServerInterfaceWrapper) AddArtifactVersion(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "artifactId" -------------
+	var artifactId ArtifactId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "artifactId", chi.URLParam(r, "artifactId"), &artifactId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artifactId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AddArtifactVersionParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-User-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-User-Id")]; found {
+		var XUserId UserId
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-User-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-User-Id", valueList[0], &XUserId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-User-Id", Err: err})
+			return
+		}
+
+		params.XUserId = XUserId
+
+	} else {
+		err := fmt.Errorf("Header parameter X-User-Id is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-User-Id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddArtifactVersion(w, r, artifactId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -821,6 +973,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/artifacts", wrapper.CreateArtifact)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/artifacts/{artifactId}", wrapper.GetArtifact)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/artifacts/{artifactId}/versions", wrapper.ListArtifactVersions)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/artifacts/{artifactId}/versions", wrapper.AddArtifactVersion)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/artifacts/{artifactId}/versions/{version}", wrapper.GetArtifactVersion)
