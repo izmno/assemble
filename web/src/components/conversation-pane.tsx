@@ -185,12 +185,14 @@ export function ConversationPane({
     }
   }
 
-  const scrolledNonce = useRef(0);
+  const scrolledNonce = useRef(scrollNonce);
   useEffect(() => {
-    if (scrollNonce === 0 || scrolledNonce.current === scrollNonce) return;
-    if (rows.length === 0) return;
+    if (scrollNonce === scrolledNonce.current) return;
     scrolledNonce.current = scrollNonce;
-    endRef.current?.scrollIntoView?.();
+    if (scrollNonce === 0 || rows.length === 0) return;
+    const end = endRef.current;
+    if (!end || end.closest("[hidden]")) return;
+    end.scrollIntoView?.();
   }, [scrollNonce, rows.length]);
 
   if (unauthorized) return null;

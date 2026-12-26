@@ -63,6 +63,26 @@ function phoneTabFromSearch(search: ItemSearch): ItemPhoneTab {
   return "document";
 }
 
+function snapshotPhoneScroll(
+  tab: ItemPhoneTab,
+  lastScroll: number,
+  tabScroll: Record<ItemPhoneTab, number>,
+  preferLive: boolean,
+) {
+  const y = preferLive && domPhoneTab() === tab ? window.scrollY : lastScroll;
+  tabScroll[tab] = y;
+  return y;
+}
+
+function domPhoneTab(): ItemPhoneTab | null {
+  const selected = document.querySelector('[role="tab"][aria-selected="true"]');
+  const label = selected?.textContent?.trim() ?? "";
+  if (label.startsWith("Conversation")) return "conversation";
+  if (label === "Details") return "details";
+  if (label === "Document") return "document";
+  return null;
+}
+
 function ItemPage() {
   const { itemId } = Route.useParams();
   const search = Route.useSearch();
@@ -165,64 +185,90 @@ function ItemView({ item }: { item: Item }) {
     search.tab === "details" ? "details" : "conversation";
   const phoneTab = phoneTabFromSearch(search);
 
-  const activePhoneTab = useRef(phoneTab);
+  const committedTab = useRef(phoneTab);
+  const lastScroll = useRef(0);
   const restoredTab = useRef<ItemPhoneTab | null>(null);
-  const restoringScroll = useRef(false);
-  const holdScroll = useRef(false);
-
-  function rememberScroll(tab: ItemPhoneTab) {
-    tabScroll[tab] = window.scrollY;
-  }
+  const frozenScroll = useRef(false);
+  const restoreGen = useRef(0);
+  const restoreFrame = useRef(0);
 
   useLayoutEffect(() => {
     if (wide) {
       restoredTab.current = null;
-      activePhoneTab.current = phoneTab;
-      holdScroll.current = false;
+      committedTab.current = phoneTab;
+      frozenScroll.current = false;
       return;
     }
     if (restoredTab.current === null) {
       restoredTab.current = phoneTab;
-      activePhoneTab.current = phoneTab;
+      committedTab.current = phoneTab;
+      lastScroll.current = window.scrollY;
       return;
     }
     if (restoredTab.current === phoneTab) {
-      activePhoneTab.current = phoneTab;
-      if (!restoringScroll.current) holdScroll.current = false;
+      committedTab.current = phoneTab;
       return;
     }
+    if (!frozenScroll.current) {
+      lastScroll.current = snapshotPhoneScroll(
+        committedTab.current,
+        lastScroll.current,
+        tabScroll,
+        true,
+      );
+    }
     restoredTab.current = phoneTab;
-    activePhoneTab.current = phoneTab;
+    committedTab.current = phoneTab;
     const top = tabScroll[phoneTab] ?? 0;
-    restoringScroll.current = true;
-    holdScroll.current = true;
+    const gen = ++restoreGen.current;
+    frozenScroll.current = true;
     window.scrollTo(0, top);
-    const frame = window.requestAnimationFrame(() => {
-      window.scrollTo(0, top);
-      restoringScroll.current = false;
-      holdScroll.current = false;
-    });
+    let frames = 0;
+    const tick = () => {
+      if (gen !== restoreGen.current) return;
+      if (Math.abs(window.scrollY - top) > 1) window.scrollTo(0, top);
+      frames += 1;
+      if (frames < 1) {
+        restoreFrame.current = window.requestAnimationFrame(tick);
+        return;
+      }
+      frozenScroll.current = false;
+      lastScroll.current = window.scrollY;
+    };
+    restoreFrame.current = window.requestAnimationFrame(tick);
     return () => {
-      window.cancelAnimationFrame(frame);
-      restoringScroll.current = false;
+      restoreGen.current += 1;
+      window.cancelAnimationFrame(restoreFrame.current);
     };
   }, [phoneTab, wide, tabScroll]);
 
   useEffect(() => {
     if (wide) return;
+    const previousRestoration = window.history.scrollRestoration;
+    window.history.scrollRestoration = "manual";
     const onScroll = () => {
-      if (restoringScroll.current || holdScroll.current) return;
-      tabScroll[activePhoneTab.current] = window.scrollY;
+      if (frozenScroll.current) return;
+      if (domPhoneTab() !== committedTab.current) return;
+      lastScroll.current = window.scrollY;
+      tabScroll[committedTab.current] = window.scrollY;
     };
     const onHistory = () => {
-      tabScroll[activePhoneTab.current] = window.scrollY;
-      holdScroll.current = true;
+      restoreGen.current += 1;
+      window.cancelAnimationFrame(restoreFrame.current);
+      lastScroll.current = snapshotPhoneScroll(
+        committedTab.current,
+        lastScroll.current,
+        tabScroll,
+        domPhoneTab() === committedTab.current,
+      );
+      frozenScroll.current = true;
     };
     window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("popstate", onHistory);
+    window.addEventListener("popstate", onHistory, true);
     return () => {
+      window.history.scrollRestoration = previousRestoration;
       window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("popstate", onHistory);
+      window.removeEventListener("popstate", onHistory, true);
     };
   }, [wide, tabScroll]);
 
@@ -245,8 +291,16 @@ function ItemView({ item }: { item: Item }) {
 
   function setPhoneTab(next: ItemPhoneTab) {
     if (next === phoneTab) return;
-    rememberScroll(phoneTab);
-    holdScroll.current = true;
+    restoreGen.current += 1;
+    window.cancelAnimationFrame(restoreFrame.current);
+    frozenScroll.current = false;
+    lastScroll.current = snapshotPhoneScroll(
+      committedTab.current,
+      lastScroll.current,
+      tabScroll,
+      true,
+    );
+    frozenScroll.current = true;
     void navigate({
       search: (prev) => {
         const { tab: _tab, conversation: _conversation, ...rest } = prev;
