@@ -17,6 +17,7 @@ import {
   EarlierTextsDialog,
   useEarlierTexts,
 } from "@/components/item-versions";
+import { useLineageShown } from "@/components/lineage-strip";
 import { MarkdownView } from "@/components/markdown-view";
 import { RejectItemDialog } from "@/components/reject-item-dialog";
 import { StatusChip } from "@/components/status-chip";
@@ -78,6 +79,7 @@ export function ItemHeader({
   const stations = useStations();
   const artifacts = useArtifacts(item.id);
   const catalog = useProjectCatalog();
+  const lineageShown = useLineageShown();
   const stationName =
     item.stationId == null
       ? "Inbox"
@@ -185,11 +187,11 @@ export function ItemHeader({
       )}
       <header className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          {stationName ? (
+          {!lineageShown && stationName ? (
             <p className="text-sm text-muted-foreground">{stationName}</p>
           ) : null}
           <HeaderProjectLabel item={item} />
-          <StatusChip status={item.status} />
+          {lineageShown ? null : <StatusChip status={item.status} />}
           <ClaimBadge claim={item.claim} />
         </div>
         {!editing && item.description ? (

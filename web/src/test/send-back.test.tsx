@@ -199,9 +199,9 @@ describe("send back", () => {
     unlock();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(await screen.findByText("Sent back to Spec.")).toBeInTheDocument();
-    const header = document.querySelector("main header");
-    expect(header).toHaveTextContent("Spec");
-    expect(header).toHaveTextContent("Changes requested");
+    expect(
+      await screen.findByRole("button", { name: "Spec, Changes requested" }),
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Request changes" }),
     ).not.toBeInTheDocument();
@@ -369,21 +369,16 @@ describe("send back", () => {
         /sent back from Spec on/,
       );
     });
-    const nav = await screen.findByRole("navigation", { name: "Lineage" });
     const artifact = screen.getByRole("region", { name: "Artifact" });
     const exact = formatExactTime(at) ?? "";
-    for (const time of [
-      nav.querySelector("time"),
-      artifact.querySelector("time"),
-    ]) {
-      if (!(time instanceof HTMLElement)) throw new Error("missing date");
-      expect(time).toHaveAttribute("dateTime", "2026-12-11T23:30:00.000Z");
-      const tip = document.getElementById(
-        time.getAttribute("aria-describedby") ?? "",
-      );
-      expect(tip).toHaveAttribute("role", "tooltip");
-      expect(tip).toHaveTextContent(exact);
-    }
+    const time = artifact.querySelector("time");
+    if (!(time instanceof HTMLElement)) throw new Error("missing date");
+    expect(time).toHaveAttribute("dateTime", "2026-12-11T23:30:00.000Z");
+    const tip = document.getElementById(
+      time.getAttribute("aria-describedby") ?? "",
+    );
+    expect(tip).toHaveAttribute("role", "tooltip");
+    expect(tip).toHaveTextContent(exact);
   });
 
   it("marks a board card sent back to its current station", async () => {

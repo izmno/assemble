@@ -121,10 +121,6 @@ function ItemView({ item }: { item: Item }) {
           setSelected(next);
           setVersion(null);
         }}
-        onSelectVersion={(next, picked) => {
-          setSelected(next);
-          setVersion(picked);
-        }}
       />
       <div id="conversation-jump" className="empty:hidden lg:hidden" />
       <div className="grid items-start gap-6 lg:grid-cols-2">

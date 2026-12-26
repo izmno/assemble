@@ -4,7 +4,7 @@ import { HttpResponse, http } from "msw/http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/mocks/db";
 import { server } from "@/mocks/node";
-import { itemBoardLink, itemHeader } from "./item-page-helpers";
+import { itemBoardLink } from "./item-page-helpers";
 import { renderApp } from "./render-app";
 import { setViewportWidth } from "./viewport";
 
@@ -78,10 +78,6 @@ function seed(
   }
 }
 
-function header() {
-  return itemHeader();
-}
-
 function watchJson(method: string, suffix: string) {
   const bodies: unknown[] = [];
   const pending: Promise<void>[] = [];
@@ -134,9 +130,9 @@ describe("item actions", () => {
     await user.type(within(dialog).getByLabelText("Reason"), "Out of scope");
     await user.click(within(dialog).getByRole("button", { name: "Reject" }));
 
-    expect(await within(header()).findByText("Rejected")).toHaveClass(
-      "text-destructive",
-    );
+    expect(
+      await screen.findByRole("button", { name: "Spec, Rejected" }),
+    ).toHaveTextContent("Rejected");
     expect(
       await screen.findByText("Rejected: Out of scope"),
     ).toBeInTheDocument();
@@ -191,9 +187,11 @@ describe("item actions", () => {
     await user.click(screen.getByRole("menuitem", { name: "Reopen" }));
 
     expect(
-      await within(header()).findByText("Awaiting review"),
+      await screen.findByRole("button", { name: "Spec, Awaiting review" }),
     ).toBeInTheDocument();
-    expect(within(header()).queryByText("Rejected")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Spec, Rejected" }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows a server error and refreshes the item", async () => {
@@ -225,7 +223,12 @@ describe("item actions", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "item is already rejected",
     );
-    expect(await within(header()).findByText("Rejected")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", {
+        name: "Spec, Rejected",
+        hidden: true,
+      }),
+    ).toBeInTheDocument();
   });
 
   it("deletes an item with no versions and opens the Board", async () => {

@@ -256,8 +256,10 @@ describe("item projects", () => {
     expect(
       (await within(header).findAllByText(longName)).length,
     ).toBeGreaterThan(0);
-    expect(await within(header).findByText("Spec")).toBeInTheDocument();
-    expect(within(header).getByText("In progress")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Spec, In progress" }),
+    ).toBeInTheDocument();
+    expect(within(header).queryByText("In progress")).not.toBeInTheDocument();
     expect(within(header).getAllByText(longName)[0]).not.toHaveClass(
       "truncate",
     );
