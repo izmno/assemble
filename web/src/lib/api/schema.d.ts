@@ -553,6 +553,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/artifacts/{artifactId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Artifact id from a stored Markdown artifact. */
+                artifactId: components["parameters"]["ArtifactDocId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read the latest version of an artifact.
+         * @description Cookie session or API key. The nine version fields of the latest
+         *     stored version are returned unchanged. An unknown artifact is
+         *     404 not_found.
+         */
+        get: operations["getLatestArtifact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/artifacts/{artifactId}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Artifact id from a stored Markdown artifact. */
+                artifactId: components["parameters"]["ArtifactDocId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List artifact versions, newest first.
+         * @description Cookie session or API key. versions is ordered by version
+         *     descending and includes a single-version artifact. An unknown
+         *     artifact is 404 not_found.
+         */
+        get: operations["listArtifactVersions"];
+        put?: never;
+        /**
+         * Add the next version of an artifact.
+         * @description Cookie session or API key. Cookie callers send
+         *     `X-Requested-With: assemble`. content is required. The stored
+         *     version keeps the type and type version pinned on version 1. A
+         *     body larger than twice the global artifact limit plus 4096 bytes,
+         *     or content larger than the global limit, is 413 too_large.
+         *     Invalid JSON, invalid UTF-8, an unpaired surrogate escape, and
+         *     any field other than content are 400 invalid_request. An unknown
+         *     artifact is 404 not_found. Content larger than the pinned type
+         *     maxBytes is 413 too_large.
+         */
+        post: operations["addArtifactVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/artifacts/{artifactId}/versions/{version}": {
         parameters: {
             query?: never;
@@ -1563,6 +1625,9 @@ export interface components {
             typeId?: string;
             typeVersion?: number;
         };
+        AddArtifactVersion: {
+            content: string;
+        };
         ArtifactVersion: {
             /** Format: uuid */
             id: string;
@@ -1577,6 +1642,9 @@ export interface components {
             createdBy: string;
             /** Format: date-time */
             createdAt: string;
+        };
+        ArtifactVersionList: {
+            versions: components["schemas"]["ArtifactVersion"][];
         };
         UpdateAgentRequest: {
             /** @description Expected current revision. */
@@ -3099,6 +3167,94 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CreateArtifact"];
+            };
+        };
+        responses: {
+            /** @description The stored version. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactVersion"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            413: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getLatestArtifact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Artifact id from a stored Markdown artifact. */
+                artifactId: components["parameters"]["ArtifactDocId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The latest stored version. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactVersion"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    listArtifactVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Artifact id from a stored Markdown artifact. */
+                artifactId: components["parameters"]["ArtifactDocId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every stored version of the artifact. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactVersionList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    addArtifactVersion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Artifact id from a stored Markdown artifact. */
+                artifactId: components["parameters"]["ArtifactDocId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddArtifactVersion"];
             };
         };
         responses: {

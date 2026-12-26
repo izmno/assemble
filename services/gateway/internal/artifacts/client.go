@@ -147,6 +147,43 @@ func (c *Client) CreateArtifact(ctx context.Context, userID string, body []byte)
 	return out, nil
 }
 
+// AddArtifactVersion stores the next version of an artifact. body is the JSON
+// object forwarded to the artifacts service. A non-empty userID is sent as
+// X-User-Id. The header is omitted when userID is empty, and this client never
+// copies an X-User-Id header from the public request.
+func (c *Client) AddArtifactVersion(ctx context.Context, userID, artifactID string, body []byte) (Version, error) {
+	var out Version
+	path := "/v1/artifacts/" + url.PathEscape(artifactID) + "/versions"
+	if err := c.do(ctx, http.MethodPost, path, body, userID, http.StatusCreated, &out); err != nil {
+		return Version{}, err
+	}
+	return out, nil
+}
+
+// GetArtifact returns the facts of the latest stored version.
+func (c *Client) GetArtifact(ctx context.Context, artifactID string) (Version, error) {
+	var out Version
+	if err := c.do(ctx, http.MethodGet, "/v1/artifacts/"+url.PathEscape(artifactID), nil, "", http.StatusOK, &out); err != nil {
+		return Version{}, err
+	}
+	return out, nil
+}
+
+// ListArtifactVersions returns every stored version, newest first.
+func (c *Client) ListArtifactVersions(ctx context.Context, artifactID string) ([]Version, error) {
+	var out struct {
+		Versions []Version `json:"versions"`
+	}
+	path := "/v1/artifacts/" + url.PathEscape(artifactID) + "/versions"
+	if err := c.do(ctx, http.MethodGet, path, nil, "", http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	if out.Versions == nil {
+		out.Versions = []Version{}
+	}
+	return out.Versions, nil
+}
+
 // GetArtifactVersion returns the facts of one stored version.
 func (c *Client) GetArtifactVersion(ctx context.Context, artifactID string, version int) (Version, error) {
 	var out Version

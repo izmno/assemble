@@ -21,6 +21,7 @@ info:
     PUT /api/stations/{stationId}/config, POST /api/agents,
     PATCH /api/agents/{agentId}, POST /api/artifact-types,
     POST /api/artifact-types/{typeId}/versions, POST /api/artifacts,
+    POST /api/artifacts/{artifactId}/versions,
     POST /api/projects,
     PATCH /api/projects/{projectId}, PUT /api/projects/{projectId}/rules,
     POST /api/items,
@@ -815,6 +816,92 @@ paths:
         "404":
           $ref: "#/components/responses/Error"
         "413":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/artifacts/{artifactId}:
+    parameters:
+      - $ref: "#/components/parameters/ArtifactDocId"
+    get:
+      operationId: getLatestArtifact
+      summary: Read the latest version of an artifact.
+      description: |
+        Cookie session or API key. The nine version fields of the latest
+        stored version are returned unchanged. An unknown artifact is
+        404 not_found.
+      responses:
+        "200":
+          description: The latest stored version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactVersion"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/artifacts/{artifactId}/versions:
+    parameters:
+      - $ref: "#/components/parameters/ArtifactDocId"
+    post:
+      operationId: addArtifactVersion
+      summary: Add the next version of an artifact.
+      description: |
+        Cookie session or API key. Cookie callers send
+        `X-Requested-With: assemble`. content is required. The stored
+        version keeps the type and type version pinned on version 1. A
+        body larger than twice the global artifact limit plus 4096 bytes,
+        or content larger than the global limit, is 413 too_large.
+        Invalid JSON, invalid UTF-8, an unpaired surrogate escape, and
+        any field other than content are 400 invalid_request. An unknown
+        artifact is 404 not_found. Content larger than the pinned type
+        maxBytes is 413 too_large.
+      parameters:
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddArtifactVersion"
+      responses:
+        "201":
+          description: The stored version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactVersion"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+    get:
+      operationId: listArtifactVersions
+      summary: List artifact versions, newest first.
+      description: |
+        Cookie session or API key. versions is ordered by version
+        descending and includes a single-version artifact. An unknown
+        artifact is 404 not_found.
+      responses:
+        "200":
+          description: Every stored version of the artifact.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactVersionList"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
           $ref: "#/components/responses/Error"
         "503":
           $ref: "#/components/responses/Error"
@@ -2608,6 +2695,14 @@ components:
           type: string
         typeVersion:
           type: integer
+    AddArtifactVersion:
+      type: object
+      additionalProperties: false
+      required:
+        - content
+      properties:
+        content:
+          type: string
     ArtifactVersion:
       type: object
       additionalProperties: false
@@ -2646,6 +2741,16 @@ components:
         createdAt:
           type: string
           format: date-time
+    ArtifactVersionList:
+      type: object
+      additionalProperties: false
+      required:
+        - versions
+      properties:
+        versions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArtifactVersion"
     UpdateAgentRequest:
       type: object
       additionalProperties: false
