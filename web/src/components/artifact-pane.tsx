@@ -152,7 +152,7 @@ function DocumentPane({
       tabIndex={wide ? 0 : undefined}
       className={cn(
         "flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-4 text-card-foreground",
-        wide && "min-h-[400px] flex-1 overflow-y-auto",
+        wide && "min-h-[400px] min-w-0 flex-1 overflow-y-auto",
       )}
     >
       {children}

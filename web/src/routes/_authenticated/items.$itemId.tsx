@@ -218,7 +218,7 @@ function ItemView({ item }: { item: Item }) {
         data-slot="panes-row"
         className={
           wide
-            ? "grid min-h-[400px] grid-cols-[minmax(0,2fr)_minmax(340px,1fr)] items-stretch gap-6"
+            ? "grid min-h-[400px] grid-cols-[minmax(0,2fr)_minmax(340px,1fr)] grid-rows-[minmax(0,1fr)] items-stretch gap-6"
             : "grid grid-cols-1 items-start gap-6"
         }
         style={wide && paneHeight != null ? { height: paneHeight } : undefined}

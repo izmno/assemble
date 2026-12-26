@@ -122,11 +122,31 @@ test("PAN-02 keeps 400px panes and page scroll on a short wide screen", async ({
 }) => {
   await page.setViewportSize({ width: 1280, height: 500 });
   await openLongItem(page);
-  const documentBox = await pane(page, "document-pane").boundingBox();
-  const sideBox = await pane(page, "side-pane").boundingBox();
+  const documentPane = pane(page, "document-pane");
+  const sidePane = pane(page, "side-pane");
+  const documentBox = await documentPane.boundingBox();
+  const sideBox = await sidePane.boundingBox();
   if (!documentBox || !sideBox) throw new Error("missing pane box");
-  expect(documentBox.height).toBeGreaterThanOrEqual(400);
-  expect(sideBox.height).toBeGreaterThanOrEqual(400);
+  expect(documentBox.height).toBeGreaterThanOrEqual(395);
+  expect(documentBox.height).toBeLessThanOrEqual(460);
+  expect(sideBox.height).toBeGreaterThanOrEqual(395);
+  expect(sideBox.height).toBeLessThanOrEqual(460);
+
+  const documentScroll = await documentPane.evaluate((node) => ({
+    scrollHeight: node.scrollHeight,
+    clientHeight: node.clientHeight,
+  }));
+  expect(documentScroll.scrollHeight).toBeGreaterThan(
+    documentScroll.clientHeight,
+  );
+  await documentPane.evaluate((node) => {
+    node.scrollTop = 240;
+  });
+  await expect
+    .poll(async () => documentPane.evaluate((node) => node.scrollTop))
+    .toBeGreaterThan(100);
+  expect(await sidePane.evaluate((node) => node.scrollTop)).toBe(0);
+
   await page.evaluate("window.scrollTo(0, document.body.scrollHeight)");
   await expect
     .poll(async () => page.evaluate("window.scrollY"))

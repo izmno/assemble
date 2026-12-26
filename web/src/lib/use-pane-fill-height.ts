@@ -7,20 +7,21 @@ function chromeHeight(row: HTMLElement): number {
   let maxChrome = 0;
   for (const column of row.children) {
     if (!(column instanceof HTMLElement)) continue;
-    let chrome = 0;
-    for (const part of column.children) {
-      if (!(part instanceof HTMLElement)) continue;
-      const slot = part.getAttribute("data-slot");
-      if (slot === "document-pane" || slot === "side-pane") continue;
-      chrome += part.offsetHeight;
-    }
+    const pane = column.querySelector(
+      "[data-slot='document-pane'], [data-slot='side-pane']",
+    );
+    const chrome =
+      pane instanceof HTMLElement
+        ? Math.max(0, column.offsetHeight - pane.offsetHeight)
+        : column.offsetHeight;
     maxChrome = Math.max(maxChrome, chrome);
   }
   return maxChrome;
 }
 
 // On a wide screen the panes fill the viewport below the chrome above them.
-// When less than 400px is left, the panes stay 400px and the page scrolls.
+// When less than 400px is left, the row stays tall enough for 400px panes
+// and the page scrolls as well.
 export function usePaneFillHeight(
   wide: boolean,
   rowRef: RefObject<HTMLElement | null>,
@@ -38,8 +39,8 @@ export function usePaneFillHeight(
       if (!row) return;
       const top = row.getBoundingClientRect().top + window.scrollY;
       const available = window.innerHeight - top - bottomPad;
-      const needed = paneMin + chromeHeight(row);
-      const next = available >= needed ? Math.round(available) : null;
+      const minRowHeight = paneMin + chromeHeight(row);
+      const next = Math.round(Math.max(available, minRowHeight));
       setHeight((current) => (current === next ? current : next));
     };
 

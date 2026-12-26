@@ -97,7 +97,7 @@ export function ItemSideColumn({
         tabIndex={wide ? 0 : undefined}
         className={
           wide
-            ? "min-h-[400px] flex-1 overflow-y-auto rounded-xl border border-border bg-card p-4 text-card-foreground"
+            ? "min-h-[400px] min-w-0 flex-1 overflow-y-auto rounded-xl border border-border bg-card p-4 text-card-foreground"
             : "flex min-w-0 flex-col gap-3"
         }
       >
