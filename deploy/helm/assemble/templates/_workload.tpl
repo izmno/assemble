@@ -109,6 +109,10 @@ spec:
             - name: BOARD_ACCOUNTS_BASE_URL
               value: {{ printf "http://%s:%v" (include "assemble.serviceName" (dict "root" $root "name" "accounts")) ($root.Values.services.accounts.service.port | default $root.Values.service.port) | quote }}
             {{- end }}
+            {{- if and (eq $name "board") (hasKey $root.Values.services "artifacts") (not (hasKey $c.env "BOARD_ARTIFACTS_BASE_URL")) }}
+            - name: BOARD_ARTIFACTS_BASE_URL
+              value: {{ printf "http://%s:%v" (include "assemble.serviceName" (dict "root" $root "name" "artifacts")) ($root.Values.services.artifacts.service.port | default $root.Values.service.port) | quote }}
+            {{- end }}
             {{- $env := $c.env | default dict }}
             {{- $secretEnv := $c.secretEnv | default list }}
             {{- $artifacts := $root.Values.artifacts }}

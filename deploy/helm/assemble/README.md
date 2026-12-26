@@ -62,7 +62,7 @@ With the values above, MCP is on. Clients use `https://assemble.example.com/mcp`
 mode: split
 ```
 
-Accounts, stations, the board, artifacts, the gateway, and mcp each get a Deployment and a Service when `mcp.enabled` is true. Set `mcp.enabled` to `false` to skip the mcp Deployment and Service. The gateway's `GATEWAY_ACCOUNTS_BASE_URL`, `GATEWAY_STATIONS_BASE_URL`, `GATEWAY_BOARD_BASE_URL`, and `GATEWAY_ARTIFACTS_BASE_URL` point at those Services unless you set the variables yourself. In `mode: all`, `GATEWAY_ARTIFACTS_BASE_URL` is absent. The board's `BOARD_ACCOUNTS_BASE_URL` points at the accounts Service in the same way. The mcp Deployment's `MCP_ACCOUNTS_BASE_URL` and `MCP_BOARD_BASE_URL` point at the accounts and board Services the same way. Ingress sends the MCP paths to the mcp Service and the host's other paths to the gateway.
+Accounts, stations, the board, artifacts, the gateway, and mcp each get a Deployment and a Service when `mcp.enabled` is true. Set `mcp.enabled` to `false` to skip the mcp Deployment and Service. The gateway's `GATEWAY_ACCOUNTS_BASE_URL`, `GATEWAY_STATIONS_BASE_URL`, `GATEWAY_BOARD_BASE_URL`, and `GATEWAY_ARTIFACTS_BASE_URL` point at those Services unless you set the variables yourself. In `mode: all`, `GATEWAY_ARTIFACTS_BASE_URL` is absent. The board's `BOARD_ACCOUNTS_BASE_URL` points at the accounts Service in the same way. In `mode: split`, the board workload gets `BOARD_ARTIFACTS_BASE_URL` pointing at the artifacts Service unless `services.board.env` sets it. `mode: all` does not set `BOARD_ARTIFACTS_BASE_URL`. The mcp Deployment's `MCP_ACCOUNTS_BASE_URL` and `MCP_BOARD_BASE_URL` point at the accounts and board Services the same way. Ingress sends the MCP paths to the mcp Service and the host's other paths to the gateway.
 
 ## Artifacts
 
@@ -75,7 +75,7 @@ Accounts, stations, the board, artifacts, the gateway, and mcp each get a Deploy
 | `artifacts.limits.maxArtifactBytes` | `10485760` | `ARTIFACTS_MAX_ARTIFACT_BYTES`, and `GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES` |
 | `artifacts.limits.maxTypeBytes` | `1048576` | `ARTIFACTS_MAX_TYPE_BYTES` |
 
-`mode: all` sets the storage settings, the limits, `ARTIFACTS_LOG_LEVEL`, `ARTIFACTS_DB_DSN`, and the gateway limit on the all-in-one container. The two credentials come from the Secret. `mode: split` sets `GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES` and `GATEWAY_ARTIFACTS_BASE_URL` on the gateway, unless `services.gateway.env` sets the URL. The artifacts container gets the `ARTIFACTS_` variables, including `ARTIFACTS_DB_DSN` from the Secret. A key in `all.env` or `services.<name>.env` replaces the chart value and is rendered once. Limits are decimal digit strings.
+`mode: all` sets the storage settings, the limits, `ARTIFACTS_LOG_LEVEL`, `ARTIFACTS_DB_DSN`, and the gateway limit on the all-in-one container. The two credentials come from the Secret. `mode: split` sets `GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES` and `GATEWAY_ARTIFACTS_BASE_URL` on the gateway, unless `services.gateway.env` sets the URL. It also sets `BOARD_ARTIFACTS_BASE_URL` on the board, unless `services.board.env` sets the URL. The artifacts container gets the `ARTIFACTS_` variables, including `ARTIFACTS_DB_DSN` from the Secret. A key in `all.env` or `services.<name>.env` replaces the chart value and is rendered once. Limits are decimal digit strings.
 
 Unknown keys, wrong types, and a limit below 1 fail `helm template` and `helm install`.
 
