@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Izmno/assemble/services/artifacts/internal/httpapi" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/artifacts/internal/render"  // pragma: allowlist secret
 )
 
 const renderedCSP = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
@@ -192,25 +193,44 @@ func TestARTVIEW10_PagesStayApart(t *testing.T) {
 }
 
 func TestARTVIEW11_MemoryLimitEvictsLRU(t *testing.T) {
-	h, _, blob := sizedCacheHandler(t)
-	a := storeMarkdown(t, h, "page-a "+strings.Repeat("a", 40))
-	b := storeMarkdown(t, h, "page-b "+strings.Repeat("b", 40))
+	contentA := "page-a " + strings.Repeat("a", 40)
+	contentB := "page-b " + strings.Repeat("b", 40)
+	contentC := "page-c " + strings.Repeat("c", 40)
+	pageA, err := render.Page([]byte(contentA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageB, err := render.Page([]byte(contentB))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageC, err := render.Page([]byte(contentC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pageA) != len(pageB) || len(pageA) != len(pageC) {
+		t.Fatalf("page sizes %d %d %d", len(pageA), len(pageB), len(pageC))
+	}
+	h, _, blob := newViewHandler(t, int64(2*len(pageA)))
+	a := storeMarkdown(t, h, contentA)
+	b := storeMarkdown(t, h, contentB)
+	c := storeMarkdown(t, h, contentC)
+	for _, id := range []string{a, b, a, c} {
+		if rec := do(t, h, http.MethodGet, "/v1/artifacts/"+id+"/versions/1/rendered", "", ""); rec.Code != http.StatusOK {
+			t.Fatalf("%s %d", id, rec.Code)
+		}
+	}
+	blob.Fail(errors.New("connection refused"))
 	if rec := do(t, h, http.MethodGet, "/v1/artifacts/"+a+"/versions/1/rendered", "", ""); rec.Code != http.StatusOK {
-		t.Fatalf("a %d", rec.Code)
+		t.Fatalf("cached a %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := do(t, h, http.MethodGet, "/v1/artifacts/"+b+"/versions/1/rendered", "", ""); rec.Code != http.StatusOK {
-		t.Fatalf("b %d", rec.Code)
+	if rec := do(t, h, http.MethodGet, "/v1/artifacts/"+c+"/versions/1/rendered", "", ""); rec.Code != http.StatusOK {
+		t.Fatalf("cached c %d %s", rec.Code, rec.Body.String())
 	}
-	before := blob.Gets()
-	if rec := do(t, h, http.MethodGet, "/v1/artifacts/"+a+"/versions/1/rendered", "", ""); rec.Code != http.StatusOK {
-		t.Fatalf("a again %d", rec.Code)
-	}
-	if blob.Gets() == before {
-		t.Fatal("expected a to be read from storage after eviction")
-	}
+	assertError(t, do(t, h, http.MethodGet, "/v1/artifacts/"+b+"/versions/1/rendered", "", ""), http.StatusServiceUnavailable, "storage_unavailable")
 }
 
-func TestARTVIEW12_PagesThatAreNotKept(t *testing.T) {
+func TestARTVIEW12_ZeroLimitDoesNotKeep(t *testing.T) {
 	h, _, blob := newViewHandler(t, 0)
 	id := storeMarkdown(t, h, "no cache")
 	first := do(t, h, http.MethodGet, "/v1/artifacts/"+id+"/versions/1/rendered", "", "")
@@ -225,18 +245,20 @@ func TestARTVIEW12_PagesThatAreNotKept(t *testing.T) {
 	if blob.Gets() <= gets {
 		t.Fatal("zero limit kept the page")
 	}
+}
 
-	h, _, blob = newViewHandler(t, 32)
-	id = storeMarkdown(t, h, "this rendered page is larger than thirty two bytes")
-	first = do(t, h, http.MethodGet, "/v1/artifacts/"+id+"/versions/1/rendered", "", "")
+func TestARTVIEW12_OversizedPageIsNotKept(t *testing.T) {
+	h, _, blob := newViewHandler(t, 32)
+	id := storeMarkdown(t, h, "this rendered page is larger than thirty two bytes")
+	first := do(t, h, http.MethodGet, "/v1/artifacts/"+id+"/versions/1/rendered", "", "")
 	if first.Code != http.StatusOK {
 		t.Fatalf("oversize %d %s", first.Code, first.Body.String())
 	}
 	if first.Body.Len() <= 32 {
 		t.Fatalf("page too small %d", first.Body.Len())
 	}
-	gets = blob.Gets()
-	second = do(t, h, http.MethodGet, "/v1/artifacts/"+id+"/versions/1/rendered", "", "")
+	gets := blob.Gets()
+	second := do(t, h, http.MethodGet, "/v1/artifacts/"+id+"/versions/1/rendered", "", "")
 	if second.Code != http.StatusOK {
 		t.Fatalf("oversize second %d", second.Code)
 	}
@@ -261,18 +283,6 @@ func newViewHandler(t *testing.T, cacheBytes int64) (http.Handler, interface{}, 
 	t.Helper()
 	h, db, blob := newDocsHandler(t, httpapi.Limits{RenderCacheBytes: cacheBytes}, nil, nil)
 	return h, db, blob
-}
-
-func sizedCacheHandler(t *testing.T) (http.Handler, interface{}, *memBlob) {
-	t.Helper()
-	probe, _, _ := newViewHandler(t, 0)
-	id := storeMarkdown(t, probe, "page-a "+strings.Repeat("a", 40))
-	page := do(t, probe, http.MethodGet, "/v1/artifacts/"+id+"/versions/1/rendered", "", "")
-	if page.Code != http.StatusOK {
-		t.Fatalf("probe %d", page.Code)
-	}
-	limit := int64(page.Body.Len() + 8)
-	return newViewHandler(t, limit)
 }
 
 func storeMarkdown(t *testing.T, h http.Handler, content string) string {

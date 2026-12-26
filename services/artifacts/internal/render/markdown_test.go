@@ -70,6 +70,24 @@ func TestPageLinksAndImages(t *testing.T) {
 	}
 }
 
+func TestPageImageInsideLinkIsNotNested(t *testing.T) {
+	src := []byte("[![pic](https://example.com/p.png)](https://example.com/outer)\n")
+	page, err := Page(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(page)
+	if strings.Contains(got, "<img") {
+		t.Fatalf("img element: %s", got)
+	}
+	if strings.Count(got, "<a ") != 1 {
+		t.Fatalf("nested anchors: %s", got)
+	}
+	if !strings.Contains(got, `<a href="https://example.com/outer">pic</a>`) {
+		t.Fatalf("outer link missing: %s", got)
+	}
+}
+
 func TestTextForm(t *testing.T) {
 	src := []byte("# Title\n\nHello **world**.\nsoft\nbreak\n\n- item\n- next\n\n1. one\n2. two\n\n> quote\n\n`code`\n\n```\nblock\n```\n\n[docs](https://example.com)\n\n![pic](https://example.com/a.png)\n\n- [x] done\n- [ ] todo\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n---\n\n<script>x</script>\n")
 	got, err := Text(src)

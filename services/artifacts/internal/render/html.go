@@ -76,6 +76,10 @@ func renderImage(w util.BufWriter, source []byte, node ast.Node, entering bool) 
 	if label == "" {
 		label = string(n.Destination)
 	}
+	if insideLink(n) {
+		_, _ = w.WriteString(html.EscapeString(label))
+		return ast.WalkSkipChildren, nil
+	}
 	if safe {
 		_, _ = w.WriteString(`<a href="`)
 		_, _ = w.WriteString(html.EscapeString(href))
@@ -86,6 +90,15 @@ func renderImage(w util.BufWriter, source []byte, node ast.Node, entering bool) 
 	}
 	_, _ = w.WriteString(html.EscapeString(alt))
 	return ast.WalkSkipChildren, nil
+}
+
+func insideLink(n ast.Node) bool {
+	for p := n.Parent(); p != nil; p = p.Parent() {
+		if p.Kind() == ast.KindLink {
+			return true
+		}
+	}
+	return false
 }
 
 func renderAutoLink(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
