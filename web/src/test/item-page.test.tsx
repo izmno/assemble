@@ -6,6 +6,7 @@ import { CSRF_HEADER, CSRF_VALUE } from "@/lib/api/csrf";
 import type { Station } from "@/lib/api/types";
 import { db, type MockArtifact, resetMockDb } from "@/mocks/db";
 import { server } from "@/mocks/node";
+import { itemBoardLink, itemHeader } from "./item-page-helpers";
 import { renderApp } from "./render-app";
 import { setViewportWidth } from "./viewport";
 
@@ -121,10 +122,7 @@ describe("item page", () => {
     expect(source).toHaveAttribute("href", "https://example.com/x");
     expect(source).toHaveAttribute("target", "_blank");
     expect(source).toHaveAttribute("rel", "noopener noreferrer");
-    const header = screen
-      .getByRole("heading", { level: 1, name: "Rate-limit login" })
-      .closest("header");
-    if (!(header instanceof HTMLElement)) throw new Error("missing header");
+    const header = itemHeader();
     expect(
       within(header).getByText("Spec", { exact: true }),
     ).toBeInTheDocument();
@@ -132,8 +130,8 @@ describe("item page", () => {
     expect(
       screen.queryByRole("button", { name: "Open link" }),
     ).not.toBeInTheDocument();
-    const back = screen.getByRole("link", { name: "Back to Board" });
-    expect(back).toHaveTextContent("< Board");
+    const back = itemBoardLink();
+    expect(back).toHaveTextContent("Board");
     await user.click(back);
     expect(
       await screen.findByRole("heading", { name: "Board" }),

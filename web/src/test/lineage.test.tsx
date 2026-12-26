@@ -188,7 +188,7 @@ describe("lineage", () => {
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
     expect(
-      await screen.findByRole("region", { name: "Your review" }),
+      await screen.findByRole("button", { name: "Request changes" }),
     ).toBeInTheDocument();
     expect(
       await screen.findByRole("region", { name: "Inspector" }),
@@ -215,7 +215,7 @@ describe("lineage", () => {
       screen.queryByRole("button", { name: "Submit artifact" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("region", { name: "Your review" }),
+      screen.queryByRole("button", { name: "Request changes" }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("region", { name: "Inspector" }),
@@ -240,7 +240,7 @@ describe("lineage", () => {
       screen.getByRole("button", { name: "Spec, version 2, current" }),
     ).toHaveAttribute("aria-current", "true");
     expect(
-      screen.getByRole("region", { name: "Your review" }),
+      screen.getByRole("button", { name: "Request changes" }),
     ).toBeInTheDocument();
     expect(within(aside).getByLabelText("Message")).toBeInTheDocument();
   });

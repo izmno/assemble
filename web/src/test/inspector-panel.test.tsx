@@ -15,8 +15,7 @@ const created = "2026-12-01T00:00:00.000Z";
 const moveTo = "Approve and move to Spec";
 const changes = "Request changes";
 const noteLabel = "What should the builder change?";
-const blockingCopy =
-  "Blocking inspector findings: request changes or send back";
+const blockingCopy = "Major findings block approval";
 const waitingCopy = "Waiting for the inspector. Review opens after it.";
 type Finding = Artifact["inspections"][number]["findings"][number];
 
@@ -92,7 +91,7 @@ describe("inspector panel", () => {
     ).toBeTruthy();
     expect(screen.getByText("Inspecting")).toBeInTheDocument();
     expect(
-      screen.queryByRole("region", { name: "Your review" }),
+      screen.queryByRole("button", { name: "Request changes" }),
     ).not.toBeInTheDocument();
     view.unmount();
     resetMockDb();
@@ -109,7 +108,7 @@ describe("inspector panel", () => {
       screen.queryByRole("region", { name: "Inspector" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("region", { name: "Your review" }),
+      screen.queryByRole("button", { name: "Request changes" }),
     ).not.toBeInTheDocument();
   });
 
@@ -175,7 +174,12 @@ describe("inspector panel", () => {
     expect(await screen.findByText("Old draft")).toBeInTheDocument();
     expect(screen.queryByText("stale note")).not.toBeInTheDocument();
     expect(screen.getByText("broken lock")).toBeInTheDocument();
-    await enabledApprove();
+    expect(
+      screen.queryByRole("button", { name: /^Approve/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Go to version 2." }),
+    ).toBeInTheDocument();
   });
 
   it("disables approve only after a blocking config has loaded", async () => {

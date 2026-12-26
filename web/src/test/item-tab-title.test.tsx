@@ -9,6 +9,7 @@ import {
 } from "@/components/item-number";
 import { db, type MockItem } from "@/mocks/db";
 import { server } from "@/mocks/node";
+import { itemBoardLink, openItemEdit } from "./item-page-helpers";
 import { renderApp } from "./render-app";
 import { setViewportWidth } from "./viewport";
 
@@ -159,7 +160,7 @@ describe("item page tab title", () => {
     await waitFor(() =>
       expect(document.title).toBe("#34 Old title · Assemble"),
     );
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await openItemEdit(user);
     const title = screen.getByLabelText("Title");
     await user.clear(title);
     await user.type(title, "New title");
@@ -432,7 +433,7 @@ describe("item page tab title", () => {
     ).toBeInTheDocument();
     await waitFor(() => expect(document.title).toBe("#34 Alpha · Assemble"));
 
-    await user.click(screen.getByRole("link", { name: "Back to Board" }));
+    await user.click(itemBoardLink());
     expect(
       await screen.findByRole("heading", { name: "Board" }),
     ).toBeInTheDocument();

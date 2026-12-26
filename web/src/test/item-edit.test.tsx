@@ -6,6 +6,7 @@ import { formatLastSaved } from "@/lib/format";
 import type { MockItemRevision } from "@/mocks/db";
 import { db } from "@/mocks/db";
 import { server } from "@/mocks/node";
+import { itemBoardLink, openItemEdit, openItemMenu } from "./item-page-helpers";
 import { renderApp } from "./render-app";
 import { setViewportWidth } from "./viewport";
 
@@ -112,12 +113,12 @@ describe("item edit", () => {
     const user = userEvent.setup();
     const { router } = renderApp(`/items/${itemId}`);
 
-    await screen.findByRole("button", { name: "Edit" });
+    await screen.findByRole("button", { name: /Actions for / });
     await waitFor(() => expect(listed).toBe(true));
     expect(
-      screen.queryByRole("button", { name: /^Versions/ }),
+      screen.queryByRole("menuitem", { name: "Earlier texts" }),
     ).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await openItemEdit(user);
     const title = screen.getByLabelText("Title");
     expect(title).toHaveAttribute("aria-required", "true");
     const form = title.closest("form");
@@ -150,7 +151,7 @@ describe("item edit", () => {
       { revision: 1, title: "B", description: "Old note" },
     ]);
 
-    await user.click(screen.getByRole("link", { name: "Back to Board" }));
+    await user.click(itemBoardLink());
     const spec = await screen.findByRole("region", { name: "Spec - 1" });
     expect(
       within(spec).getByRole("link", { name: /^BIn progress/ }),
@@ -161,7 +162,7 @@ describe("item edit", () => {
     seed({ description: "" });
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await openItemEdit(user);
     const description = screen.getByLabelText("Description");
     const counterId = description.getAttribute("aria-describedby");
     const save = screen.getByRole("button", { name: "Save" });
@@ -201,7 +202,7 @@ describe("item edit", () => {
     );
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await openItemEdit(user);
     const title = screen.getByLabelText("Title");
     await user.clear(title);
     await user.type(title, "Typed");
@@ -243,22 +244,27 @@ describe("item edit", () => {
     };
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
+    await openItemMenu(user);
     await user.click(
-      await screen.findByRole("button", { name: "Versions (2)" }),
+      await screen.findByRole("menuitem", { name: "Earlier texts" }),
     );
 
-    const entries = screen
-      .getAllByRole("menuitem")
-      .map((item) => item.textContent);
+    const earlier = await screen.findByRole("dialog", {
+      name: "Earlier texts",
+    });
+    const entries = within(earlier)
+      .getAllByRole("button")
+      .map((item) => item.textContent)
+      .filter((text) => text?.startsWith("v"));
     expect(entries).toEqual([
       `v2 · Grace Hopper · ${formatLastSaved(secondAt)}`,
       `v1 · Ada Lovelace · ${formatLastSaved(firstAt)}`,
     ]);
     expect(
-      screen.queryByRole("menuitem", { name: /^v3/ }),
+      within(earlier).queryByRole("button", { name: /^v3/ }),
     ).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("menuitem", { name: /^v1 ·/ }));
+    await user.click(within(earlier).getByRole("button", { name: /^v1 ·/ }));
     const dialog = await screen.findByRole("dialog", { name: "v1" });
     const close = within(dialog).getByRole("button", { name: "Close" });
     await waitFor(() => expect(close).toHaveFocus());
@@ -268,7 +274,7 @@ describe("item edit", () => {
     await user.click(close);
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Versions (2)" }),
+        screen.getByRole("button", { name: /Actions for / }),
       ).toHaveFocus(),
     );
     expect(
@@ -281,7 +287,7 @@ describe("item edit", () => {
     seed();
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await openItemEdit(user);
     const title = screen.getByLabelText("Title");
     const tooLong = "T".repeat(201);
     await user.clear(title);
@@ -300,7 +306,7 @@ describe("item edit", () => {
     seed();
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await openItemEdit(user);
     const title = screen.getByLabelText("Title");
     await user.clear(title);
     await user.type(title, "B");

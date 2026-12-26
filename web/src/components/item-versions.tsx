@@ -1,6 +1,4 @@
-import { useRef, useState } from "react";
 import { MarkdownView } from "@/components/markdown-view";
-import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -8,17 +6,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { useItemRevisions } from "@/lib/api/item-actions";
 import type { Item, ItemRevision } from "@/lib/api/types";
 import { formatLastSaved } from "@/lib/format";
 
-function earlierRevisions(
+export function earlierRevisions(
   rows: ItemRevision[],
   current: number | undefined,
 ): ItemRevision[] {
@@ -31,82 +23,99 @@ function versionLabel(revision: ItemRevision): string {
   return `v${revision.revision} · ${revision.editedBy} · ${formatLastSaved(revision.editedAt)}`;
 }
 
-export function ItemVersions({ item }: { item: Item }) {
+export function useEarlierTexts(item: Item) {
   const query = useItemRevisions(item.id);
-  const [picked, setPicked] = useState<ItemRevision | null>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const holdFocus = useRef(false);
   const revisions = earlierRevisions(query.data ?? [], item.revision);
-  if (!query.isSuccess || revisions.length === 0) return null;
+  return {
+    ready: query.isSuccess,
+    revisions,
+    show: query.isSuccess && revisions.length > 0,
+  };
+}
 
+export function EarlierTextsDialog({
+  open,
+  revisions,
+  onOpenChange,
+  onPick,
+}: {
+  open: boolean;
+  revisions: ItemRevision[];
+  onOpenChange: (open: boolean) => void;
+  onPick: (revision: ItemRevision) => void;
+}) {
   return (
-    <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button ref={triggerRef} type="button" variant="outline">
-            {`Versions (${revisions.length})`}
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="end"
-          className="w-80"
-          onCloseAutoFocus={(event) => {
-            if (!holdFocus.current) return;
-            holdFocus.current = false;
-            event.preventDefault();
-          }}
-        >
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Earlier texts</DialogTitle>
+          <DialogDescription className="sr-only">
+            Earlier titles and descriptions.
+          </DialogDescription>
+        </DialogHeader>
+        <ul className="mt-4 flex flex-col gap-1">
           {revisions.map((revision) => (
-            <DropdownMenuItem
-              key={revision.revision}
-              onSelect={() => {
-                holdFocus.current = true;
-                setPicked(revision);
-              }}
-            >
-              {versionLabel(revision)}
-            </DropdownMenuItem>
+            <li key={revision.revision}>
+              <button
+                type="button"
+                className="w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                onClick={() => onPick(revision)}
+              >
+                {versionLabel(revision)}
+              </button>
+            </li>
           ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <Dialog
-        open={picked !== null}
-        onOpenChange={(open) => {
-          if (!open) setPicked(null);
+        </ul>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function EarlierTextDialog({
+  picked,
+  onClose,
+  restoreFocus,
+}: {
+  picked: ItemRevision | null;
+  onClose: () => void;
+  restoreFocus: () => void;
+}) {
+  return (
+    <Dialog
+      open={picked !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent
+        showClose
+        className="flex max-h-[min(100%-2rem,40rem)] flex-col overflow-y-auto"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          restoreFocus();
         }}
       >
-        <DialogContent
-          showClose
-          className="flex max-h-[min(100%-2rem,40rem)] flex-col overflow-y-auto"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            triggerRef.current?.focus();
-          }}
-        >
-          {picked ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>{`v${picked.revision}`}</DialogTitle>
-                <DialogDescription>
-                  {`${picked.editedBy} · ${formatLastSaved(picked.editedAt)}`}
-                </DialogDescription>
-              </DialogHeader>
-              <div className="mt-4 flex flex-col gap-3">
-                <p className="text-base font-medium break-words">
-                  {picked.title}
-                </p>
-                {picked.description ? (
-                  <MarkdownView source={picked.description} />
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    No description
-                  </p>
-                )}
-              </div>
-            </>
-          ) : null}
-        </DialogContent>
-      </Dialog>
-    </>
+        {picked ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>{`v${picked.revision}`}</DialogTitle>
+              <DialogDescription>
+                {`${picked.editedBy} · ${formatLastSaved(picked.editedAt)}`}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="mt-4 flex flex-col gap-3">
+              <p className="text-base font-medium break-words">
+                {picked.title}
+              </p>
+              {picked.description ? (
+                <MarkdownView source={picked.description} />
+              ) : (
+                <p className="text-sm text-muted-foreground">No description</p>
+              )}
+            </div>
+          </>
+        ) : null}
+      </DialogContent>
+    </Dialog>
   );
 }

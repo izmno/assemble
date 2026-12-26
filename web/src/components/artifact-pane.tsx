@@ -1,5 +1,4 @@
 import { useId, useState } from "react";
-import { DecisionBar } from "@/components/decision-bar";
 import { ExactTime } from "@/components/exact-time";
 import {
   InspectorPanel,
@@ -277,13 +276,6 @@ export function ArtifactPane({
             </Button>
           )}
         </div>
-      ) : null}
-      {viewingCurrent ? (
-        <DecisionBar
-          item={item}
-          blocking={review.blocking}
-          findingsPrefill={review.prefill}
-        />
       ) : null}
     </section>
   );

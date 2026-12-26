@@ -7,6 +7,7 @@ import { CSRF_HEADER, CSRF_VALUE } from "@/lib/api/csrf";
 import { db, resetMockDb } from "@/mocks/db";
 import { holdReview } from "@/mocks/handlers";
 import { server } from "@/mocks/node";
+import { itemBoardLink, itemHeader } from "./item-page-helpers";
 import { renderApp } from "./render-app";
 import { setViewportWidth } from "./viewport";
 
@@ -17,7 +18,7 @@ const created = "2026-12-01T00:00:00.000Z";
 const moveTo = "Approve and move to Spec";
 const changes = "Request changes";
 const noteLabel = "What should the builder change?";
-const hint = "Answer the open question first";
+const hint = "Answer 1 question to approve";
 const csrf = {
   [CSRF_HEADER]: CSRF_VALUE,
   "content-type": "application/json",
@@ -62,10 +63,13 @@ function watchReview() {
   });
   return calls;
 }
-const review = { name: "Your review" };
-
 function noBar() {
-  expect(screen.queryByRole("region", review)).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Request changes" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /^Approve/ }),
+  ).not.toBeInTheDocument();
 }
 
 function reviewError(status: number, code: string, message: string) {
@@ -113,9 +117,9 @@ describe("decision bar", () => {
     seed();
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
-    const bar = await screen.findByRole("region", review);
-    expect(bar.textContent ?? "").not.toMatch(/agent|human|oauth|api key/i);
-    await user.click(within(bar).getByRole("button", { name: changes }));
+    const place = await screen.findByRole("button", { name: changes });
+    expect(place.textContent ?? "").not.toMatch(/agent|human|oauth|api key/i);
+    await user.click(place);
     const dialog = await screen.findByRole("dialog", { name: changes });
     expect(dialog.textContent ?? "").not.toMatch(/agent|human|oauth|api key/i);
   });
@@ -189,10 +193,7 @@ describe("decision bar", () => {
     });
     unlock();
     await waitFor(() => noBar());
-    const header = screen
-      .getByRole("heading", { level: 1, name: "Rate-limit login" })
-      .closest("header");
-    if (!(header instanceof HTMLElement)) throw new Error("missing header");
+    const header = itemHeader();
     expect(
       within(header).getByText("Spec", { exact: true }),
     ).toBeInTheDocument();
@@ -205,7 +206,7 @@ describe("decision bar", () => {
       inputId,
     );
     expect(await screen.findByText("Approved v2.")).toBeInTheDocument();
-    await user.click(screen.getByRole("link", { name: "Back to Board" }));
+    await user.click(itemBoardLink());
     const card = await screen.findByRole("link", { name: /Rate-limit login/ });
     expect(within(card).getByText("In progress")).toBeInTheDocument();
   });
@@ -276,7 +277,7 @@ describe("decision bar", () => {
       const view = renderApp(`/items/${itemId}`);
       await clickButton(user, moveTo);
       expect(await screen.findByRole("alert")).toHaveTextContent(text ?? "");
-      expect(screen.getByRole("region", review)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: changes })).toBeInTheDocument();
       view.unmount();
       resetMockDb();
       server.resetHandlers();

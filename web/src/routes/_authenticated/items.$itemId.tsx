@@ -99,8 +99,19 @@ function ItemView({ item }: { item: Item }) {
   const stationId = stationKey === "inbox" ? null : stationKey;
 
   return (
-    <div className="flex w-full flex-col gap-6 pb-16 sm:pb-0">
-      <ItemHeader item={item} />
+    <div
+      data-slot="item-page"
+      className="flex w-full flex-col gap-6 pb-16 sm:pb-0"
+    >
+      <ItemHeader
+        item={item}
+        viewingStationId={stationId}
+        viewingVersion={shownVersion}
+        onReturnToCurrent={() => {
+          setSelected(currentKey);
+          setVersion(null);
+        }}
+      />
       <ItemFlags item={item} />
       <ItemProperties item={item} />
       <LineageStrip

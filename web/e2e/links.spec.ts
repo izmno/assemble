@@ -51,7 +51,10 @@ test("adds a dependency and clears the flag it raises", async ({ page }) => {
   await submit.getByRole("button", { name: "Submit" }).click();
   await expect(submit).toBeHidden();
 
-  await page.getByRole("link", { name: "Back to Board" }).click();
+  await page
+    .getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("link", { name: "Board" })
+    .click();
   const card = page.getByRole("link", { name: /Rate-limit login/ });
   await expect(card).toContainText("Upstream changed");
   await card.click();
