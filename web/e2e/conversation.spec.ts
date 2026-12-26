@@ -30,14 +30,13 @@ test("posts, answers, and keeps a draft across layouts", async ({ page }) => {
   await conversation.getByLabel("Message").fill("What is the limit?");
   await conversation.getByRole("button", { name: "Send" }).click();
   await expect(
-    conversation.getByText("Open question", { exact: true }),
+    conversation.getByPlaceholder("Write an answer..."),
   ).toBeVisible();
   await expect(conversation.getByText("1 open question")).toBeVisible();
 
-  await conversation.getByRole("button", { name: "Answer" }).click();
   await conversation.getByLabel("Answer").fill("Ten tries");
-  await conversation.getByRole("button", { name: "Send answer" }).click();
-  await expect(conversation.getByText("Resolved")).toBeVisible();
+  await conversation.getByRole("button", { name: "Answer" }).click();
+  await expect(conversation.getByText("Answered")).toBeVisible();
   await expect(conversation.getByText("Ten tries")).toBeVisible();
   await expect(conversation.getByText("1 open question")).toHaveCount(0);
 

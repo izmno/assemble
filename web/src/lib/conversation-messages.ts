@@ -193,3 +193,59 @@ export function decisionLabel(
   }
   return `Sent back to ${stationName}`;
 }
+
+export type ConversationEntry =
+  | { type: "message"; message: Message }
+  | { type: "question"; question: Message; answers: Message[] };
+
+export function conversationEntries(messages: Message[]): ConversationEntry[] {
+  const questionIds = new Set(
+    messages
+      .filter((message) => message.kind === "question")
+      .map((message) => message.id),
+  );
+  const answersByQuestion = new Map<string, Message[]>();
+  for (const message of messages) {
+    if (
+      message.kind !== "answer" ||
+      message.replyTo == null ||
+      !questionIds.has(message.replyTo)
+    ) {
+      continue;
+    }
+    const list = answersByQuestion.get(message.replyTo) ?? [];
+    list.push(message);
+    answersByQuestion.set(message.replyTo, list);
+  }
+  const entries: ConversationEntry[] = [];
+  for (const message of messages) {
+    if (
+      message.kind === "answer" &&
+      message.replyTo != null &&
+      questionIds.has(message.replyTo)
+    ) {
+      continue;
+    }
+    if (message.kind === "question") {
+      entries.push({
+        type: "question",
+        question: message,
+        answers: answersByQuestion.get(message.id) ?? [],
+      });
+      continue;
+    }
+    entries.push({ type: "message", message });
+  }
+  return entries;
+}
+
+export function questionIsOpen(question: Message, answers: Message[]): boolean {
+  return (
+    question.kind === "question" && !question.resolved && answers.length === 0
+  );
+}
+
+export function answerFieldRows(value: string): number {
+  if (value === "") return 1;
+  return Math.max(1, value.split("\n").length);
+}

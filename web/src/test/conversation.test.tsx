@@ -177,11 +177,12 @@ describe("conversation", () => {
     expect(aside.querySelector("script")).toBeNull();
     expect(aside).toHaveTextContent("<script>alert(1)</script>");
     const question = within(aside)
-      .getByText("Open question")
+      .getByText("What is the limit?")
       .closest("article");
     expect(question).toHaveClass("border-accent");
+    expect(question).toHaveTextContent("Builder asks");
     expect(within(aside).getByText("1 open question")).toBeInTheDocument();
-    expect(within(aside).queryByText("Resolved")).not.toBeInTheDocument();
+    expect(within(aside).queryByText("Answered")).not.toBeInTheDocument();
   });
 
   it("shows the empty conversation prompt on the current station", async () => {
@@ -282,7 +283,10 @@ describe("conversation", () => {
     expect(message).toHaveAttribute("placeholder", "Ask a question...");
     await user.type(message, "Why?");
     await user.click(screen.getByRole("button", { name: "Send" }));
-    expect(await screen.findByText("Open question")).toBeInTheDocument();
+    expect(await screen.findByText("Why?")).toBeInTheDocument();
+    expect(
+      screen.getByPlaceholderText("Write an answer..."),
+    ).toBeInTheDocument();
     expect(screen.getByText("1 open question")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Comment" })).toBeChecked();
     expect(message).toHaveValue("");
@@ -348,11 +352,8 @@ describe("conversation", () => {
     const aside = await screen.findByRole("complementary", {
       name: "Conversation",
     });
-    await user.click(
-      await within(aside).findByRole("button", { name: "Answer" }),
-    );
-    const answer = within(aside).getByLabelText("Answer");
-    const send = within(aside).getByRole("button", { name: "Send answer" });
+    const answer = await within(aside).findByLabelText("Answer");
+    const send = within(aside).getByRole("button", { name: "Answer" });
     expect(send).toBeDisabled();
     await user.type(answer, "   ");
     expect(send).toBeDisabled();
@@ -361,7 +362,7 @@ describe("conversation", () => {
     expect(send).toBeEnabled();
     await user.click(send);
 
-    expect(await within(aside).findByText("Resolved")).toBeInTheDocument();
+    expect(await within(aside).findByText("Answered")).toBeInTheDocument();
     expect(within(aside).getByText("Ten tries")).toBeInTheDocument();
     expect(
       within(aside).queryByText("1 open question"),
@@ -414,19 +415,14 @@ describe("conversation", () => {
     const aside = await screen.findByRole("complementary", {
       name: "Conversation",
     });
-    await user.click(
-      await within(aside).findByRole("button", { name: "Answer" }),
-    );
-    await user.type(within(aside).getByLabelText("Answer"), "Ten tries");
-    await user.click(
-      within(aside).getByRole("button", { name: "Send answer" }),
-    );
+    await user.type(await within(aside).findByLabelText("Answer"), "Ten tries");
+    await user.click(within(aside).getByRole("button", { name: "Answer" }));
     expect(await within(aside).findByRole("alert")).toHaveTextContent(
       "replyTo must be a question",
     );
     expect(within(aside).getByLabelText("Answer")).toHaveValue("Ten tries");
-    await user.click(within(aside).getByRole("button", { name: "Retry" }));
-    expect(await within(aside).findByText("Resolved")).toBeInTheDocument();
+    await user.click(within(aside).getByRole("button", { name: "Answer" }));
+    expect(await within(aside).findByText("Answered")).toBeInTheDocument();
     expect(within(aside).queryByLabelText("Answer")).not.toBeInTheDocument();
   });
 
@@ -491,6 +487,7 @@ describe("conversation", () => {
       within(aside).queryByText("Current question"),
     ).not.toBeInTheDocument();
     expect(within(aside).queryByLabelText("Message")).not.toBeInTheDocument();
+    expect(within(aside).queryByLabelText("Answer")).not.toBeInTheDocument();
     expect(
       within(aside).queryByRole("button", { name: "Answer" }),
     ).not.toBeInTheDocument();
