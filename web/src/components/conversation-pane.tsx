@@ -101,7 +101,6 @@ export function ConversationPane({
   onSend,
   sending,
   sendError,
-  onRetrySend,
   answerDrafts,
   answerErrors,
   sendingAnswerId,
@@ -122,7 +121,6 @@ export function ConversationPane({
   onSend: () => void;
   sending: boolean;
   sendError: string | null;
-  onRetrySend: () => void;
   answerDrafts: Record<string, string>;
   answerErrors: Record<string, string | null>;
   sendingAnswerId: string | null;
@@ -322,7 +320,6 @@ export function ConversationPane({
           onKindChange={onKindChange}
           onTextChange={onDraftChange}
           onSend={onSend}
-          onRetry={onRetrySend}
         />
       )}
     </div>

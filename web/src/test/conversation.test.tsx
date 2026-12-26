@@ -257,9 +257,38 @@ describe("conversation", () => {
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
     const message = await screen.findByLabelText("Message");
-    expect(screen.getByText("Message type")).toHaveClass("sr-only");
-    expect(screen.getByRole("radio", { name: "Comment" })).toBeChecked();
+    const aside = screen.getByRole("complementary", { name: "Conversation" });
+    expect(within(aside).queryByText("Message type")).not.toBeInTheDocument();
+    expect(
+      within(aside).queryByRole("radio", { name: "Comment" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(aside).queryByRole("radio", { name: "Question" }),
+    ).not.toBeInTheDocument();
+    expect(within(aside).getByText("Message")).toHaveClass("sr-only");
+    expect(
+      within(aside).queryByRole("tab", { name: "Write" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(aside).queryByRole("tab", { name: "Preview" }),
+    ).not.toBeInTheDocument();
+    const box = aside.querySelector("[data-slot=composer-box]");
+    expect(box).not.toBeNull();
+    expect(box).toContainElement(message);
+    expect(box).toContainElement(
+      within(aside).getByRole("button", { name: "Needs an answer" }),
+    );
+    expect(box).toContainElement(
+      within(aside).getByRole("button", { name: "Preview" }),
+    );
+    expect(box).toContainElement(
+      within(aside).getByRole("button", { name: "Send" }),
+    );
+    expect(
+      within(aside).getByRole("button", { name: "Needs an answer" }),
+    ).toHaveAttribute("aria-pressed", "false");
     expect(message).toHaveAttribute("placeholder", "Write a comment...");
+    expect(message).toHaveAttribute("rows", "1");
     const send = screen.getByRole("button", { name: "Send" });
     expect(send).toBeDisabled();
     await user.type(message, "   ");
@@ -271,7 +300,9 @@ describe("conversation", () => {
 
     expect(await screen.findByText("Hello team")).toBeInTheDocument();
     expect(message).toHaveValue("");
-    expect(screen.getByRole("radio", { name: "Comment" })).toBeChecked();
+    expect(
+      screen.getByRole("button", { name: "Needs an answer" }),
+    ).toHaveAttribute("aria-pressed", "false");
     await watched.flush();
     expect(watched.posts[0]).toEqual({
       csrf: CSRF_VALUE,
@@ -279,7 +310,10 @@ describe("conversation", () => {
     });
     expect(watched.posts[0]?.body).not.toHaveProperty("role");
 
-    await user.click(screen.getByRole("radio", { name: "Question" }));
+    await user.click(screen.getByRole("button", { name: "Needs an answer" }));
+    expect(
+      screen.getByRole("button", { name: "Needs an answer" }),
+    ).toHaveAttribute("aria-pressed", "true");
     expect(message).toHaveAttribute("placeholder", "Ask a question...");
     await user.type(message, "Why?");
     await user.click(screen.getByRole("button", { name: "Send" }));
@@ -288,8 +322,11 @@ describe("conversation", () => {
       screen.getByPlaceholderText("Write an answer..."),
     ).toBeInTheDocument();
     expect(screen.getByText("1 open question")).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "Comment" })).toBeChecked();
+    expect(
+      screen.getByRole("button", { name: "Needs an answer" }),
+    ).toHaveAttribute("aria-pressed", "false");
     expect(message).toHaveValue("");
+    expect(message).toHaveAttribute("placeholder", "Write a comment...");
     await watched.flush();
     expect(watched.posts[1]).toEqual({
       csrf: CSRF_VALUE,
@@ -317,16 +354,21 @@ describe("conversation", () => {
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
     const message = await screen.findByLabelText("Message");
-    await user.click(screen.getByRole("radio", { name: "Question" }));
+    await user.click(screen.getByRole("button", { name: "Needs an answer" }));
     await user.type(message, "Keep me");
     await user.click(screen.getByRole("button", { name: "Send" }));
     const aside = screen.getByRole("complementary", { name: "Conversation" });
-    expect(await within(aside).findByRole("alert")).toHaveTextContent(
-      "body must be at most 10000 characters",
-    );
+    const alert = await within(aside).findByRole("alert");
+    expect(alert).toHaveTextContent("body must be at most 10000 characters");
+    expect(
+      aside.querySelector("[data-slot=composer-box]")?.nextElementSibling,
+    ).toBe(alert);
     expect(message).toHaveValue("Keep me");
-    expect(screen.getByRole("radio", { name: "Question" })).toBeChecked();
-    await user.click(within(aside).getByRole("button", { name: "Retry" }));
+    expect(
+      screen.getByRole("button", { name: "Needs an answer" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByText("Keep me")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(message).toHaveValue("");
@@ -435,6 +477,124 @@ describe("conversation", () => {
     await user.keyboard("{Control>}{Enter}{/Control}");
     expect(await screen.findByText("Hello")).toBeInTheDocument();
     expect(message).toHaveValue("");
+  });
+
+  it("sends the composer with Cmd+Enter", async () => {
+    seed();
+    const user = userEvent.setup();
+    renderApp(`/items/${itemId}`);
+    const message = await screen.findByLabelText("Message");
+    await user.type(message, "Hello");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(await screen.findByText("Hello")).toBeInTheDocument();
+    expect(message).toHaveValue("");
+  });
+
+  it("inserts a newline on Enter without sending", async () => {
+    seed();
+    const user = userEvent.setup();
+    renderApp(`/items/${itemId}`);
+    const message = await screen.findByLabelText("Message");
+    await user.type(message, "Hello");
+    await user.keyboard("{Enter}");
+    await user.type(message, "World");
+    expect(message).toHaveValue("Hello\nWorld");
+    expect(
+      screen.getByText("No messages yet. Start the conversation below."),
+    ).toBeInTheDocument();
+  });
+
+  it("grows the composer with the text up to 8 lines", async () => {
+    seed();
+    const user = userEvent.setup();
+    renderApp(`/items/${itemId}`);
+    const message = await screen.findByLabelText("Message");
+    expect(message).toHaveAttribute("rows", "1");
+    await user.type(message, "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight");
+    expect(message).toHaveAttribute("rows", "8");
+    await user.type(message, "\nnine\nten");
+    expect(message).toHaveAttribute("rows", "8");
+  });
+
+  it("previews markdown in place of the composer field", async () => {
+    seed();
+    const user = userEvent.setup();
+    renderApp(`/items/${itemId}`);
+    const aside = await screen.findByRole("complementary", {
+      name: "Conversation",
+    });
+    await user.click(within(aside).getByRole("button", { name: "Preview" }));
+    expect(within(aside).getByText("Nothing to preview")).toBeInTheDocument();
+    expect(within(aside).queryByLabelText("Message")).not.toBeInTheDocument();
+    expect(
+      within(aside).getByRole("button", { name: "Write" }),
+    ).toBeInTheDocument();
+    await user.click(within(aside).getByRole("button", { name: "Write" }));
+    await user.type(
+      within(aside).getByLabelText("Message"),
+      "**bold**\n\n<script>alert(1)</script>",
+    );
+    await user.click(within(aside).getByRole("button", { name: "Preview" }));
+    expect(within(aside).getByText("bold").tagName).toBe("STRONG");
+    expect(aside.querySelector("script")).toBeNull();
+    expect(aside).toHaveTextContent("<script>alert(1)</script>");
+    await user.click(within(aside).getByRole("button", { name: "Write" }));
+    expect(within(aside).getByLabelText("Message")).toHaveValue(
+      "**bold**\n\n<script>alert(1)</script>",
+    );
+  });
+
+  it("disables send while a send is pending", async () => {
+    seed();
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post("/api/items/:itemId/messages", async () => {
+        await gate;
+        server.resetHandlers();
+        return HttpResponse.json(
+          {
+            error: {
+              code: "internal",
+              message: "hold",
+            },
+          },
+          { status: 500 },
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp(`/items/${itemId}`);
+    const message = await screen.findByLabelText("Message");
+    await user.type(message, "Hold");
+    const send = screen.getByRole("button", { name: "Send" });
+    await user.click(send);
+    try {
+      await waitFor(() => {
+        expect(send).toBeDisabled();
+      });
+      expect(message).toHaveValue("Hold");
+    } finally {
+      release();
+    }
+    expect(await screen.findByRole("alert")).toHaveTextContent("hold");
+    expect(send).toBeEnabled();
+  });
+
+  it("keeps Write and Preview tabs on other markdown forms", async () => {
+    seed();
+    const user = userEvent.setup();
+    renderApp("/board");
+    await user.click(await screen.findByRole("button", { name: "Add item" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add item" });
+    expect(
+      within(dialog).getByRole("tab", { name: "Write" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("tab", { name: "Preview" }),
+    ).toBeInTheDocument();
   });
 
   it("lists earlier stations and makes them read-only", async () => {

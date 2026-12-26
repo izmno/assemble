@@ -202,7 +202,6 @@ export function ConversationRegion({
       onSend={send}
       sending={create.isPending}
       sendError={sendError}
-      onRetrySend={send}
       answerDrafts={answerDrafts}
       answerErrors={answerErrors}
       sendingAnswerId={sendingAnswerId}
