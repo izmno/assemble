@@ -18,6 +18,7 @@ import { useStations } from "@/lib/api/stations";
 import type { ArtifactSummary, Item } from "@/lib/api/types";
 import { formatDayMonth } from "@/lib/format";
 import { formatRelativeTime } from "@/lib/relative-time";
+import { useWideScreen } from "@/lib/use-wide-screen";
 
 function byNewest(a: ArtifactSummary, b: ArtifactSummary) {
   if (a.createdAt === b.createdAt) return b.version - a.version;
@@ -70,6 +71,7 @@ export function ArtifactPane({
   onVersionChange: (version: number | null) => void;
   onBackToStation: () => void;
 }) {
+  const wide = useWideScreen();
   const list = useArtifacts(item.id);
   const hasOutdated = (list.data?.artifacts ?? []).some(
     (row) => row.status === "outdated",
@@ -122,7 +124,9 @@ export function ArtifactPane({
     onVersionChange(version);
   }
 
-  const panel = viewingCurrent ? <InspectorPanel review={review} /> : null;
+  const panel = viewingCurrent ? (
+    <InspectorPanel review={review} showFindings={!wide} />
+  ) : null;
   const backToStation = viewingCurrent ? null : (
     <Button type="button" variant="outline" onClick={onBackToStation}>
       Back to current station
