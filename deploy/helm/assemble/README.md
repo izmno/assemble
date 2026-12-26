@@ -10,7 +10,7 @@ Object storage is not included. Set `artifacts.s3.endpoint` to an S3-compatible 
 
 The gateway listens on 8080. With `mcp.enabled` (the default), `mode: all` also listens on `mcp.port` (8084). Liveness and startup probes call `/healthz` on the gateway port. Readiness calls `/readyz` on that same port. The mcp port is not probed: if the mcp listener fails to start, the process exits, and the gateway readiness check fails with it. In `mode: split` the mcp Deployment's probes call those paths on its own port. The process runs as uid 65532 with a read-only root filesystem.
 
-On a published chart, `appVersion` and the default image tag are the release version without the `v` prefix (`1.2.3` for git tag `v1.2.3`).
+On a published chart, `appVersion` and the default image tag are the release version without the `v` prefix (`1.2.3` for git tag `v1.2.3`). Cut a release with the **release** workflow on `main`.
 
 ## Install
 
