@@ -6,6 +6,7 @@ import { formatLastSaved } from "@/lib/format";
 import type { MockItemRevision } from "@/mocks/db";
 import { db } from "@/mocks/db";
 import { server } from "@/mocks/node";
+import { openDetailsTab } from "./details";
 import { itemBoardLink, openItemEdit, openItemMenu } from "./item-page-helpers";
 import { renderApp } from "./render-app";
 import { setViewportWidth } from "./viewport";
@@ -141,10 +142,12 @@ describe("item edit", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "B" }),
     ).toBeInTheDocument();
+    await openDetailsTab();
     expect(screen.getByText("Old note")).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "https://example.com/x" }),
-    ).toHaveAttribute("href", "https://example.com/x");
+    expect(screen.getByRole("link", { name: "example.com" })).toHaveAttribute(
+      "href",
+      "https://example.com/x",
+    );
     expect(router.state.location.pathname).toBe(`/items/${itemId}`);
     await seen.flush();
     expect(seen.bodies).toEqual([
@@ -163,7 +166,7 @@ describe("item edit", () => {
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
     await openItemEdit(user);
-    const description = screen.getByLabelText("Description");
+    const description = screen.getByRole("textbox", { name: "Description" });
     const counterId = description.getAttribute("aria-describedby");
     const save = screen.getByRole("button", { name: "Save" });
     await user.click(description);
@@ -213,7 +216,9 @@ describe("item edit", () => {
       "Someone else changed this item. Reload to see their version.",
     );
     expect(screen.getByLabelText("Title")).toHaveValue("Typed");
-    expect(screen.getByLabelText("Description")).toHaveValue("Keep me");
+    expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(
+      "Keep me",
+    );
     await user.click(within(banner).getByRole("button", { name: "Reload" }));
 
     expect(
@@ -280,6 +285,7 @@ describe("item edit", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Current title" }),
     ).toBeInTheDocument();
+    await openDetailsTab();
     expect(screen.getByText("Current note")).toBeInTheDocument();
   });
 

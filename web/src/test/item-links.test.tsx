@@ -6,6 +6,7 @@ import { itemQueryKey } from "@/lib/api/artifacts";
 import type { Item, ItemFlag } from "@/lib/api/types";
 import { db, type MockLink } from "@/mocks/db";
 import { server } from "@/mocks/node";
+import { openDetailsTab } from "./details";
 import { renderApp } from "./render-app";
 import { setViewportWidth } from "./viewport";
 
@@ -59,17 +60,19 @@ function setFlags(itemId: string, flags: ItemFlag[]) {
   );
 }
 
-const section = () => screen.findByRole("region", { name: "Links" });
+const section = async () => {
+  await screen.findByRole("heading", { level: 1 });
+  await openDetailsTab();
+  return screen.findByRole("region", { name: "Links" });
+};
 const list = async (name: string) =>
   within(await section()).findByRole("list", { name });
-const shows = async (text: string) => within(await section()).findByText(text);
-
 async function openPicker(name: string) {
   const user = userEvent.setup();
   const links = await section();
   await user.click(within(links).getByRole("button", { name }));
   const box = within(links).getByRole("combobox", {
-    name: name.replace("+ ", ""),
+    name,
   });
   return { user, links, box };
 }
@@ -102,8 +105,18 @@ describe("item links", () => {
     await within(dependedOn).findByText("Audit log");
     expect(dependedOn).toHaveTextContent("Implementation · Awaiting review");
     expect(within(dependedOn).queryByRole("button")).toBeNull();
-    expect(await section()).toHaveTextContent("Not derived from another item.");
-    expect(await section()).toHaveTextContent("No items derived from it.");
+    expect(
+      within(await section()).queryByRole("list", { name: "Derived from" }),
+    ).toBeNull();
+    expect(
+      within(await section()).queryByRole("list", { name: "Derived into" }),
+    ).toBeNull();
+    expect(
+      within(await section()).getByRole("button", { name: "Link item" }),
+    ).toBeInTheDocument();
+    expect(
+      within(await section()).getByRole("button", { name: "Set derived from" }),
+    ).toBeInTheDocument();
   });
 
   it("reads a linked item that is not in the Board list", async () => {
@@ -119,7 +132,7 @@ describe("item links", () => {
   it("adds a dependency from the picker", async () => {
     renderApp(`/items/${a}`);
 
-    const { user, links, box } = await openPicker("+ Add dependency");
+    const { user, links, box } = await openPicker("Link item");
     await user.type(box, "board");
     await user.click(within(links).getByRole("option", { name: /Board/ }));
 
@@ -134,7 +147,7 @@ describe("item links", () => {
     db.links = [link(a, "depends_on", d)];
     renderApp(`/items/${a}`);
 
-    const { user, links, box } = await openPicker("+ Add dependency");
+    const { user, links, box } = await openPicker("Link item");
     const offered = () =>
       within(links)
         .queryAllByRole("option")
@@ -161,14 +174,16 @@ describe("item links", () => {
     );
     renderApp(`/items/${a}`);
 
-    const { user, links, box } = await openPicker("+ Add dependency");
+    const { user, links, box } = await openPicker("Link item");
     await user.type(box, "8{Enter}");
     expect(await within(links).findByRole("alert")).toHaveTextContent(text);
     expect(box).toBeVisible();
-    expect(within(links).getByText("No dependencies.")).toBeVisible();
+    expect(
+      within(links).queryByRole("list", { name: "Depends on" }),
+    ).toBeNull();
     await user.keyboard("{Escape}");
     expect(
-      within(links).getByRole("button", { name: "+ Add dependency" }),
+      within(links).getByRole("button", { name: "Link item" }),
     ).toHaveFocus();
   });
 
@@ -195,7 +210,9 @@ describe("item links", () => {
         name: "Remove link to Board stations",
       }),
     );
-    await shows("No dependencies.");
+    expect(
+      within(await section()).queryByRole("list", { name: "Depends on" }),
+    ).toBeNull();
     expect(db.links).toEqual([link(d, "depends_on", a)]);
   });
 
@@ -211,7 +228,9 @@ describe("item links", () => {
     const parent = await list("Derived from");
     await within(parent).findByText("Could not load this item.");
     await user.click(within(parent).getByRole("button", { name: /this item/ }));
-    await shows("Not derived from another item.");
+    expect(
+      within(await section()).queryByRole("list", { name: "Derived from" }),
+    ).toBeNull();
     expect(db.links).toEqual([]);
   });
 
@@ -237,7 +256,9 @@ describe("item links", () => {
     globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
     renderApp(`/items/${a}`);
 
-    await shows("No dependencies.");
+    expect(
+      within(await section()).getByRole("button", { name: "Link item" }),
+    ).toBeInTheDocument();
     db.links = [link(a, "depends_on", b)];
     act(() => {
       listeners.get("item.changed")?.(

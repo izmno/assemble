@@ -174,7 +174,9 @@ describe("item projects", () => {
     await waitFor(() => expect(seen.bodies).toHaveLength(2));
     await seen.flush();
     expect(seen.bodies[1]).toMatchObject({ projectId: null });
-    expect(await screen.findByText("No project")).toBeInTheDocument();
+    expect((await screen.findAllByText("No project")).length).toBeGreaterThan(
+      0,
+    );
 
     await openItemEdit(user);
     await user.selectOptions(

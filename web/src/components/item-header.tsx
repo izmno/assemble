@@ -9,7 +9,6 @@ import {
 } from "@/components/decision-bar";
 import { DeleteItemDialog } from "@/components/delete-item-dialog";
 import { useInspectorReview } from "@/components/inspector-panel";
-import { ItemEditForm } from "@/components/item-edit-form";
 import { ItemNumber, itemNumberText } from "@/components/item-number";
 import { HeaderProjectLabel } from "@/components/item-project-label";
 import {
@@ -18,7 +17,6 @@ import {
   useEarlierTexts,
 } from "@/components/item-versions";
 import { useLineageShown } from "@/components/lineage-strip";
-import { MarkdownView } from "@/components/markdown-view";
 import { RejectItemDialog } from "@/components/reject-item-dialog";
 import { StatusChip } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
@@ -69,11 +67,13 @@ export function ItemHeader({
   viewingStationId,
   viewingVersion,
   onReturnToCurrent,
+  onEdit,
 }: {
   item: Item;
   viewingStationId: string | null;
   viewingVersion: number | null;
   onReturnToCurrent: () => void;
+  onEdit: () => void;
 }) {
   const wide = useWideScreen();
   const stations = useStations();
@@ -87,11 +87,9 @@ export function ItemHeader({
           (station) => station.id === item.stationId,
         )?.name ?? null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [editingId, setEditingId] = useState(item.id);
-  if (editingId !== item.id) {
-    setEditingId(item.id);
-    setEditing(false);
+  const [seenId, setSeenId] = useState(item.id);
+  if (seenId !== item.id) {
+    setSeenId(item.id);
     setActionError(null);
   }
 
@@ -121,70 +119,64 @@ export function ItemHeader({
         numberText={numberText}
         projectName={projectName}
       />
-      {editing ? (
-        <ItemEditForm item={item} onClose={() => setEditing(false)} />
-      ) : (
-        <>
-          <div
-            data-slot="title-row"
-            className={
-              wide
-                ? "sticky top-0 z-10 flex items-start justify-between gap-3 bg-background py-2"
-                : "flex flex-col gap-3"
+      <div
+        data-slot="title-row"
+        className={
+          wide
+            ? "sticky top-0 z-10 flex items-start justify-between gap-3 bg-background py-2"
+            : "flex flex-col gap-3"
+        }
+      >
+        <h1 className="min-w-0 text-2xl font-medium tracking-tight break-words">
+          <ItemNumber number={item.number} />
+          {item.title}
+        </h1>
+        <div
+          data-slot="decision-place"
+          className="flex shrink-0 flex-col items-stretch gap-2 lg:items-end"
+        >
+          <DecisionPlace
+            item={item}
+            blocking={review.blocking}
+            findingsPrefill={review.prefill}
+            showReview={awaitingReview && viewingCurrentText}
+            notice={
+              readingOther ? (
+                <ReadingNotice
+                  viewingCurrentStation={viewingCurrentStation}
+                  shownVersion={shownVersion}
+                  currentVersion={currentVersion}
+                  shownStation={stationLabel(
+                    viewingStationId,
+                    stations.data?.stations,
+                  )}
+                  currentStation={stationLabel(
+                    item.stationId,
+                    stations.data?.stations,
+                  )}
+                  onReturn={onReturnToCurrent}
+                />
+              ) : null
             }
-          >
-            <h1 className="min-w-0 text-2xl font-medium tracking-tight break-words">
-              <ItemNumber number={item.number} />
-              {item.title}
-            </h1>
-            <div
-              data-slot="decision-place"
-              className="flex shrink-0 flex-col items-stretch gap-2 lg:items-end"
-            >
-              <DecisionPlace
+            menu={
+              <ItemMenu
                 item={item}
-                blocking={review.blocking}
-                findingsPrefill={review.prefill}
-                showReview={awaitingReview && viewingCurrentText}
-                notice={
-                  readingOther ? (
-                    <ReadingNotice
-                      viewingCurrentStation={viewingCurrentStation}
-                      shownVersion={shownVersion}
-                      currentVersion={currentVersion}
-                      shownStation={stationLabel(
-                        viewingStationId,
-                        stations.data?.stations,
-                      )}
-                      currentStation={stationLabel(
-                        item.stationId,
-                        stations.data?.stations,
-                      )}
-                      onReturn={onReturnToCurrent}
-                    />
-                  ) : null
-                }
-                menu={
-                  <ItemMenu
-                    item={item}
-                    viewingCurrentText={viewingCurrentText}
-                    onEdit={() => {
-                      setActionError(null);
-                      setEditing(true);
-                    }}
-                    onError={setActionError}
-                  />
-                }
+                viewingCurrentText={viewingCurrentText}
+                onEdit={() => {
+                  setActionError(null);
+                  onEdit();
+                }}
+                onError={setActionError}
               />
-            </div>
-          </div>
-          {actionError ? (
-            <p role="alert" className="text-sm text-destructive">
-              {actionError}
-            </p>
-          ) : null}
-        </>
-      )}
+            }
+          />
+        </div>
+      </div>
+      {actionError ? (
+        <p role="alert" className="text-sm text-destructive">
+          {actionError}
+        </p>
+      ) : null}
       <header className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {!lineageShown && stationName ? (
@@ -194,22 +186,6 @@ export function ItemHeader({
           {lineageShown ? null : <StatusChip status={item.status} />}
           <ClaimBadge claim={item.claim} />
         </div>
-        {!editing && item.description ? (
-          <MarkdownView source={item.description} />
-        ) : null}
-        {item.source ? (
-          <p className="text-sm break-all">
-            Source:{" "}
-            <a
-              href={item.source}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-primary underline-offset-4 hover:underline"
-            >
-              {item.source}
-            </a>
-          </p>
-        ) : null}
       </header>
     </>
   );

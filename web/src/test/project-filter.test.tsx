@@ -646,7 +646,7 @@ describe("project filter", () => {
       name: /Goblin spec/,
     });
     expect(heading).toBeInTheDocument();
-    expect(await screen.findByText("Goblinery")).toBeInTheDocument();
+    expect((await screen.findAllByText("Goblinery")).length).toBeGreaterThan(0);
   });
 
   it("does not let a slower previous project response replace the active filter", async () => {

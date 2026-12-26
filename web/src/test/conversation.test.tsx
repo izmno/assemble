@@ -549,7 +549,7 @@ describe("conversation layout", () => {
       name: "Conversation",
     });
     const artifact = await screen.findByRole("region", { name: "Artifact" });
-    expect(aside.parentElement).toHaveClass("grid", "lg:grid-cols-2");
+    expect(aside.closest(".grid")).toHaveClass("grid", "lg:grid-cols-2");
     expect(
       aside.compareDocumentPosition(artifact) &
         Node.DOCUMENT_POSITION_PRECEDING,

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { db, type MockItem } from "@/mocks/db";
 import { server } from "@/mocks/node";
+import { openDetailsTab } from "./details";
 import { renderApp } from "./render-app";
 import { setViewportWidth } from "./viewport";
 
@@ -155,6 +156,8 @@ describe("item number and properties", () => {
       },
     });
     renderApp(`/items/${itemId}`);
+    await screen.findByRole("heading", { level: 1 });
+    await openDetailsTab();
 
     const panel = await screen.findByRole("region", { name: "Properties" });
     const rows = within(panel).getAllByRole("listitem");
@@ -182,6 +185,8 @@ describe("item number and properties", () => {
     const seen = watchRequests();
     const user = userEvent.setup();
     renderApp("/items/22");
+    await screen.findByRole("heading", { level: 1 });
+    await openDetailsTab();
 
     const panel = await screen.findByRole("region", { name: "Properties" });
     expect(
@@ -228,6 +233,8 @@ describe("item number and properties", () => {
     seed();
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
+    await screen.findByRole("heading", { level: 1 });
+    await openDetailsTab();
 
     const panel = await screen.findByRole("region", { name: "Properties" });
     await user.click(within(panel).getByRole("button", { name: "+ Add" }));

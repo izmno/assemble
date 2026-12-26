@@ -1,10 +1,12 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import { ItemNumber } from "@/components/item-number";
+import { PartError } from "@/components/part-error";
 import { statusLabel } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ApiError } from "@/lib/api/errors";
+import { useItems } from "@/lib/api/items";
 import {
   useAddItemLink,
   useItemLinks,
@@ -27,19 +29,15 @@ export function matches(item: Item, query: string): boolean {
 
 // Each group: title, links key, empty text and, for links set here, the type.
 const groups = [
-  ["Depends on", "dependsOn", "No dependencies.", "depends_on"],
-  ["Depended on by", "dependedOnBy", "Nothing depends on this item."],
-  [
-    "Derived from",
-    "derivedFrom",
-    "Not derived from another item.",
-    "derived_from",
-  ],
-  ["Derived into", "derivedInto", "No items derived from it."],
+  ["Depends on", "dependsOn", "depends_on"],
+  ["Depended on by", "dependedOnBy"],
+  ["Derived from", "derivedFrom", "derived_from"],
+  ["Derived into", "derivedInto"],
 ] as const;
 
 export function ItemLinks({ item }: { item: Item }) {
   const links = useItemLinks(item);
+  const items = useItems();
   const { board, found, failed } = useLinkedItems([
     ...new Set(Object.values(links).flat()),
   ]);
@@ -96,77 +94,112 @@ export function ItemLinks({ item }: { item: Item }) {
     );
   };
 
+  const derived = links.derivedFrom.length > 0;
+
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <h2 id={headingId} className="text-lg font-medium tracking-tight">
         Links
       </h2>
-      {groups.map(([title, key, empty, type]) => {
-        const ids = links[key];
-        const id = `${headingId}-${key}`;
-        const action =
-          type === "depends_on"
-            ? "Add dependency"
-            : type && ids.length === 0
-              ? "Set derived from"
-              : undefined;
-        return (
-          <div key={key} className="flex flex-col gap-1">
-            <h3 id={id} className="text-sm font-medium">
-              {title}
-            </h3>
-            {ids.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{empty}</p>
-            ) : (
-              <ul aria-labelledby={id} className="flex flex-col gap-1">
-                {ids.map((linked) => (
-                  <li
-                    key={linked}
-                    className="flex flex-wrap items-center gap-x-3 text-sm"
-                  >
-                    {entry(linked, type)}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {type && action && picker === type ? (
-              <LinkPicker
-                itemId={item.id}
-                type={type}
-                label={action}
-                candidates={board.filter(
-                  (row) => row.id !== item.id && !ids.includes(row.id),
-                )}
-                onClose={() => {
-                  refocus.current = type;
-                  setPicker(null);
-                }}
-              />
-            ) : type && action ? (
-              <Button
-                ref={(button) => {
-                  if (button && refocus.current === type) {
-                    refocus.current = null;
-                    button.focus();
-                  }
-                }}
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-fit"
-                onClick={() => setPicker(type)}
-              >
-                {type === "depends_on" ? `+ ${action}` : action}
-              </Button>
-            ) : null}
-          </div>
-        );
-      })}
-      {remove.isError ? (
-        <p role="alert" className="text-sm text-destructive">
-          {remove.error.message}
-        </p>
-      ) : null}
+      {items.isError ? (
+        <PartError
+          message="Could not load the links."
+          retryLabel="Retry links"
+          onRetry={() => void items.refetch()}
+        />
+      ) : (
+        <>
+          {groups.map(([title, key, type]) => {
+            const ids = links[key];
+            if (ids.length === 0) return null;
+            const id = `${headingId}-${key}`;
+            return (
+              <div key={key} className="flex flex-col gap-1">
+                <h3 id={id} className="text-sm font-medium">
+                  {title}
+                </h3>
+                <ul aria-labelledby={id} className="flex flex-col gap-1">
+                  {ids.map((linked) => (
+                    <li
+                      key={linked}
+                      className="flex flex-wrap items-center gap-x-3 text-sm"
+                    >
+                      {entry(linked, type)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+          {picker === "depends_on" ? (
+            <LinkPicker
+              itemId={item.id}
+              type="depends_on"
+              label="Link item"
+              candidates={board.filter(
+                (row) =>
+                  row.id !== item.id && !links.dependsOn.includes(row.id),
+              )}
+              onClose={() => {
+                refocus.current = "depends_on";
+                setPicker(null);
+              }}
+            />
+          ) : (
+            <Button
+              ref={(button) => {
+                if (button && refocus.current === "depends_on") {
+                  refocus.current = null;
+                  button.focus();
+                }
+              }}
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-fit"
+              onClick={() => setPicker("depends_on")}
+            >
+              Link item
+            </Button>
+          )}
+          {!derived && picker === "derived_from" ? (
+            <LinkPicker
+              itemId={item.id}
+              type="derived_from"
+              label="Set derived from"
+              candidates={board.filter(
+                (row) =>
+                  row.id !== item.id && !links.derivedFrom.includes(row.id),
+              )}
+              onClose={() => {
+                refocus.current = "derived_from";
+                setPicker(null);
+              }}
+            />
+          ) : !derived ? (
+            <Button
+              ref={(button) => {
+                if (button && refocus.current === "derived_from") {
+                  refocus.current = null;
+                  button.focus();
+                }
+              }}
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-fit"
+              onClick={() => setPicker("derived_from")}
+            >
+              Set derived from
+            </Button>
+          ) : null}
+          {remove.isError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {remove.error.message}
+            </p>
+          ) : null}
+        </>
+      )}
     </section>
   );
 }

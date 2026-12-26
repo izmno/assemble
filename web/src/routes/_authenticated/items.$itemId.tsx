@@ -1,34 +1,48 @@
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ArtifactPane } from "@/components/artifact-pane";
 import { ConversationRegion } from "@/components/conversation-region";
+import { ItemDetails } from "@/components/item-details";
 import { ItemFlags } from "@/components/item-flags";
 import { ItemHeader } from "@/components/item-header";
-import { ItemHistory } from "@/components/item-history";
-import { ItemLinks } from "@/components/item-links";
-import { ItemProperties } from "@/components/item-properties";
+import {
+  ItemSideColumn,
+  type ItemSideTab,
+} from "@/components/item-side-column";
 import { LineageStrip } from "@/components/lineage-strip";
 import { Button } from "@/components/ui/button";
 import { useResolvedItem } from "@/lib/api/artifacts";
 import { ApiError } from "@/lib/api/errors";
-import type { Item } from "@/lib/api/types";
+import { stationKey, useMessages } from "@/lib/api/messages";
+import type { Item, Message } from "@/lib/api/types";
+import { useWideScreen } from "@/lib/use-wide-screen";
 
-type ItemSearch = { conversation?: "open" };
+type ItemSearch = { conversation?: "open"; tab?: "details" };
 
 export const Route = createFileRoute("/_authenticated/items/$itemId")({
   staticData: { title: "Item" },
   validateSearch: (search: Record<string, unknown>): ItemSearch => {
-    if (search.conversation === "open") return { conversation: "open" };
-    return {};
+    const next: ItemSearch = {};
+    if (search.conversation === "open") next.conversation = "open";
+    if (search.tab === "details") next.tab = "details";
+    return next;
   },
   component: ItemPage,
 });
+
+function countOpen(messages: Message[] | undefined) {
+  return (
+    messages?.filter(
+      (message) => message.kind === "question" && !message.resolved,
+    ).length ?? 0
+  );
+}
 
 function ItemPage() {
   const { itemId } = Route.useParams();
   const item = useResolvedItem(itemId);
 
-  if (item.isPending) {
+  if (item.isPending && !item.data) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
         Loading item…
@@ -36,7 +50,7 @@ function ItemPage() {
     );
   }
 
-  if (item.isError) {
+  if (item.isError && !item.data) {
     if (item.error instanceof ApiError && item.error.status === 401) {
       return null;
     }
@@ -81,22 +95,94 @@ function ItemView({ item }: { item: Item }) {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const router = useRouter();
+  const wide = useWideScreen();
   const currentKey = item.stationId ?? "inbox";
   const [selected, setSelected] = useState(currentKey);
   const [tracked, setTracked] = useState(currentKey);
   const [trackedItem, setTrackedItem] = useState(item.id);
   const [version, setVersion] = useState<number | null>(null);
-  let stationKey = selected;
+  const [editing, setEditing] = useState(false);
+  const [editingId, setEditingId] = useState(item.id);
+  const formRef = useRef<HTMLDivElement>(null);
+  const currentMessages = useMessages(item.id, stationKey(item));
+  let stationKeySelected = selected;
   let shownVersion = version;
   if (tracked !== currentKey || trackedItem !== item.id) {
     setTracked(currentKey);
     setTrackedItem(item.id);
     setSelected(currentKey);
     setVersion(null);
-    stationKey = currentKey;
+    stationKeySelected = currentKey;
     shownVersion = null;
   }
-  const stationId = stationKey === "inbox" ? null : stationKey;
+  if (editingId !== item.id) {
+    setEditingId(item.id);
+    setEditing(false);
+  }
+  const stationId = stationKeySelected === "inbox" ? null : stationKeySelected;
+  const tab: ItemSideTab =
+    search.tab === "details" ? "details" : "conversation";
+
+  function setTab(next: ItemSideTab) {
+    if (next === "details") {
+      void navigate({
+        search: (prev) => ({ ...prev, tab: "details" }),
+        replace: true,
+      });
+      return;
+    }
+    void navigate({
+      search: (prev) => {
+        const { tab: _tab, ...rest } = prev;
+        return rest;
+      },
+      replace: true,
+    });
+  }
+
+  function startEdit() {
+    setEditing(true);
+    if (wide) setTab("details");
+  }
+
+  const conversation = (
+    <ConversationRegion
+      item={item}
+      station={stationKeySelected}
+      onStationChange={(next) => {
+        setSelected(next);
+        setVersion(null);
+      }}
+      sheetRequested={search.conversation === "open"}
+      onOpenSheet={() => {
+        void navigate({
+          search: (prev) => ({ ...prev, conversation: "open" }),
+        });
+      }}
+      onCloseSheet={() => {
+        void navigate({
+          search: (prev) => {
+            const { conversation: _conversation, ...rest } = prev;
+            return rest;
+          },
+          replace: true,
+        });
+      }}
+      onBack={() => {
+        router.history.back();
+      }}
+    />
+  );
+
+  const details = (
+    <ItemDetails
+      item={item}
+      editing={editing}
+      onEdit={startEdit}
+      onCloseEdit={() => setEditing(false)}
+      formRef={formRef}
+    />
+  );
 
   return (
     <div
@@ -111,9 +197,9 @@ function ItemView({ item }: { item: Item }) {
           setSelected(currentKey);
           setVersion(null);
         }}
+        onEdit={startEdit}
       />
       <ItemFlags item={item} />
-      <ItemProperties item={item} />
       <LineageStrip
         item={item}
         selectedStationId={stationId}
@@ -134,27 +220,16 @@ function ItemView({ item }: { item: Item }) {
             setVersion(null);
           }}
         />
-        <ConversationRegion
-          item={item}
-          station={stationKey}
-          onStationChange={(next) => {
-            setSelected(next);
-            setVersion(null);
-          }}
-          sheetRequested={search.conversation === "open"}
-          onOpenSheet={() => {
-            void navigate({ search: { conversation: "open" } });
-          }}
-          onCloseSheet={() => {
-            void navigate({ search: {}, replace: true });
-          }}
-          onBack={() => {
-            router.history.back();
-          }}
+        <ItemSideColumn
+          wide={wide}
+          tab={tab}
+          openQuestions={countOpen(currentMessages.data?.messages)}
+          onTabChange={setTab}
+          conversation={conversation}
+          details={details}
         />
       </div>
-      <ItemLinks item={item} />
-      <ItemHistory item={item} />
+      {wide ? null : details}
     </div>
   );
 }

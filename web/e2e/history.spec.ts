@@ -34,11 +34,13 @@ test("shows a review decision in the item history", async ({ page }) => {
   await expect(add).toBeHidden();
 
   await page.getByRole("link", { name: /Rate-limit login/ }).click();
+  await page.getByRole("tab", { name: "Details" }).click();
   const history = page.getByRole("list", { name: "History" });
   await expect(history.getByRole("listitem")).toHaveText([
     /Ada Lovelace created the item/,
   ]);
 
+  await page.getByRole("tab", { name: "Conversation" }).click();
   await page
     .getByRole("button", { name: "Write the Change proposal artifact" })
     .click();
@@ -48,6 +50,7 @@ test("shows a review decision in the item history", async ({ page }) => {
   await expect(submit).toBeHidden();
 
   await page.getByRole("button", { name: "Approve and move to Spec" }).click();
+  await page.getByRole("tab", { name: "Details" }).click();
   await expect(history.getByRole("listitem")).toHaveText([
     /Ada Lovelace approved v1 at Change proposal$/,
     /Ada Lovelace submitted v1 at Change proposal/,
