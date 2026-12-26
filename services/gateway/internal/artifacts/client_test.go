@@ -60,6 +60,46 @@ func TestClientListCreateGet(t *testing.T) {
 	}
 }
 
+func TestClientAddAndGetTypeVersion(t *testing.T) {
+	var gotUser string
+	var gotBody []byte
+	var gotPath string
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/types/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/versions":
+			gotUser = r.Header.Get("X-User-Id")
+			gotBody, _ = io.ReadAll(r.Body)
+			gotPath = r.URL.Path
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","name":"notes","kind":"markdown","version":2,"mediaType":"text/markdown","maxBytes":50,"createdBy":"user-ada","createdAt":"2026-12-08T12:00:00Z"}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/types/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/versions/1":
+			gotPath = r.URL.Path
+			_, _ = io.WriteString(w, `{"id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","name":"notes","kind":"markdown","version":1,"mediaType":"text/markdown","maxBytes":100,"createdBy":"user-ada","createdAt":"2026-12-08T12:00:00Z"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	c := artifacts.NewWithClient(inproc.BaseURL, inproc.Client(h))
+	created, err := c.AddTypeVersion(context.Background(), "user-ada", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", []byte(`{"baseVersion":1,"maxBytes":50}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Version != 2 || gotUser != "user-ada" || string(gotBody) != `{"baseVersion":1,"maxBytes":50}` {
+		t.Fatalf("created %+v user %q body %s", created, gotUser, gotBody)
+	}
+	if gotPath != "/v1/types/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/versions" {
+		t.Fatalf("path %q", gotPath)
+	}
+	got, err := c.GetTypeVersion(context.Background(), "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Version != 1 || got.MaxBytes == nil || *got.MaxBytes != 100 {
+		t.Fatalf("get %+v", got)
+	}
+}
+
 func TestClientCreateGetRawArtifact(t *testing.T) {
 	content := bytes.Repeat([]byte("a"), (1<<20)+50)
 	var gotUser string

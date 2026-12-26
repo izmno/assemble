@@ -122,7 +122,7 @@ func Router(h *Server) http.Handler {
 				h.ListWork(w, r, ListWorkParams{})
 				return
 			}
-			if artifactDocRejected(r) {
+			if artifactDocRejected(r) || artifactTypeVersionRejected(r) {
 				if _, ok := h.currentUser(w, r); !ok {
 					return
 				}

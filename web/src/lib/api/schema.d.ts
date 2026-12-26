@@ -466,6 +466,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/artifact-types/{typeId}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Artifact type id from the artifact types list. */
+                typeId: components["parameters"]["TypeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add the next version of an artifact type.
+         * @description Cookie session or API key. Any signed-in user may add a version.
+         *     Cookie callers send `X-Requested-With: assemble`. baseVersion and
+         *     maxBytes are optional; omitted or null keeps the current value or
+         *     uses the global limit. Unknown fields, invalid JSON, a missing
+         *     body, a non-object, and a body larger than 1 MiB are 400
+         *     invalid_request. maxBytes above the global limit is 400
+         *     limit_above_global. An unknown typeId is 404 not_found. The
+         *     built-in type is 409 type_read_only. A baseVersion that is not
+         *     the current version is 409 version_conflict.
+         */
+        post: operations["addArtifactTypeVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/artifact-types/{typeId}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Artifact type id from the artifact types list. */
+                typeId: components["parameters"]["TypeId"];
+                /** @description Artifact type version number. Version 1 is the first stored version. */
+                version: components["parameters"]["ArtifactTypeVersion"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read one exact version of an artifact type.
+         * @description Cookie session or API key. Older versions and built-in version 1
+         *     are returned. A version that is not an integer is 400
+         *     invalid_request. An unknown type or version, including version 0,
+         *     is 404 not_found.
+         */
+        get: operations["getArtifactTypeVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/artifacts": {
         parameters: {
             query?: never;
@@ -1478,6 +1537,10 @@ export interface components {
             kind: string;
             maxBytes?: number | null;
         };
+        AddArtifactTypeVersion: {
+            baseVersion?: number | null;
+            maxBytes?: number | null;
+        };
         ArtifactType: {
             /** Format: uuid */
             id: string;
@@ -2217,6 +2280,8 @@ export interface components {
         ArtifactDocId: string;
         /** @description Artifact version number. Version 1 is the first stored version. */
         ArtifactDocVersion: number;
+        /** @description Artifact type version number. Version 1 is the first stored version. */
+        ArtifactTypeVersion: number;
         ProjectId: string;
         /** @description Item id. */
         ItemId: string;
@@ -2951,6 +3016,71 @@ export interface operations {
                     "application/json": components["schemas"]["ArtifactType"];
                 };
             };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    addArtifactTypeVersion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Artifact type id from the artifact types list. */
+                typeId: components["parameters"]["TypeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddArtifactTypeVersion"];
+            };
+        };
+        responses: {
+            /** @description The stored type version. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactType"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getArtifactTypeVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Artifact type id from the artifact types list. */
+                typeId: components["parameters"]["TypeId"];
+                /** @description Artifact type version number. Version 1 is the first stored version. */
+                version: components["parameters"]["ArtifactTypeVersion"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stored type version. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactType"];
+                };
+            };
+            400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
             503: components["responses"]["Error"];

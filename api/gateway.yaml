@@ -19,7 +19,8 @@ info:
     DELETE /api/me/mcp-sessions/{sessionId}, POST /api/stations,
     PATCH /api/stations/{stationId}, DELETE /api/stations/{stationId},
     PUT /api/stations/{stationId}/config, POST /api/agents,
-    PATCH /api/agents/{agentId}, POST /api/artifact-types, POST /api/artifacts,
+    PATCH /api/agents/{agentId}, POST /api/artifact-types,
+    POST /api/artifact-types/{typeId}/versions, POST /api/artifacts,
     POST /api/projects,
     PATCH /api/projects/{projectId}, PUT /api/projects/{projectId}/rules,
     POST /api/items,
@@ -700,6 +701,76 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ArtifactType"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/artifact-types/{typeId}/versions:
+    parameters:
+      - $ref: "#/components/parameters/TypeId"
+    post:
+      operationId: addArtifactTypeVersion
+      summary: Add the next version of an artifact type.
+      description: |
+        Cookie session or API key. Any signed-in user may add a version.
+        Cookie callers send `X-Requested-With: assemble`. baseVersion and
+        maxBytes are optional; omitted or null keeps the current value or
+        uses the global limit. Unknown fields, invalid JSON, a missing
+        body, a non-object, and a body larger than 1 MiB are 400
+        invalid_request. maxBytes above the global limit is 400
+        limit_above_global. An unknown typeId is 404 not_found. The
+        built-in type is 409 type_read_only. A baseVersion that is not
+        the current version is 409 version_conflict.
+      parameters:
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddArtifactTypeVersion"
+      responses:
+        "201":
+          description: The stored type version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactType"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/artifact-types/{typeId}/versions/{version}:
+    parameters:
+      - $ref: "#/components/parameters/TypeId"
+      - $ref: "#/components/parameters/ArtifactTypeVersion"
+    get:
+      operationId: getArtifactTypeVersion
+      summary: Read one exact version of an artifact type.
+      description: |
+        Cookie session or API key. Older versions and built-in version 1
+        are returned. A version that is not an integer is 400
+        invalid_request. An unknown type or version, including version 0,
+        is 404 not_found.
+      responses:
+        "200":
+          description: The stored type version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactType"
+        "400":
+          $ref: "#/components/responses/Error"
         "401":
           $ref: "#/components/responses/Error"
         "404":
@@ -2044,6 +2115,13 @@ components:
       description: Artifact version number. Version 1 is the first stored version.
       schema:
         type: integer
+    ArtifactTypeVersion:
+      name: version
+      in: path
+      required: true
+      description: Artifact type version number. Version 1 is the first stored version.
+      schema:
+        type: integer
     ProjectId:
       name: projectId
       in: path
@@ -2453,6 +2531,18 @@ components:
           type: string
         kind:
           type: string
+        maxBytes:
+          type:
+            - integer
+            - "null"
+    AddArtifactTypeVersion:
+      type: object
+      additionalProperties: false
+      properties:
+        baseVersion:
+          type:
+            - integer
+            - "null"
         maxBytes:
           type:
             - integer
