@@ -68,6 +68,14 @@ services:
       - artifacts
 YAML
 render split-artifacts-file -f "$out/values/split-artifacts.yaml"
+render split-artifacts-port --set mode=split --set services.artifacts.service.port=9090
+render split-board-artifacts-override --set mode=split --set-string services.board.env.BOARD_ARTIFACTS_BASE_URL=http://artifacts.example.com:9000
+cat > "$out/values/split-no-artifacts.yaml" <<'YAML'
+mode: split
+services:
+  artifacts: null
+YAML
+render split-no-artifacts -f "$out/values/split-no-artifacts.yaml"
 
 python3 -c 'import yaml' 2>/dev/null || pip3 install --user pyyaml
 
@@ -161,6 +169,7 @@ assert "GATEWAY_STATIONS_BASE_URL" not in names
 assert "GATEWAY_BOARD_BASE_URL" not in names
 assert "GATEWAY_ARTIFACTS_BASE_URL" not in names
 assert "BOARD_ACCOUNTS_BASE_URL" not in names
+assert "BOARD_ARTIFACTS_BASE_URL" not in names
 assert "GATEWAY_OIDC_ISSUER" in names
 assert "ACCOUNTS_DB_DSN" in names
 assert "STATIONS_DB_DSN" in names
@@ -216,6 +225,9 @@ board_env = {e["name"]: e.get("value") for e in board["spec"]["template"]["spec"
 assert board_env["BOARD_ACCOUNTS_BASE_URL"].startswith("http://")
 assert board_env["BOARD_ACCOUNTS_BASE_URL"].endswith(":8080")
 assert "accounts" in board_env["BOARD_ACCOUNTS_BASE_URL"]
+assert board_env["BOARD_ARTIFACTS_BASE_URL"].startswith("http://")
+assert board_env["BOARD_ARTIFACTS_BASE_URL"].endswith(":8080")
+assert "artifacts" in board_env["BOARD_ARTIFACTS_BASE_URL"]
 mcp = next(d for d in split if d["kind"] == "Deployment" and d["metadata"]["name"].endswith("-mcp"))
 mcp_c = mcp["spec"]["template"]["spec"]["containers"][0]
 assert mcp_c["args"] == ["mcp"]
@@ -427,14 +439,39 @@ for d in split:
         assert "ARTIFACTS_DB_DSN" in env
         assert env["ARTIFACTS_DB_DSN"]["valueFrom"]["secretKeyRef"]["key"] == "ARTIFACTS_DB_DSN"
         assert "GATEWAY_ARTIFACTS_BASE_URL" not in env
+        assert "BOARD_ARTIFACTS_BASE_URL" not in env
     elif d["metadata"]["name"].endswith("-gateway"):
         assert artifacts_names == [], artifacts_names
         assert env["GATEWAY_ARTIFACTS_BASE_URL"].startswith("http://")
         assert "artifacts" in env["GATEWAY_ARTIFACTS_BASE_URL"]
+        assert "BOARD_ARTIFACTS_BASE_URL" not in env
     else:
         assert artifacts_names == [], (d["metadata"]["name"], artifacts_names)
         assert "GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES" not in env
         assert "GATEWAY_ARTIFACTS_BASE_URL" not in env
+        if d["metadata"]["name"].endswith("-board"):
+            assert env["BOARD_ARTIFACTS_BASE_URL"].startswith("http://")
+            assert "artifacts" in env["BOARD_ARTIFACTS_BASE_URL"]
+        else:
+            assert "BOARD_ARTIFACTS_BASE_URL" not in env
+
+port_board = env_map(deployment(docs("split-artifacts-port.yaml"), "-board")["spec"]["template"]["spec"]["containers"][0])
+assert port_board["BOARD_ARTIFACTS_BASE_URL"].startswith("http://")
+assert port_board["BOARD_ARTIFACTS_BASE_URL"].endswith(":9090")
+assert "artifacts" in port_board["BOARD_ARTIFACTS_BASE_URL"]
+port_gw = env_map(deployment(docs("split-artifacts-port.yaml"), "-gateway")["spec"]["template"]["spec"]["containers"][0])
+assert port_gw["GATEWAY_ARTIFACTS_BASE_URL"].endswith(":9090")
+
+override_board_dep = deployment(docs("split-board-artifacts-override.yaml"), "-board")
+override_board = env_map(override_board_dep["spec"]["template"]["spec"]["containers"][0])
+assert override_board["BOARD_ARTIFACTS_BASE_URL"] == "http://artifacts.example.com:9000"
+assert [e["name"] for e in override_board_dep["spec"]["template"]["spec"]["containers"][0]["env"]].count("BOARD_ARTIFACTS_BASE_URL") == 1
+
+no_art = docs("split-no-artifacts.yaml")
+assert not any(d["kind"] == "Deployment" and d["metadata"]["name"].endswith("-artifacts") for d in no_art)
+no_art_board = env_map(deployment(no_art, "-board")["spec"]["template"]["spec"]["containers"][0])
+assert "BOARD_ARTIFACTS_BASE_URL" not in no_art_board
+assert no_art_board["BOARD_ACCOUNTS_BASE_URL"].startswith("http://")
 
 for render_name in ("split-artifacts.yaml", "split-artifacts-file.yaml"):
     art = next(d for d in docs(render_name) if d["kind"] == "Deployment" and d["metadata"]["name"].endswith("-artifacts"))

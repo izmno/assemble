@@ -53,6 +53,7 @@ for name, value in nine.items():
     assert assemble.get(name) == value, (name, assemble.get(name), value)
 assert assemble.get("ARTIFACTS_DB_DSN")
 assert assemble.get("ARTIFACTS_LOG_LEVEL") == "info"
+assert "BOARD_ARTIFACTS_BASE_URL" not in assemble
 
 split = compose_config(["-f", "compose.services.yaml"])
 assert "s3" in split["services"]
@@ -62,6 +63,14 @@ gateway = env_of(split, "gateway")
 assert gateway.get("GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES") == "10485760"
 assert gateway.get("GATEWAY_ARTIFACTS_BASE_URL") == "http://artifacts:8080"
 assert "artifacts" in split["services"]
+board = env_of(split, "board")
+assert board.get("BOARD_ARTIFACTS_BASE_URL") == "http://artifacts:8080"
+assert board.get("BOARD_ACCOUNTS_BASE_URL") == "http://accounts:8080"
+board_depends = split["services"]["board"].get("depends_on") or {}
+assert "accounts" in board_depends, board_depends
+assert board_depends["accounts"].get("condition") == "service_healthy", board_depends
+assert "artifacts" in board_depends, board_depends
+assert board_depends["artifacts"].get("condition") == "service_healthy", board_depends
 artifacts = env_of(split, "artifacts")
 for name, value in {
     "ARTIFACTS_S3_ENDPOINT": "http://s3:9000",
