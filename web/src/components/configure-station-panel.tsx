@@ -18,7 +18,8 @@ import { ConfigHistory } from "@/components/config-history";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { agentsQueryKey } from "@/lib/api/agents";
+import { WorkerRename } from "@/components/worker-rename-form";
+import { agentsQueryKey, useAgents } from "@/lib/api/agents";
 import { ApiError } from "@/lib/api/errors";
 import {
   getStationConfig,
@@ -89,6 +90,7 @@ export function ConfigureStationPage({
   const queryClient = useQueryClient();
   const query = useStationConfig(station.id);
   const stations = useStations();
+  useAgents();
   const [agentOpen, setAgentOpen] = useState(false);
   const confirmId = useId();
   const keepRef = useRef<HTMLButtonElement>(null);
@@ -395,7 +397,7 @@ export function ConfigureStationPage({
           queryKey: stationsQueryKey,
           exact: true,
         });
-        void queryClient.invalidateQueries({ queryKey: agentsQueryKey });
+        await queryClient.invalidateQueries({ queryKey: agentsQueryKey });
       }
 
       const stationFailed = stationChanged && stationError !== null;
@@ -768,6 +770,7 @@ function AgentBlock({
         >
           Change agent
         </Button>
+        <WorkerRename station={station} stations={stations} />
       </div>
       {notice ? (
         <p className="text-sm text-muted-foreground">{notice}</p>
