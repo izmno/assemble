@@ -101,7 +101,7 @@ export function ItemLinks({ item }: { item: Item }) {
       <h2 id={headingId} className="text-lg font-medium tracking-tight">
         Links
       </h2>
-      {items.isError ? (
+      {items.isError && items.data == null ? (
         <PartError
           message="Could not load the links."
           retryLabel="Retry links"

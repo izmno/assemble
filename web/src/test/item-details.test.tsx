@@ -382,66 +382,148 @@ describe("item details", () => {
       await within(history).findByRole("list", { name: "History" }),
     ).toBeInTheDocument();
 
-    let failLinks = true;
     server.use(
-      http.get("/api/items", () => {
-        if (!failLinks) return HttpResponse.json({ items: db.items });
-        return HttpResponse.json(
+      http.get("/api/items", () =>
+        HttpResponse.json(
           { error: { code: "internal", message: "boom" } },
           { status: 500 },
-        );
-      }),
+        ),
+      ),
     );
     await view.queryClient.invalidateQueries({ queryKey: itemsQueryKey });
     const links = screen.getByRole("region", { name: "Links" });
     expect(
-      await within(links).findByText("Could not load the links."),
+      within(links).getByRole("button", { name: "Link item" }),
     ).toBeInTheDocument();
+    expect(
+      within(links).queryByText("Could not load the links."),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole("region", { name: "Properties" }),
     ).toBeInTheDocument();
-    failLinks = false;
-    await user.click(
-      within(links).getByRole("button", { name: "Retry links" }),
-    );
-    expect(
-      await within(links).findByRole("button", { name: "Link item" }),
-    ).toBeInTheDocument();
 
-    let failItem = true;
     server.use(
-      http.get("/api/items/:itemId", () => {
-        if (!failItem) {
-          const item = db.items[0];
-          return HttpResponse.json({
-            ...item,
-            createdBy: db.user.displayName,
-            links: {
-              dependsOn: [],
-              dependedOnBy: [],
-              derivedFrom: [],
-              derivedInto: [],
-            },
-          });
-        }
-        return HttpResponse.json(
+      http.get("/api/items/:itemId", () =>
+        HttpResponse.json(
           { error: { code: "internal", message: "boom" } },
           { status: 500 },
-        );
-      }),
+        ),
+      ),
     );
     await view.queryClient.invalidateQueries({
       queryKey: itemQueryKey(itemId),
     });
     expect(
-      await screen.findByText("Could not load the properties."),
+      screen.getByRole("region", { name: "Properties" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "History" })).toBeInTheDocument();
-    failItem = false;
-    await user.click(screen.getByRole("button", { name: "Retry properties" }));
     expect(
-      await screen.findByRole("region", { name: "Properties" }),
+      screen.queryByText("Could not load the properties."),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "History" })).toBeInTheDocument();
+  });
+
+  it("DET-09 keeps cached links and actions after a failed background refetch", async () => {
+    setViewportWidth(1280);
+    seed();
+    db.links = [
+      {
+        itemId,
+        type: "depends_on",
+        targetId: otherId,
+        createdAt: created,
+      },
+    ];
+    const view = await openItem();
+    await openDetailsTab();
+    const links = await screen.findByRole("region", { name: "Links" });
+    expect(
+      await within(links).findByRole("list", { name: "Depends on" }),
+    ).toHaveTextContent("Board stations");
+    expect(
+      within(links).getByRole("button", { name: "Link item" }),
     ).toBeInTheDocument();
+    expect(
+      within(links).getByRole("button", { name: "Set derived from" }),
+    ).toBeInTheDocument();
+
+    server.use(
+      http.get("/api/items", () =>
+        HttpResponse.json(
+          { error: { code: "internal", message: "boom" } },
+          { status: 500 },
+        ),
+      ),
+    );
+    await view.queryClient.invalidateQueries({ queryKey: itemsQueryKey });
+    await waitFor(() =>
+      expect(view.queryClient.getQueryState(itemsQueryKey)?.status).toBe(
+        "error",
+      ),
+    );
+    expect(
+      within(links).getByRole("list", { name: "Depends on" }),
+    ).toHaveTextContent("Board stations");
+    expect(
+      within(links).getByRole("button", { name: "Link item" }),
+    ).toBeInTheDocument();
+    expect(
+      within(links).getByRole("button", { name: "Set derived from" }),
+    ).toBeInTheDocument();
+    expect(
+      within(links).queryByText("Could not load the links."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("DET-09 keeps cached properties and actions after a failed background refetch", async () => {
+    setViewportWidth(1280);
+    seed({ properties: { Owner: "Team A" } });
+    const view = await openItem();
+    await openDetailsTab();
+    const properties = await screen.findByRole("region", {
+      name: "Properties",
+    });
+    expect(within(properties).getByText("Owner")).toBeInTheDocument();
+    expect(within(properties).getByText("Team A")).toBeInTheDocument();
+    expect(
+      within(properties).getByRole("button", { name: "+ Add" }),
+    ).toBeInTheDocument();
+    expect(
+      within(properties).getByRole("button", { name: "Edit Owner" }),
+    ).toBeInTheDocument();
+
+    server.use(
+      http.get("/api/items/:itemId", () =>
+        HttpResponse.json(
+          { error: { code: "internal", message: "boom" } },
+          { status: 500 },
+        ),
+      ),
+    );
+    await view.queryClient.invalidateQueries({
+      queryKey: itemQueryKey(itemId),
+    });
+    await waitFor(() =>
+      expect(view.queryClient.getQueryState(itemQueryKey(itemId))?.status).toBe(
+        "error",
+      ),
+    );
+    expect(
+      screen.getByRole("region", { name: "Description" }),
+    ).toHaveTextContent("Too many tries.");
+    expect(
+      screen.getByRole("region", { name: "Properties" }),
+    ).toBeInTheDocument();
+    expect(within(properties).getByText("Owner")).toBeInTheDocument();
+    expect(within(properties).getByText("Team A")).toBeInTheDocument();
+    expect(
+      within(properties).getByRole("button", { name: "+ Add" }),
+    ).toBeInTheDocument();
+    expect(
+      within(properties).getByRole("button", { name: "Edit Owner" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Could not load the properties."),
+    ).not.toBeInTheDocument();
   });
 
   it("DET-10 stacks Details below the document under 1024px", async () => {

@@ -65,7 +65,7 @@ export function ItemDetails({
         <h2 id={factsId} className="text-lg font-medium tracking-tight">
           Facts
         </h2>
-        {itemQuery.isError ? (
+        {itemQuery.isError && itemQuery.data == null ? (
           <PartError
             message="Could not load the properties."
             retryLabel="Retry properties"
