@@ -4,11 +4,13 @@ import { FlagBadge } from "@/components/item-flags";
 import { ItemNumber } from "@/components/item-number";
 import { BoardProjectLabel } from "@/components/item-project-label";
 import { InboxChip, StatusChip } from "@/components/status-chip";
+import { Button } from "@/components/ui/button";
 import { WipMarker } from "@/components/wip-marker";
 import { useItemSendBacks } from "@/lib/api/send-backs";
 import { useStations } from "@/lib/api/stations";
 import type { Item } from "@/lib/api/types";
 import { formatRelativeTime } from "@/lib/relative-time";
+import { columnReviewLabel, columnReviewName } from "@/lib/review-queue";
 import { wipCount, wipState } from "@/lib/wip";
 
 export function BoardColumn({
@@ -20,6 +22,8 @@ export function BoardColumn({
   inbox = false,
   wipTotal,
   showVisibleCount = false,
+  reviewCount,
+  onReview,
 }: {
   headingId: string;
   title: string;
@@ -29,6 +33,8 @@ export function BoardColumn({
   inbox?: boolean;
   wipTotal?: number;
   showVisibleCount?: boolean;
+  reviewCount?: number;
+  onReview?: () => void;
 }) {
   const count = wipTotal ?? wipCount(items);
   const limited = typeof wipLimit === "number";
@@ -54,6 +60,20 @@ export function BoardColumn({
       </div>
       {limited && showVisibleCount ? (
         <p className="text-sm text-muted-foreground">{items.length} shown</p>
+      ) : null}
+      {!inbox &&
+      typeof reviewCount === "number" &&
+      reviewCount >= 1 &&
+      onReview ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="mt-2 w-fit"
+          aria-label={columnReviewName(reviewCount, title)}
+          onClick={onReview}
+        >
+          {columnReviewLabel(reviewCount)}
+        </Button>
       ) : null}
       {items.length === 0 ? (
         <p className="text-sm text-muted-foreground">{emptyText}</p>

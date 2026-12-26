@@ -35,9 +35,25 @@ export type ItemDraft = {
   rejectOpen: boolean;
 };
 
+export type ReviewPageStart = {
+  kind: "review";
+  project?: string;
+};
+
+export type ReviewBoardStart = {
+  kind: "board";
+  q?: string;
+  project?: string;
+  status?: string;
+  stationId?: string;
+};
+
+export type ReviewStartPage = ReviewPageStart | ReviewBoardStart;
+
 export type ReviewSession = {
   entries: ReviewEntry[];
   startProject?: string;
+  startPage: ReviewStartPage;
   drafts: Record<string, ItemDraft>;
 };
 
@@ -126,10 +142,15 @@ export function notifyReviewDecision(item: Item, decision: ReviewDecision) {
 export function startReviewSession(
   entries: ReviewEntry[],
   startProject?: string,
+  startPage?: ReviewStartPage,
 ) {
   session = {
     entries: entries.map((entry) => ({ ...entry, result: "open" })),
     startProject,
+    startPage: startPage ?? {
+      kind: "review",
+      ...(startProject ? { project: startProject } : {}),
+    },
     drafts: {},
   };
   emit();
@@ -299,4 +320,32 @@ export function reviewHasUnsentText(): boolean {
 
 export function startPageSearch(startProject?: string): { project?: string } {
   return startProject ? { project: startProject } : {};
+}
+
+export function boardStartSearch(start: ReviewBoardStart): {
+  q?: string;
+  project?: string;
+  status?: string;
+  stationId?: string;
+} {
+  return {
+    ...(start.q ? { q: start.q } : {}),
+    ...(start.project ? { project: start.project } : {}),
+    ...(start.status ? { status: start.status } : {}),
+    ...(start.stationId ? { stationId: start.stationId } : {}),
+  };
+}
+
+export function reviewStartLocation(
+  current: ReviewSession | null,
+):
+  | { to: "/board"; search: ReturnType<typeof boardStartSearch> }
+  | { to: "/review"; search: { project?: string } } {
+  if (current?.startPage.kind === "board") {
+    return { to: "/board", search: boardStartSearch(current.startPage) };
+  }
+  return {
+    to: "/review",
+    search: startPageSearch(current?.startProject),
+  };
 }

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Item, Station } from "@/lib/api/types";
 import {
+  boardStartSearch,
   decisionMessage,
   firstTodoIndex,
+  getReviewSession,
   nextTodoIndex,
   notifyReviewDecision,
   parseReviewPosition,
@@ -11,6 +13,7 @@ import {
   resultLabel,
   reviewEntriesFromGroups,
   reviewHasUnsentText,
+  reviewStartLocation,
   setReviewDecisionHandler,
   setReviewViewItem,
   startReviewSession,
@@ -207,6 +210,69 @@ describe("review session helpers", () => {
     expect(notifyReviewDecision(decided, { kind: "approved" })).toBe(true);
     expect(seen).toEqual(["a"]);
     setReviewDecisionHandler(null);
+    resetReviewSession();
+  });
+
+  it("returns to the Review page unless the review started on the Board", () => {
+    resetReviewSession();
+    startReviewSession(
+      [
+        {
+          itemId: "a",
+          number: 1,
+          title: "A",
+          stationId: "spec",
+          result: "open",
+        },
+      ],
+      "proj-a",
+    );
+    expect(reviewStartLocation(getReviewSession())).toEqual({
+      to: "/review",
+      search: { project: "proj-a" },
+    });
+    startReviewSession(
+      [
+        {
+          itemId: "a",
+          number: 1,
+          title: "A",
+          stationId: "spec",
+          result: "open",
+        },
+      ],
+      "proj-a",
+      {
+        kind: "board",
+        q: "login",
+        project: "proj-a",
+        status: "awaiting_review,inspecting",
+        stationId: "spec",
+      },
+    );
+    expect(getReviewSession()?.startPage).toEqual({
+      kind: "board",
+      q: "login",
+      project: "proj-a",
+      status: "awaiting_review,inspecting",
+      stationId: "spec",
+    });
+    expect(reviewStartLocation(getReviewSession())).toEqual({
+      to: "/board",
+      search: {
+        q: "login",
+        project: "proj-a",
+        status: "awaiting_review,inspecting",
+        stationId: "spec",
+      },
+    });
+    expect(
+      boardStartSearch({
+        kind: "board",
+        q: "login",
+        project: "all",
+      }),
+    ).toEqual({ q: "login", project: "all" });
     resetReviewSession();
   });
 });

@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AddItemDialog } from "@/components/add-item-dialog";
 import { BoardColumn } from "@/components/board-column";
 import { ItemSearch } from "@/components/item-search";
@@ -9,9 +9,10 @@ import {
   ProjectsLoadError,
   UnknownProjectNotice,
 } from "@/components/project-filter";
+import { useReviewView } from "@/components/review-session";
 import { statusOptions } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
-import { useItems } from "@/lib/api/items";
+import { useItems, useWaitingItems } from "@/lib/api/items";
 import { useStations } from "@/lib/api/stations";
 import type { Item, Station } from "@/lib/api/types";
 import { buildColumns } from "@/lib/board-columns";
@@ -21,6 +22,8 @@ import {
   parseItemSearch,
   parseStatuses,
 } from "@/lib/item-search";
+import { groupWaitingByStation, statusesHideWaiting } from "@/lib/review-queue";
+import type { ReviewBoardStart } from "@/lib/review-session";
 import { useProjectFilter } from "@/lib/use-project-filter";
 import { wipCount } from "@/lib/wip";
 
@@ -181,6 +184,7 @@ function BoardPage() {
   const { stationId, q, status } = search;
   const statuses = parseStatuses(status);
   const projectFilter = useProjectFilter(search, navigate);
+  const review = useReviewView();
   const items = useItems(
     {
       q,
@@ -191,6 +195,12 @@ function BoardPage() {
     },
     { enabled: projectFilter.ready && !projectFilter.unknown },
   );
+  const hideWaiting = statusesHideWaiting(statuses);
+  const waiting = useWaitingItems({
+    enabled: projectFilter.ready && !projectFilter.unknown && !hideWaiting,
+    q,
+    projectId: projectFilter.apiProjectId,
+  });
   const allProjectItems = useItems(
     { q, status },
     {
@@ -228,6 +238,31 @@ function BoardPage() {
       : [];
   const showInbox = ready && list !== null && columns.length === 0;
   const chip = filterLabel(stationRows, stationId);
+  const waitingGroups = useMemo(() => {
+    if (
+      hideWaiting ||
+      !waiting.isSuccess ||
+      !waiting.data ||
+      stationRows === null
+    ) {
+      return [];
+    }
+    return groupWaitingByStation(waiting.data, stationRows, "all");
+  }, [hideWaiting, stationRows, waiting.data, waiting.isSuccess]);
+  const waitingByStation = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const group of waitingGroups) {
+      counts.set(group.station.id, group.items.length);
+    }
+    return counts;
+  }, [waitingGroups]);
+  const boardStart: ReviewBoardStart = {
+    kind: "board",
+    ...(q ? { q } : {}),
+    ...(search.project ? { project: search.project } : {}),
+    ...(status ? { status } : {}),
+    ...(stationId ? { stationId } : {}),
+  };
 
   return (
     <div className="flex w-full flex-col gap-6">
@@ -336,22 +371,39 @@ function BoardPage() {
           aria-label="Board columns"
           className="flex items-start gap-4 overflow-x-auto pb-2"
         >
-          {columns.map((column) => (
-            <BoardColumn
-              key={column.key}
-              headingId={column.headingId}
-              title={column.title}
-              items={column.items}
-              emptyText={filtered ? "No items match" : column.emptyText}
-              wipLimit={column.wipLimit}
-              inbox={column.inbox}
-              wipTotal={column.wipTotal}
-              showVisibleCount={
-                projectFilter.singleProject &&
-                typeof column.wipLimit === "number"
-              }
-            />
-          ))}
+          {columns.map((column) => {
+            const reviewCount = column.inbox
+              ? undefined
+              : waitingByStation.get(column.key);
+            return (
+              <BoardColumn
+                key={column.key}
+                headingId={column.headingId}
+                title={column.title}
+                items={column.items}
+                emptyText={filtered ? "No items match" : column.emptyText}
+                wipLimit={column.wipLimit}
+                inbox={column.inbox}
+                wipTotal={column.wipTotal}
+                showVisibleCount={
+                  projectFilter.singleProject &&
+                  typeof column.wipLimit === "number"
+                }
+                reviewCount={reviewCount}
+                onReview={
+                  reviewCount && reviewCount >= 1
+                    ? () =>
+                        void review?.startReview(
+                          waitingGroups,
+                          projectFilter.value,
+                          column.key,
+                          boardStart,
+                        )
+                    : undefined
+                }
+              />
+            );
+          })}
         </div>
       ) : null}
       <AddItemDialog
