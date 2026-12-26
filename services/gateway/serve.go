@@ -80,7 +80,7 @@ func Mount(_ context.Context, a *app.App, deps runtime.Deps) (http.Handler, erro
 	}
 	srv := httpapi.New(oidcSvc, users, line, items, cookies, func() bool {
 		return a.State() == app.StateRunning
-	}, log).WithArtifacts(types)
+	}, log).WithArtifacts(types).WithArtifactLimit(cfg.Artifacts.MaxArtifactBytes)
 	if mcpHandler := deps.Handler(runtime.MCP); mcpHandler != nil {
 		log.Info("mcp sessions client", "mode", "in-process")
 		srv = srv.WithSessions(mcp.NewWithClient(inproc.BaseURL, inproc.Client(mcpHandler)))

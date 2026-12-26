@@ -17,13 +17,39 @@ type artifactTypeAPI interface {
 	List(ctx context.Context) ([]artifacts.Type, error)
 	Create(ctx context.Context, userID string, body []byte) (artifacts.Type, error)
 	Get(ctx context.Context, id string) (artifacts.Type, error)
+	CreateArtifact(ctx context.Context, userID string, body []byte) (artifacts.Version, error)
+	GetArtifactVersion(ctx context.Context, artifactID string, version int) (artifacts.Version, error)
+	GetArtifactVersionRaw(ctx context.Context, artifactID string, version int) ([]byte, error)
 }
 
-// WithArtifacts sets the client used to list, add, and read artifact types.
-// A nil client leaves the routes answering 503.
+const defaultMaxArtifactBytes int64 = 10485760
+
+// WithArtifacts sets the client used to list, add, and read artifact types
+// and Markdown artifacts. A nil client leaves the routes answering 503.
 func (h *Server) WithArtifacts(api artifactTypeAPI) *Server {
 	h.artifacts = api
 	return h
+}
+
+// WithArtifactLimit sets the global artifact size limit in bytes.
+// A value below 1 keeps the default of 10 MiB.
+func (h *Server) WithArtifactLimit(n int64) *Server {
+	if n < 1 {
+		n = defaultMaxArtifactBytes
+	}
+	h.artifactLimit = n
+	return h
+}
+
+func (h *Server) maxArtifactBytes() int64 {
+	if h.artifactLimit < 1 {
+		return defaultMaxArtifactBytes
+	}
+	return h.artifactLimit
+}
+
+func (h *Server) artifactBodyLimit() int64 {
+	return 2*h.maxArtifactBytes() + 4096
 }
 
 // ListArtifactTypes implements ServerInterface.

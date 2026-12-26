@@ -466,6 +466,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/artifacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a Markdown artifact.
+         * @description Cookie session or API key. Cookie callers send
+         *     `X-Requested-With: assemble`. content is required. typeId and
+         *     typeVersion are optional. The stored version is 1. A body larger
+         *     than twice the global artifact limit plus 4096 bytes, or content
+         *     larger than the global limit, is 413 too_large. Invalid JSON,
+         *     invalid UTF-8, an unpaired surrogate escape, and any field other
+         *     than content, typeId, and typeVersion are 400 invalid_request.
+         *     An unknown type is 404 not_found. A type that is not markdown is
+         *     400 unsupported_kind.
+         */
+        post: operations["createArtifact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/artifacts/{artifactId}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Artifact id from a stored Markdown artifact. */
+                artifactId: components["parameters"]["ArtifactDocId"];
+                /** @description Artifact version number. Version 1 is the first stored version. */
+                version: components["parameters"]["ArtifactDocVersion"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read the facts of one artifact version.
+         * @description Cookie session or API key. The nine version fields are returned
+         *     unchanged. An unknown artifact or version is 404 not_found.
+         */
+        get: operations["getArtifactVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/artifacts/{artifactId}/versions/{version}/raw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Artifact id from a stored Markdown artifact. */
+                artifactId: components["parameters"]["ArtifactDocId"];
+                /** @description Artifact version number. Version 1 is the first stored version. */
+                version: components["parameters"]["ArtifactDocVersion"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read the raw bytes of one artifact version.
+         * @description Cookie session or API key. The stored Markdown bytes are returned
+         *     unchanged, including a full-size document. An unknown artifact or
+         *     version is 404 not_found.
+         */
+        get: operations["getArtifactVersionRaw"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -1357,6 +1438,26 @@ export interface components {
         ArtifactTypeList: {
             types: components["schemas"]["ArtifactType"][];
         };
+        CreateArtifact: {
+            content: string;
+            typeId?: string;
+            typeVersion?: number;
+        };
+        ArtifactVersion: {
+            /** Format: uuid */
+            id: string;
+            version: number;
+            /** Format: uuid */
+            typeId: string;
+            typeVersion: number;
+            /** @enum {string} */
+            mediaType: "text/markdown";
+            sizeBytes: number;
+            sha256: string;
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
         UpdateAgentRequest: {
             /** @description Expected current revision. */
             revision: number;
@@ -2019,6 +2120,10 @@ export interface components {
              *     or an inspection (409, message "item has history; reject it instead"),
              *     `stale_revision` when an item edit names a revision that is not
              *     current (409), and
+             *     `too_large` when an artifact body or its content is over the
+             *     size limit (413), `storage_unavailable` when artifact bytes
+             *     cannot be stored or read (503), `unavailable` when the
+             *     artifacts service cannot be reached (503), and
              *     `internal` for an unexpected failure.
              *     `session_required` is also returned by the API key routes when
              *     called with an API key.
@@ -2051,6 +2156,10 @@ export interface components {
         AgentId: string;
         /** @description Artifact type id from the artifact types list. */
         TypeId: string;
+        /** @description Artifact id from a stored Markdown artifact. */
+        ArtifactDocId: string;
+        /** @description Artifact version number. Version 1 is the first stored version. */
+        ArtifactDocVersion: number;
         ProjectId: string;
         /** @description Item id. */
         ItemId: string;
@@ -2785,6 +2894,101 @@ export interface operations {
                     "application/json": components["schemas"]["ArtifactType"];
                 };
             };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    createArtifact: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateArtifact"];
+            };
+        };
+        responses: {
+            /** @description The stored version. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactVersion"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            413: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getArtifactVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Artifact id from a stored Markdown artifact. */
+                artifactId: components["parameters"]["ArtifactDocId"];
+                /** @description Artifact version number. Version 1 is the first stored version. */
+                version: components["parameters"]["ArtifactDocVersion"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stored version. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactVersion"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getArtifactVersionRaw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Artifact id from a stored Markdown artifact. */
+                artifactId: components["parameters"]["ArtifactDocId"];
+                /** @description Artifact version number. Version 1 is the first stored version. */
+                version: components["parameters"]["ArtifactDocVersion"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stored Markdown bytes. */
+            200: {
+                headers: {
+                    "Content-Type": "text/markdown; charset=utf-8";
+                    "X-Content-Type-Options": "nosniff";
+                    "Referrer-Policy": "no-referrer";
+                    "Content-Disposition": "inline";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/markdown": string;
+                };
+            };
+            400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
             503: components["responses"]["Error"];
