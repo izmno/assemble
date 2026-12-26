@@ -331,6 +331,31 @@ func TestARTTVER18_ListAndReadShowLatest(t *testing.T) {
 	}
 }
 
+func TestARTTVER_BuiltinVersion2NotFound(t *testing.T) {
+	h := newTypesHandler(t, httpapi.Limits{})
+	assertError(t, do(t, h, http.MethodGet, "/v1/types/"+types.BuiltinID+"/versions/2", "", ""), http.StatusNotFound, "not_found")
+}
+
+func TestARTTVER_InvalidBodyBeforeReadOnly(t *testing.T) {
+	h := newTypesHandler(t, httpapi.Limits{})
+	assertError(t, do(t, h, http.MethodPost, "/v1/types/"+types.BuiltinID+"/versions", `{"name":"other"}`, "5b1e"), http.StatusBadRequest, "invalid_request")
+	assertError(t, do(t, h, http.MethodPost, "/v1/types/"+types.BuiltinID+"/versions", `[]`, "5b1e"), http.StatusBadRequest, "invalid_request")
+	got := getType(t, h, types.BuiltinID)
+	if got["version"] != 1.0 {
+		t.Fatalf("builtin %#v", got)
+	}
+}
+
+func TestARTTVER_BaseVersionAboveLatest(t *testing.T) {
+	h := newTypesHandler(t, httpapi.Limits{})
+	created := postType(t, h, "5b1e", `{"name":"notes","kind":"markdown"}`, http.StatusCreated)
+	id := created["id"].(string)
+	assertError(t, do(t, h, http.MethodPost, "/v1/types/"+id+"/versions", `{"baseVersion":2}`, "5b1e"), http.StatusConflict, "version_conflict")
+	if got := getType(t, h, id); got["version"] != 1.0 {
+		t.Fatalf("changed %#v", got)
+	}
+}
+
 func TestARTTVER_CheckOrder(t *testing.T) {
 	h := newTypesHandler(t, httpapi.Limits{MaxArtifactBytes: 100, MaxTypeBytes: 1048576})
 	assertError(t, do(t, h, http.MethodPost, "/v1/types/not-a-uuid/versions", `{"name":"x"}`, ""), http.StatusBadRequest, "invalid_request")
