@@ -299,6 +299,21 @@ function PartLabel({ children }: { children: string }) {
   );
 }
 
+function WorkerName({ worker }: { worker: Station["worker"] }) {
+  const assigned = worker?.name;
+  return (
+    <p
+      className={
+        assigned
+          ? "min-w-0 break-words text-sm"
+          : "min-w-0 break-words text-sm text-muted-foreground"
+      }
+    >
+      {assigned ?? "No agent yet"}
+    </p>
+  );
+}
+
 function StationRow({
   station,
   stations,
@@ -383,6 +398,7 @@ function StationRow({
         </div>
         <div className="flex min-w-0 flex-col gap-1">
           <PartLabel>WORKER</PartLabel>
+          <WorkerName worker={station.worker} />
           {countsReady && work ? <WorkerCounts row={work} /> : null}
         </div>
         <div className="flex min-w-0 flex-col gap-1">

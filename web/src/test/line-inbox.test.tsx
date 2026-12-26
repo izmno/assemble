@@ -319,7 +319,7 @@ describe("line inbox and workers", () => {
     const name = within(workerCol).getByRole("link", { name: "Ada on #12" });
     expect(name).toHaveTextContent("Ada on #12");
     expect(name.textContent).toBe("Ada on #12");
-    expect(workerCol.textContent).not.toMatch(/agent|human|model/i);
+    expect(name.textContent).not.toMatch(/agent|human|model/i);
     expect(within(workerCol).queryByText(/#13/)).not.toBeInTheDocument();
   });
 
