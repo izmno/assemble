@@ -304,6 +304,10 @@ The image carries `ASSEMBLE_VERSION`: the release tag, `main-` plus the first 12
 
 Pull requests build the image and run the compose login flow. They do not push.
 
+## Release
+
+Run the **release** workflow from the Actions tab on `main`. Pass a SemVer version (`0.1.7` or `v0.1.7`). The workflow creates annotated tag `vX.Y.Z`, publishes the image and Helm chart, then creates the GitHub Release. Leave notes empty to generate them from GitHub.
+
 ```bash
 docker pull ghcr.io/izmno/assemble:edge # pragma: allowlist secret
 ```
@@ -356,7 +360,7 @@ ingress:
 
 `secrets.existingSecret` uses a Secret you already created. Keys are the environment variable names. `ingress.annotations` is empty unless you set some. `ingress.className` is omitted when empty. The pod runs as uid 65532 with a read-only root filesystem. Startup and liveness probes call `/healthz`. Readiness calls `/readyz`.
 
-Version tags publish the chart to `oci://ghcr.io/izmno/charts/assemble`. # pragma: allowlist secret
+The **release** workflow, or a `v*` tag push, publishes the chart to `oci://ghcr.io/izmno/charts/assemble`. # pragma: allowlist secret
 Pull requests lint and render the chart. Pushes to `main` do not publish it.
 
 ## Adding a service
