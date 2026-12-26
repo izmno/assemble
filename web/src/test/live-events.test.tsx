@@ -167,7 +167,11 @@ describe("live events", () => {
       JSON.stringify({ stationId: otherId, at }),
     );
     await advance(250);
-    expect(calls(spy)).toEqual([{ queryKey: ["stations"], exact: false }]);
+    expect(calls(spy)).toEqual([
+      { queryKey: ["stations"], exact: false },
+      { queryKey: ["agents"], exact: false },
+      { queryKey: ["stations", otherId, "config"], exact: true },
+    ]);
   });
 
   it("invalidates items, the line and stations on resync", async () => {
@@ -180,6 +184,7 @@ describe("live events", () => {
       { queryKey: ["items"], exact: false },
       { queryKey: ["line"], exact: false },
       { queryKey: ["stations"], exact: false },
+      { queryKey: ["agents"], exact: false },
     ]);
   });
 
@@ -207,6 +212,8 @@ describe("live events", () => {
       { queryKey: ["items", itemId, "messages"], exact: false },
       { queryKey: ["items", itemId], exact: true },
       { queryKey: ["stations"], exact: false },
+      { queryKey: ["agents"], exact: false },
+      { queryKey: ["stations", otherId, "config"], exact: true },
     ]);
   });
 
@@ -249,6 +256,7 @@ describe("live events", () => {
       { queryKey: ["items"], exact: false },
       { queryKey: ["line"], exact: false },
       { queryKey: ["stations"], exact: false },
+      { queryKey: ["agents"], exact: false },
     ]);
 
     spy.mockClear();
@@ -262,6 +270,7 @@ describe("live events", () => {
       { queryKey: ["items"], exact: false },
       { queryKey: ["line"], exact: false },
       { queryKey: ["stations"], exact: false },
+      { queryKey: ["agents"], exact: false },
     ]);
   });
 

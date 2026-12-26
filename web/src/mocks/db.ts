@@ -1,4 +1,5 @@
 import type {
+  Agent,
   ApiKey,
   Artifact,
   Item,
@@ -88,6 +89,7 @@ const USER_KEY = "assemble.mock.user";
 const STATIONS_KEY = "assemble.mock.stations";
 const CONFIGS_KEY = "assemble.mock.configs";
 const HISTORY_KEY = "assemble.mock.history";
+const AGENTS_KEY = "assemble.mock.agents";
 
 function createMockUser(): User {
   return {
@@ -116,6 +118,7 @@ let memoryDecisions: MockDecision[] = [];
 let memoryLinks: MockLink[] = [];
 let memoryProjects: Project[] = [];
 let memoryProjectRules: Record<string, ProjectRules> = {};
+let memoryAgents: Agent[] = [];
 
 function storage(): Storage | undefined {
   return typeof sessionStorage === "undefined" ? undefined : sessionStorage;
@@ -266,6 +269,20 @@ export const db = {
       Object.entries(value).map(([id, row]) => [id, { ...row }]),
     );
   },
+  get agents(): Agent[] {
+    const raw = storage()?.getItem(AGENTS_KEY);
+    if (!raw) return memoryAgents.map((agent) => ({ ...agent }));
+    try {
+      const parsed = JSON.parse(raw) as Agent[];
+      return parsed.map((agent) => ({ ...agent }));
+    } catch {
+      return memoryAgents.map((agent) => ({ ...agent }));
+    }
+  },
+  set agents(value: Agent[]) {
+    memoryAgents = value.map((agent) => ({ ...agent }));
+    storage()?.setItem(AGENTS_KEY, JSON.stringify(memoryAgents));
+  },
 };
 
 export function resetMockDb() {
@@ -286,12 +303,14 @@ export function resetMockDb() {
   memoryLinks = [];
   memoryProjects = [];
   memoryProjectRules = {};
+  memoryAgents = [];
   const store = storage();
   store?.removeItem(SESSION_KEY);
   store?.removeItem(USER_KEY);
   store?.removeItem(STATIONS_KEY);
   store?.removeItem(CONFIGS_KEY);
   store?.removeItem(HISTORY_KEY);
+  store?.removeItem(AGENTS_KEY);
 }
 
 export function demoMcpSessions(now = new Date()): MockMcpSession[] {
