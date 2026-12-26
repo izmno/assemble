@@ -60,12 +60,24 @@ func TestGWSET02_GatewayStartsWithoutArtifactsAddress(t *testing.T) {
 	stack := startSplitFakes(t)
 	for _, addrValue := range []string{"", "absent"} {
 		addr := freeAddr(t)
-		env := gatewayEnv(addr, stack)
+		var env []string
+		for _, kv := range gatewayEnv(addr, stack) {
+			if strings.HasPrefix(kv, "GATEWAY_ARTIFACTS_BASE_URL=") {
+				continue
+			}
+			env = append(env, kv)
+		}
 		if addrValue != "absent" {
 			env = append(env, "GATEWAY_ARTIFACTS_BASE_URL="+addrValue)
 		}
-		startAssemble(t, bin, []string{"gateway"}, env)
-		waitStatus(t, "http://"+addr+"/healthz", http.StatusOK)
+		out, code := runAssemble(t, bin, []string{"gateway"}, env)
+		if code == 0 {
+			t.Fatalf("exit %d output %s", code, out)
+		}
+		if !strings.Contains(out, "GATEWAY_ARTIFACTS_BASE_URL") {
+			t.Fatalf("output %s", out)
+		}
+		assertClosed(t, addr)
 	}
 }
 
@@ -266,9 +278,9 @@ func TestGWSET07_READMEListsArtifactsSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(raw)
-	base := readmeRow(t, text, "GATEWAY_ARTIFACTS_BASE_URL")
-	limit := readmeRow(t, text, "GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES")
-	if !strings.Contains(base, "not used yet") {
+	base := readmeConfigRow(t, text, "GATEWAY_ARTIFACTS_BASE_URL")
+	limit := readmeConfigRow(t, text, "GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES")
+	if !strings.Contains(base, "gateway only") || !strings.Contains(base, "ignored by `assemble all`") {
 		t.Fatalf("base row %q", base)
 	}
 	if !strings.Contains(limit, "not used yet") || !strings.Contains(limit, "10485760") {
@@ -323,10 +335,11 @@ func TestGWSET09_GatewayStillRequiresStationsURL(t *testing.T) {
 }
 
 type splitStack struct {
-	issuer   string
-	accounts string
-	stations string
-	board    string
+	issuer    string
+	accounts  string
+	stations  string
+	board     string
+	artifacts string
 }
 
 func startSplitFakes(t *testing.T) splitStack {
@@ -358,6 +371,10 @@ func startSplitFakes(t *testing.T) splitStack {
 			_, _ = io.WriteString(w, "ok\n")
 			return
 		}
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/stations" {
+			writeJSON(w, http.StatusOK, map[string]any{"stations": []any{}})
+			return
+		}
 		http.NotFound(w, r)
 	}))
 	t.Cleanup(stations.Close)
@@ -387,11 +404,21 @@ func startSplitFakes(t *testing.T) splitStack {
 		}
 	}))
 	t.Cleanup(board.Close)
+	artifacts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/readyz" || r.URL.Path == "/healthz" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, "ok\n")
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(artifacts.Close)
 	return splitStack{
-		issuer:   issuer,
-		accounts: accounts.URL,
-		stations: stations.URL,
-		board:    board.URL,
+		issuer:    issuer,
+		accounts:  accounts.URL,
+		stations:  stations.URL,
+		board:     board.URL,
+		artifacts: artifacts.URL,
 	}
 }
 
@@ -422,6 +449,7 @@ func gatewayEnv(addr string, stack splitStack) []string {
 		"GATEWAY_ACCOUNTS_BASE_URL=" + stack.accounts,
 		"GATEWAY_STATIONS_BASE_URL=" + stack.stations,
 		"GATEWAY_BOARD_BASE_URL=" + stack.board,
+		"GATEWAY_ARTIFACTS_BASE_URL=" + stack.artifacts,
 		"GATEWAY_OIDC_ISSUER=" + stack.issuer,
 		"GATEWAY_OIDC_CLIENT_ID=assemble",
 		"GATEWAY_OIDC_CLIENT_SECRET=assemble-dev-secret",
@@ -682,13 +710,14 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
-func readmeRow(t *testing.T, text, name string) string {
+func readmeConfigRow(t *testing.T, text, name string) string {
 	t.Helper()
+	prefix := "| `" + name + "` |"
 	for _, line := range strings.Split(text, "\n") {
-		if strings.Contains(line, "`"+name+"`") && strings.HasPrefix(strings.TrimSpace(line), "|") {
+		if strings.HasPrefix(strings.TrimSpace(line), prefix) {
 			return line
 		}
 	}
-	t.Fatalf("README missing %s", name)
+	t.Fatalf("README missing config row %s", name)
 	return ""
 }

@@ -19,7 +19,7 @@ info:
     DELETE /api/me/mcp-sessions/{sessionId}, POST /api/stations,
     PATCH /api/stations/{stationId}, DELETE /api/stations/{stationId},
     PUT /api/stations/{stationId}/config, POST /api/agents,
-    PATCH /api/agents/{agentId}, POST /api/projects,
+    PATCH /api/agents/{agentId}, POST /api/artifact-types, POST /api/projects,
     PATCH /api/projects/{projectId}, PUT /api/projects/{projectId}/rules,
     POST /api/items,
     POST /api/items/{itemId}/artifacts,
@@ -631,6 +631,79 @@ paths:
         "409":
           $ref: "#/components/responses/Error"
         "500":
+          $ref: "#/components/responses/Error"
+  /api/artifact-types:
+    get:
+      operationId: listArtifactTypes
+      summary: List artifact types.
+      description: |
+        Cookie session or API key. types is in the order the artifacts
+        service gives them, and [] when there are none.
+      responses:
+        "200":
+          description: The artifact types.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactTypeList"
+        "401":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createArtifactType
+      summary: Add an artifact type.
+      description: |
+        name and kind are required. maxBytes is optional; omitted or null
+        uses the global limit. Unknown fields, invalid JSON, and a body
+        larger than 1 MiB are 400 invalid_request. Kind pdf is 400
+        unsupported_kind. maxBytes above the global limit is 400
+        limit_above_global. A name that matches another type ignoring
+        case is 409 name_taken.
+      parameters:
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateArtifactType"
+      responses:
+        "201":
+          description: The stored type.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactType"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/artifact-types/{typeId}:
+    parameters:
+      - $ref: "#/components/parameters/TypeId"
+    get:
+      operationId: getArtifactType
+      summary: Read one artifact type.
+      description: Cookie session or API key. An unknown typeId is 404 not_found.
+      responses:
+        "200":
+          description: The stored type.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactType"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
           $ref: "#/components/responses/Error"
   /api/projects:
     get:
@@ -1733,6 +1806,13 @@ components:
       description: Agent id from the agents list.
       schema:
         type: string
+    TypeId:
+      name: typeId
+      in: path
+      required: true
+      description: Artifact type id from the artifact types list.
+      schema:
+        type: string
     ProjectId:
       name: projectId
       in: path
@@ -2131,6 +2211,70 @@ components:
             - string
             - "null"
           description: Optional. Omitted or null is stored as an empty string. At most 10000 characters.
+    CreateArtifactType:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - kind
+      properties:
+        name:
+          type: string
+        kind:
+          type: string
+        maxBytes:
+          type:
+            - integer
+            - "null"
+    ArtifactType:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - kind
+        - version
+        - mediaType
+        - maxBytes
+        - createdBy
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        kind:
+          type: string
+          enum:
+            - markdown
+        version:
+          type: integer
+        mediaType:
+          type: string
+          enum:
+            - text/markdown
+        maxBytes:
+          type:
+            - integer
+            - "null"
+        createdBy:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+          format: date-time
+    ArtifactTypeList:
+      type: object
+      additionalProperties: false
+      required:
+        - types
+      properties:
+        types:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArtifactType"
     UpdateAgentRequest:
       type: object
       additionalProperties: false

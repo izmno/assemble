@@ -31,6 +31,7 @@ type Server struct {
 	items      itemAPI
 	projects   projectAPI
 	sessions   sessionAPI
+	artifacts  artifactTypeAPI
 	events     *EventHub
 	eventsOnce sync.Once
 	cookies    auth.Cookies

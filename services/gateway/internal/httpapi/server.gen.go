@@ -11,7 +11,38 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
+
+// Defines values for ArtifactTypeKind.
+const (
+	Markdown ArtifactTypeKind = "markdown"
+)
+
+// Valid indicates whether the value is a known member of the ArtifactTypeKind enum.
+func (e ArtifactTypeKind) Valid() bool {
+	switch e {
+	case Markdown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ArtifactTypeMediaType.
+const (
+	Textmarkdown ArtifactTypeMediaType = "text/markdown"
+)
+
+// Valid indicates whether the value is a known member of the ArtifactTypeMediaType enum.
+func (e ArtifactTypeMediaType) Valid() bool {
+	switch e {
+	case Textmarkdown:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for ClaimRole.
 const (
@@ -388,6 +419,21 @@ const (
 func (e UpdateAgentParamsXRequestedWith) Valid() bool {
 	switch e {
 	case UpdateAgentParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateArtifactTypeParamsXRequestedWith.
+const (
+	CreateArtifactTypeParamsXRequestedWithAssemble CreateArtifactTypeParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the CreateArtifactTypeParamsXRequestedWith enum.
+func (e CreateArtifactTypeParamsXRequestedWith) Valid() bool {
+	switch e {
+	case CreateArtifactTypeParamsXRequestedWithAssemble:
 		return true
 	default:
 		return false
@@ -923,6 +969,29 @@ type ArtifactSummaryList struct {
 	Artifacts []ArtifactSummary `json:"artifacts"`
 }
 
+// ArtifactType defines model for ArtifactType.
+type ArtifactType struct {
+	CreatedAt time.Time             `json:"createdAt"`
+	CreatedBy *string               `json:"createdBy"`
+	Id        openapi_types.UUID    `json:"id"`
+	Kind      ArtifactTypeKind      `json:"kind"`
+	MaxBytes  *int                  `json:"maxBytes"`
+	MediaType ArtifactTypeMediaType `json:"mediaType"`
+	Name      string                `json:"name"`
+	Version   int                   `json:"version"`
+}
+
+// ArtifactTypeKind defines model for ArtifactType.Kind.
+type ArtifactTypeKind string
+
+// ArtifactTypeMediaType defines model for ArtifactType.MediaType.
+type ArtifactTypeMediaType string
+
+// ArtifactTypeList defines model for ArtifactTypeList.
+type ArtifactTypeList struct {
+	Types []ArtifactType `json:"types"`
+}
+
 // BuilderConfig defines model for BuilderConfig.
 type BuilderConfig struct {
 	// Instructions Builder instruction text. The limit counts Unicode code points.
@@ -983,6 +1052,13 @@ type CreateApiKeyRequest struct {
 	//
 	// Examples: ci-bot
 	Name string `json:"name"`
+}
+
+// CreateArtifactType defines model for CreateArtifactType.
+type CreateArtifactType struct {
+	Kind     string `json:"kind"`
+	MaxBytes *int   `json:"maxBytes"`
+	Name     string `json:"name"`
 }
 
 // CreateItemLinkRequest defines model for CreateItemLinkRequest.
@@ -1838,6 +1914,9 @@ type SessionId = string
 // StationId defines model for StationId.
 type StationId = string
 
+// TypeId defines model for TypeId.
+type TypeId = string
+
 // Version defines model for Version.
 type Version = int
 
@@ -1861,6 +1940,15 @@ type UpdateAgentParams struct {
 
 // UpdateAgentParamsXRequestedWith defines parameters for UpdateAgent.
 type UpdateAgentParamsXRequestedWith string
+
+// CreateArtifactTypeParams defines parameters for CreateArtifactType.
+type CreateArtifactTypeParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *CreateArtifactTypeParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// CreateArtifactTypeParamsXRequestedWith defines parameters for CreateArtifactType.
+type CreateArtifactTypeParamsXRequestedWith string
 
 // ListItemsParams defines parameters for ListItems.
 type ListItemsParams struct {
@@ -2199,6 +2287,9 @@ type CreateAgentJSONRequestBody = CreateAgentRequest
 // UpdateAgentJSONRequestBody defines body for UpdateAgent for application/json ContentType.
 type UpdateAgentJSONRequestBody = UpdateAgentRequest
 
+// CreateArtifactTypeJSONRequestBody defines body for CreateArtifactType for application/json ContentType.
+type CreateArtifactTypeJSONRequestBody = CreateArtifactType
+
 // CreateItemJSONRequestBody defines body for CreateItem for application/json ContentType.
 type CreateItemJSONRequestBody = CreateItemRequest
 
@@ -2264,6 +2355,15 @@ type ServerInterface interface {
 	// UpdateAgent Change an agent's name, instructions, or both.
 	// (PATCH /api/agents/{agentId})
 	UpdateAgent(w http.ResponseWriter, r *http.Request, agentId AgentId, params UpdateAgentParams)
+	// ListArtifactTypes List artifact types.
+	// (GET /api/artifact-types)
+	ListArtifactTypes(w http.ResponseWriter, r *http.Request)
+	// CreateArtifactType Add an artifact type.
+	// (POST /api/artifact-types)
+	CreateArtifactType(w http.ResponseWriter, r *http.Request, params CreateArtifactTypeParams)
+	// GetArtifactType Read one artifact type.
+	// (GET /api/artifact-types/{typeId})
+	GetArtifactType(w http.ResponseWriter, r *http.Request, typeId TypeId)
 	// StreamEvents Stream live board and station events.
 	// (GET /api/events)
 	StreamEvents(w http.ResponseWriter, r *http.Request)
@@ -2437,6 +2537,24 @@ func (_ Unimplemented) CreateAgent(w http.ResponseWriter, r *http.Request, param
 // UpdateAgent Change an agent's name, instructions, or both.
 // (PATCH /api/agents/{agentId})
 func (_ Unimplemented) UpdateAgent(w http.ResponseWriter, r *http.Request, agentId AgentId, params UpdateAgentParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListArtifactTypes List artifact types.
+// (GET /api/artifact-types)
+func (_ Unimplemented) ListArtifactTypes(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateArtifactType Add an artifact type.
+// (POST /api/artifact-types)
+func (_ Unimplemented) CreateArtifactType(w http.ResponseWriter, r *http.Request, params CreateArtifactTypeParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetArtifactType Read one artifact type.
+// (GET /api/artifact-types/{typeId})
+func (_ Unimplemented) GetArtifactType(w http.ResponseWriter, r *http.Request, typeId TypeId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2851,6 +2969,87 @@ func (siw *ServerInterfaceWrapper) UpdateAgent(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateAgent(w, r, agentId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListArtifactTypes operation middleware
+func (siw *ServerInterfaceWrapper) ListArtifactTypes(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListArtifactTypes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateArtifactType operation middleware
+func (siw *ServerInterfaceWrapper) CreateArtifactType(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateArtifactTypeParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith CreateArtifactTypeParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateArtifactType(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetArtifactType operation middleware
+func (siw *ServerInterfaceWrapper) GetArtifactType(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "typeId" -------------
+	var typeId TypeId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "typeId", chi.URLParam(r, "typeId"), &typeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "typeId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetArtifactType(w, r, typeId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5169,6 +5368,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/api/agents/{agentId}", wrapper.UpdateAgent)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/artifact-types", wrapper.ListArtifactTypes)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/artifact-types", wrapper.CreateArtifactType)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/artifact-types/{typeId}", wrapper.GetArtifactType)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/projects", wrapper.ListProjects)

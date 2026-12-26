@@ -1,0 +1,179 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+
+	"github.com/google/uuid"
+
+	"github.com/Izmno/assemble/services/gateway/internal/artifacts" // pragma: allowlist secret
+)
+
+type artifactTypeAPI interface {
+	List(ctx context.Context) ([]artifacts.Type, error)
+	Create(ctx context.Context, userID string, body []byte) (artifacts.Type, error)
+	Get(ctx context.Context, id string) (artifacts.Type, error)
+}
+
+// WithArtifacts sets the client used to list, add, and read artifact types.
+// A nil client leaves the routes answering 503.
+func (h *Server) WithArtifacts(api artifactTypeAPI) *Server {
+	h.artifacts = api
+	return h
+}
+
+// ListArtifactTypes implements ServerInterface.
+func (h *Server) ListArtifactTypes(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.currentUser(w, r); !ok {
+		return
+	}
+	if h.artifacts == nil {
+		h.writeArtifactsError(w, errors.New("artifacts client is not configured"))
+		return
+	}
+	rows, err := h.artifacts.List(r.Context())
+	if err != nil {
+		h.writeArtifactsError(w, err)
+		return
+	}
+	out := make([]ArtifactType, 0, len(rows))
+	for _, row := range rows {
+		converted, convErr := toArtifactType(row)
+		if convErr != nil {
+			h.writeArtifactsError(w, convErr)
+			return
+		}
+		out = append(out, converted)
+	}
+	writeJSON(w, http.StatusOK, ArtifactTypeList{Types: out})
+}
+
+// CreateArtifactType implements ServerInterface.
+// Checks run in order: 401, 403, then 400.
+func (h *Server) CreateArtifactType(w http.ResponseWriter, r *http.Request, _ CreateArtifactTypeParams) {
+	user, ok := h.currentUser(w, r)
+	if !ok {
+		return
+	}
+	if h.csrfRejected(r) {
+		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil || !validCreateArtifactType(body) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	if h.artifacts == nil {
+		h.writeArtifactsError(w, errors.New("artifacts client is not configured"))
+		return
+	}
+	// user.ID is the session or API-key user. The public X-User-Id header is not forwarded.
+	created, err := h.artifacts.Create(r.Context(), user.ID, body)
+	if err != nil {
+		h.writeArtifactsError(w, err)
+		return
+	}
+	converted, convErr := toArtifactType(created)
+	if convErr != nil {
+		h.writeArtifactsError(w, convErr)
+		return
+	}
+	writeJSON(w, http.StatusCreated, converted)
+}
+
+// GetArtifactType implements ServerInterface.
+func (h *Server) GetArtifactType(w http.ResponseWriter, r *http.Request, typeID string) {
+	if _, ok := h.currentUser(w, r); !ok {
+		return
+	}
+	if h.artifacts == nil {
+		h.writeArtifactsError(w, errors.New("artifacts client is not configured"))
+		return
+	}
+	row, err := h.artifacts.Get(r.Context(), typeID)
+	if err != nil {
+		h.writeArtifactsError(w, err)
+		return
+	}
+	converted, convErr := toArtifactType(row)
+	if convErr != nil {
+		h.writeArtifactsError(w, convErr)
+		return
+	}
+	writeJSON(w, http.StatusOK, converted)
+}
+
+// validCreateArtifactType reports whether body is a JSON object whose keys
+// are only name, kind, and maxBytes. The bytes are forwarded unchanged.
+func validCreateArtifactType(body []byte) bool {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return false
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	var fields map[string]json.RawMessage
+	if err := dec.Decode(&fields); err != nil || dec.More() || fields == nil {
+		return false
+	}
+	for key := range fields {
+		if key != "name" && key != "kind" && key != "maxBytes" {
+			return false
+		}
+	}
+	return true
+}
+
+func toArtifactType(row artifacts.Type) (ArtifactType, error) {
+	id, err := uuid.Parse(row.ID)
+	if err != nil {
+		return ArtifactType{}, err
+	}
+	return ArtifactType{
+		Id:        id,
+		Name:      row.Name,
+		Kind:      ArtifactTypeKind(row.Kind),
+		Version:   row.Version,
+		MediaType: ArtifactTypeMediaType(row.MediaType),
+		MaxBytes:  row.MaxBytes,
+		CreatedBy: row.CreatedBy,
+		CreatedAt: row.CreatedAt.UTC(),
+	}, nil
+}
+
+func (h *Server) writeArtifactsError(w http.ResponseWriter, err error) {
+	var api *artifacts.APIError
+	if errors.As(err, &api) {
+		switch api.Status {
+		case http.StatusBadRequest, http.StatusNotFound, http.StatusConflict:
+			code := api.Code
+			if code == "" {
+				code = "invalid_request"
+				if api.Status == http.StatusNotFound {
+					code = "not_found"
+				}
+				if api.Status == http.StatusConflict {
+					code = "name_taken"
+				}
+			}
+			msg := api.Message
+			if msg == "" {
+				msg = "invalid request"
+				if api.Status == http.StatusNotFound {
+					msg = "type not found"
+				}
+				if api.Status == http.StatusConflict {
+					msg = "conflict"
+				}
+			}
+			writeError(w, api.Status, code, msg)
+			return
+		}
+	}
+	h.log.Error("artifacts", "err", err)
+	writeError(w, http.StatusServiceUnavailable, "unavailable", "artifacts service is unavailable")
+}

@@ -120,6 +120,7 @@ func TestOIDCLogin(t *testing.T) {
 			"GATEWAY_ACCOUNTS_BASE_URL=http://" + accountsAddr,
 			"GATEWAY_STATIONS_BASE_URL=http://" + stationsAddr,
 			"GATEWAY_BOARD_BASE_URL=http://" + boardAddr,
+			"GATEWAY_ARTIFACTS_BASE_URL=http://127.0.0.1:1",
 			"GATEWAY_OIDC_ISSUER=" + issuer,
 			"GATEWAY_OIDC_CLIENT_ID=assemble",
 			"GATEWAY_OIDC_CLIENT_SECRET=assemble-dev-secret",
