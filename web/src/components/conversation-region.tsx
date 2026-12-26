@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import type { ComposerKind } from "@/components/conversation-composer";
 import { ConversationPane } from "@/components/conversation-pane";
+import { useReviewDrafts } from "@/components/review-session";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { stationKey, useCreateMessage, useMessages } from "@/lib/api/messages";
@@ -87,10 +88,14 @@ export function ConversationRegion({
   const layout = useConversationLayout();
   const wide = useWideScreen();
   const currentKey = stationKey(item);
-  const [draft, setDraft] = useState("");
-  const [kind, setKind] = useState<ComposerKind>("comment");
+  const drafts = useReviewDrafts(item.id);
+  const saved = drafts.draft;
+  const [draft, setDraft] = useState(saved?.composer ?? "");
+  const [kind, setKind] = useState<ComposerKind>(saved?.kind ?? "comment");
   const [sendError, setSendError] = useState<string | null>(null);
-  const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
+  const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>(
+    saved?.answers ?? {},
+  );
   const [answerErrors, setAnswerErrors] = useState<
     Record<string, string | null>
   >({});
@@ -144,6 +149,7 @@ export function ConversationRegion({
         onSuccess: () => {
           setDraft("");
           setKind("comment");
+          drafts.save({ composer: "", kind: "comment" });
           setScrollNonce((value) => value + 1);
         },
         onError: (error) => setSendError(errorText(error)),
@@ -166,6 +172,7 @@ export function ConversationRegion({
           setAnswerDrafts((current) => {
             const next = { ...current };
             delete next[questionId];
+            drafts.save({ answers: next });
             return next;
           });
           setAnswerErrors((current) => ({ ...current, [questionId]: null }));
@@ -197,8 +204,14 @@ export function ConversationRegion({
       onStationChange={onStationChange}
       draft={draft}
       kind={kind}
-      onDraftChange={setDraft}
-      onKindChange={setKind}
+      onDraftChange={(value) => {
+        setDraft(value);
+        drafts.save({ composer: value });
+      }}
+      onKindChange={(next) => {
+        setKind(next);
+        drafts.save({ kind: next });
+      }}
       onSend={send}
       sending={create.isPending}
       sendError={sendError}
@@ -206,7 +219,11 @@ export function ConversationRegion({
       answerErrors={answerErrors}
       sendingAnswerId={sendingAnswerId}
       onAnswerDraft={(id, value) => {
-        setAnswerDrafts((current) => ({ ...current, [id]: value }));
+        setAnswerDrafts((current) => {
+          const next = { ...current, [id]: value };
+          drafts.save({ answers: next });
+          return next;
+        });
       }}
       onSendAnswer={sendAnswer}
       scrollNonce={scrollNonce}

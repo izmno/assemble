@@ -18,6 +18,7 @@ import {
 } from "@/components/item-versions";
 import { useLineageShown } from "@/components/lineage-strip";
 import { RejectItemDialog } from "@/components/reject-item-dialog";
+import { useReviewDrafts, useReviewView } from "@/components/review-session";
 import { StatusChip } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,6 +32,7 @@ import { useReopenItem } from "@/lib/api/item-actions";
 import { useStations } from "@/lib/api/stations";
 import type { ArtifactSummary, Item, ItemRevision } from "@/lib/api/types";
 import { displayedProjectName, useProjectCatalog } from "@/lib/item-project";
+import { resultLabel } from "@/lib/review-session";
 import { useWideScreen } from "@/lib/use-wide-screen";
 
 function byNewest(a: ArtifactSummary, b: ArtifactSummary) {
@@ -76,6 +78,11 @@ export function ItemHeader({
   onEdit: () => void;
 }) {
   const wide = useWideScreen();
+  const reviewView = useReviewView();
+  const inReview = Boolean(reviewView?.inReviewView);
+  const reviewEntry =
+    inReview && reviewView?.entry?.itemId === item.id ? reviewView.entry : null;
+  const handled = reviewEntry != null && reviewEntry.result !== "open";
   const stations = useStations();
   const artifacts = useArtifacts(item.id);
   const catalog = useProjectCatalog();
@@ -114,11 +121,16 @@ export function ItemHeader({
 
   return (
     <>
-      <BoardPath
-        wide={wide}
-        numberText={numberText}
-        projectName={projectName}
-      />
+      {inReview ? null : (
+        <BoardPath
+          wide={wide}
+          numberText={numberText}
+          projectName={projectName}
+        />
+      )}
+      {handled && reviewEntry ? (
+        <p className="text-sm font-medium">{resultLabel(reviewEntry)}</p>
+      ) : null}
       <div
         data-slot="title-row"
         className={
@@ -139,7 +151,7 @@ export function ItemHeader({
             item={item}
             blocking={review.blocking}
             findingsPrefill={review.prefill}
-            showReview={awaitingReview && viewingCurrentText}
+            showReview={awaitingReview && viewingCurrentText && !handled}
             notice={
               readingOther ? (
                 <ReadingNotice
@@ -302,17 +314,27 @@ function ItemMenu({
   const versions = useArtifacts(item.id);
   const reopen = useReopenItem(item.id);
   const earlier = useEarlierTexts(item);
+  const reviewView = useReviewView();
+  const handled =
+    Boolean(reviewView?.inReviewView) &&
+    reviewView?.entry?.itemId === item.id &&
+    reviewView.entry.result !== "open";
   const awaitingReview =
     item.status === "awaiting_review" && item.stationId != null;
   const sendBack = useSendBackTargets(
     item,
-    awaitingReview && viewingCurrentText,
+    awaitingReview && viewingCurrentText && !handled,
   );
   const rejected = item.status === "rejected";
   const canDelete = versions.isSuccess && versions.data.artifacts.length === 0;
-  const [rejectOpen, setRejectOpen] = useState(false);
+  const drafts = useReviewDrafts(item.id);
+  const [rejectOpen, setRejectOpen] = useState(
+    drafts.draft?.rejectOpen ?? false,
+  );
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [sendOpen, setSendOpen] = useState(false);
+  const [sendOpen, setSendOpen] = useState(
+    Boolean(drafts.draft?.sendBackOpen) && item.status === "awaiting_review",
+  );
   const [picked, setPicked] = useState<ItemRevision | null>(null);
   const [earlierOpen, setEarlierOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -369,7 +391,14 @@ function ItemMenu({
             </DropdownMenuItem>
           ) : null}
           {sendBack.show ? (
-            <DropdownMenuItem onSelect={() => choose(() => setSendOpen(true))}>
+            <DropdownMenuItem
+              onSelect={() =>
+                choose(() => {
+                  setSendOpen(true);
+                  drafts.save({ sendBackOpen: true });
+                })
+              }
+            >
               Send back...
             </DropdownMenuItem>
           ) : null}
@@ -391,9 +420,14 @@ function ItemMenu({
             >
               Reopen
             </DropdownMenuItem>
-          ) : (
+          ) : handled ? null : (
             <DropdownMenuItem
-              onSelect={() => choose(() => setRejectOpen(true))}
+              onSelect={() =>
+                choose(() => {
+                  setRejectOpen(true);
+                  drafts.save({ rejectOpen: true });
+                })
+              }
             >
               Reject…
             </DropdownMenuItem>
@@ -422,11 +456,21 @@ function ItemMenu({
         onClose={() => setPicked(null)}
         restoreFocus={() => triggerRef.current?.focus()}
       />
-      <SendBackDialog item={item} open={sendOpen} onOpenChange={setSendOpen} />
+      <SendBackDialog
+        item={item}
+        open={sendOpen}
+        onOpenChange={(open) => {
+          setSendOpen(open);
+          drafts.save({ sendBackOpen: open });
+        }}
+      />
       <RejectItemDialog
         itemId={item.id}
         open={rejectOpen}
-        onOpenChange={setRejectOpen}
+        onOpenChange={(open) => {
+          setRejectOpen(open);
+          drafts.save({ rejectOpen: open });
+        }}
       />
       <DeleteItemDialog
         itemId={item.id}

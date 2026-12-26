@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll } from "vitest";
+import { resetReviewSession } from "@/lib/review-session";
 import { resetMockDb } from "@/mocks/db";
 import { server } from "@/mocks/node";
 
@@ -12,6 +13,7 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   resetMockDb();
+  resetReviewSession();
   try {
     localStorage.removeItem("assemble.projectFilter");
   } catch {
