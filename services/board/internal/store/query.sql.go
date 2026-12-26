@@ -155,7 +155,7 @@ func (q *Queries) DeleteItemRow(ctx context.Context, id string) error {
 }
 
 const getArtifactAt = `-- name: GetArtifactAt :one
-SELECT version, station_id, type, status, note, created_by, created_at, content
+SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version
 FROM board_artifacts
 WHERE item_id = ? AND station_id = ? AND version = ?
 `
@@ -167,14 +167,15 @@ type GetArtifactAtParams struct {
 }
 
 type GetArtifactAtRow struct {
-	Version   uint32
-	StationID string
-	Type      string
-	Status    string
-	Note      sql.NullString
-	CreatedBy string
-	CreatedAt time.Time
-	Content   string
+	Version         uint32
+	StationID       string
+	Type            string
+	Status          string
+	Note            sql.NullString
+	CreatedBy       string
+	CreatedAt       time.Time
+	ArtifactID      sql.NullString
+	ArtifactVersion sql.NullInt32
 }
 
 func (q *Queries) GetArtifactAt(ctx context.Context, arg GetArtifactAtParams) (GetArtifactAtRow, error) {
@@ -188,7 +189,8 @@ func (q *Queries) GetArtifactAt(ctx context.Context, arg GetArtifactAtParams) (G
 		&i.Note,
 		&i.CreatedBy,
 		&i.CreatedAt,
-		&i.Content,
+		&i.ArtifactID,
+		&i.ArtifactVersion,
 	)
 	return i, err
 }
@@ -230,7 +232,7 @@ func (q *Queries) GetCurrentArtifactVersion(ctx context.Context, arg GetCurrentA
 }
 
 const getCurrentStationArtifact = `-- name: GetCurrentStationArtifact :one
-SELECT version, station_id, type, status, note, created_by, created_at, content
+SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version
 FROM board_artifacts
 WHERE item_id = ? AND station_id = ? AND status = 'current'
 `
@@ -241,14 +243,15 @@ type GetCurrentStationArtifactParams struct {
 }
 
 type GetCurrentStationArtifactRow struct {
-	Version   uint32
-	StationID string
-	Type      string
-	Status    string
-	Note      sql.NullString
-	CreatedBy string
-	CreatedAt time.Time
-	Content   string
+	Version         uint32
+	StationID       string
+	Type            string
+	Status          string
+	Note            sql.NullString
+	CreatedBy       string
+	CreatedAt       time.Time
+	ArtifactID      sql.NullString
+	ArtifactVersion sql.NullInt32
 }
 
 func (q *Queries) GetCurrentStationArtifact(ctx context.Context, arg GetCurrentStationArtifactParams) (GetCurrentStationArtifactRow, error) {
@@ -262,7 +265,8 @@ func (q *Queries) GetCurrentStationArtifact(ctx context.Context, arg GetCurrentS
 		&i.Note,
 		&i.CreatedBy,
 		&i.CreatedAt,
-		&i.Content,
+		&i.ArtifactID,
+		&i.ArtifactVersion,
 	)
 	return i, err
 }
@@ -308,7 +312,7 @@ func (q *Queries) GetItem(ctx context.Context, id string) (GetItemRow, error) {
 }
 
 const getItemArtifact = `-- name: GetItemArtifact :one
-SELECT version, station_id, type, status, note, created_by, created_at, content
+SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version
 FROM board_artifacts
 WHERE item_id = ? AND station_id = ? AND version = ?
 `
@@ -320,14 +324,15 @@ type GetItemArtifactParams struct {
 }
 
 type GetItemArtifactRow struct {
-	Version   uint32
-	StationID string
-	Type      string
-	Status    string
-	Note      sql.NullString
-	CreatedBy string
-	CreatedAt time.Time
-	Content   string
+	Version         uint32
+	StationID       string
+	Type            string
+	Status          string
+	Note            sql.NullString
+	CreatedBy       string
+	CreatedAt       time.Time
+	ArtifactID      sql.NullString
+	ArtifactVersion sql.NullInt32
 }
 
 func (q *Queries) GetItemArtifact(ctx context.Context, arg GetItemArtifactParams) (GetItemArtifactRow, error) {
@@ -341,7 +346,8 @@ func (q *Queries) GetItemArtifact(ctx context.Context, arg GetItemArtifactParams
 		&i.Note,
 		&i.CreatedBy,
 		&i.CreatedAt,
-		&i.Content,
+		&i.ArtifactID,
+		&i.ArtifactVersion,
 	)
 	return i, err
 }
@@ -459,14 +465,13 @@ INSERT INTO board_artifacts (
     version,
     type,
     status,
-    content,
     note,
     created_by,
     created_at,
     artifact_id,
     artifact_version
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 )
 `
 
@@ -477,7 +482,6 @@ type InsertArtifactParams struct {
 	Version         uint32
 	Type            string
 	Status          string
-	Content         string
 	Note            sql.NullString
 	CreatedBy       string
 	CreatedAt       time.Time
@@ -493,7 +497,6 @@ func (q *Queries) InsertArtifact(ctx context.Context, arg InsertArtifactParams) 
 		arg.Version,
 		arg.Type,
 		arg.Status,
-		arg.Content,
 		arg.Note,
 		arg.CreatedBy,
 		arg.CreatedAt,

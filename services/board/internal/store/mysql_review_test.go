@@ -33,7 +33,7 @@ func TestMigrateDecisionsFromVersion6(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -16); err != nil {
+	if err := store.Steps(testDSN, -17); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 6 || dirty {
@@ -42,13 +42,13 @@ func TestMigrateDecisionsFromVersion6(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 22 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 23 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
 	if schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'board_decisions'`) != 1 || schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'board_decisions' AND column_name = 'deleted_at'`) != 0 {
 		t.Fatal("schema")
 	}
-	if err := store.Steps(testDSN, -16); err != nil {
+	if err := store.Steps(testDSN, -17); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 6 || dirty || schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'board_decisions'`) != 0 {
@@ -171,8 +171,8 @@ func seedAwaiting(ctx context.Context, t *testing.T, db *sql.DB, station string)
 		t.Fatal(err)
 	}
 	if _, err := db.ExecContext(ctx, `
-		INSERT INTO board_artifacts (id, item_id, station_id, version, status, content, created_by, created_at)
-		VALUES (?, ?, ?, 1, 'current', 'v1', ?, '2026-12-12 08:00:00')`, created.ID, created.ID, station, revAda); err != nil {
+		INSERT INTO board_artifacts (id, item_id, station_id, version, status, created_by, created_at, artifact_id, artifact_version)
+		VALUES (?, ?, ?, 1, 'current', ?, '2026-12-12 08:00:00', '99999999-9999-4999-8999-999999999999', 1)`, created.ID, created.ID, station, revAda); err != nil {
 		t.Fatal(err)
 	}
 	return created.ID
@@ -228,8 +228,8 @@ func TestMySQLSendBack(t *testing.T) {
 	}
 	for _, row := range rows {
 		if _, err := db.ExecContext(ctx, `
-			INSERT INTO board_artifacts (id, item_id, station_id, version, status, content, created_by, created_at)
-			VALUES (?, ?, ?, ?, ?, 'v', ?, '2026-12-12 08:00:00')`, row.id, row.item, row.station, row.version, row.status, revAda); err != nil {
+			INSERT INTO board_artifacts (id, item_id, station_id, version, status, created_by, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, '2026-12-12 08:00:00')`, row.id, row.item, row.station, row.version, row.status, revAda); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -339,10 +339,10 @@ func TestMigrateDecisionTarget(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 22 || dirty || targetColumn(ctx, t, db) != 1 {
+	if version, dirty := migrationVersion(ctx, t, db); version != 23 || dirty || targetColumn(ctx, t, db) != 1 {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
-	if err := store.Steps(testDSN, -15); err != nil {
+	if err := store.Steps(testDSN, -16); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 7 || dirty || targetColumn(ctx, t, db) != 0 {
@@ -364,13 +364,13 @@ func TestMigrateDecisionTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	var target sql.NullString
-	if version, dirty := migrationVersion(ctx, t, db); version != 22 || dirty || targetColumn(ctx, t, db) != 1 {
+	if version, dirty := migrationVersion(ctx, t, db); version != 23 || dirty || targetColumn(ctx, t, db) != 1 {
 		t.Fatalf("up %d dirty %v", version, dirty)
 	}
 	if err := db.QueryRowContext(ctx, `SELECT target_station_id FROM board_decisions WHERE id = ?`, decID).Scan(&target); err != nil || target.Valid {
 		t.Fatalf("%v valid %v", err, target.Valid)
 	}
-	if err := store.Steps(testDSN, -15); err != nil {
+	if err := store.Steps(testDSN, -16); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 7 || dirty || targetColumn(ctx, t, db) != 0 || decisionCount(ctx, t, db) != 1 {

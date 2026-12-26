@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -24,7 +23,7 @@ func TestMigrateArtifactsFromVersion5(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -17); err != nil {
+	if err := store.Steps(testDSN, -18); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 5 || dirty {
@@ -45,7 +44,7 @@ func TestMigrateArtifactsFromVersion5(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 22 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 23 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
 	if got := artifactTable(ctx, t, db); got != 1 {
@@ -60,7 +59,7 @@ func TestMigrateArtifactsFromVersion5(t *testing.T) {
 	if got := itemCount(ctx, t, db); got != 3 {
 		t.Fatalf("items %d", got)
 	}
-	if err := store.Steps(testDSN, -17); err != nil {
+	if err := store.Steps(testDSN, -18); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 5 || dirty {
@@ -95,7 +94,7 @@ func TestMySQLArtifactStations(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := artifacts.New(store.NewArtifacts(db), users)
-	svc.SetDocs(stubDocs{})
+	svc.SetDocs(&stubDocs{})
 	when := time.Date(2026, 12, 12, 8, 0, 0, 123456789, time.UTC)
 	svc.SetClock(func() time.Time { return when })
 	first, err := svc.Create(ctx, created.ID, artifacts.Input{UserID: ada, Content: "v1"})
@@ -119,9 +118,9 @@ func TestMySQLArtifactStations(t *testing.T) {
 	}
 	got := artifactRows(ctx, t, db, created.ID)
 	want := []string{
-		"1 " + stationA + " current v1",
-		"1 " + stationB + " superseded v2",
-		"2 " + stationB + " current v3",
+		"1 " + stationA + " current",
+		"1 " + stationB + " superseded",
+		"2 " + stationB + " current",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("%q", got)
@@ -161,7 +160,7 @@ func TestMySQLArtifactSubmitRace(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := artifacts.New(store.NewArtifacts(db), users)
-	svc.SetDocs(stubDocs{})
+	svc.SetDocs(&stubDocs{})
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 	var mu sync.Mutex
@@ -202,7 +201,7 @@ func TestMySQLArtifactSubmitRace(t *testing.T) {
 func artifactRows(ctx context.Context, t *testing.T, db *sql.DB, itemID string) []string {
 	t.Helper()
 	rows, err := db.QueryContext(ctx, `
-		SELECT version, station_id, status, content
+		SELECT version, station_id, status
 		FROM board_artifacts WHERE item_id = ?
 		ORDER BY station_id, version`, itemID)
 	if err != nil {
@@ -212,11 +211,11 @@ func artifactRows(ctx context.Context, t *testing.T, db *sql.DB, itemID string) 
 	var out []string
 	for rows.Next() {
 		var version int
-		var stationID, status, content string
-		if err := rows.Scan(&version, &stationID, &status, &content); err != nil {
+		var stationID, status string
+		if err := rows.Scan(&version, &stationID, &status); err != nil {
 			t.Fatal(err)
 		}
-		out = append(out, strconv.Itoa(version)+" "+stationID+" "+status+" "+content)
+		out = append(out, strconv.Itoa(version)+" "+stationID+" "+status)
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
@@ -277,23 +276,23 @@ func TestMySQLArtifactReads(t *testing.T) {
 		}
 	}
 	note := "keep"
-	body := strings.Repeat("á", 100000)
 	insert := func(id, itemID, stationID string, version int, status, content string, n *string, at time.Time) {
 		t.Helper()
+		_ = content
 		var stored sql.NullString
 		if n != nil {
 			stored = sql.NullString{String: *n, Valid: true}
 		}
 		if _, err := db.ExecContext(ctx, `
 			INSERT INTO board_artifacts (
-				id, item_id, station_id, version, type, status, content, note, created_by, created_at
-			) VALUES (?, ?, ?, ?, 'text', ?, ?, ?, 'user-ada', ?)`,
-			id, itemID, stationID, version, status, content, stored, at); err != nil {
+				id, item_id, station_id, version, type, status, note, created_by, created_at
+			) VALUES (?, ?, ?, ?, 'text', ?, ?, 'user-ada', ?)`,
+			id, itemID, stationID, version, status, stored, at); err != nil {
 			t.Fatal(err)
 		}
 	}
 	insert("aaaaaaaa-1111-4111-8111-111111111111", itemA, stationA, 1, "superseded", "old", nil, t0)
-	insert("bbbbbbbb-1111-4111-8111-111111111111", itemA, stationB, 1, "outdated", body, nil, t1)
+	insert("bbbbbbbb-1111-4111-8111-111111111111", itemA, stationB, 1, "outdated", "body", nil, t1)
 	insert("cccccccc-1111-4111-8111-111111111111", itemA, stationA, 2, "current", "tie-a", &note, t2)
 	insert("dddddddd-1111-4111-8111-111111111111", itemA, stationB, 2, "superseded", "tie-b", nil, t2)
 	insert("eeeeeeee-1111-4111-8111-111111111111", itemB, stationA, 2, "current", "other", nil, t2)
@@ -314,8 +313,8 @@ func TestMySQLArtifactReads(t *testing.T) {
 		t.Fatalf("note %+v %+v", listed[0].Note, listed[1].Note)
 	}
 	got, err := arts.Get(ctx, itemA, stationB, 1)
-	if err != nil || got.Content != body || got.Status != "outdated" || got.Note != nil || !got.CreatedAt.Equal(t1) {
-		t.Fatalf("%v runes %d status %s", err, len([]rune(got.Content)), got.Status)
+	if err != nil || got.Content != "" || got.Status != "outdated" || got.Note != nil || !got.CreatedAt.Equal(t1) {
+		t.Fatalf("%v content %q status %s", err, got.Content, got.Status)
 	}
 	if _, err := arts.Get(ctx, itemA, stationC, 2); !errors.Is(err, artifacts.ErrNotFound) {
 		t.Fatalf("station %v", err)

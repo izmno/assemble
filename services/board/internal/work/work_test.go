@@ -53,13 +53,14 @@ func TestWorkList(t *testing.T) {
 	b.add(items.Record{ID: "i-off", Title: "i-off", UserID: ada, CreatedAt: at(10), StationID: p(s2), Status: "inspecting", StatusChangedAt: at(10)})
 	b.add(items.Record{ID: "i-bare", Title: "i-bare", UserID: ada, CreatedAt: at(11), StationID: p(s1), Status: "inspecting", StatusChangedAt: at(11)})
 	b.add(items.Record{ID: "i-agent", Title: "i-agent", UserID: ada, CreatedAt: at(12), StationID: p(s1), Status: "awaiting_review", StatusChangedAt: at(12)})
-	b.art["b-feed/"+s1] = artifacts.Record{ItemID: "b-feed", StationID: s1, Version: 1, Type: "text", Status: "current", Content: "prev", Note: &note, UserID: ada, CreatedAt: at(2)}
-	b.art["i-open/"+s1] = artifacts.Record{ItemID: "i-open", StationID: s1, Version: 1, Type: "text", Status: "current", Content: "v1", UserID: ada, CreatedAt: at(6)}
-	b.art["i-vera/"+s1] = artifacts.Record{ItemID: "i-vera", StationID: s1, Version: 2, Type: "text", Status: "current", Content: "v2", UserID: ada, CreatedAt: at(7)}
-	b.art["i-uma/"+s1] = artifacts.Record{ItemID: "i-uma", StationID: s1, Version: 1, Type: "text", Status: "current", Content: "v1", UserID: ada, CreatedAt: at(8)}
-	b.art["i-back/"+s1] = artifacts.Record{ItemID: "i-back", StationID: s1, Version: 2, Type: "text", Status: "current", Content: "v2", UserID: ada, CreatedAt: at(9)}
-	b.art["i-off/"+s2] = artifacts.Record{ItemID: "i-off", StationID: s2, Version: 1, Type: "text", Status: "current", Content: "x", UserID: ada, CreatedAt: at(10)}
-	b.art["i-agent/"+s1] = artifacts.Record{ItemID: "i-agent", StationID: s1, Version: 1, Type: "text", Status: "current", Content: "v1", UserID: ada, CreatedAt: at(12)}
+	docs := &workDocs{body: map[string]string{}}
+	b.art["b-feed/"+s1] = pin(docs, artifacts.Record{ItemID: "b-feed", StationID: s1, Version: 1, Type: "text", Status: "current", Content: "prev", Note: &note, UserID: ada, CreatedAt: at(2)})
+	b.art["i-open/"+s1] = pin(docs, artifacts.Record{ItemID: "i-open", StationID: s1, Version: 1, Type: "text", Status: "current", Content: "v1", UserID: ada, CreatedAt: at(6)})
+	b.art["i-vera/"+s1] = pin(docs, artifacts.Record{ItemID: "i-vera", StationID: s1, Version: 2, Type: "text", Status: "current", Content: "v2", UserID: ada, CreatedAt: at(7)})
+	b.art["i-uma/"+s1] = pin(docs, artifacts.Record{ItemID: "i-uma", StationID: s1, Version: 1, Type: "text", Status: "current", Content: "v1", UserID: ada, CreatedAt: at(8)})
+	b.art["i-back/"+s1] = pin(docs, artifacts.Record{ItemID: "i-back", StationID: s1, Version: 2, Type: "text", Status: "current", Content: "v2", UserID: ada, CreatedAt: at(9)})
+	b.art["i-off/"+s2] = pin(docs, artifacts.Record{ItemID: "i-off", StationID: s2, Version: 1, Type: "text", Status: "current", Content: "x", UserID: ada, CreatedAt: at(10)})
+	b.art["i-agent/"+s1] = pin(docs, artifacts.Record{ItemID: "i-agent", StationID: s1, Version: 1, Type: "text", Status: "current", Content: "v1", UserID: ada, CreatedAt: at(12)})
 	b.insp["i-vera/"+s1+"/2"] = []artifacts.InspectionRecord{{UserID: vera, Kind: "human", Verdict: "findings", Findings: []artifacts.Finding{{Text: "gap", Severity: "major"}}, At: at(7)}}
 	b.insp["i-uma/"+s1+"/1"] = []artifacts.InspectionRecord{{UserID: uma, Kind: "human", Verdict: "pass", At: at(8)}}
 	b.insp["i-back/"+s1+"/2"] = []artifacts.InspectionRecord{{UserID: vera, Kind: "human", Verdict: "pass", At: at(9)}}
@@ -86,6 +87,7 @@ func TestWorkList(t *testing.T) {
 		{ID: "fc", ItemID: "b-feed", StationID: p(s1), Kind: "comment", Role: "inspector", CreatedBy: vera, Body: "after", CreatedAt: ver},
 	}
 	svc := work.New(b, b, b)
+	svc.SetDocs(docs)
 	ctx := context.Background()
 	builders, err := svc.List(ctx, work.RoleBuilder, "", uma, nil)
 	if err != nil || join(builders) != "b-none,b-feed,inbox,b-s2" || b.users != 1 || b.configs[s1] != 1 || b.configs[s2] != 1 || b.configs[gone] != 0 {
@@ -294,6 +296,32 @@ func find(list work.Listed, id string) work.Entry {
 }
 
 func p(s string) *string { return &s }
+
+type workDocs struct {
+	body map[string]string
+	err  error
+}
+
+func (d *workDocs) StoreMarkdown(context.Context, string, string) (string, int, error) {
+	return "99999999-9999-4999-8999-999999999999", 1, nil
+}
+
+func (d *workDocs) Raw(_ context.Context, artifactID string, _ int) (string, error) {
+	if d.err != nil {
+		return "", d.err
+	}
+	return d.body[artifactID], nil
+}
+
+func pin(docs *workDocs, rec artifacts.Record) artifacts.Record {
+	rec.ArtifactID = rec.ItemID + "-art"
+	rec.ArtifactVersion = 1
+	if docs.body == nil {
+		docs.body = map[string]string{}
+	}
+	docs.body[rec.ArtifactID] = rec.Content
+	return rec
+}
 
 type box struct {
 	items                                []items.Record

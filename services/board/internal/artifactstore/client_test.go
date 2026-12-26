@@ -72,6 +72,39 @@ func TestStoreMarkdownUnavailable(t *testing.T) {
 	}
 }
 
+func TestRawReturnsExactBytes(t *testing.T) {
+	content := "  <hi> &\n\tcafé  "
+	var gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.Header().Set("Content-Type", "text/markdown")
+		_, _ = io.WriteString(w, content)
+	}))
+	t.Cleanup(srv.Close)
+	got, err := New(srv.URL, slog.New(slog.NewTextHandler(io.Discard, nil))).Raw(context.Background(), "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 2)
+	if err != nil || got != content || gotPath != "/v1/artifacts/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/versions/2/raw" {
+		t.Fatalf("%v %q %s", err, got, gotPath)
+	}
+}
+
+func TestRawUnavailable(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	if _, err := New("http://127.0.0.1:1", log).Raw(context.Background(), "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 1); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("down %v", err)
+	}
+	for _, status := range []int{http.StatusCreated, http.StatusBadRequest, http.StatusNotFound, http.StatusInternalServerError, http.StatusServiceUnavailable} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, "secret-body")
+		}))
+		_, err := New(srv.URL, log).Raw(context.Background(), "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 1)
+		srv.Close()
+		if !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("status %d: %v", status, err)
+		}
+	}
+}
+
 func TestLazyLooksUpHandlerOnUse(t *testing.T) {
 	deps := runtime.Deps{Handlers: map[string]http.Handler{}}
 	lazy := NewLazy(deps, slog.New(slog.NewTextHandler(io.Discard, nil)))

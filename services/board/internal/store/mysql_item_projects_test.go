@@ -32,7 +32,7 @@ func TestBD_ITEM_04_MySQLExistingItemsHaveNoProject(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -3); err != nil {
+	if err := store.Steps(testDSN, -4); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 19 || dirty {
@@ -47,7 +47,7 @@ func TestBD_ITEM_04_MySQLExistingItemsHaveNoProject(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 22 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 23 || dirty {
 		t.Fatalf("up %d dirty %v", version, dirty)
 	}
 	got, err := store.NewMySQL(db).Get(ctx, id)
@@ -123,8 +123,8 @@ func TestBD_ITEM_03_MySQLItemAnswersIncludeProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.ExecContext(ctx, `
-		INSERT INTO board_artifacts (id, item_id, station_id, version, status, content, created_by, created_at)
-		VALUES (?, ?, ?, 1, 'current', 'v1', 'user-ada', '2026-12-12 08:00:00')`, id, id, station); err != nil {
+		INSERT INTO board_artifacts (id, item_id, station_id, version, status, created_by, created_at)
+		VALUES (?, ?, ?, 1, 'current', 'user-ada', '2026-12-12 08:00:00')`, id, id, station); err != nil {
 		t.Fatal(err)
 	}
 	status, raw = serveJSON(t, h, http.MethodPost, "/v1/items/"+id+"/review", `{"userId":"user-ada","decision":"approve"}`)
@@ -356,9 +356,10 @@ func itemProjectMySQL(t *testing.T, db *sql.DB) http.Handler {
 	svc := items.New(store.NewMySQL(db), users)
 	svc.SetStations(line)
 	arts := artifacts.New(store.NewArtifacts(db), users)
-	arts.SetDocs(stubDocs{})
+	arts.SetDocs(&stubDocs{})
 	arts.SetStations(line)
 	jobs := work.New(store.NewWork(db), line, users)
+	jobs.SetDocs(&stubDocs{})
 	return httpapi.Router(httpapi.New(svc, messages.New(store.NewMessages(db), users), arts, review.New(store.NewReviews(db), users, line), db, nil, nil).
 		WithWork(jobs).
 		WithChanges(changes.New(store.NewChangeFeed(db))).

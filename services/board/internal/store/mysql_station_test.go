@@ -59,7 +59,7 @@ func TestMySQLCreateAtStation(t *testing.T) {
 		t.Fatalf("order %+v", got)
 	}
 	arts := artifacts.New(store.NewArtifacts(db), users)
-	arts.SetDocs(stubDocs{})
+	arts.SetDocs(&stubDocs{})
 	arts.SetStations(line)
 	h := httpapi.Router(httpapi.New(svc, nil, arts, nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil))).WithClaims(claims.New(store.NewClaims(db), users, line)))
 	status, raw := postBoard(ctx, t, h, "/v1/work/"+placed.ID+"/claim", `{"role":"builder","userId":"`+ada+`"}`)

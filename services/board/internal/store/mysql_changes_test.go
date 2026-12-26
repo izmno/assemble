@@ -23,7 +23,7 @@ func TestMigrateChanges(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	db := migrated(ctx, t)
-	if version, dirty := migrationVersion(ctx, t, db); version != 22 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 23 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
 	if tablesNamed(ctx, t, db, "board_changes", "board_change_log") != 2 || schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.referential_constraints WHERE constraint_schema = DATABASE() AND table_name = 'board_changes'`) != 0 {
@@ -33,7 +33,7 @@ func TestMigrateChanges(t *testing.T) {
 	if err := db.QueryRowContext(ctx, `SELECT expired_seq FROM board_change_log WHERE id = 1`).Scan(&wm); err != nil || wm != 0 {
 		t.Fatalf("watermark %d %v", wm, err)
 	}
-	if err := store.Steps(testDSN, -11); err != nil || tablesNamed(ctx, t, db, "board_changes", "board_change_log") != 0 {
+	if err := store.Steps(testDSN, -12); err != nil || tablesNamed(ctx, t, db, "board_changes", "board_change_log") != 0 {
 		t.Fatal(err)
 	}
 	if err := store.Migrate(testDSN); err != nil || tablesNamed(ctx, t, db, "board_changes", "board_change_log") != 2 {
@@ -53,7 +53,7 @@ func TestMySQLChangeFeed(t *testing.T) {
 	msgs := messages.New(store.NewMessages(db), users)
 	msgs.SetClock(func() time.Time { return when })
 	arts := artifacts.New(store.NewArtifacts(db), users)
-	arts.SetDocs(stubDocs{})
+	arts.SetDocs(&stubDocs{})
 	arts.SetClock(func() time.Time { return when })
 	feed := changes.New(store.NewChangeFeed(db))
 	if _, err := itemsSvc.Create(ctx, "user-ada", item.Input{Title: " "}); err == nil || len(feedAll(ctx, t, feed)) != 0 {

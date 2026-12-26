@@ -1,0 +1,2 @@
+ALTER TABLE board_artifacts
+    ADD COLUMN content MEDIUMTEXT NOT NULL DEFAULT ('');

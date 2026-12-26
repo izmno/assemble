@@ -69,7 +69,7 @@ var ErrAlreadyClaimed = errors.New("item is claimed by someone else")
 // ErrNoStations means the assembly line has no stations.
 var ErrNoStations = errors.New("the line has no stations")
 
-// ErrStorageUnavailable means the artifacts service could not store content.
+// ErrStorageUnavailable means the artifacts service could not store or return content.
 var ErrStorageUnavailable = errors.New("artifact storage is unavailable")
 
 // Artifact is a stored version with the submitter's display name.
@@ -162,10 +162,12 @@ type inspectors interface {
 	Line(ctx context.Context) ([]string, error)
 }
 
-// Docs stores Markdown in the artifacts service. A successful call returns
-// the new artifact id. StoreMarkdown must not log content.
+// Docs stores Markdown in the artifacts service and reads a pinned version.
+// StoreMarkdown returns the new artifact id. Raw returns the exact stored
+// bytes. Neither method logs content.
 type Docs interface {
 	StoreMarkdown(ctx context.Context, userID, content string) (id string, version int, err error)
+	Raw(ctx context.Context, artifactID string, artifactVersion int) (string, error)
 }
 
 // Service submits artifact versions and reads them back.
@@ -283,9 +285,10 @@ func (s *Service) List(ctx context.Context, itemID string) ([]Artifact, error) {
 // Get returns one version and its content. stationID must be a canonical
 // UUID, stored and compared in lowercase. version must be from 1 through
 // 4294967295. Those checks run before the item is read. An unknown item is
-// ErrItemNotFound. A missing version is ErrNotFound. Any status is returned.
-// CreatedBy is the submitter's display name, or empty when accounts no
-// longer knows the user.
+// ErrItemNotFound. A missing version is ErrNotFound. A legacy version
+// without a reference is ErrNotFound. Any status is returned. CreatedBy is
+// the submitter's display name, or empty when accounts no longer knows the
+// user. Content is the raw bytes of the pinned artifacts version.
 func (s *Service) Get(ctx context.Context, itemID, stationID string, version int) (Artifact, error) {
 	stationID, err := canonicalStation(stationID)
 	if err != nil {
@@ -301,11 +304,18 @@ func (s *Service) Get(ctx context.Context, itemID, stationID string, version int
 	if err != nil {
 		return Artifact{}, err
 	}
+	if !referenced(rec) {
+		return Artifact{}, ErrNotFound
+	}
 	rows, err := s.store.ListInspections(ctx, itemID, rec.StationID, rec.Version)
 	if err != nil {
 		return Artifact{}, err
 	}
-	return s.present(ctx, rec, rows, false)
+	art, err := s.present(ctx, rec, rows, false)
+	if err != nil {
+		return Artifact{}, err
+	}
+	return s.withRaw(ctx, art, rec)
 }
 
 func (s *Service) ensureItem(ctx context.Context, itemID string) error {
@@ -395,6 +405,30 @@ func (s *Service) storeMarkdown(ctx context.Context, userID, content string) (st
 		return "", 0, ErrStorageUnavailable
 	}
 	return id, 1, nil
+}
+
+func referenced(rec Record) bool {
+	return rec.ArtifactID != "" && rec.ArtifactVersion > 0
+}
+
+func (s *Service) withRaw(ctx context.Context, art Artifact, rec Record) (Artifact, error) {
+	content, err := s.raw(ctx, rec)
+	if err != nil {
+		return Artifact{}, err
+	}
+	art.Content = content
+	return art, nil
+}
+
+func (s *Service) raw(ctx context.Context, rec Record) (string, error) {
+	if s.docs == nil {
+		return "", ErrStorageUnavailable
+	}
+	content, err := s.docs.Raw(ctx, rec.ArtifactID, rec.ArtifactVersion)
+	if err != nil {
+		return "", ErrStorageUnavailable
+	}
+	return content, nil
 }
 
 func (s *Service) version(state ItemState, stationID string, version int, norm normalized, artifactID string, artifactVersion int) Record {

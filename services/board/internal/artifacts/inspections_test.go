@@ -105,8 +105,10 @@ func TestInspectStores(t *testing.T) {
 	m := newMem()
 	m.names[userAda], m.names[grace] = "Ada", "Grace"
 	m.add(itemID, &station, statusInProgress)
-	m.rows = []Record{{ItemID: itemID, StationID: station, Version: 1, Type: TypeText, Status: StatusCurrent, Content: "body", UserID: userAda}}
-	svc := ready(m, m)
+	docs := &stubDocs{}
+	m.rows = []Record{referencedRow(Record{ItemID: itemID, StationID: station, Version: 1, Type: TypeText, Status: StatusCurrent, Content: "body", UserID: userAda}, docs)}
+	svc := New(m, m)
+	svc.SetDocs(docs)
 	when := time.Date(2026, 12, 13, 4, 5, 6, 0, time.UTC)
 	var n int
 	svc.SetClock(func() time.Time {

@@ -1,9 +1,8 @@
 // Package artifactstore is the board's client for the artifacts service.
 //
-// Submit stores Markdown through POST /v1/artifacts. Reads stay on the
-// board's inline copy and do not call this client. All-in-one mode looks
-// up the in-process artifacts handler on first use, because board is
-// mounted before artifacts.
+// Submit stores Markdown through POST /v1/artifacts. Reads fetch the raw
+// bytes of a pinned version. All-in-one mode looks up the in-process
+// artifacts handler on first use, because board is mounted before artifacts.
 package artifactstore
 
 import (
@@ -15,6 +14,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,8 +25,11 @@ import (
 
 const artifactsName = "artifacts"
 
-// ErrUnavailable means the artifacts service could not store the content.
+// ErrUnavailable means the artifacts service could not store or return content.
 var ErrUnavailable = errors.New("artifact storage is unavailable")
+
+// maxRaw is the most bytes a raw read accepts.
+const maxRaw = 8 << 20
 
 // Client posts Markdown artifacts to the artifacts service.
 type Client struct {
@@ -69,12 +73,29 @@ func NewLazy(deps runtime.Deps, log *slog.Logger) *Lazy {
 
 // StoreMarkdown implements artifacts.Docs.
 func (c *Lazy) StoreMarkdown(ctx context.Context, userID, content string) (string, int, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", 0, err
+	}
+	return client.StoreMarkdown(ctx, userID, content)
+}
+
+// Raw implements artifacts.Docs.
+func (c *Lazy) Raw(ctx context.Context, artifactID string, artifactVersion int) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	return client.Raw(ctx, artifactID, artifactVersion)
+}
+
+func (c *Lazy) client() (*Client, error) {
 	h := c.deps.Handler(artifactsName)
 	if h == nil {
 		c.log.Error("artifacts store", "err", "artifacts handler is not registered")
-		return "", 0, ErrUnavailable
+		return nil, ErrUnavailable
 	}
-	return NewWithClient(inproc.BaseURL, inproc.Client(h), c.log).StoreMarkdown(ctx, userID, content)
+	return NewWithClient(inproc.BaseURL, inproc.Client(h), c.log), nil
 }
 
 // StoreMarkdown posts content as a new Markdown artifact. The request
@@ -118,6 +139,34 @@ func (c *Client) StoreMarkdown(ctx context.Context, userID, content string) (str
 		return "", 0, ErrUnavailable
 	}
 	return out.ID, 1, nil
+}
+
+// Raw fetches the raw bytes of one pinned artifact version. A non-200
+// response, a timeout, or an unreachable service is ErrUnavailable.
+// Content is never written to the log.
+func (c *Client) Raw(ctx context.Context, artifactID string, artifactVersion int) (string, error) {
+	path := c.base + "/v1/artifacts/" + url.PathEscape(artifactID) + "/versions/" + strconv.Itoa(artifactVersion) + "/raw"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		c.log.Error("artifacts read", "err", err)
+		return "", ErrUnavailable
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.log.Error("artifacts read", "err", err)
+		return "", ErrUnavailable
+	}
+	defer resp.Body.Close()
+	payload, err := io.ReadAll(io.LimitReader(resp.Body, maxRaw+1))
+	if err != nil {
+		c.log.Error("artifacts read", "err", err)
+		return "", ErrUnavailable
+	}
+	if resp.StatusCode != http.StatusOK || len(payload) > maxRaw {
+		c.log.Error("artifacts read", "status", resp.StatusCode)
+		return "", ErrUnavailable
+	}
+	return string(payload), nil
 }
 
 func marshalContent(content string) ([]byte, error) {

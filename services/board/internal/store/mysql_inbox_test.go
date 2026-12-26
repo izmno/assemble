@@ -37,7 +37,7 @@ func TestMySQLInboxTake(t *testing.T) {
 	users := &directory{names: map[string]string{ada: "Ada", grace: "Grace", adaID: "Ada", graceID: "Grace"}}
 	line := staticLine{ids: []string{s1, s2}}
 	arts := artifacts.New(store.NewArtifacts(db), users)
-	arts.SetDocs(stubDocs{})
+	arts.SetDocs(&stubDocs{})
 	arts.SetStations(line)
 	msgs := messages.New(store.NewMessages(db), users)
 	created, err := items.New(store.NewMySQL(db), users).Create(ctx, ada, item.Input{Title: "Draft"})

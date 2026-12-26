@@ -324,6 +324,10 @@ func (h *Server) ListWork(w http.ResponseWriter, r *http.Request, params ListWor
 			writeError(w, http.StatusBadRequest, "invalid_request", invalid.Message)
 			return
 		}
+		if errors.Is(err, artifacts.ErrStorageUnavailable) {
+			writeError(w, http.StatusServiceUnavailable, "storage_unavailable", "artifact storage is unavailable")
+			return
+		}
 		h.log.Error("list work", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return

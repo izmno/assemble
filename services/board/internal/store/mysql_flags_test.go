@@ -27,10 +27,10 @@ func TestMigrateFlags(t *testing.T) {
 		return schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'board_item_flags'`)
 	}
 	unique := schemaCount(ctx, t, db, `SELECT COUNT(DISTINCT index_name) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'board_item_flags' AND index_name = 'board_item_flags_source' AND non_unique = 0`)
-	if version, dirty := migrationVersion(ctx, t, db); version != 22 || dirty || flagTable() != 1 || unique != 1 {
+	if version, dirty := migrationVersion(ctx, t, db); version != 23 || dirty || flagTable() != 1 || unique != 1 {
 		t.Fatalf("version %d dirty %v table %d unique %d", version, dirty, flagTable(), unique)
 	}
-	if err := store.Steps(testDSN, -6); err != nil {
+	if err := store.Steps(testDSN, -7); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 16 || dirty || flagTable() != 0 || linkTable(ctx, t, db) != 1 {
@@ -50,7 +50,7 @@ func TestMySQLFlagsOnNewVersion(t *testing.T) {
 	linkSvc := links.New(store.NewMySQL(db), users)
 	flagSvc := flags.New(store.NewFlags(db), users)
 	arts := artifacts.New(store.NewArtifacts(db), users)
-	arts.SetDocs(stubDocs{})
+	arts.SetDocs(&stubDocs{})
 	when := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
 	arts.SetClock(func() time.Time { return when })
 

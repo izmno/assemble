@@ -800,7 +800,8 @@ paths:
       description: |
         stationId is required and names the station whose version this is.
         Any status is returned, including superseded and outdated. An unknown
-        item is 404. A missing version at that station is 404.
+        item is 404. A missing version at that station is 404. A legacy item
+        version without a reference is 404.
       parameters:
         - name: stationId
           in: query
@@ -818,7 +819,11 @@ paths:
         "400":
           $ref: "#/components/responses/Error"
         "404":
+          description: The item or artifact does not exist, or the version is a legacy item version without a reference.
           $ref: "#/components/responses/NotFound"
+        "503":
+          description: The artifacts service could not return the content. Code storage_unavailable.
+          $ref: "#/components/responses/Error"
   /v1/items/{itemId}/artifacts/{version}/inspection:
     parameters:
       - name: itemId
@@ -837,7 +842,7 @@ paths:
     post:
       operationId: recordInspection
       summary: Record an inspection of the current artifact version.
-      description: Records an inspection of the current version and copies it into the station conversation. Re-recording supersedes that inspector's row. The first one moves inspecting to awaiting_review. Unknown item or version is 404. Unknown user is 400. not_inspectable is 409. While an inspector claim is active, a different user is 409 already_claimed.
+      description: Records an inspection of the current version and copies it into the station conversation. Re-recording supersedes that inspector's row. The first one moves inspecting to awaiting_review. Unknown item or version is 404. A legacy current version without a reference is 404. Unknown user is 400. not_inspectable is 409. While an inspector claim is active, a different user is 409 already_claimed.
       requestBody:
         required: true
         content:
@@ -854,9 +859,13 @@ paths:
         "400":
           $ref: "#/components/responses/Error"
         "404":
+          description: The item or artifact does not exist, or the current version is a legacy item version without a reference.
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "503":
+          description: The artifacts service could not return the content. Code storage_unavailable.
+          $ref: "#/components/responses/Error"
   /v1/items/{itemId}/review:
     parameters:
       - name: itemId
@@ -996,6 +1005,9 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/WorkList"}
         "400":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: The artifacts service could not return the content. Code storage_unavailable.
           $ref: "#/components/responses/Error"
   /v1/work/{itemId}/claim:
     parameters:
@@ -2091,7 +2103,7 @@ components:
             - {$ref: "#/components/schemas/Claim"}
             - {type: "null"}
         currentArtifact:
-          description: Current version at the item's station, or null when that station holds none.
+          description: Current version at the item's station, or null when that station holds none or the current item version is a legacy item version.
           anyOf:
             - {$ref: "#/components/schemas/Artifact"}
             - {type: "null"}

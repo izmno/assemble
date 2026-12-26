@@ -18,6 +18,10 @@ func (failDocs) StoreMarkdown(context.Context, string, string) (string, int, err
 	return "", 0, errors.New("down")
 }
 
+func (failDocs) Raw(context.Context, string, int) (string, error) {
+	return "", errors.New("down")
+}
+
 func TestCreateArtifactStorageUnavailable(t *testing.T) {
 	mem := newArtMem()
 	mem.names[artUser] = "Ada"
@@ -53,4 +57,9 @@ type countingDocs struct{ calls int }
 func (d *countingDocs) StoreMarkdown(context.Context, string, string) (string, int, error) {
 	d.calls++
 	return "99999999-9999-4999-8999-999999999999", 1, nil
+}
+
+func (d *countingDocs) Raw(context.Context, string, int) (string, error) {
+	d.calls++
+	return "", nil
 }

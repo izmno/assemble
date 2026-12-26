@@ -80,6 +80,7 @@ sql:
       - services/board/internal/store/migrations/000020_item_project.up.sql
       - services/board/internal/store/migrations/000021_project_rules.up.sql
       - services/board/internal/store/migrations/000022_artifact_refs.up.sql
+      - services/board/internal/store/migrations/000023_drop_artifact_content.up.sql
     queries: services/board/internal/store/query.sql
     gen:
       go:
