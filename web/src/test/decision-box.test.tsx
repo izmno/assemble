@@ -797,6 +797,7 @@ describe("decision box", () => {
         }),
       ).toBeInTheDocument();
       expect(document.querySelector("[data-slot='decision-box']")).toBeNull();
+      await user.click(screen.getByRole("tab", { name: "Conversation" }));
       expect(
         screen.getByRole("textbox", { name: "Message" }),
       ).toBeInTheDocument();
@@ -828,10 +829,12 @@ describe("decision box", () => {
     const user = userEvent.setup();
     renderApp("/review");
     await startAll(user);
+    await user.click(await screen.findByRole("tab", { name: "Conversation" }));
     await user.type(
       await screen.findByRole("textbox", { name: "Message" }),
       "Keep this note",
     );
+    await user.click(screen.getByRole("tab", { name: "Document" }));
     await user.click(
       await screen.findByRole("button", { name: "Approve and move to Build" }),
     );
@@ -842,6 +845,7 @@ describe("decision box", () => {
     expect(
       await screen.findByRole("heading", { name: /Spec wait/ }),
     ).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Conversation" }));
     expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue(
       "Keep this note",
     );

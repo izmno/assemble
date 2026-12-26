@@ -790,7 +790,7 @@ describe("conversation messages", () => {
     expect(screen.queryByText("Inspector: 1 finding")).not.toBeInTheDocument();
   });
 
-  it("MSG-09 keeps the findings box on a narrow screen", async () => {
+  it("MSG-09 hides the findings box on a narrow screen", async () => {
     seed({
       inspections: [
         inspection({
@@ -802,12 +802,11 @@ describe("conversation messages", () => {
     });
     setViewportWidth(800);
     renderApp(`/items/${itemId}`);
+    await screen.findByRole("combobox", { name: "Version" });
     expect(
-      await screen.findByRole("region", { name: "Inspector" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Inspector: 1 finding" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("region", { name: "Inspector" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Inspector: 1 finding")).not.toBeInTheDocument();
   });
 
   it("MSG-10 keeps waiting, writing, order, and request-changes prefill", async () => {

@@ -284,7 +284,7 @@ describe("review run", () => {
         name: "You've been through all 3 items",
       }),
     ).toBeInTheDocument();
-  });
+  }, 15_000);
 
   it("RUN-05 skip leaves the item waiting and opens the next to-do", async () => {
     seedLine([

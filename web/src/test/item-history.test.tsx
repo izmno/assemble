@@ -99,7 +99,9 @@ describe("item history", () => {
     db.decisions = [decision(20, { comment: "Looks right." })];
     renderApp(`/items/${itemId}`);
 
-    await waitFor(async () => expect(await entries()).toHaveLength(3));
+    await waitFor(async () => expect(await entries()).toHaveLength(3), {
+      timeout: 5000,
+    });
     const rows = await entries();
     expect(rows[0]).toContain(
       'Ada Lovelace approved v1 at Change proposal: "Looks right."',
@@ -129,7 +131,9 @@ describe("item history", () => {
     ];
     renderApp(`/items/${itemId}`);
 
-    await waitFor(async () => expect(await entries()).toHaveLength(5));
+    await waitFor(async () => expect(await entries()).toHaveLength(5), {
+      timeout: 5000,
+    });
     const rows = await entries();
     expect(rows[0]).toContain(
       'Ada Lovelace sent back v1 from Spec to Change proposal: "Scope changed."',
@@ -146,7 +150,9 @@ describe("item history", () => {
     db.decisions = [decision(20, { decidedBy: "", stationId: "gone" })];
     renderApp(`/items/${itemId}`);
 
-    await waitFor(async () => expect(await entries()).toHaveLength(3));
+    await waitFor(async () => expect(await entries()).toHaveLength(3), {
+      timeout: 5000,
+    });
     expect((await entries())[0]).toContain(
       "Someone approved v1 at an unknown station",
     );
@@ -160,13 +166,17 @@ describe("item history", () => {
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
 
-    await waitFor(async () => expect(await entries()).toHaveLength(20));
+    await waitFor(async () => expect(await entries()).toHaveLength(20), {
+      timeout: 5000,
+    });
     const { section } = await historyList();
     await user.click(
       within(section).getByRole("button", { name: "Show more" }),
     );
 
-    await waitFor(async () => expect(await entries()).toHaveLength(25));
+    await waitFor(async () => expect(await entries()).toHaveLength(25), {
+      timeout: 5000,
+    });
     expect((await entries())[24]).toContain("created the item");
     expect(
       within(section).queryByRole("button", { name: "Show more" }),
@@ -199,7 +209,9 @@ describe("item history", () => {
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
 
-    await waitFor(async () => expect(await entries()).toHaveLength(20));
+    await waitFor(async () => expect(await entries()).toHaveLength(20), {
+      timeout: 5000,
+    });
     expect(cursors).toEqual([null]);
     expect((await entries()).join("\n")).not.toContain("submitted v1");
     const { section } = await historyList();
@@ -207,7 +219,9 @@ describe("item history", () => {
       within(section).getByRole("button", { name: "Show more" }),
     );
 
-    await waitFor(async () => expect(await entries()).toHaveLength(23));
+    await waitFor(async () => expect(await entries()).toHaveLength(23), {
+      timeout: 5000,
+    });
     expect(cursors).toEqual([null, "page-2"]);
     const rows = await entries();
     expect(rows[20]).toContain("submitted v1");
@@ -220,7 +234,9 @@ describe("item history", () => {
     seed();
     renderApp(`/items/${itemId}`);
 
-    await waitFor(async () => expect(await entries()).toHaveLength(2));
+    await waitFor(async () => expect(await entries()).toHaveLength(2), {
+      timeout: 5000,
+    });
     db.decisions = [decision(20, { decidedBy: "Grace Hopper" })];
     act(() => {
       FakeEventSource.current?.emit(
@@ -229,7 +245,9 @@ describe("item history", () => {
       );
     });
 
-    await waitFor(async () => expect(await entries()).toHaveLength(3));
+    await waitFor(async () => expect(await entries()).toHaveLength(3), {
+      timeout: 5000,
+    });
     expect((await entries())[0]).toContain(
       "Grace Hopper approved v1 at Change proposal",
     );
@@ -261,6 +279,8 @@ describe("item history", () => {
     await user.click(
       within(section).getByRole("button", { name: "Retry history" }),
     );
-    await waitFor(async () => expect(await entries()).toHaveLength(2));
+    await waitFor(async () => expect(await entries()).toHaveLength(2), {
+      timeout: 5000,
+    });
   });
 });

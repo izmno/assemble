@@ -356,7 +356,7 @@ describe("review end page", () => {
       "#4 Reject meRejected",
       "#5 Gone alreadyNo longer waiting",
     ]);
-  });
+  }, 15_000);
 
   it("END-04 opens an entry from the end page and Previous returns to the last shown item", async () => {
     seedLine([

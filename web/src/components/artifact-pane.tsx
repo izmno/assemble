@@ -231,7 +231,7 @@ export function ArtifactPane({
   }
 
   const panel = viewingCurrent ? (
-    <InspectorPanel review={review} showFindings={!wide} />
+    <InspectorPanel review={review} showFindings={false} />
   ) : null;
   const backToStation = viewingCurrent ? null : (
     <Button type="button" variant="outline" onClick={onBackToStation}>

@@ -45,18 +45,16 @@ test("posts, answers, and keeps a draft across layouts", async ({ page }) => {
   await conversation.getByLabel("Message").fill("draft text");
 
   await page.setViewportSize({ width: 800, height: 900 });
+  await page.getByRole("tab", { name: "Conversation" }).click();
   await expect(
-    page.getByRole("button", { name: "Conversation", exact: true }),
-  ).toBeVisible();
-  await expect(conversation.getByLabel("Message")).toHaveValue("draft text");
+    page.locator("[data-slot='phone-bottom-bar']").getByLabel("Message"),
+  ).toHaveValue("draft text");
 
   await page.setViewportSize({ width: 390, height: 844 });
-  const bar = page.getByRole("button", { name: "Conversation", exact: true });
-  await expect(bar).toBeVisible();
-  await bar.click();
-  const sheet = page.getByRole("dialog", { name: "Conversation" });
-  await expect(sheet).toBeVisible();
-  const composer = sheet.getByLabel("Message");
+  await expect(page.getByRole("tab", { name: "Conversation" })).toBeVisible();
+  const composer = page
+    .locator("[data-slot='phone-bottom-bar']")
+    .getByLabel("Message");
   await expect(composer).toHaveValue("draft text");
   const box = await composer.boundingBox();
   expect(box).not.toBeNull();
@@ -64,9 +62,6 @@ test("posts, answers, and keeps a draft across layouts", async ({ page }) => {
   if (!box || !viewport) throw new Error("missing composer box");
   expect(box.y).toBeGreaterThanOrEqual(0);
   expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 1);
-
-  await page.keyboard.press("Escape");
-  await expect(sheet).toBeHidden();
 });
 
 test("grows the writing box with the text and caps it at 8 lines", async ({

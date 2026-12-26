@@ -118,6 +118,8 @@ export function DecisionPlace({
   showReview = true,
   notice,
   menu,
+  reasonsFirst = false,
+  onReasonClick,
 }: {
   item: Item;
   blocking?: boolean;
@@ -125,6 +127,8 @@ export function DecisionPlace({
   showReview?: boolean;
   notice?: ReactNode;
   menu?: ReactNode;
+  reasonsFirst?: boolean;
+  onReasonClick?: () => void;
 }) {
   const stations = useStations();
   const messages = useMessages(item.id, stationKey(item));
@@ -191,10 +195,45 @@ export function DecisionPlace({
     />
   );
 
+  const reasons =
+    openQuestions > 0 || blocking ? (
+      <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+        {openQuestions > 0 ? (
+          onReasonClick ? (
+            <button
+              type="button"
+              id={questionsId}
+              className="w-fit text-left underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              onClick={onReasonClick}
+            >
+              {questionApproveReason(openQuestions)}
+            </button>
+          ) : (
+            <span id={questionsId}>{questionApproveReason(openQuestions)}</span>
+          )
+        ) : null}
+        {blocking ? (
+          onReasonClick ? (
+            <button
+              type="button"
+              id={blockingId}
+              className="w-fit text-left underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              onClick={onReasonClick}
+            >
+              Major findings block approval
+            </button>
+          ) : (
+            <span id={blockingId}>Major findings block approval</span>
+          )
+        ) : null}
+      </div>
+    ) : null;
+
   return (
     <>
       {visible ? (
         <div className="flex flex-col items-stretch gap-2 lg:items-end">
+          {reasonsFirst ? reasons : null}
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
@@ -236,18 +275,7 @@ export function DecisionPlace({
             </Button>
             {menu}
           </div>
-          {openQuestions > 0 || blocking ? (
-            <div className="flex flex-col gap-1 text-sm text-muted-foreground">
-              {openQuestions > 0 ? (
-                <span id={questionsId}>
-                  {questionApproveReason(openQuestions)}
-                </span>
-              ) : null}
-              {blocking ? (
-                <span id={blockingId}>Major findings block approval</span>
-              ) : null}
-            </div>
-          ) : null}
+          {reasonsFirst ? null : reasons}
           {approveError ? (
             <p role="alert" className="text-sm text-destructive">
               {approveError}

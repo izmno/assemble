@@ -108,8 +108,8 @@ export function ConversationPane({
   onSendAnswer,
   scrollNonce,
   fill,
-  messages,
   hideComposer = false,
+  messages,
 }: {
   item: Item;
   station: string;
@@ -129,8 +129,8 @@ export function ConversationPane({
   onSendAnswer: (id: string) => void;
   scrollNonce: number;
   fill: boolean;
-  messages: UseQueryResult<MessageList, Error>;
   hideComposer?: boolean;
+  messages: UseQueryResult<MessageList, Error>;
 }) {
   const endRef = useRef<HTMLDivElement>(null);
   const stations = useStations();
@@ -185,9 +185,14 @@ export function ConversationPane({
     }
   }
 
+  const scrolledNonce = useRef(scrollNonce);
   useEffect(() => {
+    if (scrollNonce === scrolledNonce.current) return;
+    scrolledNonce.current = scrollNonce;
     if (scrollNonce === 0 || rows.length === 0) return;
-    endRef.current?.scrollIntoView?.();
+    const end = endRef.current;
+    if (!end || end.closest("[hidden]")) return;
+    end.scrollIntoView?.();
   }, [scrollNonce, rows.length]);
 
   if (unauthorized) return null;

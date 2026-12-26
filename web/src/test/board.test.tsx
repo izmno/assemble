@@ -4,6 +4,7 @@ import { HttpResponse, http } from "msw/http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db, type MockItem } from "@/mocks/db";
 import { server } from "@/mocks/node";
+import { openDetailsTab } from "./details";
 import { renderApp } from "./render-app";
 
 function minutesAgo(minutes: number): string {
@@ -210,6 +211,7 @@ describe("board", () => {
     expect(
       await screen.findByRole("heading", { name: "Rate-limit login" }),
     ).toBeInTheDocument();
+    await openDetailsTab();
     expect(
       screen.getByText("Too many tries on the login form."),
     ).toBeInTheDocument();

@@ -40,7 +40,7 @@ function byNewest(a: ArtifactSummary, b: ArtifactSummary) {
   return a.createdAt < b.createdAt ? 1 : -1;
 }
 
-function currentStationVersion(
+export function currentStationVersion(
   artifacts: ArtifactSummary[],
   stationId: string | null | undefined,
 ): number | null {
@@ -53,7 +53,7 @@ function currentStationVersion(
   return current?.version ?? null;
 }
 
-function stationLabel(
+export function stationLabel(
   stationId: string | null | undefined,
   stations: { id: string; name: string }[] | undefined,
 ): string {
@@ -70,12 +70,14 @@ export function ItemHeader({
   viewingVersion,
   onReturnToCurrent,
   onEdit,
+  hideDecisions = false,
 }: {
   item: Item;
   viewingStationId: string | null;
   viewingVersion: number | null;
   onReturnToCurrent: () => void;
   onEdit: () => void;
+  hideDecisions?: boolean;
 }) {
   const wide = useWideScreen();
   const reviewView = useReviewView();
@@ -153,10 +155,14 @@ export function ItemHeader({
             blocking={review.blocking}
             findingsPrefill={review.prefill}
             showReview={
-              awaitingReview && viewingCurrentText && !handled && !wideReview
+              !hideDecisions &&
+              awaitingReview &&
+              viewingCurrentText &&
+              !handled &&
+              !wideReview
             }
             notice={
-              readingOther && !wideReview ? (
+              !hideDecisions && readingOther && !wideReview ? (
                 <ReadingNotice
                   viewingCurrentStation={viewingCurrentStation}
                   shownVersion={shownVersion}
@@ -254,7 +260,7 @@ function BoardPath({
   );
 }
 
-function ReadingNotice({
+export function ReadingNotice({
   viewingCurrentStation,
   shownVersion,
   currentVersion,

@@ -182,11 +182,14 @@ describe("item decision place", () => {
     await screen.findByRole("button", { name: moveTo });
     expect(titleRow()).not.toHaveClass("sticky");
     expect(titleRow().className).toContain("flex-col");
-    const title = screen.getByRole("heading", { level: 1 });
-    const place = decisionPlace();
+    const bar = document.querySelector("[data-slot='phone-bottom-bar']");
+    if (!(bar instanceof HTMLElement)) throw new Error("missing bottom bar");
+    expect(bar.contains(screen.getByRole("button", { name: moveTo }))).toBe(
+      true,
+    );
     expect(
-      title.compareDocumentPosition(place) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+      screen.getByRole("button", { name: /Actions for / }),
+    ).toBeInTheDocument();
   });
 
   it("DEC-05 names why Approve is off", async () => {
