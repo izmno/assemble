@@ -63,6 +63,7 @@ const emptyDraft = (): ItemDraft => ({
 
 let session: ReviewSession | null = null;
 let decidingItemId: string | null = null;
+let reviewViewItemId: string | null = null;
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -83,7 +84,16 @@ export function getReviewSession(): ReviewSession | null {
 export function resetReviewSession() {
   session = null;
   decidingItemId = null;
+  reviewViewItemId = null;
   emit();
+}
+
+export function setReviewViewItem(itemId: string | null) {
+  reviewViewItemId = itemId;
+}
+
+export function reviewViewIsActive(itemId: string) {
+  return reviewViewItemId === itemId;
 }
 
 export function setReviewDeciding(itemId: string | null) {
@@ -106,7 +116,7 @@ export function setReviewDecisionHandler(
 
 export function notifyReviewDecision(item: Item, decision: ReviewDecision) {
   const current = session;
-  if (!current) return false;
+  if (!current || reviewViewItemId !== item.id) return false;
   const entry = current.entries.find((row) => row.itemId === item.id);
   if (entry?.result !== "open") return false;
   decisionHandler?.(item, decision);

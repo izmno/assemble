@@ -4,12 +4,15 @@ import {
   decisionMessage,
   firstTodoIndex,
   nextTodoIndex,
+  notifyReviewDecision,
   parseReviewPosition,
   patchItemDraft,
   resetReviewSession,
   resultLabel,
   reviewEntriesFromGroups,
   reviewHasUnsentText,
+  setReviewDecisionHandler,
+  setReviewViewItem,
   startReviewSession,
   stillWaiting,
 } from "./review-session";
@@ -180,6 +183,30 @@ describe("review session helpers", () => {
     expect(reviewHasUnsentText()).toBe(false);
     patchItemDraft("a", { composer: "Keep this" });
     expect(reviewHasUnsentText()).toBe(true);
+    resetReviewSession();
+  });
+
+  it("notifies a decision only while that item is shown in the review view", () => {
+    resetReviewSession();
+    startReviewSession([
+      {
+        itemId: "a",
+        number: 1,
+        title: "A",
+        stationId: "spec",
+        result: "open",
+      },
+    ]);
+    const seen: string[] = [];
+    setReviewDecisionHandler((item) => {
+      seen.push(item.id);
+    });
+    const decided = item("a", { number: 1, title: "A", stationId: "spec" });
+    expect(notifyReviewDecision(decided, { kind: "approved" })).toBe(false);
+    setReviewViewItem("a");
+    expect(notifyReviewDecision(decided, { kind: "approved" })).toBe(true);
+    expect(seen).toEqual(["a"]);
+    setReviewDecisionHandler(null);
     resetReviewSession();
   });
 });

@@ -542,6 +542,45 @@ describe("review run", () => {
     expect(screen.getByRole("button", { name: "Skip" })).toBeInTheDocument();
   });
 
+  it("RUN-11 shows the open-question error and stays on the item", async () => {
+    seedLine([
+      item("s1", "First spec", { number: 1 }),
+      item("s2", "Second spec", {
+        number: 2,
+        statusChangedAt: "2026-12-02T00:00:00.000Z",
+      }),
+    ]);
+    server.use(
+      http.post("/api/items/:itemId/review", () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: "open_questions",
+              message: "answer the open question first",
+            },
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp("/review");
+    await startAll(user);
+    const approve = await screen.findByRole("button", {
+      name: "Approve and move to Build",
+    });
+    await waitFor(() => expect(approve).toBeEnabled());
+    await user.click(approve);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Answer the open question first.",
+    );
+    expect(
+      screen.getByRole("heading", { name: /First spec/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Skip" })).toBeInTheDocument();
+    expect(screen.getByText("Reviewing 1 of 2")).toBeInTheDocument();
+  });
+
   it("RUN-11 marks not_reviewable and stays with Next", async () => {
     seedLine([item("s1", "First spec", { number: 1 })]);
     server.use(
@@ -694,6 +733,99 @@ describe("review run", () => {
       await screen.findByRole("heading", { name: /First spec/ }),
     ).toBeInTheDocument();
     expect(screen.getByText("Reviewing 1 of 2")).toBeInTheDocument();
+  });
+
+  it("RUN-14 RUN-16 keep a normal-page decision out of the review runner", async () => {
+    seedLine([
+      item("s1", "First spec", { number: 1 }),
+      item("s2", "Second spec", {
+        number: 2,
+        statusChangedAt: "2026-12-02T00:00:00.000Z",
+      }),
+    ]);
+    db.links = [
+      {
+        itemId: "s1",
+        type: "depends_on",
+        targetId: "s2",
+        createdAt,
+      },
+    ];
+    const user = userEvent.setup();
+    const { router } = renderApp("/review");
+    await startAll(user);
+    await user.click(screen.getByRole("tab", { name: "Details" }));
+    await user.click(
+      await screen.findByRole("link", { name: /#2 Second spec/ }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: /Second spec/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("navigation", { name: "Review" }),
+    ).not.toBeInTheDocument();
+    const approve = await screen.findByRole("button", {
+      name: "Approve and move to Build",
+    });
+    await waitFor(() => expect(approve).toBeEnabled());
+    await user.click(approve);
+    expect(
+      await screen.findByText("Approved. Moved to Build."),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/items/s2");
+    expect(router.state.location.search).not.toMatchObject({ review: 2 });
+    expect(
+      screen.queryByRole("navigation", { name: "Review" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("navigation", { name: "Primary" }),
+    ).toBeInTheDocument();
+    router.history.back();
+    expect(
+      await screen.findByRole("navigation", { name: "Review" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: /First spec/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Reviewing 1 of 2")).toBeInTheDocument();
+  });
+
+  it("RUN-16 opening a waiting item from Review stays on the normal page", async () => {
+    seedLine([
+      item("s1", "First spec", { number: 1 }),
+      item("s2", "Second spec", {
+        number: 2,
+        statusChangedAt: "2026-12-02T00:00:00.000Z",
+      }),
+    ]);
+    const user = userEvent.setup();
+    const { router } = renderApp("/review");
+    await startAll(user);
+    router.history.back();
+    expect(
+      await screen.findByRole("heading", { name: "Review" }),
+    ).toBeInTheDocument();
+    await user.click(
+      await screen.findByRole("link", { name: /#2 Second spec/ }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: /Second spec/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("navigation", { name: "Review" }),
+    ).not.toBeInTheDocument();
+    const approve = await screen.findByRole("button", {
+      name: "Approve and move to Build",
+    });
+    await waitFor(() => expect(approve).toBeEnabled());
+    await user.click(approve);
+    expect(
+      await screen.findByText("Approved. Moved to Build."),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/items/s2");
+    expect(
+      screen.queryByRole("navigation", { name: "Review" }),
+    ).not.toBeInTheDocument();
   });
 
   it("RUN-15 uses a compact bar on a phone", async () => {

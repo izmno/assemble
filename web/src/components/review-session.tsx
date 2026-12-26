@@ -33,6 +33,7 @@ import {
   reviewIsDeciding,
   setEntryResult,
   setReviewDecisionHandler,
+  setReviewViewItem,
   startPageSearch,
   startReviewSession,
   stillWaiting,
@@ -313,6 +314,11 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
     });
     return () => setReviewDecisionHandler(null);
   }, [completeDecision]);
+
+  useEffect(() => {
+    setReviewViewItem(inReviewView && entry ? entry.itemId : null);
+    return () => setReviewViewItem(null);
+  }, [entry, inReviewView]);
 
   useEffect(() => {
     if (reviewPos == null) return;

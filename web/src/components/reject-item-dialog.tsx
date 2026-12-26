@@ -34,9 +34,9 @@ export function RejectItemDialog({
   const reviewView = useReviewView();
   const drafts = useReviewDrafts(itemId);
   const inReview = Boolean(
-    reviewView?.session?.entries.some(
-      (entry) => entry.itemId === itemId && entry.result === "open",
-    ),
+    reviewView?.inReviewView &&
+      reviewView.entry?.itemId === itemId &&
+      reviewView.entry.result === "open",
   );
   const reasonId = useId();
   const reasonRef = useRef<HTMLTextAreaElement>(null);

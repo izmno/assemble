@@ -116,9 +116,9 @@ export function DecisionPlace({
   const drafts = useReviewDrafts(item.id);
   const saved = drafts.draft;
   const inReview = Boolean(
-    reviewView?.session?.entries.some(
-      (entry) => entry.itemId === item.id && entry.result === "open",
-    ),
+    reviewView?.inReviewView &&
+      reviewView.entry?.itemId === item.id &&
+      reviewView.entry.result === "open",
   );
   const [open, setOpen] = useState(saved?.changesOpen ?? false);
   const [comment, setComment] = useState(saved?.changesComment ?? "");
@@ -362,9 +362,9 @@ export function SendBackDialog({
   const drafts = useReviewDrafts(item.id);
   const saved = drafts.draft;
   const inReview = Boolean(
-    reviewView?.session?.entries.some(
-      (entry) => entry.itemId === item.id && entry.result === "open",
-    ),
+    reviewView?.inReviewView &&
+      reviewView.entry?.itemId === item.id &&
+      reviewView.entry.result === "open",
   );
   const config = useStationConfig(item.stationId ?? null);
   const [reason, setReason] = useState(saved?.sendBackReason ?? "");
