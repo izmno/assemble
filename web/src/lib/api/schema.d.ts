@@ -547,6 +547,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/artifacts/{artifactId}/versions/{version}/rendered": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Artifact id from a stored Markdown artifact. */
+                artifactId: components["parameters"]["ArtifactDocId"];
+                /** @description Artifact version number. Version 1 is the first stored version. */
+                version: components["parameters"]["ArtifactDocVersion"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read one artifact version as an HTML page.
+         * @description Cookie session or API key. Cookie GET callers do not send
+         *     X-Requested-With. The rendered HTML bytes are returned unchanged.
+         *     Every 200 sets Content-Type, Content-Security-Policy,
+         *     X-Content-Type-Options, and Referrer-Policy. An unknown artifact
+         *     or version is 404 not_found.
+         */
+        get: operations["getArtifactVersionRendered"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/artifacts/{artifactId}/versions/{version}/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Artifact id from a stored Markdown artifact. */
+                artifactId: components["parameters"]["ArtifactDocId"];
+                /** @description Artifact version number. Version 1 is the first stored version. */
+                version: components["parameters"]["ArtifactDocVersion"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read one artifact version as plain text.
+         * @description Cookie session or API key. Cookie GET callers do not send
+         *     X-Requested-With. The plain-text bytes are returned unchanged.
+         *     Every 200 sets Content-Type, X-Content-Type-Options, and
+         *     Referrer-Policy. An unknown artifact or version is 404 not_found.
+         */
+        get: operations["getArtifactVersionText"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -2986,6 +3043,71 @@ export interface operations {
                 };
                 content: {
                     "text/markdown": string;
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getArtifactVersionRendered: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Artifact id from a stored Markdown artifact. */
+                artifactId: components["parameters"]["ArtifactDocId"];
+                /** @description Artifact version number. Version 1 is the first stored version. */
+                version: components["parameters"]["ArtifactDocVersion"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rendered HTML page. */
+            200: {
+                headers: {
+                    "Content-Type": "text/html; charset=utf-8";
+                    "Content-Security-Policy": "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
+                    "X-Content-Type-Options": "nosniff";
+                    "Referrer-Policy": "no-referrer";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getArtifactVersionText: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Artifact id from a stored Markdown artifact. */
+                artifactId: components["parameters"]["ArtifactDocId"];
+                /** @description Artifact version number. Version 1 is the first stored version. */
+                version: components["parameters"]["ArtifactDocVersion"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plain-text form of the stored Markdown. */
+            200: {
+                headers: {
+                    "Content-Type": "text/plain; charset=utf-8";
+                    "X-Content-Type-Options": "nosniff";
+                    "Referrer-Policy": "no-referrer";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
                 };
             };
             400: components["responses"]["Error"];

@@ -20,6 +20,8 @@ type artifactTypeAPI interface {
 	CreateArtifact(ctx context.Context, userID string, body []byte) (artifacts.Version, error)
 	GetArtifactVersion(ctx context.Context, artifactID string, version int) (artifacts.Version, error)
 	GetArtifactVersionRaw(ctx context.Context, artifactID string, version int) ([]byte, error)
+	GetArtifactVersionRendered(ctx context.Context, artifactID string, version int) ([]byte, error)
+	GetArtifactVersionText(ctx context.Context, artifactID string, version int) ([]byte, error)
 }
 
 const defaultMaxArtifactBytes int64 = 10485760
