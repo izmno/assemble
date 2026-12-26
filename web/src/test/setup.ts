@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll } from "vitest";
+import { resetPhoneTabScroll } from "@/lib/phone-tab-scroll";
 import { resetMockDb } from "@/mocks/db";
 import { server } from "@/mocks/node";
 
@@ -12,6 +13,8 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   resetMockDb();
+  resetPhoneTabScroll();
+  window.scrollTo(0, 0);
   try {
     localStorage.removeItem("assemble.projectFilter");
   } catch {
@@ -52,6 +55,20 @@ class IdleEventSource {
 }
 
 globalThis.EventSource = IdleEventSource as unknown as typeof EventSource;
+
+let testScrollY = 0;
+Object.defineProperty(window, "scrollY", {
+  configurable: true,
+  get: () => testScrollY,
+});
+window.scrollTo = ((...args: unknown[]) => {
+  if (typeof args[0] === "number") {
+    testScrollY = Number(args[1] ?? 0);
+    return;
+  }
+  const top = (args[0] as { top?: number } | undefined)?.top;
+  testScrollY = Number(top ?? 0);
+}) as typeof window.scrollTo;
 
 if (typeof window.matchMedia !== "function") {
   Object.defineProperty(window, "matchMedia", {

@@ -232,9 +232,11 @@ describe("item details", () => {
     seed();
     renderApp(`/items/${itemId}?conversation=open`);
     expect(
-      await screen.findByRole("dialog", { name: "Conversation" }),
+      await screen.findByRole("tab", { name: "Conversation" }),
+    ).toHaveAttribute("aria-selected", "true");
+    expect(
+      screen.getByRole("complementary", { name: "Conversation" }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("tablist", { name: "Item" })).toBeNull();
   });
 
   it("DET-05 keeps unsaved text when switching tabs", async () => {
@@ -525,25 +527,28 @@ describe("item details", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("DET-10 stacks Details below the document under 1024px", async () => {
+  it("DET-10 shows Details on its phone tab under 1024px", async () => {
     seed();
     for (const width of [800, 390]) {
       setViewportWidth(width);
+      const user = userEvent.setup();
       const view = renderApp(`/items/${itemId}`);
       await screen.findByRole("heading", {
         level: 1,
         name: "Rate-limit login",
       });
-      expect(screen.queryByRole("tablist", { name: "Item" })).toBeNull();
+      expect(screen.getByRole("tab", { name: "Document" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      expect(
+        screen.queryByRole("region", { name: "Description" }),
+      ).not.toBeInTheDocument();
+      await user.click(screen.getByRole("tab", { name: "Details" }));
       const description = screen.getByRole("region", { name: "Description" });
       const facts = screen.getByRole("region", { name: "Facts" });
       const links = screen.getByRole("region", { name: "Links" });
       const history = screen.getByRole("region", { name: "History" });
-      const artifact = screen.getByRole("region", { name: "Artifact" });
-      expect(
-        artifact.compareDocumentPosition(description) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
       expect(
         description.compareDocumentPosition(facts) &
           Node.DOCUMENT_POSITION_FOLLOWING,
@@ -559,18 +564,16 @@ describe("item details", () => {
     }
   });
 
-  it("DET-10 opens the phone conversation sheet from the bar", async () => {
+  it("DET-10 opens the Conversation tab on a phone", async () => {
     setViewportWidth(390);
     seed();
     const user = userEvent.setup();
     const { router } = renderApp(`/items/${itemId}`);
-    await user.click(
-      await screen.findByRole("button", { name: /Conversation/ }),
-    );
+    await user.click(await screen.findByRole("tab", { name: "Conversation" }));
     expect(
-      await screen.findByRole("dialog", { name: "Conversation" }),
+      await screen.findByRole("complementary", { name: "Conversation" }),
     ).toBeInTheDocument();
-    expect(router.state.location.href).toContain("conversation=open");
+    expect(router.state.location.href).toContain("tab=conversation");
   });
 
   it("DET-10 scrolls to the edit form on a phone", async () => {

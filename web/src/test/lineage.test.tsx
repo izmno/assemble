@@ -388,7 +388,11 @@ describe("lineage", () => {
     renderApp(`/items/${itemId}`);
     const nav = await lineage();
     expect(nav.className).toContain("overflow-x-auto");
-    expect(within(nav).getAllByRole("button")).toHaveLength(8);
+    const user = userEvent.setup();
+    await user.click(
+      within(nav).getByRole("button", { name: /Station 1, 1 of 8/ }),
+    );
+    expect(within(nav).getAllByRole("button")).toHaveLength(9);
   });
 
   it("LIN-09 and LIN-10 show upstream changes in one row", async () => {

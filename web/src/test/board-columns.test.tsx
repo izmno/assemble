@@ -6,6 +6,7 @@ import { itemsQueryKey } from "@/lib/api/items";
 import type { Station } from "@/lib/api/types";
 import { db, type MockItem } from "@/mocks/db";
 import { server } from "@/mocks/node";
+import { openDetailsTab } from "./details";
 import { renderApp } from "./render-app";
 
 const created = "2026-12-01T00:00:00.000Z";
@@ -333,6 +334,7 @@ describe("board columns", () => {
     expect(
       await screen.findByRole("heading", { name: "Rate-limit login" }),
     ).toBeInTheDocument();
+    await openDetailsTab();
     expect(
       screen.getByText("Too many tries on the login form."),
     ).toBeInTheDocument();

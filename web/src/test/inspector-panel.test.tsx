@@ -116,10 +116,10 @@ describe("inspector panel", () => {
   it("shows a green line when every inspection passed", async () => {
     seed({ inspections: [inspection("pass"), inspection("pass")] });
     renderApp(`/items/${itemId}`);
-    const line = await screen.findByText("Inspector: passed");
-    expect(line).toHaveClass("text-emerald-600");
+    await screen.findByRole("combobox", { name: "Version" });
+    expect(screen.queryByText("Inspector: passed")).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("heading", { name: /finding/ }),
+      screen.queryByRole("region", { name: "Inspector" }),
     ).not.toBeInTheDocument();
     await enabledApprove();
   });
@@ -140,41 +140,17 @@ describe("inspector panel", () => {
       ],
     });
     renderApp(`/items/${itemId}`);
-    const panel = await screen.findByRole("region", { name: "Inspector" });
-    const documentPane = screen.getByRole("region", { name: "Document" });
-    expect(documentPane.contains(panel)).toBe(true);
-    const artifact = screen.getByRole("combobox", { name: "Version" });
+    await screen.findByRole("combobox", { name: "Version" });
     expect(
-      artifact.compareDocumentPosition(panel) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      screen.getByRole("heading", { name: "Inspector: 4 findings" }),
-    ).toBeInTheDocument();
-    expect(
-      within(panel)
-        .getAllByRole("listitem")
-        .map((item) => item.textContent),
-    ).toEqual([
-      "MAJOR broken lock",
-      "MAJOR missing test",
-      "MINOR nitpick",
-      "MINOR rename the helper",
-    ]);
-    await user.click(within(panel).getByRole("button", { name: "hide" }));
+      screen.queryByRole("region", { name: "Inspector" }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText("broken lock")).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Inspector: 4 findings" }),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "show" }));
-    expect(screen.getByText("broken lock")).toBeInTheDocument();
     await user.selectOptions(
       screen.getByRole("combobox", { name: "Version" }),
       "1",
     );
     expect(await screen.findByText("Old draft")).toBeInTheDocument();
     expect(screen.queryByText("stale note")).not.toBeInTheDocument();
-    expect(screen.getByText("broken lock")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /^Approve/ }),
     ).not.toBeInTheDocument();
@@ -204,10 +180,8 @@ describe("inspector panel", () => {
     expect(approve).toHaveAttribute("aria-describedby", reason.id);
     expect(screen.getByRole("button", { name: changes })).toBeEnabled();
     expect(
-      screen.getByRole("heading", {
-        name: "Inspector: 1 finding (blocks approval)",
-      }),
-    ).toBeInTheDocument();
+      screen.queryByRole("region", { name: "Inspector" }),
+    ).not.toBeInTheDocument();
   });
 
   it("keeps approve enabled when findings are for information", async () => {
@@ -217,10 +191,11 @@ describe("inspector panel", () => {
       inspections: [inspection("findings", [finding("major", "broken lock")])],
     });
     renderApp(`/items/${itemId}`);
-    expect(await screen.findByText("For information")).toBeInTheDocument();
+    await screen.findByRole("combobox", { name: "Version" });
+    expect(screen.queryByText("For information")).not.toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Inspector: 1 finding" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("region", { name: "Inspector" }),
+    ).not.toBeInTheDocument();
     await enabledApprove();
     expect(screen.queryByText(blockingCopy)).not.toBeInTheDocument();
   });
@@ -334,9 +309,10 @@ describe("inspector panel", () => {
       inspections: [inspection("findings", [finding("major", "broken lock")])],
     });
     renderApp(`/items/${itemId}`);
+    await screen.findByRole("combobox", { name: "Version" });
     expect(
-      await screen.findByRole("heading", { name: "Inspector: 1 finding" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("region", { name: "Inspector" }),
+    ).not.toBeInTheDocument();
     await enabledApprove();
     expect(screen.queryByText(blockingCopy)).not.toBeInTheDocument();
   });

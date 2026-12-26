@@ -108,6 +108,7 @@ export function ConversationPane({
   onSendAnswer,
   scrollNonce,
   fill,
+  hideComposer = false,
   messages,
 }: {
   item: Item;
@@ -128,6 +129,7 @@ export function ConversationPane({
   onSendAnswer: (id: string) => void;
   scrollNonce: number;
   fill: boolean;
+  hideComposer?: boolean;
   messages: UseQueryResult<MessageList, Error>;
 }) {
   const endRef = useRef<HTMLDivElement>(null);
@@ -311,7 +313,7 @@ export function ConversationPane({
       </div>
       {readOnly ? (
         <p className="shrink-0 text-sm text-muted-foreground">{readOnlyNote}</p>
-      ) : (
+      ) : hideComposer ? null : (
         <ConversationComposer
           kind={kind}
           text={draft}

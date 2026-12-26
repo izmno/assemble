@@ -121,7 +121,7 @@ describe("item panes", () => {
     );
   });
 
-  it("PAN-04 stacks the panes and lets the page scroll under 1024px", async () => {
+  it("PAN-04 shows phone tabs under 1024px instead of stacked panes", async () => {
     seed();
     db.artifacts = {
       [itemId]: [artifact(1, specId, "current", "Current draft")],
@@ -129,14 +129,15 @@ describe("item panes", () => {
     setViewportWidth(800);
     renderApp(`/items/${itemId}`);
     await findVersionMenu();
-    const row = documentPane().closest("[data-slot='panes-row']");
-    expect(row).toHaveClass("grid-cols-1");
+    expect(screen.getByRole("tab", { name: "Document" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(document.querySelector("[data-slot='panes-row']")).toBeNull();
     expect(documentPane()).not.toHaveClass("overflow-y-auto");
-    expect(sidePane()).not.toHaveClass("overflow-y-auto");
     expect(
-      documentPane().compareDocumentPosition(sidePane()) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+      screen.queryByRole("region", { name: "Side column" }),
+    ).not.toBeInTheDocument();
   });
 
   it("PAN-05 shows the station, version states, submitted time, and document menu", async () => {
@@ -310,7 +311,7 @@ describe("item panes", () => {
     ).toBeInTheDocument();
   });
 
-  it("PAN-09 keeps the findings box inside the document pane on a narrow screen", async () => {
+  it("PAN-09 hides the findings box on a narrow screen", async () => {
     seed({ status: "awaiting_review" });
     db.artifacts = {
       [itemId]: [
@@ -345,8 +346,10 @@ describe("item panes", () => {
     };
     setViewportWidth(800);
     renderApp(`/items/${itemId}`);
-    const findings = await screen.findByRole("region", { name: "Inspector" });
-    expect(documentPane().contains(findings)).toBe(true);
+    await screen.findByRole("combobox", { name: "Version" });
+    expect(
+      screen.queryByRole("region", { name: "Inspector" }),
+    ).not.toBeInTheDocument();
   });
 
   it("PAN-10 keeps artifact load errors and Retry inside the document pane", async () => {

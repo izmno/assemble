@@ -38,7 +38,7 @@ function byNewest(a: ArtifactSummary, b: ArtifactSummary) {
   return a.createdAt < b.createdAt ? 1 : -1;
 }
 
-function currentStationVersion(
+export function currentStationVersion(
   artifacts: ArtifactSummary[],
   stationId: string | null | undefined,
 ): number | null {
@@ -51,7 +51,7 @@ function currentStationVersion(
   return current?.version ?? null;
 }
 
-function stationLabel(
+export function stationLabel(
   stationId: string | null | undefined,
   stations: { id: string; name: string }[] | undefined,
 ): string {
@@ -68,12 +68,14 @@ export function ItemHeader({
   viewingVersion,
   onReturnToCurrent,
   onEdit,
+  hideDecisions = false,
 }: {
   item: Item;
   viewingStationId: string | null;
   viewingVersion: number | null;
   onReturnToCurrent: () => void;
   onEdit: () => void;
+  hideDecisions?: boolean;
 }) {
   const wide = useWideScreen();
   const stations = useStations();
@@ -139,9 +141,9 @@ export function ItemHeader({
             item={item}
             blocking={review.blocking}
             findingsPrefill={review.prefill}
-            showReview={awaitingReview && viewingCurrentText}
+            showReview={!hideDecisions && awaitingReview && viewingCurrentText}
             notice={
-              readingOther ? (
+              !hideDecisions && readingOther ? (
                 <ReadingNotice
                   viewingCurrentStation={viewingCurrentStation}
                   shownVersion={shownVersion}
@@ -238,7 +240,7 @@ function BoardPath({
   );
 }
 
-function ReadingNotice({
+export function ReadingNotice({
   viewingCurrentStation,
   shownVersion,
   currentVersion,

@@ -153,15 +153,16 @@ test("PAN-02 keeps 400px panes and page scroll on a short wide screen", async ({
     .toBeGreaterThan(0);
 });
 
-test("PAN-04 stacks the panes and scrolls the page as one at 800px", async ({
+test("PAN-04 shows phone tabs and scrolls the page as one at 800px", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 800, height: 700 });
   await openLongItem(page);
-  const documentBox = await pane(page, "document-pane").boundingBox();
-  const sideBox = await pane(page, "side-pane").boundingBox();
-  if (!documentBox || !sideBox) throw new Error("missing pane box");
-  expect(sideBox.y).toBeGreaterThan(documentBox.y + documentBox.height - 1);
+  await expect(page.getByRole("tab", { name: "Document" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(page.locator("[data-slot='side-pane']")).toHaveCount(0);
   expect(
     await pane(page, "document-pane").evaluate((node) => {
       const view = node.ownerDocument.defaultView;

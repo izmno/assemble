@@ -120,7 +120,7 @@ test("keeps the title and Approve button in view on a wide screen", async ({
   expect(approveBox.y + approveBox.height).toBeLessThanOrEqual(800);
 });
 
-test("lets the decision buttons scroll away on a narrow screen", async ({
+test("keeps the decision buttons in the bottom bar on a narrow screen", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 800 });
@@ -134,8 +134,12 @@ test("lets the decision buttons scroll away on a narrow screen", async ({
     .poll(async () => page.evaluate("window.scrollY"))
     .toBeGreaterThan(800);
   const approveBox = await approve.boundingBox();
-  if (!approveBox) throw new Error("missing bounding box");
-  expect(approveBox.y + approveBox.height).toBeLessThan(0);
+  const viewport = page.viewportSize();
+  if (!approveBox || !viewport) throw new Error("missing bounding box");
+  expect(approveBox.y).toBeGreaterThanOrEqual(0);
+  expect(approveBox.y + approveBox.height).toBeLessThanOrEqual(
+    viewport.height + 1,
+  );
 });
 
 test("edits an item title and description", async ({ page }) => {

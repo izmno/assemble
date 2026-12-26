@@ -1,10 +1,4 @@
-import {
-  act,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw/http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -734,116 +728,62 @@ describe("conversation layout", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("jumps to the conversation between the breakpoints", async () => {
+  it("opens the Conversation tab under 1024px", async () => {
     renderApp(`/items/${itemId}`);
     await screen.findByRole("complementary", { name: "Conversation" });
     setViewportWidth(800);
-    const jump = await screen.findByRole("button", {
-      name: "Conversation - 1 open question",
-    });
-    expect(jump).toHaveClass("lg:hidden");
-    const aside = screen.getByRole("complementary", { name: "Conversation" });
-    const scroll = vi.fn();
-    aside.scrollIntoView = scroll;
     const user = userEvent.setup();
-    await user.click(jump);
-    expect(scroll).toHaveBeenCalled();
+    await user.click(
+      await screen.findByRole("tab", { name: "Conversation (1)" }),
+    );
     expect(
       screen.getByRole("heading", { name: "Conversation - Spec" }),
-    ).toHaveFocus();
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: "Conversation - 1 open question",
+      }),
+    ).not.toBeInTheDocument();
   });
 
-  it("opens a phone sheet from the bar and closes it", async () => {
+  it("opens the Conversation tab on a phone and keeps it after Back", async () => {
     setViewportWidth(390);
     const { router } = renderApp(`/items/${itemId}`);
     expect(
       screen.queryByRole("complementary", { name: "Conversation" }),
     ).not.toBeInTheDocument();
-    const bar = await screen.findByRole("button", { name: /1 open/ });
-    expect(bar).toHaveTextContent("Conversation");
-    expect(bar).toHaveAttribute("aria-haspopup", "dialog");
-    const user = userEvent.setup();
-    await user.click(bar);
-    const dialog = await screen.findByRole("dialog", { name: "Conversation" });
-    expect(
-      within(dialog).getByRole("heading", { name: "Conversation - Spec" }),
-    ).toBeInTheDocument();
-    expect(router.state.location.href).toContain("conversation=open");
-
-    await user.keyboard("{Escape}");
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    });
-    expect(router.state.location.href).not.toContain("conversation=");
-
-    await user.click(screen.getByRole("button", { name: /Conversation/ }));
-    expect(
-      await screen.findByRole("dialog", { name: "Conversation" }),
-    ).toBeInTheDocument();
-    await user.click(
-      screen.getByRole("button", { name: "Close conversation" }),
-    );
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    });
-    expect(router.state.location.href).not.toContain("conversation=");
-  });
-
-  it("opens on a swipe up and closes on a swipe down", async () => {
-    setViewportWidth(390);
-    renderApp(`/items/${itemId}`);
-    const bar = await screen.findByRole("button", { name: /Conversation/ });
-    const pointer = { pointerId: 1, pointerType: "touch" as const };
-    fireEvent.pointerDown(bar, { ...pointer, clientX: 10, clientY: 200 });
-    fireEvent.pointerMove(bar, { ...pointer, clientX: 10, clientY: 140 });
-    fireEvent.pointerUp(bar, { ...pointer, clientX: 10, clientY: 140 });
-    expect(
-      await screen.findByRole("dialog", { name: "Conversation" }),
-    ).toBeInTheDocument();
-
-    const handle = document.querySelector("[data-slot=sheet-handle]");
-    if (!handle) throw new Error("missing sheet handle");
-    fireEvent.pointerDown(handle, { ...pointer, clientX: 10, clientY: 10 });
-    fireEvent.pointerMove(handle, { ...pointer, clientX: 10, clientY: 120 });
-    fireEvent.pointerUp(handle, { ...pointer, clientX: 10, clientY: 120 });
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    });
-  });
-
-  it("closes the sheet when the router goes back", async () => {
-    setViewportWidth(390);
-    const { router } = renderApp(`/items/${itemId}`);
     const user = userEvent.setup();
     await user.click(
-      await screen.findByRole("button", { name: /Conversation/ }),
+      await screen.findByRole("tab", { name: "Conversation (1)" }),
     );
     expect(
-      await screen.findByRole("dialog", { name: "Conversation" }),
+      await screen.findByRole("heading", { name: "Conversation - Spec" }),
     ).toBeInTheDocument();
+    expect(router.state.location.href).toContain("tab=conversation");
+    expect(screen.queryByRole("dialog", { name: "Conversation" })).toBeNull();
+
     act(() => {
       router.history.back();
     });
     await waitFor(() => {
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Document" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
     });
-    expect(router.state.location.href).not.toContain("conversation=");
   });
 
-  it("keeps the composer draft across the sheet and a resize", async () => {
+  it("keeps the composer draft across tabs and a resize", async () => {
     setViewportWidth(390);
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
     await user.click(
-      await screen.findByRole("button", { name: /Conversation/ }),
+      await screen.findByRole("tab", { name: "Conversation (1)" }),
     );
     const message = await screen.findByLabelText("Message");
     await user.type(message, "keep me");
-    await user.keyboard("{Escape}");
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    });
-    await user.click(screen.getByRole("button", { name: /Conversation/ }));
+    await user.click(screen.getByRole("tab", { name: "Document" }));
+    await user.click(screen.getByRole("tab", { name: "Conversation (1)" }));
     expect(await screen.findByLabelText("Message")).toHaveValue("keep me");
     setViewportWidth(1280);
     expect(await screen.findByLabelText("Message")).toHaveValue("keep me");
