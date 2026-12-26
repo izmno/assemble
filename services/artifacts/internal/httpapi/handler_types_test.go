@@ -14,8 +14,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	gomysql "github.com/go-sql-driver/mysql"
-
 	"github.com/Izmno/assemble/services/artifacts/internal/httpapi" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/artifacts/internal/store"   // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/artifacts/internal/types"   // pragma: allowlist secret
@@ -276,74 +274,55 @@ func newTypesHandler(t *testing.T, limits httpapi.Limits) http.Handler {
 	return httpapi.Router(httpapi.New(db, stubBucket{}, store.NewTypes(db), store.NewVersions(db), limits, func() bool { return true }, nil))
 }
 
-// fallbackTypesDB serializes tests that share the existing database when
-// CREATE DATABASE is denied, so one test cannot clear another test's schema.
+// fallbackTypesDB serializes tests that share the package database, so one
+// test cannot clear another test's rows.
 var fallbackTypesDB sync.Mutex
 
 func emptyTypesDB(t *testing.T) string {
 	t.Helper()
-	base := mysqlDSN(t)
-	cfg, err := gomysql.ParseDSN(base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := fmt.Sprintf("art_types_%d", time.Now().UnixNano())
-	adminCfg := *cfg
-	adminCfg.DBName = ""
-	admin, err := sql.Open("mysql", adminCfg.FormatDSN())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := admin.Exec("CREATE DATABASE `" + name + "` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"); err != nil {
-		_ = admin.Close()
-		// The assemble user on a testcontainer may not create databases.
-		// Fall back to the existing database and keep tests that share it
-		// from racing each other.
-		fallbackTypesDB.Lock()
-		t.Cleanup(fallbackTypesDB.Unlock)
-		return clearTypesSchema(t, base)
-	}
-	t.Cleanup(func() {
-		_, _ = admin.Exec("DROP DATABASE IF EXISTS `" + name + "`")
-		_ = admin.Close()
-	})
-	cfg.DBName = name
-	return cfg.FormatDSN()
+	dsn := mysqlDSN(t)
+	fallbackTypesDB.Lock()
+	t.Cleanup(fallbackTypesDB.Unlock)
+	resetTypesSchema(t, dsn)
+	return dsn
 }
 
-func clearTypesSchema(t *testing.T, dsn string) string {
+func resetTypesSchema(t *testing.T, dsn string) {
 	t.Helper()
 	db, err := sql.Open("mysql", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	rows, err := db.Query(`SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()`)
-	if err != nil {
+	if err := store.Migrate(dsn); err != nil {
 		t.Fatal(err)
 	}
-	var tables []string
-	for rows.Next() {
-		var table string
-		if err := rows.Scan(&table); err != nil {
-			rows.Close()
-			t.Fatal(err)
-		}
-		tables = append(tables, table)
-	}
-	rows.Close()
 	if _, err := db.Exec("SET FOREIGN_KEY_CHECKS=0"); err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range tables {
-		if _, err := db.Exec("DROP TABLE IF EXISTS `" + table + "`"); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := db.Exec("DELETE FROM artifacts_versions"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("DELETE FROM artifacts_types"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO artifacts_types (
+		id, name, kind, version, media_type, max_bytes, created_by, created_at
+	) VALUES (
+		'00000000-0000-4000-8000-000000000001',
+		'markdown',
+		'markdown',
+		1,
+		'text/markdown',
+		NULL,
+		NULL,
+		'2026-12-25 00:00:00.000000'
+	)`); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := db.Exec("SET FOREIGN_KEY_CHECKS=1"); err != nil {
 		t.Fatal(err)
 	}
-	return dsn
 }
 
 func openMigrated(t *testing.T, dsn string) *sql.DB {

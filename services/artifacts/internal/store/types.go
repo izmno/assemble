@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
+	"time"
 
 	"github.com/go-sql-driver/mysql"
 
@@ -15,12 +17,13 @@ const duplicateKey uint16 = 1062
 
 // Types implements types.Store.
 type Types struct {
-	q *Queries
+	db *sql.DB
+	q  *Queries
 }
 
 // NewTypes wraps a pool.
 func NewTypes(db *sql.DB) *Types {
-	return &Types{q: New(db)}
+	return &Types{db: db, q: New(db)}
 }
 
 // Create implements types.Store.
@@ -54,7 +57,7 @@ func (t *Types) List(ctx context.Context) ([]types.Type, error) {
 	return out, nil
 }
 
-// Get implements types.Store.
+// Get implements types.Store. It returns the latest version of the type.
 func (t *Types) Get(ctx context.Context, id string) (types.Type, error) {
 	row, err := t.q.GetType(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -64,6 +67,78 @@ func (t *Types) Get(ctx context.Context, id string) (types.Type, error) {
 		return types.Type{}, err
 	}
 	return toType(row), nil
+}
+
+// GetVersion implements types.Store.
+func (t *Types) GetVersion(ctx context.Context, id string, version int) (types.Type, error) {
+	if version < 1 || version > math.MaxInt32 {
+		return types.Type{}, types.ErrNotFound
+	}
+	row, err := t.q.GetTypeVersion(ctx, GetTypeVersionParams{ID: id, Version: int32(version)})
+	if errors.Is(err, sql.ErrNoRows) {
+		return types.Type{}, types.ErrNotFound
+	}
+	if err != nil {
+		return types.Type{}, err
+	}
+	return toType(row), nil
+}
+
+// AddVersion implements types.Store. It locks every stored row of the type,
+// checks the built-in id and baseVersion, then inserts latest+1.
+func (t *Types) AddVersion(ctx context.Context, in types.AddVersion, createdAt time.Time) (types.Type, error) {
+	tx, err := t.db.BeginTx(ctx, nil)
+	if err != nil {
+		return types.Type{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := t.q.WithTx(tx)
+	rows, err := q.LockTypeVersions(ctx, in.TypeID)
+	if err != nil {
+		return types.Type{}, err
+	}
+	if len(rows) == 0 {
+		return types.Type{}, types.ErrNotFound
+	}
+	latest := toType(rows[0])
+	for _, row := range rows[1:] {
+		if int(row.Version) > latest.Version {
+			latest = toType(row)
+		}
+	}
+	if latest.ID == types.BuiltinID {
+		return types.Type{}, types.ErrReadOnly
+	}
+	if in.BaseVersion != nil && *in.BaseVersion != latest.Version {
+		return types.Type{}, types.ErrVersionConflict
+	}
+	caller := in.Caller
+	created := types.Type{
+		ID:        latest.ID,
+		Name:      latest.Name,
+		Kind:      latest.Kind,
+		Version:   latest.Version + 1,
+		MediaType: latest.MediaType,
+		MaxBytes:  in.MaxBytes,
+		CreatedBy: &caller,
+		CreatedAt: createdAt,
+	}
+	if err := q.InsertType(ctx, InsertTypeParams{
+		ID:        created.ID,
+		Name:      created.Name,
+		Kind:      created.Kind,
+		Version:   int32(created.Version),
+		MediaType: created.MediaType,
+		MaxBytes:  nullInt64(created.MaxBytes),
+		CreatedBy: nullString(created.CreatedBy),
+		CreatedAt: created.CreatedAt,
+	}); err != nil {
+		return types.Type{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return types.Type{}, err
+	}
+	return created, nil
 }
 
 func toType(row ArtifactsType) types.Type {

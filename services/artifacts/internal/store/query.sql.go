@@ -23,10 +23,47 @@ SELECT
     created_at
 FROM artifacts_types
 WHERE id = ?
+ORDER BY version DESC
+LIMIT 1
 `
 
 func (q *Queries) GetType(ctx context.Context, id string) (ArtifactsType, error) {
 	row := q.db.QueryRowContext(ctx, getType, id)
+	var i ArtifactsType
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Kind,
+		&i.Version,
+		&i.MediaType,
+		&i.MaxBytes,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getTypeVersion = `-- name: GetTypeVersion :one
+SELECT
+    id,
+    name,
+    kind,
+    version,
+    media_type,
+    max_bytes,
+    created_by,
+    created_at
+FROM artifacts_types
+WHERE id = ? AND version = ?
+`
+
+type GetTypeVersionParams struct {
+	ID      string
+	Version int32
+}
+
+func (q *Queries) GetTypeVersion(ctx context.Context, arg GetTypeVersionParams) (ArtifactsType, error) {
+	row := q.db.QueryRowContext(ctx, getTypeVersion, arg.ID, arg.Version)
 	var i ArtifactsType
 	err := row.Scan(
 		&i.ID,
@@ -168,6 +205,57 @@ func (q *Queries) InsertVersion(ctx context.Context, arg InsertVersionParams) er
 
 const listTypes = `-- name: ListTypes :many
 SELECT
+    t.id,
+    t.name,
+    t.kind,
+    t.version,
+    t.media_type,
+    t.max_bytes,
+    t.created_by,
+    t.created_at
+FROM artifacts_types AS t
+INNER JOIN (
+    SELECT id, MAX(version) AS version
+    FROM artifacts_types
+    GROUP BY id
+) AS latest ON t.id = latest.id AND t.version = latest.version
+ORDER BY t.name ASC
+`
+
+func (q *Queries) ListTypes(ctx context.Context) ([]ArtifactsType, error) {
+	rows, err := q.db.QueryContext(ctx, listTypes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ArtifactsType{}
+	for rows.Next() {
+		var i ArtifactsType
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Kind,
+			&i.Version,
+			&i.MediaType,
+			&i.MaxBytes,
+			&i.CreatedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockTypeVersions = `-- name: LockTypeVersions :many
+SELECT
     id,
     name,
     kind,
@@ -177,11 +265,12 @@ SELECT
     created_by,
     created_at
 FROM artifacts_types
-ORDER BY name ASC
+WHERE id = ?
+FOR UPDATE
 `
 
-func (q *Queries) ListTypes(ctx context.Context) ([]ArtifactsType, error) {
-	rows, err := q.db.QueryContext(ctx, listTypes)
+func (q *Queries) LockTypeVersions(ctx context.Context, id string) ([]ArtifactsType, error) {
+	rows, err := q.db.QueryContext(ctx, lockTypeVersions, id)
 	if err != nil {
 		return nil, err
 	}

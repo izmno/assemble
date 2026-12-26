@@ -2,12 +2,14 @@
 //
 // A name is trimmed, 1 to 64 Unicode code points, and unique ignoring case.
 // cafe and café are different names. The only kind is markdown. A type is
-// stored at version 1 and is not changed later.
+// stored at version 1. A later version keeps the name and kind. Each stored
+// version stays as it was written.
 package types
 
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -41,9 +43,13 @@ var (
 	ErrUnsupportedKind = errors.New("unsupported kind")
 	// ErrLimitAboveGlobal means maxBytes is larger than the global limit.
 	ErrLimitAboveGlobal = errors.New("limit above global")
+	// ErrReadOnly means the built-in type cannot gain a version.
+	ErrReadOnly = errors.New("read only")
+	// ErrVersionConflict means baseVersion is not the current latest version.
+	ErrVersionConflict = errors.New("version conflict")
 )
 
-// Type is a stored artifact type at its current version.
+// Type is a stored artifact type at one version.
 type Type struct {
 	ID        string
 	Name      string
@@ -63,11 +69,21 @@ type Create struct {
 	Caller   string
 }
 
+// AddVersion is a request to store the next version of a type.
+type AddVersion struct {
+	TypeID      string
+	BaseVersion *int
+	MaxBytes    *int64
+	Caller      string
+}
+
 // Store is the persistence used by Service.
 type Store interface {
 	Create(ctx context.Context, t Type) error
 	List(ctx context.Context) ([]Type, error)
 	Get(ctx context.Context, id string) (Type, error)
+	GetVersion(ctx context.Context, id string, version int) (Type, error)
+	AddVersion(ctx context.Context, in AddVersion, createdAt time.Time) (Type, error)
 }
 
 // Service creates, lists, and reads types.
@@ -132,13 +148,53 @@ func (s *Service) List(ctx context.Context) ([]Type, error) {
 	return list, nil
 }
 
-// Get returns one type. A missing or non-UUID id is ErrNotFound.
+// Get returns one type at its latest version. A missing or non-UUID id is
+// ErrNotFound.
 func (s *Service) Get(ctx context.Context, id string) (Type, error) {
 	parsed, err := uuid.Parse(id)
 	if err != nil {
 		return Type{}, ErrNotFound
 	}
 	return s.store.Get(ctx, parsed.String())
+}
+
+// GetVersion returns one stored version of a type. A missing or non-UUID
+// id is ErrNotFound. Version 0 and versions above the stored range are
+// ErrNotFound after the type id is known to exist.
+func (s *Service) GetVersion(ctx context.Context, id string, version int) (Type, error) {
+	parsed, err := uuid.Parse(id)
+	if err != nil {
+		return Type{}, ErrNotFound
+	}
+	if _, err := s.store.Get(ctx, parsed.String()); err != nil {
+		return Type{}, err
+	}
+	if version < 1 || version > math.MaxInt32 {
+		return Type{}, ErrNotFound
+	}
+	return s.store.GetVersion(ctx, parsed.String(), version)
+}
+
+// AddVersion stores the next version of a user-created type. Checks that
+// belong to the stored type run in this order: id, built-in type,
+// baseVersion. The store locks the type's rows while it allocates the next
+// version.
+func (s *Service) AddVersion(ctx context.Context, in AddVersion) (Type, error) {
+	parsed, err := uuid.Parse(in.TypeID)
+	if err != nil {
+		return Type{}, ErrNotFound
+	}
+	if in.MaxBytes != nil && *in.MaxBytes < 1 {
+		return Type{}, ErrInvalid
+	}
+	if in.MaxBytes != nil && *in.MaxBytes > s.maxArtifactBytes {
+		return Type{}, ErrLimitAboveGlobal
+	}
+	if in.BaseVersion != nil && *in.BaseVersion < 1 {
+		return Type{}, ErrInvalid
+	}
+	in.TypeID = parsed.String()
+	return s.store.AddVersion(ctx, in, s.now().UTC().Truncate(time.Microsecond))
 }
 
 // ValidCaller reports whether raw is a caller id of 1 to 64 characters

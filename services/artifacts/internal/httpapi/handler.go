@@ -201,6 +201,10 @@ func (h *Server) writeTypeError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "limit_above_global", "limit above global")
 	case errors.Is(err, types.ErrNameTaken):
 		writeError(w, http.StatusConflict, "name_taken", "a type with this name already exists")
+	case errors.Is(err, types.ErrReadOnly):
+		writeError(w, http.StatusConflict, "type_read_only", "type read only")
+	case errors.Is(err, types.ErrVersionConflict):
+		writeError(w, http.StatusConflict, "version_conflict", "version conflict")
 	case errors.Is(err, types.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "type not found")
 	default:

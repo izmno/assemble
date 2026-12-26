@@ -8,10 +8,12 @@ info:
 
     Artifact type names are stored trimmed. Names are unique under
     case-insensitive comparison. cafe and café are different names.
-    The built-in type markdown is present after migrate. Types are
-    immutable.
+    The built-in type markdown is present after migrate. Each stored
+    type version is immutable. POST /v1/types/{typeId}/versions adds the
+    next version of a user-created type.
 
-    POST /v1/types requires X-User-Id. GET requests do not.
+    POST /v1/types and POST /v1/types/{typeId}/versions require X-User-Id.
+    GET requests do not.
 
     POST /v1/artifacts requires X-User-Id. Artifact reads do not.
     An artifact is stored as version 1. Content is Markdown.
@@ -83,6 +85,51 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ArtifactType"
+        "404":
+          $ref: "#/components/responses/Error"
+  /v1/types/{typeId}/versions:
+    parameters:
+      - $ref: "#/components/parameters/TypeId"
+    post:
+      operationId: addArtifactTypeVersion
+      summary: Add the next version of an artifact type.
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddArtifactTypeVersion"
+      responses:
+        "201":
+          description: The stored type version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactType"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /v1/types/{typeId}/versions/{version}:
+    parameters:
+      - $ref: "#/components/parameters/TypeId"
+      - $ref: "#/components/parameters/TypeVersion"
+    get:
+      operationId: getArtifactTypeVersion
+      summary: Read one exact version of an artifact type.
+      responses:
+        "200":
+          description: The stored type version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactType"
+        "400":
+          $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
   /v1/artifacts:
@@ -219,6 +266,13 @@ components:
       required: true
       schema:
         type: integer
+    TypeVersion:
+      name: version
+      in: path
+      required: true
+      description: Decimal digits of the type version.
+      schema:
+        type: string
   responses:
     Error:
       description: Request failed.
@@ -238,6 +292,18 @@ components:
           type: string
         kind:
           type: string
+        maxBytes:
+          type:
+            - integer
+            - "null"
+    AddArtifactTypeVersion:
+      type: object
+      additionalProperties: false
+      properties:
+        baseVersion:
+          type:
+            - integer
+            - "null"
         maxBytes:
           type:
             - integer
