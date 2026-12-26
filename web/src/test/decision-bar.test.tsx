@@ -7,7 +7,7 @@ import { CSRF_HEADER, CSRF_VALUE } from "@/lib/api/csrf";
 import { db, resetMockDb } from "@/mocks/db";
 import { holdReview } from "@/mocks/handlers";
 import { server } from "@/mocks/node";
-import { itemBoardLink } from "./item-page-helpers";
+import { chooseConversationStation, itemBoardLink } from "./item-page-helpers";
 import { renderApp } from "./render-app";
 import { setViewportWidth } from "./viewport";
 
@@ -200,10 +200,7 @@ describe("decision bar", () => {
     expect(
       await screen.findByText("Approved. Moved to Spec."),
     ).toBeInTheDocument();
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Station" }),
-      inputId,
-    );
+    await chooseConversationStation(user, "Input");
     expect(await screen.findByText("Approved v2")).toBeInTheDocument();
     await user.click(itemBoardLink());
     const card = await screen.findByRole("link", { name: /Rate-limit login/ });

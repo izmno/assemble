@@ -68,6 +68,7 @@ function focusConversation() {
 export function ConversationRegion({
   item,
   station,
+  shownVersion,
   onStationChange,
   sheetRequested,
   onOpenSheet,
@@ -76,6 +77,7 @@ export function ConversationRegion({
 }: {
   item: Item;
   station: string;
+  shownVersion: number | null;
   onStationChange: (station: string) => void;
   sheetRequested: boolean;
   onOpenSheet: () => void;
@@ -191,6 +193,7 @@ export function ConversationRegion({
     <ConversationPane
       item={item}
       station={station}
+      shownVersion={shownVersion}
       onStationChange={onStationChange}
       draft={draft}
       kind={kind}

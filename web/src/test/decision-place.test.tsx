@@ -7,6 +7,7 @@ import type { Artifact } from "@/lib/api/types";
 import { db, resetMockDb } from "@/mocks/db";
 import { server } from "@/mocks/node";
 import {
+  chooseConversationStation,
   chooseItemAction,
   itemBoardLink,
   openItemEdit,
@@ -383,11 +384,11 @@ describe("item decision place", () => {
       ).getByText("Input"),
     );
     expect(
-      await screen.findByText(/You are reading Input\./),
+      await screen.findByRole("button", { name: "Go to Spec." }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Go to Spec." }),
-    ).toBeInTheDocument();
+      screen.getAllByText(/You are reading Input\./).length,
+    ).toBeGreaterThan(0);
     expect(
       screen.queryByRole("button", { name: "Approve and finish" }),
     ).not.toBeInTheDocument();
@@ -412,16 +413,13 @@ describe("item decision place", () => {
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
     await screen.findByRole("button", { name: "Approve and finish" });
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Station" }),
-      "inbox",
-    );
+    await chooseConversationStation(user, "Inbox");
     expect(
-      await screen.findByText(/You are reading Inbox\./),
+      await screen.findByRole("button", { name: "Go to Spec." }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Go to Spec." }),
-    ).toBeInTheDocument();
+      screen.getAllByText(/You are reading Inbox\./).length,
+    ).toBeGreaterThan(0);
     expect(
       screen.getByRole("button", { name: "Back to current station" }),
     ).toBeInTheDocument();

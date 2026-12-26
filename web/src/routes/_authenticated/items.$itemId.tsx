@@ -149,6 +149,7 @@ function ItemView({ item }: { item: Item }) {
     <ConversationRegion
       item={item}
       station={stationKeySelected}
+      shownVersion={shownVersion}
       onStationChange={(next) => {
         setSelected(next);
         setVersion(null);

@@ -510,10 +510,11 @@ describe("question cards", () => {
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
     const aside = await conversation();
-    const select = await within(aside).findByRole("combobox", {
-      name: "Station",
+    const earlier = await within(aside).findByRole("button", {
+      name: /Earlier stations/,
     });
-    await user.selectOptions(select, inputId);
+    await user.click(earlier);
+    await user.click(within(aside).getByRole("button", { name: "Input" }));
     const answered = (await within(aside).findByText("Which limit?")).closest(
       "article",
     );
