@@ -410,6 +410,7 @@ type memBlob struct {
 	mu   sync.Mutex
 	data map[string][]byte
 	err  error
+	gets atomic.Int32
 }
 
 func newMemBlob() *memBlob {
@@ -432,6 +433,7 @@ func (m *memBlob) Put(_ context.Context, key string, body []byte) error {
 func (m *memBlob) Get(_ context.Context, key string) ([]byte, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.gets.Add(1)
 	if m.err != nil {
 		return nil, m.err
 	}

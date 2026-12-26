@@ -75,6 +75,8 @@ func TestARTRUN03_InvalidSettingsNameVariable(t *testing.T) {
 		{"path style", func(e []string) []string { return setEnv(e, "ARTIFACTS_S3_PATH_STYLE", "yes") }, "ARTIFACTS_S3_PATH_STYLE"},
 		{"region", func(e []string) []string { return setEnv(e, "ARTIFACTS_S3_REGION", "") }, "ARTIFACTS_S3_REGION"},
 		{"unknown", func(e []string) []string { return append(e, "ARTIFACTS_UNKNOWN=1") }, "ARTIFACTS_UNKNOWN"},
+		{"cache negative", func(e []string) []string { return setEnv(e, "ARTIFACTS_RENDER_CACHE_BYTES", "-1") }, "ARTIFACTS_RENDER_CACHE_BYTES"},
+		{"cache text", func(e []string) []string { return setEnv(e, "ARTIFACTS_RENDER_CACHE_BYTES", "ten") }, "ARTIFACTS_RENDER_CACHE_BYTES"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

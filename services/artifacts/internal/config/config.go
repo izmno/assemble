@@ -34,6 +34,7 @@ type Config struct {
 	} `env:"S3"`
 	MaxArtifactBytes int64 `env:"MAX_ARTIFACT_BYTES" default:"10485760" desc:"Maximum artifact size in bytes"`
 	MaxTypeBytes     int64 `env:"MAX_TYPE_BYTES" default:"1048576" desc:"Maximum artifact type size in bytes"`
+	RenderCacheBytes int64 `env:"RENDER_CACHE_BYTES" default:"67108864" desc:"Total size in bytes of kept rendered pages"`
 }
 
 // Load reads Config from the environment.
@@ -59,6 +60,9 @@ func (c Config) Validate() error {
 	}
 	if c.MaxTypeBytes < 1 {
 		errs = append(errs, conf.FieldError("MaxTypeBytes", errors.New("must be a whole number of 1 or more")))
+	}
+	if c.RenderCacheBytes < 0 {
+		errs = append(errs, conf.FieldError("RenderCacheBytes", errors.New("must be a whole number of 0 or more")))
 	}
 	return errors.Join(errs...)
 }

@@ -108,6 +108,7 @@ func setup(ctx context.Context, a *app.App) (http.Handler, config.Config, error)
 	handler := httpapi.Router(httpapi.New(db, bucket, store.NewTypes(db), store.NewVersions(db), httpapi.Limits{
 		MaxArtifactBytes: cfg.MaxArtifactBytes,
 		MaxTypeBytes:     cfg.MaxTypeBytes,
+		RenderCacheBytes: cfg.RenderCacheBytes,
 	}, func() bool {
 		return a.State() == app.StateRunning
 	}, log))

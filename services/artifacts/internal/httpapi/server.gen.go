@@ -172,6 +172,12 @@ type ServerInterface interface {
 	// GetArtifactVersionRaw Read the raw bytes of one version.
 	// (GET /v1/artifacts/{artifactId}/versions/{version}/raw)
 	GetArtifactVersionRaw(w http.ResponseWriter, r *http.Request, artifactId ArtifactId, version Version)
+	// GetArtifactVersionRendered Read one version as an HTML page.
+	// (GET /v1/artifacts/{artifactId}/versions/{version}/rendered)
+	GetArtifactVersionRendered(w http.ResponseWriter, r *http.Request, artifactId ArtifactId, version Version)
+	// GetArtifactVersionText Read one version as plain text.
+	// (GET /v1/artifacts/{artifactId}/versions/{version}/text)
+	GetArtifactVersionText(w http.ResponseWriter, r *http.Request, artifactId ArtifactId, version Version)
 	// ListArtifactTypes List artifact types by name, ignoring case.
 	// (GET /v1/types)
 	ListArtifactTypes(w http.ResponseWriter, r *http.Request)
@@ -213,6 +219,18 @@ func (_ Unimplemented) GetArtifactVersion(w http.ResponseWriter, r *http.Request
 // GetArtifactVersionRaw Read the raw bytes of one version.
 // (GET /v1/artifacts/{artifactId}/versions/{version}/raw)
 func (_ Unimplemented) GetArtifactVersionRaw(w http.ResponseWriter, r *http.Request, artifactId ArtifactId, version Version) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetArtifactVersionRendered Read one version as an HTML page.
+// (GET /v1/artifacts/{artifactId}/versions/{version}/rendered)
+func (_ Unimplemented) GetArtifactVersionRendered(w http.ResponseWriter, r *http.Request, artifactId ArtifactId, version Version) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetArtifactVersionText Read one version as plain text.
+// (GET /v1/artifacts/{artifactId}/versions/{version}/text)
+func (_ Unimplemented) GetArtifactVersionText(w http.ResponseWriter, r *http.Request, artifactId ArtifactId, version Version) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -377,6 +395,76 @@ func (siw *ServerInterfaceWrapper) GetArtifactVersionRaw(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetArtifactVersionRaw(w, r, artifactId, version)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetArtifactVersionRendered operation middleware
+func (siw *ServerInterfaceWrapper) GetArtifactVersionRendered(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "artifactId" -------------
+	var artifactId ArtifactId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "artifactId", chi.URLParam(r, "artifactId"), &artifactId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artifactId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "version" -------------
+	var version Version
+
+	err = runtime.BindStyledParameterWithOptions("simple", "version", chi.URLParam(r, "version"), &version, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetArtifactVersionRendered(w, r, artifactId, version)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetArtifactVersionText operation middleware
+func (siw *ServerInterfaceWrapper) GetArtifactVersionText(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "artifactId" -------------
+	var artifactId ArtifactId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "artifactId", chi.URLParam(r, "artifactId"), &artifactId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artifactId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "version" -------------
+	var version Version
+
+	err = runtime.BindStyledParameterWithOptions("simple", "version", chi.URLParam(r, "version"), &version, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetArtifactVersionText(w, r, artifactId, version)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -608,6 +696,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/artifacts/{artifactId}/versions/{version}/raw", wrapper.GetArtifactVersionRaw)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/artifacts/{artifactId}/versions/{version}/rendered", wrapper.GetArtifactVersionRendered)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/artifacts/{artifactId}/versions/{version}/text", wrapper.GetArtifactVersionText)
 	})
 
 	return r

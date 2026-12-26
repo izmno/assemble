@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/Izmno/assemble/services/artifacts/internal/cache" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/artifacts/internal/docs"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/artifacts/internal/types" // pragma: allowlist secret
 )
@@ -28,10 +29,11 @@ type Bucket interface {
 	Delete(ctx context.Context, key string) error
 }
 
-// Limits are the byte caps used when a type is added.
+// Limits are the byte caps used when a type is added and when pages are kept.
 type Limits struct {
 	MaxArtifactBytes int64
 	MaxTypeBytes     int64
+	RenderCacheBytes int64
 }
 
 // Server serves the artifacts API.
@@ -40,6 +42,7 @@ type Server struct {
 	bucket Bucket
 	types  *types.Service
 	docs   *docs.Service
+	pages  cache.Cache
 	limits Limits
 	ready  func() bool
 	log    *slog.Logger
@@ -66,7 +69,7 @@ func New(db *sql.DB, bucket Bucket, typeStore types.Store, versions docs.Store, 
 	if versions != nil && bucket != nil && svc != nil {
 		artifacts = docs.New(versions, bucket, svc, limits.MaxArtifactBytes)
 	}
-	return &Server{db: db, bucket: bucket, types: svc, docs: artifacts, limits: limits, ready: ready, log: log}
+	return &Server{db: db, bucket: bucket, types: svc, docs: artifacts, pages: cache.NewLRU(limits.RenderCacheBytes), limits: limits, ready: ready, log: log}
 }
 
 // Router is the HTTP handler, including logging and panic recovery.
