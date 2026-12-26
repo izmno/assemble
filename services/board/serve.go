@@ -12,9 +12,10 @@
 // BOARD_ACCOUNTS_BASE_URL; Mount, used by assemble all, calls the in-process
 // accounts handler instead and does not read it.
 //
-// Submit stores Markdown in the artifacts service. Run expects
-// BOARD_ARTIFACTS_BASE_URL. assemble all ignores that variable and calls
-// the in-process artifacts handler on first submit.
+// Submit stores Markdown in the artifacts service. Reads fetch the pinned
+// version from that service. Run expects BOARD_ARTIFACTS_BASE_URL.
+// assemble all ignores that variable and calls the in-process artifacts
+// handler on first use.
 package board
 
 import (
@@ -141,6 +142,7 @@ func setup(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, co
 		catalog = src
 	}
 	jobs := work.New(store.NewWork(db), catalog, users)
+	jobs.SetDocs(docs)
 	feed := changes.New(store.NewChangeFeed(db))
 	edges := links.New(store.NewMySQL(db), users)
 	handler := httpapi.Router(httpapi.New(svc, msgs, arts, revs, db, func() bool {

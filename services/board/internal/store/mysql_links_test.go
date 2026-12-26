@@ -22,14 +22,14 @@ func TestMigrateLinks(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 22 || dirty || linkTable(ctx, t, db) != 1 {
+	if version, dirty := migrationVersion(ctx, t, db); version != 23 || dirty || linkTable(ctx, t, db) != 1 {
 		t.Fatalf("version %d dirty %v table %d", version, dirty, linkTable(ctx, t, db))
 	}
 	indexes := linkIndexes(ctx, t, db)
 	if !strings.Contains(indexes, "board_item_links_from") || !strings.Contains(indexes, "board_item_links_to") || linkForeignKeys(ctx, t, db) != 2 {
 		t.Fatalf("indexes %s fks %d", indexes, linkForeignKeys(ctx, t, db))
 	}
-	if err := store.Steps(testDSN, -7); err != nil {
+	if err := store.Steps(testDSN, -8); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 15 || dirty || linkTable(ctx, t, db) != 0 {

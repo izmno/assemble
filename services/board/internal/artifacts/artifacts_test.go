@@ -173,12 +173,14 @@ func TestListAndGet(t *testing.T) {
 	m.names[grace] = "Grace"
 	when := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
 	note := "keep"
+	docs := &stubDocs{}
 	m.rows = []Record{
-		{ItemID: itemID, StationID: other, Version: 2, Type: TypeText, Status: StatusSuperseded, Content: "hidden", Note: &note, UserID: grace, CreatedAt: when},
-		{ItemID: itemID, StationID: station, Version: 1, Type: TypeText, Status: StatusOutdated, Content: "body", UserID: userAda, CreatedAt: when.Add(-time.Hour)},
-		{ItemID: otherItem, StationID: station, Version: 7, Type: TypeText, Status: StatusCurrent, Content: "else", UserID: userAda, CreatedAt: when.Add(time.Hour)},
+		referencedRow(Record{ItemID: itemID, StationID: other, Version: 2, Type: TypeText, Status: StatusSuperseded, Content: "hidden", Note: &note, UserID: grace, CreatedAt: when}, docs),
+		referencedRow(Record{ItemID: itemID, StationID: station, Version: 1, Type: TypeText, Status: StatusOutdated, Content: "body", UserID: userAda, CreatedAt: when.Add(-time.Hour)}, docs),
+		referencedRow(Record{ItemID: otherItem, StationID: station, Version: 7, Type: TypeText, Status: StatusCurrent, Content: "else", UserID: userAda, CreatedAt: when.Add(time.Hour)}, docs),
 	}
-	svc := ready(m, m)
+	svc := New(m, m)
+	svc.SetDocs(docs)
 	listed, err := svc.List(context.Background(), itemID)
 	if err != nil || len(listed) != 2 || listed[0].Version != 2 || listed[0].StationID != other || listed[0].CreatedBy != "Grace" || listed[0].Content != "" || listed[0].Note == nil || *listed[0].Note != note || listed[0].Status != StatusSuperseded || listed[1].Version != 1 || listed[1].StationID != station || listed[1].CreatedBy != "Ada" || listed[1].Status != StatusOutdated || listed[1].Content != "" {
 		t.Fatalf("%v %+v", err, listed)
@@ -457,6 +459,12 @@ func (m *mem) Inspect(_ context.Context, itemID string, version int, build func(
 	plan, err := build(locked)
 	if err != nil {
 		return Record{}, nil, err
+	}
+	if locked.Artifact == nil {
+		return Record{}, nil, ErrNotFound
+	}
+	if locked.Artifact.ArtifactID == "" || locked.Artifact.ArtifactVersion < 1 {
+		return Record{}, nil, ErrNotFound
 	}
 	m.keep(plan)
 	if plan.NextStatus != "" {

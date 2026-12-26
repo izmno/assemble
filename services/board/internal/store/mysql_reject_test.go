@@ -22,10 +22,10 @@ func TestMigrateRejection(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 22 || dirty || rejectionColumns(ctx, t, db) != 2 {
+	if version, dirty := migrationVersion(ctx, t, db); version != 23 || dirty || rejectionColumns(ctx, t, db) != 2 {
 		t.Fatalf("version %d dirty %v columns %d", version, dirty, rejectionColumns(ctx, t, db))
 	}
-	if err := store.Steps(testDSN, -9); err != nil {
+	if err := store.Steps(testDSN, -10); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 13 || dirty || rejectionColumns(ctx, t, db) != 0 {
@@ -130,8 +130,8 @@ func TestMySQLDeleteWithHistory(t *testing.T) {
 	}{
 		{name: "artifact", seed: func(id string) {
 			if _, err := db.ExecContext(ctx, `
-				INSERT INTO board_artifacts (id, item_id, station_id, version, type, status, content, created_by, created_at)
-				VALUES ('44444444-4444-4444-8444-444444444444', ?, ?, 1, 'text', 'current', 'v1', 'user-ada', '2026-12-15 09:00:00.000000')`, id, rejectStation); err != nil {
+				INSERT INTO board_artifacts (id, item_id, station_id, version, type, status, created_by, created_at)
+				VALUES ('44444444-4444-4444-8444-444444444444', ?, ?, 1, 'text', 'current', 'user-ada', '2026-12-15 09:00:00.000000')`, id, rejectStation); err != nil {
 				t.Fatal(err)
 			}
 		}},
@@ -144,8 +144,8 @@ func TestMySQLDeleteWithHistory(t *testing.T) {
 		}},
 		{name: "inspection", seed: func(id string) {
 			if _, err := db.ExecContext(ctx, `
-				INSERT INTO board_artifacts (id, item_id, station_id, version, type, status, content, created_by, created_at)
-				VALUES ('66666666-6666-4666-8666-666666666666', ?, ?, 1, 'text', 'current', 'v1', 'user-ada', '2026-12-15 09:00:00.000000')`, id, rejectStation); err != nil {
+				INSERT INTO board_artifacts (id, item_id, station_id, version, type, status, created_by, created_at)
+				VALUES ('66666666-6666-4666-8666-666666666666', ?, ?, 1, 'text', 'current', 'user-ada', '2026-12-15 09:00:00.000000')`, id, rejectStation); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := db.ExecContext(ctx, `

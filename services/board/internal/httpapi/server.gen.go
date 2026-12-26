@@ -979,7 +979,7 @@ type WorkEntry struct {
 	// Claim Active claim, or null when the item is not claimed.
 	Claim *Claim `json:"claim"`
 
-	// CurrentArtifact Current version at the item's station, or null when that station holds none.
+	// CurrentArtifact Current version at the item's station, or null when that station holds none or the current item version is a legacy item version.
 	CurrentArtifact *Artifact `json:"currentArtifact"`
 
 	// Feedback Open feedback, oldest first. Empty when there is none.

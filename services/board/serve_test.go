@@ -122,7 +122,13 @@ func TestAllInOneSubmitWithoutArtifactsURL(t *testing.T) {
 
 	var stored string
 	var user string
+	artifactID := uuid.NewString()
 	handlers["artifacts"] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/artifacts/"+artifactID+"/versions/1/raw" {
+			w.Header().Set("Content-Type", "text/markdown")
+			_, _ = io.WriteString(w, stored)
+			return
+		}
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/artifacts" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
@@ -137,7 +143,7 @@ func TestAllInOneSubmitWithoutArtifactsURL(t *testing.T) {
 			t.Errorf("typeId %q", body.TypeID)
 		}
 		w.WriteHeader(http.StatusCreated)
-		_, _ = io.WriteString(w, `{"id":"`+uuid.NewString()+`","version":1}`)
+		_, _ = io.WriteString(w, `{"id":"`+artifactID+`","version":1}`)
 	})
 
 	status, raw := postJSON(t, h, "/v1/items/"+itemID+"/artifacts", `{"userId":"user-ada","content":"  all-in-one  "}`)
@@ -145,7 +151,6 @@ func TestAllInOneSubmitWithoutArtifactsURL(t *testing.T) {
 		t.Fatalf("%d stored %q user %q %s", status, stored, user, raw)
 	}
 
-	delete(handlers, "artifacts")
 	status, raw = getJSON(t, h, "/v1/items/"+itemID+"/artifacts")
 	if status != http.StatusOK || strings.Contains(raw, "all-in-one") {
 		t.Fatalf("list %d %s", status, raw)
@@ -153,6 +158,11 @@ func TestAllInOneSubmitWithoutArtifactsURL(t *testing.T) {
 	status, raw = getJSON(t, h, "/v1/items/"+itemID+"/artifacts/1?stationId="+stationID)
 	if status != http.StatusOK || !strings.Contains(raw, `"content":"  all-in-one  "`) {
 		t.Fatalf("get %d %s", status, raw)
+	}
+	delete(handlers, "artifacts")
+	status, raw = getJSON(t, h, "/v1/items/"+itemID+"/artifacts/1?stationId="+stationID)
+	if status != http.StatusServiceUnavailable || !strings.Contains(raw, `"storage_unavailable"`) {
+		t.Fatalf("missing artifacts %d %s", status, raw)
 	}
 }
 

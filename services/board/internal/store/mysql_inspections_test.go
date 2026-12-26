@@ -38,7 +38,7 @@ func TestMySQLInspections(t *testing.T) {
 		t.Fatal(err)
 	}
 	arts := artifacts.New(store.NewArtifacts(db), users)
-	arts.SetDocs(stubDocs{})
+	arts.SetDocs(&stubDocs{})
 	pass := artifacts.InspectionInput{UserID: ada, Kind: artifacts.KindHuman, Verdict: artifacts.VerdictPass}
 	if _, err = arts.Inspect(ctx, created.ID, 1, pass); !errors.Is(err, artifacts.ErrNotInspectable) || qInt(ctx, t, db, `SELECT COUNT(*) FROM board_inspections WHERE item_id = ?`, created.ID) != 0 || qInt(ctx, t, db, `SELECT COUNT(*) FROM board_messages WHERE item_id = ?`, created.ID) != 0 {
 		t.Fatal(err)
@@ -104,7 +104,7 @@ func TestMySQLInspections(t *testing.T) {
 func raceInspections(ctx context.Context, t *testing.T, db *sql.DB, id string) {
 	t.Helper()
 	svc := artifacts.New(store.NewArtifacts(db), &directory{names: map[string]string{revAda: "Ada"}})
-	svc.SetDocs(stubDocs{})
+	svc.SetDocs(&stubDocs{})
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 	var mu sync.Mutex

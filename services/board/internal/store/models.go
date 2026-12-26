@@ -17,7 +17,6 @@ type Artifact struct {
 	Version         uint32
 	Type            string
 	Status          string
-	Content         string
 	Note            sql.NullString
 	CreatedBy       string
 	CreatedAt       time.Time

@@ -40,13 +40,14 @@ func TestReadRoutes(t *testing.T) {
 	mem.add(emptyID, &station, "in_progress")
 	mem.add(otherItem, &station, "in_progress")
 	note := "keep"
+	docs := &stubDocs{}
 	mem.rows = []artifacts.Record{
-		{ItemID: readItem, StationID: other, Version: 2, Type: "text", Status: "superseded", Content: "secret-body", Note: &note, UserID: "user-grace", CreatedAt: when},
-		{ItemID: readItem, StationID: station, Version: 1, Type: "text", Status: "outdated", Content: "first", UserID: artUser, CreatedAt: when.Add(-time.Hour)},
-		{ItemID: otherItem, StationID: station, Version: 9, Type: "text", Status: "current", Content: "elsewhere", UserID: artUser, CreatedAt: when},
+		seedRef(docs, artifacts.Record{ItemID: readItem, StationID: other, Version: 2, Type: "text", Status: "superseded", Content: "secret-body", Note: &note, UserID: "user-grace", CreatedAt: when}),
+		seedRef(docs, artifacts.Record{ItemID: readItem, StationID: station, Version: 1, Type: "text", Status: "outdated", Content: "first", UserID: artUser, CreatedAt: when.Add(-time.Hour)}),
+		seedRef(docs, artifacts.Record{ItemID: otherItem, StationID: station, Version: 9, Type: "text", Status: "current", Content: "elsewhere", UserID: artUser, CreatedAt: when}),
 	}
 	arts := artifacts.New(mem, mem)
-	arts.SetDocs(stubDocs{})
+	arts.SetDocs(docs)
 	h := httpapi.New(items.New(itemStore, itemStore), nil, arts, nil, nil, nil, nil)
 	srv := httptest.NewServer(httpapi.Router(h))
 	t.Cleanup(srv.Close)

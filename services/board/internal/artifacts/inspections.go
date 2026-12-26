@@ -112,9 +112,11 @@ type Plan struct {
 // Inspect records one inspection of the version at the item's current station.
 // Field checks run before any lookup. An unknown item is ErrItemNotFound.
 // An unknown user is ErrUnknownUser. A missing version is ErrNotFound.
-// An item that cannot be inspected is ErrNotInspectable. A bad field is
-// *item.Invalid. After the row is stored, a failure to read display names
-// is logged and the names in the result are empty.
+// An item that cannot be inspected is ErrNotInspectable. A legacy current
+// version without a reference is ErrNotFound and stores nothing. A bad field
+// is *item.Invalid. After the row is stored, a failure to read display names
+// is logged and the names in the result are empty. Content is the raw bytes
+// of the pinned artifacts version.
 func (s *Service) Inspect(ctx context.Context, itemID string, version int, in InspectionInput) (Artifact, error) {
 	if version < 1 || version > maxVersion {
 		return Artifact{}, &item.Invalid{Message: "version must be a positive integer"}
@@ -135,7 +137,11 @@ func (s *Service) Inspect(ctx context.Context, itemID string, version int, in In
 	if err != nil {
 		return Artifact{}, err
 	}
-	return s.present(ctx, rec, rows, true)
+	art, err := s.present(ctx, rec, rows, true)
+	if err != nil {
+		return Artifact{}, err
+	}
+	return s.withRaw(ctx, art, rec)
 }
 
 func (s *Service) knownUser(ctx context.Context, id string) (string, error) {

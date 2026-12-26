@@ -95,11 +95,18 @@ type Service struct {
 	store Store
 	line  Stations
 	users Users
+	docs  artifacts.Docs
 }
 
 // New returns a work list. line may be nil when no stations client is configured.
 func New(store Store, line Stations, users Users) *Service {
 	return &Service{store: store, line: line, users: users}
+}
+
+// SetDocs sets the artifacts client used to fill currentArtifact content.
+// A nil client makes a referenced current version fail the list.
+func (s *Service) SetDocs(docs artifacts.Docs) {
+	s.docs = docs
 }
 
 type candidate struct {
@@ -127,6 +134,9 @@ func (s *Service) List(ctx context.Context, role, stationID, userID string, proj
 	}
 	picked, err := s.pick(ctx, role, stationID, userID, project)
 	if err != nil {
+		return Listed{}, err
+	}
+	if err := s.fillCurrent(ctx, picked); err != nil {
 		return Listed{}, err
 	}
 	entries, err := s.assemble(ctx, role, picked)
@@ -421,8 +431,28 @@ func workerOf(role string, st stations.Station) *WorkerRef {
 	return &WorkerRef{ID: st.Worker.ID, Name: st.Worker.Name}
 }
 
+func (s *Service) fillCurrent(ctx context.Context, picked []candidate) error {
+	for i := range picked {
+		if picked[i].art == nil {
+			continue
+		}
+		if picked[i].art.ArtifactID == "" || picked[i].art.ArtifactVersion < 1 {
+			continue
+		}
+		if s.docs == nil {
+			return artifacts.ErrStorageUnavailable
+		}
+		content, err := s.docs.Raw(ctx, picked[i].art.ArtifactID, picked[i].art.ArtifactVersion)
+		if err != nil {
+			return artifacts.ErrStorageUnavailable
+		}
+		picked[i].art.Content = content
+	}
+	return nil
+}
+
 func currentOf(rec *artifacts.Record, insps []artifacts.InspectionRecord, names map[string]string) *artifacts.Artifact {
-	if rec == nil {
+	if rec == nil || rec.ArtifactID == "" || rec.ArtifactVersion < 1 {
 		return nil
 	}
 	rows := make([]artifacts.Inspection, 0, len(insps))

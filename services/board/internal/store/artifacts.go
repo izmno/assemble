@@ -56,7 +56,7 @@ func (a *Artifacts) List(ctx context.Context, itemID string) ([]artifacts.Record
 	}
 	out := make([]artifacts.Record, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, artifactRecord(row.Version, row.StationID, row.Type, row.Status, row.Note, row.CreatedBy, row.CreatedAt, ""))
+		out = append(out, artifactRecord(row.Version, row.StationID, row.Type, row.Status, row.Note, row.CreatedBy, row.CreatedAt, sql.NullString{}, sql.NullInt32{}))
 	}
 	return out, nil
 }
@@ -74,7 +74,7 @@ func (a *Artifacts) Get(ctx context.Context, itemID, stationID string, version i
 	if err != nil {
 		return artifacts.Record{}, err
 	}
-	return artifactRecord(row.Version, row.StationID, row.Type, row.Status, row.Note, row.CreatedBy, row.CreatedAt, row.Content), nil
+	return artifactRecord(row.Version, row.StationID, row.Type, row.Status, row.Note, row.CreatedBy, row.CreatedAt, row.ArtifactID, row.ArtifactVersion), nil
 }
 
 // ListInspections implements artifacts.Store. Rows are oldest first.
@@ -88,17 +88,23 @@ func (a *Artifacts) ListInspections(ctx context.Context, itemID, stationID strin
 	return inspectionRecords(rows)
 }
 
-func artifactRecord(version uint32, stationID, typ, status string, note sql.NullString, createdBy string, createdAt time.Time, content string) artifacts.Record {
-	return artifacts.Record{
+func artifactRecord(version uint32, stationID, typ, status string, note sql.NullString, createdBy string, createdAt time.Time, artifactID sql.NullString, artifactVersion sql.NullInt32) artifacts.Record {
+	rec := artifacts.Record{
 		Version:   int(version),
 		StationID: stationID,
 		Type:      typ,
 		Status:    status,
-		Content:   content,
 		Note:      stringPtr(note),
 		UserID:    createdBy,
 		CreatedAt: createdAt.UTC(),
 	}
+	if artifactID.Valid {
+		rec.ArtifactID = artifactID.String
+	}
+	if artifactVersion.Valid {
+		rec.ArtifactVersion = int(artifactVersion.Int32)
+	}
+	return rec
 }
 
 // Submit implements artifacts.Store. It locks the item, refuses the write
@@ -170,7 +176,6 @@ func (a *Artifacts) Submit(ctx context.Context, itemID string, sub artifacts.Sub
 		Version:         uint32(rec.Version),
 		Type:            rec.Type,
 		Status:          rec.Status,
-		Content:         rec.Content,
 		Note:            nullString(rec.Note),
 		CreatedBy:       rec.UserID,
 		CreatedAt:       rec.CreatedAt,
@@ -253,6 +258,9 @@ func (a *Artifacts) Inspect(ctx context.Context, itemID string, version int, bui
 	if err := rejectOtherClaim(ctx, q, locked.ID, locked.Status, locked.StationID, "inspector", plan.UserID); err != nil {
 		return artifacts.Record{}, nil, err
 	}
+	if locked.Artifact.ArtifactID == "" || locked.Artifact.ArtifactVersion < 1 {
+		return artifacts.Record{}, nil, artifacts.ErrNotFound
+	}
 	if err := writeInspection(ctx, q, plan); err != nil {
 		return artifacts.Record{}, nil, err
 	}
@@ -302,7 +310,7 @@ func lockedArtifact(ctx context.Context, q *Queries, itemID string, version int)
 	if err != nil {
 		return artifacts.Locked{}, err
 	}
-	rec := artifactRecord(art.Version, art.StationID, art.Type, art.Status, art.Note, art.CreatedBy, art.CreatedAt, art.Content)
+	rec := artifactRecord(art.Version, art.StationID, art.Type, art.Status, art.Note, art.CreatedBy, art.CreatedAt, art.ArtifactID, art.ArtifactVersion)
 	rec.ItemID = itemID
 	locked.Artifact = &rec
 	return locked, nil

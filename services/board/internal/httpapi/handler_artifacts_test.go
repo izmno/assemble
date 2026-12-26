@@ -35,7 +35,7 @@ func TestCreateArtifactHTTP(t *testing.T) {
 	mem.add(doneItem, &artStation, "done")
 	mem.add(reviewItem, &artStation, "awaiting_review")
 	svc := artifacts.New(mem, mem)
-	svc.SetDocs(stubDocs{})
+	svc.SetDocs(&stubDocs{})
 	when := time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC)
 	svc.SetClock(func() time.Time { return when })
 	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore(), newAPIStore()), nil, svc, nil, nil, nil, nil)))
@@ -266,6 +266,12 @@ func (m *artMem) Inspect(_ context.Context, itemID string, version int, build fu
 	if err != nil {
 		return artifacts.Record{}, nil, err
 	}
+	if locked.Artifact == nil {
+		return artifacts.Record{}, nil, artifacts.ErrNotFound
+	}
+	if locked.Artifact.ArtifactID == "" || locked.Artifact.ArtifactVersion < 1 {
+		return artifacts.Record{}, nil, artifacts.ErrNotFound
+	}
 	if plan.NextStatus != "" {
 		st.Status = plan.NextStatus
 		m.items[itemID] = st
@@ -281,22 +287,23 @@ func TestRecordInspectionHTTP(t *testing.T) {
 	mem.names[artUser] = "Ada"
 	mem.add(artItem, &artStation, "inspecting")
 	when := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
-	mem.rows = []artifacts.Record{{
+	docs := &stubDocs{}
+	mem.rows = []artifacts.Record{seedRef(docs, artifacts.Record{
 		ItemID: artItem, StationID: artStation, Version: 1, Type: "text", Status: "current",
 		Content: "v1", UserID: artUser, CreatedAt: when,
-	}}
+	})}
 	doneItem := "33333333-3333-4333-8333-333333333333"
 	mem.add(doneItem, &artStation, "done")
-	mem.rows = append(mem.rows, artifacts.Record{
+	mem.rows = append(mem.rows, seedRef(docs, artifacts.Record{
 		ItemID: doneItem, StationID: artStation, Version: 1, Type: "text", Status: "current", Content: "old", UserID: artUser,
-	})
+	}))
 	old := "44444444-4444-4444-8444-444444444444"
 	mem.add(old, &artStation, "awaiting_review")
-	mem.rows = append(mem.rows, artifacts.Record{
+	mem.rows = append(mem.rows, seedRef(docs, artifacts.Record{
 		ItemID: old, StationID: artStation, Version: 1, Type: "text", Status: "superseded", Content: "was", UserID: artUser,
-	})
+	}))
 	svc := artifacts.New(mem, mem)
-	svc.SetDocs(stubDocs{})
+	svc.SetDocs(docs)
 	h := httpapi.Router(httpapi.New(nil, nil, svc, nil, nil, nil, nil))
 	call := func(method, url, body string) (int, string) {
 		t.Helper()
@@ -359,7 +366,7 @@ func TestNoStationsHTTP(t *testing.T) {
 	id := "22222222-2222-4222-8222-222222222222"
 	mem.add(id, nil, "in_progress")
 	svc := artifacts.New(mem, mem)
-	svc.SetDocs(stubDocs{})
+	svc.SetDocs(&stubDocs{})
 	svc.SetStations(artLine{})
 	h := httpapi.Router(httpapi.New(nil, nil, svc, nil, nil, nil, nil))
 	call := func() (int, string) {

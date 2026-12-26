@@ -57,7 +57,7 @@ func TestBD_PRJ_05_MySQLLimitAndUniqueIndex(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 22 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 23 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
 	unique := schemaCount(ctx, t, db, `SELECT COUNT(DISTINCT index_name) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'board_projects' AND index_name = 'board_projects_name' AND non_unique = 0`)
@@ -104,7 +104,7 @@ func TestBD_PRJ_05_MySQLLimitAndUniqueIndex(t *testing.T) {
 	if err != nil || len(list) != 100 {
 		t.Fatalf("len %d %v", len(list), err)
 	}
-	if err := store.Steps(testDSN, -4); err != nil {
+	if err := store.Steps(testDSN, -5); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 18 || dirty || schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'board_projects'`) != 0 {

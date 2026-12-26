@@ -51,7 +51,7 @@ func TestMySQLWorkQueries(t *testing.T) {
 		t.Fatalf("inspector %v %s", err, workIDs(inspectors))
 	}
 	cur, found, err := w.Current(ctx, "00000000-0000-4000-8000-000000000004", s1)
-	if err != nil || !found || cur.Version != 2 || cur.Content != "new" || cur.Status != "current" {
+	if err != nil || !found || cur.Version != 2 || cur.Status != "current" {
 		t.Fatalf("current %v %v %+v", err, found, cur)
 	}
 	_, found, err = w.Current(ctx, "00000000-0000-4000-8000-000000000007", s1)
@@ -77,7 +77,8 @@ func putItem(ctx context.Context, t *testing.T, db *sql.DB, id, station, status 
 
 func putArt(ctx context.Context, t *testing.T, db *sql.DB, item, station string, version int, status, content string) {
 	t.Helper()
-	if _, err := db.ExecContext(ctx, `INSERT INTO board_artifacts (id, item_id, station_id, version, type, status, content, created_by, created_at) VALUES (?, ?, ?, ?, 'text', ?, ?, 'user-ada', ?)`, fmt.Sprintf("10000000-0000-4000-8000-%012d", version), item, station, version, status, content, time.Date(2026, 12, 13, 8, 0, 0, 0, time.UTC)); err != nil {
+	_ = content
+	if _, err := db.ExecContext(ctx, `INSERT INTO board_artifacts (id, item_id, station_id, version, type, status, created_by, created_at) VALUES (?, ?, ?, ?, 'text', ?, 'user-ada', ?)`, fmt.Sprintf("10000000-0000-4000-8000-%012d", version), item, station, version, status, time.Date(2026, 12, 13, 8, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
 }
