@@ -14,3 +14,4 @@ This directory records the architecturally significant decisions made for Assemb
 | --- | --- | --- |
 | [0001](0001-logical-database-schemas-per-service.md) | Logical database schemas per service | Accepted |
 | [0002](0002-mcp-server-on-the-official-go-sdk.md) | MCP server on the official Go SDK, with one place for tool definitions | Accepted |
+| [0003](0003-external-authorization-server-for-mcp-sign-in.md) | Assemble consumes an authorization server; it does not provide one | Proposed |
