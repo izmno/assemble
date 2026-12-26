@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,35 +20,52 @@ import (
 	"github.com/Izmno/assemble/services/artifacts/internal/store"   // pragma: allowlist secret
 )
 
+// sharedMySQL starts one container for the package when no local MySQL is
+// listening. Each test still gets its own database when CREATE DATABASE is
+// allowed.
+var (
+	sharedMySQLOnce sync.Once
+	sharedMySQLDSN  string
+	sharedMySQLErr  error
+)
+
 func mysqlDSN(t *testing.T) string {
 	t.Helper()
 	local := "assemble:assemble@tcp(127.0.0.1:3306)/assemble?parseTime=true"
 	if pingMySQL(local) {
 		return local
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	t.Cleanup(cancel)
-	c, err := tcmysql.Run(ctx, "mysql:8.4",
-		tcmysql.WithDatabase("assemble"),
-		tcmysql.WithUsername("assemble"),
-		tcmysql.WithPassword("assemble"),
-	)
-	if err != nil {
-		t.Fatalf("mysql: %v", err)
-	}
-	t.Cleanup(func() { _ = testcontainers.TerminateContainer(c) })
-	dsn, err := c.ConnectionString(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(dsn, "parseTime=") {
-		if strings.Contains(dsn, "?") {
-			dsn += "&parseTime=true"
-		} else {
-			dsn += "?parseTime=true"
+	sharedMySQLOnce.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer cancel()
+		c, err := tcmysql.Run(ctx, "mysql:8.4",
+			tcmysql.WithDatabase("assemble"),
+			tcmysql.WithUsername("assemble"),
+			tcmysql.WithPassword("assemble"),
+		)
+		if err != nil {
+			sharedMySQLErr = err
+			return
 		}
+		dsn, err := c.ConnectionString(ctx)
+		if err != nil {
+			sharedMySQLErr = err
+			_ = testcontainers.TerminateContainer(c)
+			return
+		}
+		if !strings.Contains(dsn, "parseTime=") {
+			if strings.Contains(dsn, "?") {
+				dsn += "&parseTime=true"
+			} else {
+				dsn += "?parseTime=true"
+			}
+		}
+		sharedMySQLDSN = dsn
+	})
+	if sharedMySQLErr != nil {
+		t.Fatalf("mysql: %v", sharedMySQLErr)
 	}
-	return dsn
+	return sharedMySQLDSN
 }
 
 func pingMySQL(dsn string) bool {
