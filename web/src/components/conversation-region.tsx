@@ -129,7 +129,6 @@ export function ConversationRegion({
         onKindChange={setKind}
         onTextChange={setDraft}
         onSend={send}
-        onRetry={send}
       />
     ) : null;
 

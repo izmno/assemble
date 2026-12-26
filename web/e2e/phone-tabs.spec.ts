@@ -130,8 +130,8 @@ test("opens Conversation from the approve reason and puts the comment box in the
   await composer.fill("Need a number");
   await page
     .locator("[data-slot='phone-bottom-bar']")
-    .getByRole("radio", { name: "Question" })
-    .check();
+    .getByRole("button", { name: "Needs an answer" })
+    .click();
   await page
     .locator("[data-slot='phone-bottom-bar']")
     .getByRole("button", { name: "Send" })
