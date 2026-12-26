@@ -6,7 +6,7 @@ import { CSRF_HEADER, CSRF_VALUE } from "@/lib/api/csrf";
 import type { Station } from "@/lib/api/types";
 import { db, type MockArtifact, resetMockDb } from "@/mocks/db";
 import { server } from "@/mocks/node";
-import { itemBoardLink, itemHeader } from "./item-page-helpers";
+import { itemBoardLink } from "./item-page-helpers";
 import { renderApp } from "./render-app";
 import { setViewportWidth } from "./viewport";
 
@@ -122,9 +122,8 @@ describe("item page", () => {
     expect(source).toHaveAttribute("href", "https://example.com/x");
     expect(source).toHaveAttribute("target", "_blank");
     expect(source).toHaveAttribute("rel", "noopener noreferrer");
-    const header = itemHeader();
     expect(
-      within(header).getByText("Spec", { exact: true }),
+      await screen.findByRole("button", { name: "Spec, In progress" }),
     ).toBeInTheDocument();
     expect(screen.getByText("In progress")).toBeInTheDocument();
     expect(
@@ -336,7 +335,9 @@ describe("item page", () => {
     ).toBeInTheDocument();
     expect((await screen.findByText("team")).tagName).toBe("STRONG");
     expect(screen.getByText('"first pass"')).toBeInTheDocument();
-    expect(screen.getByText("Awaiting review")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Spec, Awaiting review" }),
+    ).toBeInTheDocument();
     const again = screen.getByRole("button", { name: "Submit new version" });
     expect(again).toBeDisabled();
     expect(again.parentElement).toHaveAttribute(

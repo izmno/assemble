@@ -7,7 +7,7 @@ import { CSRF_HEADER, CSRF_VALUE } from "@/lib/api/csrf";
 import { db, resetMockDb } from "@/mocks/db";
 import { holdReview } from "@/mocks/handlers";
 import { server } from "@/mocks/node";
-import { itemBoardLink, itemHeader } from "./item-page-helpers";
+import { itemBoardLink } from "./item-page-helpers";
 import { renderApp } from "./render-app";
 import { setViewportWidth } from "./viewport";
 
@@ -193,9 +193,8 @@ describe("decision bar", () => {
     });
     unlock();
     await waitFor(() => noBar());
-    const header = itemHeader();
     expect(
-      within(header).getByText("Spec", { exact: true }),
+      await screen.findByRole("button", { name: "Spec, In progress" }),
     ).toBeInTheDocument();
     expect(screen.getByText("In progress")).toBeInTheDocument();
     expect(

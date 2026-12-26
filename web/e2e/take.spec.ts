@@ -51,11 +51,9 @@ test("takes an inbox item at the first station", async ({ page }) => {
   await expect(submit).toBeHidden();
   await expect(page).toHaveURL(url);
 
-  const header = page.locator("main header");
   await expect(
-    header.getByText("Change proposal", { exact: true }),
+    page.getByRole("button", { name: "Change proposal, Awaiting review" }),
   ).toBeVisible();
-  await expect(header.getByText("Awaiting review")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Request changes" }),
   ).toBeVisible();

@@ -90,9 +90,11 @@ describe("inbox take and start at", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
-    const header = document.querySelector("main header");
-    expect(header).toHaveTextContent("Change proposal");
-    expect(header).toHaveTextContent("Awaiting review");
+    expect(
+      await screen.findByRole("button", {
+        name: "Change proposal, Awaiting review",
+      }),
+    ).toBeInTheDocument();
     expect(
       await screen.findByRole("button", { name: "Request changes" }),
     ).toBeInTheDocument();

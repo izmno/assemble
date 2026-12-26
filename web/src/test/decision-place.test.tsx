@@ -378,7 +378,7 @@ describe("item decision place", () => {
     await user.click(
       within(
         await screen.findByRole("button", {
-          name: "Input, version 1, approved",
+          name: "Input",
         }),
       ).getByText("Input"),
     );
@@ -508,9 +508,7 @@ describe("item decision place", () => {
     expect(screen.getByText("Current station note")).toBeInTheDocument();
 
     await user.click(
-      within(
-        screen.getByRole("button", { name: "Input, version 1, approved" }),
-      ).getByText("Input"),
+      within(screen.getByRole("button", { name: "Input" })).getByText("Input"),
     );
     expect(await screen.findByText("Earlier station note")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Go to Spec." }));
