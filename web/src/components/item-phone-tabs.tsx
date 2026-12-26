@@ -16,7 +16,6 @@ export function ItemPhoneTabs({
   tab,
   openQuestions,
   onTabChange,
-  onBeforeTabChange,
   document,
   conversation,
   details,
@@ -24,7 +23,6 @@ export function ItemPhoneTabs({
   tab: ItemPhoneTab;
   openQuestions: number;
   onTabChange: (tab: ItemPhoneTab) => void;
-  onBeforeTabChange?: () => void;
   document: ReactNode;
   conversation: ReactNode;
   details: ReactNode;
@@ -66,7 +64,6 @@ export function ItemPhoneTabs({
         aria-label="Item"
         className="sticky top-0 z-10 flex shrink-0 gap-4 bg-background"
         onKeyDown={onKeyDown}
-        onPointerDownCapture={() => onBeforeTabChange?.()}
       >
         <PhoneTab
           buttonRef={documentRef}

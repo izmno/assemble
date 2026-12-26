@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll } from "vitest";
 import { resetPhoneTabScroll } from "@/lib/phone-tab-scroll";
+import { resetReviewSession } from "@/lib/review-session";
 import { resetMockDb } from "@/mocks/db";
 import { server } from "@/mocks/node";
 
@@ -14,6 +15,7 @@ afterEach(() => {
   server.resetHandlers();
   resetMockDb();
   resetPhoneTabScroll();
+  resetReviewSession();
   window.scrollTo(0, 0);
   try {
     localStorage.removeItem("assemble.projectFilter");

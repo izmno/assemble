@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArtifactPane } from "@/components/artifact-pane";
 import { ConversationRegion } from "@/components/conversation-region";
@@ -19,12 +19,14 @@ import { ApiError } from "@/lib/api/errors";
 import { stationKey, useMessages } from "@/lib/api/messages";
 import type { Item, Message } from "@/lib/api/types";
 import { phoneScrollFor } from "@/lib/phone-tab-scroll";
+import { parseReviewPosition } from "@/lib/review-session";
 import { usePaneFillHeight } from "@/lib/use-pane-fill-height";
 import { useWideScreen } from "@/lib/use-wide-screen";
 
 type ItemSearch = {
   conversation?: "open";
   tab?: "details" | "conversation";
+  review?: number;
 };
 
 export const Route = createFileRoute("/_authenticated/items/$itemId")({
@@ -35,6 +37,8 @@ export const Route = createFileRoute("/_authenticated/items/$itemId")({
     if (search.tab === "details" || search.tab === "conversation") {
       next.tab = search.tab;
     }
+    const review = parseReviewPosition(search.review);
+    if (review != null) next.review = review;
     return next;
   },
   component: ItemPage,
@@ -152,6 +156,7 @@ function ItemView({ item }: { item: Item }) {
   const phoneTab = phoneTabFromSearch(search);
 
   const restoredTab = useRef<ItemPhoneTab | null>(null);
+  const restoringScroll = useRef(false);
   useLayoutEffect(() => {
     if (wide) {
       restoredTab.current = null;
@@ -164,11 +169,26 @@ function ItemView({ item }: { item: Item }) {
     if (restoredTab.current === phoneTab) return;
     restoredTab.current = phoneTab;
     const top = tabScroll[phoneTab] ?? 0;
+    restoringScroll.current = true;
     window.scrollTo(0, top);
     const frame = window.requestAnimationFrame(() => {
       window.scrollTo(0, top);
+      restoringScroll.current = false;
     });
-    return () => window.cancelAnimationFrame(frame);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      restoringScroll.current = false;
+    };
+  }, [phoneTab, wide, tabScroll]);
+
+  useEffect(() => {
+    if (wide) return;
+    const onScroll = () => {
+      if (restoringScroll.current) return;
+      tabScroll[phoneTab] = window.scrollY;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
   }, [phoneTab, wide, tabScroll]);
 
   function setSideTab(next: ItemSideTab) {
@@ -188,17 +208,9 @@ function ItemView({ item }: { item: Item }) {
     });
   }
 
-  const scrollSaved = useRef(false);
-
-  function savePhoneScroll() {
-    tabScroll[phoneTab] = window.scrollY;
-    scrollSaved.current = true;
-  }
-
   function setPhoneTab(next: ItemPhoneTab) {
     if (next === phoneTab) return;
-    if (!scrollSaved.current) tabScroll[phoneTab] = window.scrollY;
-    scrollSaved.current = false;
+    tabScroll[phoneTab] = window.scrollY;
     void navigate({
       search: (prev) => {
         const { tab: _tab, conversation: _conversation, ...rest } = prev;
@@ -220,6 +232,7 @@ function ItemView({ item }: { item: Item }) {
   const conversation = <div ref={setConversationHost} className="min-w-0" />;
   const conversationRegion = (
     <ConversationRegion
+      key={item.id}
       item={item}
       station={stationKeySelected}
       shownVersion={shownVersion}
@@ -320,7 +333,6 @@ function ItemView({ item }: { item: Item }) {
           tab={phoneTab}
           openQuestions={countOpen(currentMessages.data?.messages)}
           onTabChange={setPhoneTab}
-          onBeforeTabChange={savePhoneScroll}
           document={documentPane}
           conversation={conversation}
           details={details}

@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { toast } from "sonner";
+import { useReviewDrafts, useReviewView } from "@/components/review-session";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -16,6 +17,7 @@ import { stationKey, useMessages } from "@/lib/api/messages";
 import { useReviewItem } from "@/lib/api/review";
 import { useStationConfig, useStations } from "@/lib/api/stations";
 import type { Item, Station, StationConfig } from "@/lib/api/types";
+import { setReviewDeciding } from "@/lib/review-session";
 
 const blockingFallback =
   "A blocking inspector finding stops approval. Request changes instead.";
@@ -114,9 +116,17 @@ export function DecisionPlace({
   const stations = useStations();
   const messages = useMessages(item.id, stationKey(item));
   const review = useReviewItem(item.id);
-  const [open, setOpen] = useState(false);
-  const [comment, setComment] = useState("");
-  const [edited, setEdited] = useState(false);
+  const reviewView = useReviewView();
+  const drafts = useReviewDrafts(item.id);
+  const saved = drafts.draft;
+  const inReview = Boolean(
+    reviewView?.inReviewView &&
+      reviewView.entry?.itemId === item.id &&
+      reviewView.entry.result === "open",
+  );
+  const [open, setOpen] = useState(saved?.changesOpen ?? false);
+  const [comment, setComment] = useState(saved?.changesComment ?? "");
+  const [edited, setEdited] = useState(saved?.changesEdited ?? false);
   const [approveError, setApproveError] = useState<string | null>(null);
   const [changesError, setChangesError] = useState<string | null>(null);
   const commentId = useId();
@@ -148,11 +158,28 @@ export function DecisionPlace({
   const approving = pending && review.variables?.decision === "approve";
   const trimmed = comment.trim();
 
+  function persistChanges(next: {
+    comment?: string;
+    edited?: boolean;
+    open?: boolean;
+  }) {
+    drafts.save({
+      changesComment: next.comment ?? comment,
+      changesEdited: next.edited ?? edited,
+      changesOpen: next.open ?? open,
+    });
+  }
+
   function closeDialog() {
     setComment("");
     setEdited(false);
     setChangesError(null);
     setOpen(false);
+    drafts.save({
+      changesComment: "",
+      changesEdited: false,
+      changesOpen: false,
+    });
   }
 
   function fail(error: unknown, where: "approve" | "changes") {
@@ -166,6 +193,7 @@ export function DecisionPlace({
       toast.error(text);
       closeDialog();
       setApproveError(null);
+      if (inReview) reviewView?.markCurrentNotReviewable();
       return;
     }
     if (where === "approve") setApproveError(text);
@@ -226,6 +254,10 @@ export function DecisionPlace({
           onClick={() => {
             if (!edited) setComment(findingsPrefill);
             setOpen(true);
+            persistChanges({
+              comment: !edited ? findingsPrefill : comment,
+              open: true,
+            });
           }}
         >
           Request changes
@@ -238,11 +270,19 @@ export function DecisionPlace({
           aria-describedby={describedBy}
           onClick={() => {
             setApproveError(null);
+            if (inReview) setReviewDeciding(item.id);
             review.mutate(
               { decision: "approve" },
               {
-                onSuccess: () => toast.success(copy.toast),
-                onError: (error) => fail(error, "approve"),
+                onSuccess: () => {
+                  setReviewDeciding(null);
+                  if (inReview) return;
+                  toast.success(copy.toast);
+                },
+                onError: (error) => {
+                  setReviewDeciding(null);
+                  fail(error, "approve");
+                },
               },
             );
           }}
@@ -261,7 +301,10 @@ export function DecisionPlace({
         open={open}
         onOpenChange={(next) => {
           if (!next) closeDialog();
-          else setOpen(true);
+          else {
+            setOpen(true);
+            persistChanges({ open: true });
+          }
         }}
       >
         <DialogContent>
@@ -277,14 +320,20 @@ export function DecisionPlace({
               event.preventDefault();
               if (trimmed === "" || pending) return;
               setChangesError(null);
+              if (inReview) setReviewDeciding(item.id);
               review.mutate(
                 { decision: "request_changes", comment: trimmed },
                 {
                   onSuccess: () => {
-                    toast.success("Changes requested.");
                     closeDialog();
+                    setReviewDeciding(null);
+                    if (inReview) return;
+                    toast.success("Changes requested.");
                   },
-                  onError: (error) => fail(error, "changes"),
+                  onError: (error) => {
+                    setReviewDeciding(null);
+                    fail(error, "changes");
+                  },
                 },
               );
             }}
@@ -300,6 +349,11 @@ export function DecisionPlace({
                 onChange={(event) => {
                   setEdited(true);
                   setComment(event.target.value);
+                  persistChanges({
+                    comment: event.target.value,
+                    edited: true,
+                    open: true,
+                  });
                 }}
               />
             </div>
@@ -334,9 +388,17 @@ export function SendBackDialog({
 }) {
   const stations = useStations();
   const review = useReviewItem(item.id);
+  const reviewView = useReviewView();
+  const drafts = useReviewDrafts(item.id);
+  const saved = drafts.draft;
+  const inReview = Boolean(
+    reviewView?.inReviewView &&
+      reviewView.entry?.itemId === item.id &&
+      reviewView.entry.result === "open",
+  );
   const config = useStationConfig(item.stationId ?? null);
-  const [reason, setReason] = useState("");
-  const [targetId, setTargetId] = useState("");
+  const [reason, setReason] = useState(saved?.sendBackReason ?? "");
+  const [targetId, setTargetId] = useState(saved?.sendBackTarget ?? "");
   const [sendError, setSendError] = useState<string | null>(null);
   const returnId = useId();
   const whyId = useId();
@@ -360,6 +422,11 @@ export function SendBackDialog({
     setReason("");
     setTargetId("");
     setSendError(null);
+    drafts.save({
+      sendBackReason: "",
+      sendBackTarget: "",
+      sendBackOpen: false,
+    });
     onOpenChange(false);
   }
 
@@ -373,6 +440,7 @@ export function SendBackDialog({
     ) {
       toast.error(text);
       closeSend();
+      if (inReview) reviewView?.markCurrentNotReviewable();
       return;
     }
     if (
@@ -392,9 +460,12 @@ export function SendBackDialog({
       onOpenChange={(next) => {
         if (!next) closeSend();
         else {
-          setTargetId(targets[0]?.id ?? "");
-          setReason("");
+          if (!drafts.active) {
+            setTargetId(targets[0]?.id ?? "");
+            setReason("");
+          }
           setSendError(null);
+          drafts.save({ sendBackOpen: true });
           onOpenChange(true);
         }
       }}
@@ -413,6 +484,12 @@ export function SendBackDialog({
             if (trimmedReason === "" || pending || !selected) return;
             setSendError(null);
             const target = selected;
+            if (inReview) setReviewDeciding(item.id);
+            drafts.save({
+              sendBackOpen: false,
+              sendBackReason: "",
+              sendBackTarget: "",
+            });
             review.mutate(
               {
                 decision: "send_back",
@@ -421,10 +498,15 @@ export function SendBackDialog({
               },
               {
                 onSuccess: () => {
-                  toast.success(`Sent back to ${target.name}.`);
                   closeSend();
+                  setReviewDeciding(null);
+                  if (inReview) return;
+                  toast.success(`Sent back to ${target.name}.`);
                 },
-                onError: (error) => failSend(error),
+                onError: (error) => {
+                  setReviewDeciding(null);
+                  failSend(error);
+                },
               },
             );
           }}
@@ -435,7 +517,13 @@ export function SendBackDialog({
               id={returnId}
               className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
               value={selected?.id ?? ""}
-              onChange={(event) => setTargetId(event.target.value)}
+              onChange={(event) => {
+                setTargetId(event.target.value);
+                drafts.save({
+                  sendBackTarget: event.target.value,
+                  sendBackOpen: true,
+                });
+              }}
             >
               {targets.map((station) => (
                 <option key={station.id} value={station.id}>
@@ -452,7 +540,13 @@ export function SendBackDialog({
               value={reason}
               aria-required="true"
               maxLength={2000}
-              onChange={(event) => setReason(event.target.value)}
+              onChange={(event) => {
+                setReason(event.target.value);
+                drafts.save({
+                  sendBackReason: event.target.value,
+                  sendBackOpen: true,
+                });
+              }}
             />
           </div>
           {selected ? (

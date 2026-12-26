@@ -233,9 +233,11 @@ describe("phone tabs", () => {
     renderApp(`/items/${itemId}`);
     await screen.findByRole("tab", { name: "Document" });
     scroll.y = 600;
+    window.dispatchEvent(new Event("scroll"));
     await user.click(screen.getByRole("tab", { name: "Conversation" }));
     expect(scroll.y).toBe(0);
     scroll.y = 120;
+    window.dispatchEvent(new Event("scroll"));
     await user.click(screen.getByRole("tab", { name: "Document" }));
     expect(scroll.y).toBe(600);
     await user.click(screen.getByRole("tab", { name: "Conversation" }));

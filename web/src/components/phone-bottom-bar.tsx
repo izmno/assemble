@@ -7,6 +7,7 @@ import {
   stationLabel,
 } from "@/components/item-header";
 import type { ItemPhoneTab } from "@/components/item-phone-tabs";
+import { useReviewView } from "@/components/review-session";
 import { useArtifacts } from "@/lib/api/artifacts";
 import { useStations } from "@/lib/api/stations";
 import type { Item } from "@/lib/api/types";
@@ -41,13 +42,19 @@ export function PhoneBottomBar({
   const viewingCurrentText =
     viewingCurrentStation &&
     (viewingVersion == null || viewingVersion === currentVersion);
+  const reviewView = useReviewView();
+  const inReview = Boolean(reviewView?.inReviewView);
+  const reviewEntry =
+    inReview && reviewView?.entry?.itemId === item.id ? reviewView.entry : null;
+  const isOpenEntry = reviewEntry == null || reviewEntry.result === "open";
   const awaitingReview =
     item.status === "awaiting_review" && item.stationId != null;
-  const readingOther = awaitingReview && !viewingCurrentText;
+  const readingOther = awaitingReview && !viewingCurrentText && isOpenEntry;
   const review = useInspectorReview(item, currentVersion);
   const shownVersion = viewingVersion ?? currentVersion;
   const showComposer = tab === "conversation" && commentBox != null;
-  const showReview = !showComposer && awaitingReview && viewingCurrentText;
+  const showReview =
+    !showComposer && awaitingReview && viewingCurrentText && isOpenEntry;
   const notice =
     !showComposer && readingOther ? (
       <ReadingNotice

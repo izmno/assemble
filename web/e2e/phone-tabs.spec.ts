@@ -88,6 +88,52 @@ test("switches phone tabs, restores Back, and keeps scroll", async ({
   await expect.poll(async () => page.evaluate("window.scrollY")).toBe(600);
 });
 
+test("restores Conversation scroll after browser Back", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await openLongReviewItem(page);
+  await page.getByRole("tab", { name: "Conversation" }).click();
+  await expect(page).toHaveURL(/tab=conversation/);
+  const composer = page
+    .locator("[data-slot='phone-bottom-bar']")
+    .getByLabel("Message");
+  const send = page
+    .locator("[data-slot='phone-bottom-bar']")
+    .getByRole("button", { name: "Send" });
+  for (let index = 1; index <= 8; index += 1) {
+    const text = `Conversation note ${index}. ${"Long line of review context. ".repeat(10)}`;
+    await composer.fill(text);
+    await expect(composer).toHaveValue(text);
+    await expect(send).toBeEnabled();
+    await send.click();
+    await expect(
+      page.getByText(`Conversation note ${index}.`, { exact: false }),
+    ).toBeVisible();
+    await expect(composer).toHaveValue("");
+  }
+  await page.evaluate("window.scrollTo(0, 700)");
+  await expect
+    .poll(async () => page.evaluate("window.scrollY"))
+    .toBeGreaterThan(200);
+  const saved = Number(await page.evaluate("window.scrollY"));
+
+  await page.goBack();
+  await expect(page.getByRole("tab", { name: "Document" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await page.getByRole("tab", { name: "Conversation" }).click();
+  await expect(page.getByRole("tab", { name: "Conversation" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect
+    .poll(async () => Number(await page.evaluate("window.scrollY")))
+    .toBeGreaterThan(0);
+  const restored = Number(await page.evaluate("window.scrollY"));
+  expect(Math.abs(restored - saved)).toBeLessThan(40);
+});
+
 test("expands the short step and keeps the bottom bar from covering content", async ({
   page,
 }) => {

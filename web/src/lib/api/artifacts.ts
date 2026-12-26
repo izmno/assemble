@@ -33,6 +33,7 @@ export function useItem(itemId: string) {
     queryKey: itemQueryKey(itemId),
     queryFn: () => getItem(itemId),
     retry: false,
+    enabled: itemId !== "",
   });
 }
 
