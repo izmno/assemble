@@ -19,16 +19,23 @@ export function ReviewBar() {
   const view = useReviewView();
   const phone = usePhoneScreen();
   const [listOpen, setListOpen] = useState(false);
-  if (!view?.inReviewView || view.position == null || !view.session) {
+  if (!view?.inReviewView || !view.session) {
+    return null;
+  }
+  if (!view.onEndPage && view.position == null) {
     return null;
   }
   const total = view.session.entries.length;
   const position = view.position;
   const handled = view.entry != null && view.entry.result !== "open";
-  const positionLabel = phone
-    ? `${position} of ${total}`
-    : `Reviewing ${position} of ${total}`;
+  const positionLabel = view.onEndPage
+    ? "Review finished"
+    : phone
+      ? `${position} of ${total}`
+      : `Reviewing ${position} of ${total}`;
   const forwardLabel = handled ? "Next" : "Skip";
+  const previousDisabled =
+    !view.onEndPage && (position == null || position <= 1);
 
   const list = (
     <ul className="flex max-h-[70dvh] flex-col gap-1 overflow-y-auto p-2">
@@ -98,42 +105,46 @@ export function ReviewBar() {
               variant="ghost"
               size="icon"
               aria-label="Previous"
-              disabled={position <= 1}
+              disabled={previousDisabled}
               className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
               onClick={() => void view.previous()}
             >
               <ChevronLeftIcon aria-hidden="true" />
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={forwardLabel}
-              className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-              onClick={() => void (handled ? view.next() : view.skip())}
-            >
-              <ChevronRightIcon aria-hidden="true" />
-            </Button>
+            {view.onEndPage ? null : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={forwardLabel}
+                className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                onClick={() => void (handled ? view.next() : view.skip())}
+              >
+                <ChevronRightIcon aria-hidden="true" />
+              </Button>
+            )}
           </>
         ) : (
           <>
             <Button
               type="button"
               variant="ghost"
-              disabled={position <= 1}
+              disabled={previousDisabled}
               className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
               onClick={() => void view.previous()}
             >
               Previous
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-              onClick={() => void (handled ? view.next() : view.skip())}
-            >
-              {forwardLabel}
-            </Button>
+            {view.onEndPage ? null : (
+              <Button
+                type="button"
+                variant="ghost"
+                className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                onClick={() => void (handled ? view.next() : view.skip())}
+              >
+                {forwardLabel}
+              </Button>
+            )}
           </>
         )}
       </nav>

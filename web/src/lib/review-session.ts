@@ -1,4 +1,5 @@
 import type { Item } from "@/lib/api/types";
+import type { ItemSearchParams } from "@/lib/item-search";
 import type { ReviewStationGroup } from "@/lib/review-queue";
 
 export type ReviewResult =
@@ -35,11 +36,37 @@ export type ItemDraft = {
   rejectOpen: boolean;
 };
 
+export type ReviewStartPage = "review" | "board";
+
+export type ReviewStartOptions = {
+  startPage?: ReviewStartPage;
+  startStationId?: string;
+  startQuery?: string;
+  startBoardSearch?: ItemSearchParams;
+};
+
 export type ReviewSession = {
   entries: ReviewEntry[];
   startProject?: string;
+  startPage: ReviewStartPage;
+  startStationId?: string;
+  startQuery?: string;
+  startBoardSearch?: ItemSearchParams;
+  lastShownIndex: number;
   drafts: Record<string, ItemDraft>;
 };
+
+export type ReviewSearch = number | "end";
+
+export const handledResultOrder = [
+  "skipped",
+  "changes_requested",
+  "sent_back",
+  "rejected",
+  "no_longer_waiting",
+] as const;
+
+export type HandledReviewResult = (typeof handledResultOrder)[number];
 
 export type ReviewDecision =
   | { kind: "approved"; nextStation?: string }
@@ -126,13 +153,148 @@ export function notifyReviewDecision(item: Item, decision: ReviewDecision) {
 export function startReviewSession(
   entries: ReviewEntry[],
   startProject?: string,
+  options?: ReviewStartOptions,
 ) {
   session = {
     entries: entries.map((entry) => ({ ...entry, result: "open" })),
     startProject,
+    startPage: options?.startPage ?? "review",
+    startStationId: options?.startStationId,
+    startQuery: options?.startQuery,
+    startBoardSearch: options?.startBoardSearch,
+    lastShownIndex: 0,
     drafts: {},
   };
   emit();
+}
+
+export function setLastShownIndex(index: number) {
+  if (!session) return;
+  if (index < 0 || index >= session.entries.length) return;
+  if (session.lastShownIndex === index) return;
+  session = { ...session, lastShownIndex: index };
+  emit();
+}
+
+export function lastShownEntry(
+  current: ReviewSession | null = session,
+): ReviewEntry | null {
+  if (!current || current.entries.length === 0) return null;
+  return (
+    current.entries[current.lastShownIndex] ??
+    current.entries[current.entries.length - 1] ??
+    null
+  );
+}
+
+export function reviewIsFinished(entries: ReviewEntry[]): boolean {
+  return (
+    entries.length > 0 && entries.every((entry) => entry.result !== "open")
+  );
+}
+
+export function skippedEntries(entries: ReviewEntry[]): ReviewEntry[] {
+  return entries.filter((entry) => entry.result === "skipped");
+}
+
+export function reopenSkippedEntries(): number | null {
+  if (!session) return null;
+  let first: number | null = null;
+  const entries = session.entries.map((entry, index) => {
+    if (entry.result !== "skipped") return entry;
+    if (first == null) first = index;
+    return { ...entry, result: "open" as const };
+  });
+  if (first == null) return null;
+  session = { ...session, entries };
+  emit();
+  return first;
+}
+
+export function resultCount(
+  entries: ReviewEntry[],
+  result: ReviewResult,
+): number {
+  return entries.filter((entry) => entry.result === result).length;
+}
+
+export function finishedHeading(count: number): string {
+  if (count === 1) return "You've been through 1 item";
+  return `You've been through all ${count} items`;
+}
+
+export function resultCountLabel(
+  count: number,
+  result: Exclude<ReviewResult, "open">,
+): string {
+  switch (result) {
+    case "approved":
+      return `(${count} approved)`;
+    case "changes_requested":
+      return `(${count} changes requested)`;
+    case "skipped":
+      return `(${count} skipped)`;
+    case "sent_back":
+      return `(${count} sent back)`;
+    case "rejected":
+      return `(${count} rejected)`;
+    case "no_longer_waiting":
+      return `(${count} no longer waiting)`;
+  }
+}
+
+export function visibleResultCounts(entries: ReviewEntry[]): string[] {
+  const order: Exclude<ReviewResult, "open">[] = [
+    "approved",
+    "changes_requested",
+    "skipped",
+    "sent_back",
+    "rejected",
+    "no_longer_waiting",
+  ];
+  return order.flatMap((result) => {
+    const count = resultCount(entries, result);
+    return count >= 1 ? [resultCountLabel(count, result)] : [];
+  });
+}
+
+export function handledEndEntries(entries: ReviewEntry[]): ReviewEntry[] {
+  return handledResultOrder.flatMap((result) =>
+    entries.filter((entry) => entry.result === result),
+  );
+}
+
+export function approvedEndEntries(entries: ReviewEntry[]): ReviewEntry[] {
+  return entries.filter((entry) => entry.result === "approved");
+}
+
+export function skippedActionLabel(count: number): string {
+  if (count === 1) return "Go to the skipped item";
+  return `Review ${count} skipped items`;
+}
+
+export function waitingNowLine(count: number): string {
+  if (count === 1) return "1 more item waits now";
+  return `${count} more items wait now`;
+}
+
+export function waitingNowActionLabel(count: number): string {
+  if (count === 1) return "Review it";
+  return "Review them";
+}
+
+export function backToStartLabel(page: ReviewStartPage): string {
+  return page === "board" ? "Back to the Board" : "Back to Review";
+}
+
+export function startPageTarget(current: ReviewSession | null): {
+  to: "/review" | "/board";
+  search: ItemSearchParams | { project?: string };
+} {
+  if (current?.startPage === "board") {
+    return { to: "/board", search: current.startBoardSearch ?? {} };
+  }
+  return { to: "/review", search: startPageSearch(current?.startProject) };
 }
 
 export function reviewEntriesFromGroups(
@@ -258,6 +420,11 @@ export function parseReviewPosition(value: unknown): number | undefined {
     return Number(value);
   }
   return undefined;
+}
+
+export function parseReviewSearch(value: unknown): ReviewSearch | undefined {
+  if (value === "end") return "end";
+  return parseReviewPosition(value);
 }
 
 export function emptyItemDraft(): ItemDraft {

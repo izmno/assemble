@@ -8,6 +8,7 @@ import {
   waitingCountLine,
   waitingItemsForProject,
   waitingItemsInOtherProjects,
+  waitingNowItems,
   waitingSince,
 } from "./review-queue";
 
@@ -143,5 +144,37 @@ describe("review queue", () => {
     expect(waitingCountLine(4)).toBe("4 items wait for a decision.");
     expect(otherProjectsLine(1)).toBe("1 item waits in other projects.");
     expect(otherProjectsLine(3)).toBe("3 items wait in other projects.");
+  });
+
+  it("keeps waiting-now items in the review station, project, and search", () => {
+    const items = [
+      item("skip", { number: 1, title: "Skipped spec", stationId: "spec" }),
+      item("back", { number: 2, title: "Came back", stationId: "spec" }),
+      item("other", {
+        number: 3,
+        title: "Other station",
+        stationId: "build",
+      }),
+      item("proj", {
+        number: 4,
+        title: "Came back too",
+        stationId: "spec",
+        project: { id: "proj-a", name: "A" },
+      }),
+    ];
+    expect(
+      waitingNowItems(items, {
+        startProject: "all",
+        startStationId: "spec",
+        skippedItemIds: ["skip"],
+      }).map((row) => row.id),
+    ).toEqual(["back", "proj"]);
+    expect(
+      waitingNowItems(items, {
+        startProject: "proj-a",
+        startQuery: "Came",
+        skippedItemIds: ["skip"],
+      }).map((row) => row.id),
+    ).toEqual(["proj"]);
   });
 });

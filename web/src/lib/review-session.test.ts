@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { Item, Station } from "@/lib/api/types";
 import {
   decisionMessage,
+  finishedHeading,
   firstTodoIndex,
+  handledEndEntries,
   nextTodoIndex,
   notifyReviewDecision,
   parseReviewPosition,
+  parseReviewSearch,
   patchItemDraft,
   resetReviewSession,
   resultLabel,
@@ -13,8 +16,11 @@ import {
   reviewHasUnsentText,
   setReviewDecisionHandler,
   setReviewViewItem,
+  skippedActionLabel,
   startReviewSession,
   stillWaiting,
+  visibleResultCounts,
+  waitingNowLine,
 } from "./review-session";
 
 const createdAt = "2026-12-01T00:00:00.000Z";
@@ -167,6 +173,50 @@ describe("review session helpers", () => {
     expect(parseReviewPosition("3")).toBe(3);
     expect(parseReviewPosition("0")).toBeUndefined();
     expect(parseReviewPosition("1.5")).toBeUndefined();
+    expect(parseReviewSearch("end")).toBe("end");
+    expect(parseReviewSearch(2)).toBe(2);
+    expect(parseReviewSearch("nope")).toBeUndefined();
+  });
+
+  it("formats the end-page heading, counts, and skipped action", () => {
+    expect(finishedHeading(1)).toBe("You've been through 1 item");
+    expect(finishedHeading(3)).toBe("You've been through all 3 items");
+    expect(skippedActionLabel(1)).toBe("Go to the skipped item");
+    expect(skippedActionLabel(2)).toBe("Review 2 skipped items");
+    expect(waitingNowLine(1)).toBe("1 more item waits now");
+    expect(waitingNowLine(4)).toBe("4 more items wait now");
+    const entries = [
+      {
+        itemId: "a",
+        number: 1,
+        title: "A",
+        stationId: "spec",
+        result: "approved" as const,
+      },
+      {
+        itemId: "b",
+        number: 2,
+        title: "B",
+        stationId: "spec",
+        result: "skipped" as const,
+      },
+      {
+        itemId: "c",
+        number: 3,
+        title: "C",
+        stationId: "spec",
+        result: "rejected" as const,
+      },
+    ];
+    expect(visibleResultCounts(entries)).toEqual([
+      "(1 approved)",
+      "(1 skipped)",
+      "(1 rejected)",
+    ]);
+    expect(handledEndEntries(entries).map((entry) => entry.itemId)).toEqual([
+      "b",
+      "c",
+    ]);
   });
 
   it("detects unsent text in the running review", () => {

@@ -10,19 +10,20 @@ import {
   type ItemSideTab,
 } from "@/components/item-side-column";
 import { LineageStrip } from "@/components/lineage-strip";
+import { ReviewEndPage } from "@/components/review-end";
 import { Button } from "@/components/ui/button";
 import { useResolvedItem } from "@/lib/api/artifacts";
 import { ApiError } from "@/lib/api/errors";
 import { stationKey, useMessages } from "@/lib/api/messages";
 import type { Item, Message } from "@/lib/api/types";
-import { parseReviewPosition } from "@/lib/review-session";
+import { parseReviewSearch } from "@/lib/review-session";
 import { usePaneFillHeight } from "@/lib/use-pane-fill-height";
 import { useWideScreen } from "@/lib/use-wide-screen";
 
 type ItemSearch = {
   conversation?: "open";
   tab?: "details";
-  review?: number;
+  review?: number | "end";
 };
 
 export const Route = createFileRoute("/_authenticated/items/$itemId")({
@@ -31,7 +32,7 @@ export const Route = createFileRoute("/_authenticated/items/$itemId")({
     const next: ItemSearch = {};
     if (search.conversation === "open") next.conversation = "open";
     if (search.tab === "details") next.tab = "details";
-    const review = parseReviewPosition(search.review);
+    const review = parseReviewSearch(search.review);
     if (review != null) next.review = review;
     return next;
   },
@@ -48,7 +49,12 @@ function countOpen(messages: Message[] | undefined) {
 
 function ItemPage() {
   const { itemId } = Route.useParams();
+  const search = Route.useSearch();
   const item = useResolvedItem(itemId);
+
+  if (search.review === "end") {
+    return <ReviewEndPage />;
+  }
 
   if (item.isPending && !item.data) {
     return (

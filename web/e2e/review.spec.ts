@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("starts a review, skips, decides, and returns to the Review page", async ({
+test("starts a review, skips, decides, and shows the end page", async ({
   page,
 }) => {
   await page.goto("/board");
@@ -62,6 +62,11 @@ test("starts a review, skips, decides, and returns to the Review page", async ({
   await expect(page.getByText("Reviewing 2 of 2")).toBeVisible();
   await page.getByRole("button", { name: "Approve and move to Build" }).click();
   await expect(page.getByText(/approved\. Moved to Build\./)).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "You've been through all 2 items" }),
+  ).toBeVisible();
+  await expect(page.getByText("Review finished")).toBeVisible();
+  await page.getByRole("button", { name: "Back to Review" }).click();
   await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
 });
 
@@ -70,6 +75,9 @@ test("redirects a review address after a reload", async ({ page }) => {
   await page.getByRole("link", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
   await page.goto("/items/missing?review=1");
+  await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
+  await expect(page).toHaveURL(/\/review/);
+  await page.goto("/items/missing?review=end");
   await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
   await expect(page).toHaveURL(/\/review/);
 });
