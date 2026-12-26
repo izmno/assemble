@@ -299,9 +299,9 @@ describe("markdown preview", () => {
       name: "Conversation",
     });
     await user.type(within(aside).getByLabelText("Message"), "**bold**");
-    await user.click(within(aside).getByRole("tab", { name: "Preview" }));
+    await user.click(within(aside).getByRole("button", { name: "Preview" }));
     expect(within(aside).getByText("bold").tagName).toBe("STRONG");
-    await user.click(within(aside).getByRole("tab", { name: "Write" }));
+    await user.click(within(aside).getByRole("button", { name: "Write" }));
     expect(within(aside).getByLabelText("Message")).toHaveValue("**bold**");
   });
 });
