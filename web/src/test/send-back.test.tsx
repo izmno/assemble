@@ -199,7 +199,7 @@ describe("send back", () => {
     unlock();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(await screen.findByText("Sent back to Spec.")).toBeInTheDocument();
-    const header = screen.getByRole("heading", { level: 1 }).closest("header");
+    const header = document.querySelector("main header");
     expect(header).toHaveTextContent("Spec");
     expect(header).toHaveTextContent("Changes requested");
     expect(

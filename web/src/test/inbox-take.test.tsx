@@ -90,9 +90,7 @@ describe("inbox take and start at", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
-    const header = screen
-      .getByRole("heading", { level: 1, name: "Rate-limit login" })
-      .closest("header");
+    const header = document.querySelector("main header");
     expect(header).toHaveTextContent("Change proposal");
     expect(header).toHaveTextContent("Awaiting review");
     expect(

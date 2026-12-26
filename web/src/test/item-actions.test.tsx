@@ -4,7 +4,7 @@ import { HttpResponse, http } from "msw/http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/mocks/db";
 import { server } from "@/mocks/node";
-import { itemBoardLink } from "./item-page-helpers";
+import { itemBoardLink, itemHeader } from "./item-page-helpers";
 import { renderApp } from "./render-app";
 import { setViewportWidth } from "./viewport";
 
@@ -79,11 +79,7 @@ function seed(
 }
 
 function header() {
-  const node = screen
-    .getByRole("heading", { level: 1, hidden: true })
-    .closest("header");
-  if (!(node instanceof HTMLElement)) throw new Error("missing header");
-  return node;
+  return itemHeader();
 }
 
 function watchJson(method: string, suffix: string) {

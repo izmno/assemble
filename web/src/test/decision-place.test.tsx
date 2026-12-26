@@ -170,6 +170,8 @@ describe("item decision place", () => {
     await screen.findByRole("button", { name: moveTo });
     expect(titleRow()).toHaveClass("sticky", "top-0");
     expect(titleRow().className).toContain("justify-between");
+    expect(titleRow().closest("header")).toBeNull();
+    expect(titleRow().closest("[data-slot='item-page']")).not.toBeNull();
   });
 
   it("DEC-04 puts the decision place below the title on a narrow screen", async () => {
@@ -573,12 +575,7 @@ describe("item decision place", () => {
     expect(
       screen.queryByRole("navigation", { name: "Breadcrumb" }),
     ).not.toBeInTheDocument();
-    const header = screen.getByRole("heading", { level: 1 }).closest("header");
-    if (!(header instanceof HTMLElement)) throw new Error("missing header");
-    expect(within(header).getByRole("link", { name: "Board" })).toHaveAttribute(
-      "href",
-      "/board",
-    );
+    expect(itemBoardLink()).toHaveAttribute("href", "/board");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(
       /#22/,
     );

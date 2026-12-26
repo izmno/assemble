@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 test("opens an inbox item and returns to the board", async ({ page }) => {
   await page.goto("/board");
@@ -40,6 +40,97 @@ test("opens an inbox item and returns to the board", async ({ page }) => {
   await expect(page).toHaveURL(/\/board$/);
   await expect(page.getByRole("heading", { name: "Board" })).toBeVisible();
   await expect(page).toHaveTitle("Board · Assemble");
+});
+
+async function openLongReviewItem(page: Page) {
+  await page.goto("/board");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Board" })).toBeVisible();
+
+  const stations = [
+    {
+      id: "22222222-2222-4222-8222-222222222222",
+      name: "Change proposal",
+      artifact: "Change proposal",
+      position: 1,
+      createdAt: "2026-01-15T09:00:00.000Z",
+    },
+    {
+      id: "33333333-3333-4333-8333-333333333333",
+      name: "Spec",
+      artifact: "Spec",
+      position: 2,
+      createdAt: "2026-01-15T09:00:00.000Z",
+    },
+  ];
+  await page.evaluate((rows) => {
+    sessionStorage.setItem("assemble.mock.stations", JSON.stringify(rows));
+  }, stations);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Board" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Add item" }).click();
+  const add = page.getByRole("dialog", { name: "Add item" });
+  await add.getByLabel("Title").fill("Rate-limit login");
+  await add.getByRole("button", { name: "Add item" }).click();
+  await expect(add).toBeHidden();
+
+  await page.getByRole("link", { name: /Rate-limit login/ }).click();
+  await page
+    .getByRole("button", { name: "Write the Change proposal artifact" })
+    .click();
+  const submit = page.getByRole("dialog", { name: "Submit artifact" });
+  const long = Array.from(
+    { length: 120 },
+    (_, index) => `Paragraph ${index + 1} of the long review draft.`,
+  ).join("\n\n");
+  await submit.getByLabel("Content").fill(long);
+  await submit.getByRole("button", { name: "Submit" }).click();
+  await expect(submit).toBeHidden();
+  await expect(
+    page.getByRole("button", { name: "Approve and move to Spec" }),
+  ).toBeVisible();
+}
+
+test("keeps the title and Approve button in view on a wide screen", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openLongReviewItem(page);
+  await page.evaluate("window.scrollTo(0, document.body.scrollHeight)");
+  await expect
+    .poll(async () => page.evaluate("window.scrollY"))
+    .toBeGreaterThan(800);
+
+  const title = page.getByRole("heading", { level: 1 });
+  const approve = page.getByRole("button", {
+    name: "Approve and move to Spec",
+  });
+  const titleBox = await title.boundingBox();
+  const approveBox = await approve.boundingBox();
+  if (!titleBox || !approveBox) throw new Error("missing bounding box");
+  expect(titleBox.y).toBeGreaterThanOrEqual(0);
+  expect(approveBox.y).toBeGreaterThanOrEqual(0);
+  expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(800);
+  expect(approveBox.y + approveBox.height).toBeLessThanOrEqual(800);
+});
+
+test("lets the decision buttons scroll away on a narrow screen", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await openLongReviewItem(page);
+  const approve = page.getByRole("button", {
+    name: "Approve and move to Spec",
+  });
+  await expect(approve).toBeVisible();
+  await page.evaluate("window.scrollTo(0, document.body.scrollHeight)");
+  await expect
+    .poll(async () => page.evaluate("window.scrollY"))
+    .toBeGreaterThan(800);
+  const approveBox = await approve.boundingBox();
+  if (!approveBox) throw new Error("missing bounding box");
+  expect(approveBox.y + approveBox.height).toBeLessThan(0);
 });
 
 test("edits an item title and description", async ({ page }) => {

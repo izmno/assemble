@@ -113,7 +113,7 @@ export function ItemHeader({
       : null;
 
   return (
-    <header className="flex flex-col gap-3">
+    <>
       <BoardPath
         wide={wide}
         numberText={numberText}
@@ -183,31 +183,33 @@ export function ItemHeader({
           ) : null}
         </>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        {stationName ? (
-          <p className="text-sm text-muted-foreground">{stationName}</p>
+      <header className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {stationName ? (
+            <p className="text-sm text-muted-foreground">{stationName}</p>
+          ) : null}
+          <HeaderProjectLabel item={item} />
+          <StatusChip status={item.status} />
+          <ClaimBadge claim={item.claim} />
+        </div>
+        {!editing && item.description ? (
+          <MarkdownView source={item.description} />
         ) : null}
-        <HeaderProjectLabel item={item} />
-        <StatusChip status={item.status} />
-        <ClaimBadge claim={item.claim} />
-      </div>
-      {!editing && item.description ? (
-        <MarkdownView source={item.description} />
-      ) : null}
-      {item.source ? (
-        <p className="text-sm break-all">
-          Source:{" "}
-          <a
-            href={item.source}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-primary underline-offset-4 hover:underline"
-          >
-            {item.source}
-          </a>
-        </p>
-      ) : null}
-    </header>
+        {item.source ? (
+          <p className="text-sm break-all">
+            Source:{" "}
+            <a
+              href={item.source}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-primary underline-offset-4 hover:underline"
+            >
+              {item.source}
+            </a>
+          </p>
+        ) : null}
+      </header>
+    </>
   );
 }
 

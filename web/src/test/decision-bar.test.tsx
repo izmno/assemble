@@ -7,7 +7,7 @@ import { CSRF_HEADER, CSRF_VALUE } from "@/lib/api/csrf";
 import { db, resetMockDb } from "@/mocks/db";
 import { holdReview } from "@/mocks/handlers";
 import { server } from "@/mocks/node";
-import { itemBoardLink } from "./item-page-helpers";
+import { itemBoardLink, itemHeader } from "./item-page-helpers";
 import { renderApp } from "./render-app";
 import { setViewportWidth } from "./viewport";
 
@@ -193,10 +193,7 @@ describe("decision bar", () => {
     });
     unlock();
     await waitFor(() => noBar());
-    const header = screen
-      .getByRole("heading", { level: 1, name: "Rate-limit login" })
-      .closest("header");
-    if (!(header instanceof HTMLElement)) throw new Error("missing header");
+    const header = itemHeader();
     expect(
       within(header).getByText("Spec", { exact: true }),
     ).toBeInTheDocument();

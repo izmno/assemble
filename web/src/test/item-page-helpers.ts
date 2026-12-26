@@ -1,15 +1,26 @@
 import { screen, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 
+export function itemPage() {
+  const page = document.querySelector("[data-slot='item-page']");
+  if (!(page instanceof HTMLElement)) throw new Error("missing item page");
+  return page;
+}
+
+export function itemHeader() {
+  const header = document.querySelector("main header");
+  if (!(header instanceof HTMLElement)) throw new Error("missing header");
+  return header;
+}
+
 export function itemBoardLink() {
   const crumb = screen.queryByRole("navigation", { name: "Breadcrumb" });
   if (crumb) {
     return within(crumb).getByRole("link", { name: "Board" });
   }
-  const heading = screen.getByRole("heading", { level: 1 });
-  const header = heading.closest("header");
-  if (header instanceof HTMLElement) {
-    return within(header).getByRole("link", { name: "Board" });
+  const page = document.querySelector("[data-slot='item-page']");
+  if (page instanceof HTMLElement) {
+    return within(page).getByRole("link", { name: "Board" });
   }
   return screen.getByRole("link", { name: "Back to Board" });
 }
