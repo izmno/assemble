@@ -305,3 +305,323 @@ describe("markdown preview", () => {
     expect(within(aside).getByLabelText("Message")).toHaveValue("**bold**");
   });
 });
+
+const headingSource = [
+  "# Title",
+  "",
+  "## Section",
+  "",
+  "### Detail",
+  "",
+  "#### Fine",
+  "",
+  "##### Finer",
+  "",
+  "###### Finest",
+].join("\n");
+
+const fieldTable = [
+  "| Field | Content |",
+  "| --- | --- |",
+  "| Component | web |",
+  "| Status | Draft |",
+].join("\n");
+
+const emptyHeaderTable = [
+  "|  |  |",
+  "| --- | --- |",
+  "| Component | web |",
+].join("\n");
+
+const namedTable = [
+  "| Name | Value |",
+  "| --- | --- |",
+  "| Component | web |",
+].join("\n");
+
+const threeColTable = [
+  "| A | B | C |",
+  "| --- | --- | --- |",
+  "| 1 | 2 | 3 |",
+].join("\n");
+
+function eightColTable() {
+  const columns = Array.from({ length: 8 }, (_, index) => `C${index + 1}`);
+  return [
+    `| ${columns.join(" | ")} |`,
+    `| ${columns.map(() => "---").join(" | ")} |`,
+    `| ${columns.map((name) => `${name}-wide-cell-value`).join(" | ")} |`,
+  ].join("\n");
+}
+
+function fontSizeToken(element: HTMLElement): string {
+  return (
+    [...element.classList].find((name) =>
+      /^text-(xs|sm|base|lg|xl|[2-9]xl)$/.test(name),
+    ) ?? ""
+  );
+}
+
+function spacingToken(element: HTMLElement, prefix: "mt" | "mb"): number {
+  const token = [...element.classList].find((name) =>
+    name.startsWith(`${prefix}-`),
+  );
+  return token ? Number(token.slice(prefix.length + 1)) : 0;
+}
+
+function sizeRank(token: string): number {
+  return [
+    "text-xs",
+    "text-sm",
+    "text-base",
+    "text-lg",
+    "text-xl",
+    "text-2xl",
+    "text-3xl",
+  ].indexOf(token);
+}
+
+function labelPairs(root: HTMLElement): [string, string][] {
+  const list = root.querySelector("[data-label-table]");
+  if (!list) return [];
+  return [...list.querySelectorAll(":scope > div")].map((row) => [
+    row.querySelector("dt")?.textContent ?? "",
+    row.querySelector("dd")?.textContent ?? "",
+  ]);
+}
+
+async function openDocument() {
+  await waitFor(() => {
+    const pane = screen.getByRole("region", { name: "Document" });
+    expect(pane.querySelector("[data-markdown='document']")).not.toBeNull();
+  });
+  return screen.getByRole("region", { name: "Document" });
+}
+
+function expectWrappedTable(table: HTMLElement) {
+  const header = within(table).getAllByRole("columnheader")[0];
+  const cell = within(table).getAllByRole("cell")[0];
+  expect(header).toBeDefined();
+  expect(cell).toBeDefined();
+  expect(header).not.toHaveClass("whitespace-nowrap");
+  expect(cell).not.toHaveClass("whitespace-nowrap");
+  expect(header).toHaveClass("min-w-[12ch]", "break-words");
+  expect(cell).toHaveClass("min-w-[12ch]", "break-words");
+  expect(header).not.toHaveClass("border");
+  expect(cell).not.toHaveClass("border");
+  const row = header?.closest("tr");
+  expect(row).toHaveClass("border-b", "border-border");
+  expect(table).not.toHaveClass("border");
+  const scroller = table.parentElement;
+  expect(scroller).toHaveClass("overflow-x-auto", "min-w-0");
+}
+
+describe("document markdown", () => {
+  beforeEach(() => {
+    setViewportWidth(1280);
+  });
+
+  it("DOC-01 DOC-02 gives document headings distinct sizes and keeps the title", async () => {
+    seedItem("plain", headingSource, "Hello");
+    renderApp(`/items/${itemId}`);
+    const pane = await openDocument();
+    const h1 = within(pane).getByRole("heading", { level: 1, name: "Title" });
+    const h2 = within(pane).getByRole("heading", { level: 2, name: "Section" });
+    const h3 = within(pane).getByRole("heading", { level: 3, name: "Detail" });
+    const h4 = within(pane).getByRole("heading", { level: 4, name: "Fine" });
+    expect(h1).toBeVisible();
+    expect(sizeRank(fontSizeToken(h1))).toBeGreaterThan(
+      sizeRank(fontSizeToken(h2)),
+    );
+    expect(sizeRank(fontSizeToken(h2))).toBeGreaterThan(
+      sizeRank(fontSizeToken(h3)),
+    );
+    expect(sizeRank(fontSizeToken(h3))).toBeGreaterThan(
+      sizeRank(fontSizeToken(h4)),
+    );
+    for (const heading of [h1, h2, h3, h4]) {
+      expect(spacingToken(heading, "mt")).toBeGreaterThan(
+        spacingToken(heading, "mb"),
+      );
+    }
+  });
+
+  it("DOC-01 keeps a document without headings readable", async () => {
+    seedItem("plain", "Just a paragraph of stored text.", "Hello");
+    renderApp(`/items/${itemId}`);
+    const pane = await openDocument();
+    expect(
+      within(pane).getByText("Just a paragraph of stored text."),
+    ).toBeVisible();
+    expect(within(pane).queryByRole("heading")).not.toBeInTheDocument();
+  });
+
+  it("DOC-05 shows a leading Field Content table as labels without the header", async () => {
+    seedItem("plain", fieldTable, "Hello");
+    renderApp(`/items/${itemId}`);
+    const pane = await openDocument();
+    expect(within(pane).queryByRole("table")).not.toBeInTheDocument();
+    expect(labelPairs(pane)).toEqual([
+      ["Component", "web"],
+      ["Status", "Draft"],
+    ]);
+  });
+
+  it("DOC-05 shows a leading table with an empty header as labels without the header", async () => {
+    seedItem("plain", emptyHeaderTable, "Hello");
+    renderApp(`/items/${itemId}`);
+    const pane = await openDocument();
+    expect(within(pane).queryByRole("table")).not.toBeInTheDocument();
+    expect(labelPairs(pane)).toEqual([["Component", "web"]]);
+  });
+
+  it("DOC-05 keeps Name and Value as the first label row", async () => {
+    seedItem("plain", namedTable, "Hello");
+    renderApp(`/items/${itemId}`);
+    const pane = await openDocument();
+    expect(labelPairs(pane)).toEqual([
+      ["Name", "Value"],
+      ["Component", "web"],
+    ]);
+  });
+
+  it("DOC-05 treats a Field Content table after the document title as labels", async () => {
+    seedItem("plain", `# Title\n\n${fieldTable}`, "Hello");
+    renderApp(`/items/${itemId}`);
+    const pane = await openDocument();
+    expect(
+      within(pane).getByRole("heading", { level: 1, name: "Title" }),
+    ).toBeVisible();
+    expect(within(pane).queryByRole("table")).not.toBeInTheDocument();
+    expect(labelPairs(pane)).toEqual([
+      ["Component", "web"],
+      ["Status", "Draft"],
+    ]);
+  });
+
+  it("DOC-05 keeps a two-column table after a paragraph as a table", async () => {
+    seedItem("plain", `Intro paragraph.\n\n${fieldTable}`, "Hello");
+    renderApp(`/items/${itemId}`);
+    const pane = await openDocument();
+    expect(pane.querySelector("[data-label-table]")).toBeNull();
+    const table = within(pane).getByRole("table");
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((cell) => cell.textContent),
+    ).toEqual(["Field", "Content"]);
+  });
+
+  it("DOC-05 keeps a three-column table first as a table", async () => {
+    seedItem("plain", threeColTable, "Hello");
+    renderApp(`/items/${itemId}`);
+    const pane = await openDocument();
+    expect(pane.querySelector("[data-label-table]")).toBeNull();
+    expect(within(pane).getByRole("table")).toBeInTheDocument();
+    expect(within(pane).getAllByRole("columnheader")).toHaveLength(3);
+  });
+
+  it("DOC-03 DOC-04 wraps document tables and keeps columns at least 12ch", async () => {
+    seedItem("plain", eightColTable(), "Hello");
+    renderApp(`/items/${itemId}`);
+    const pane = await openDocument();
+    const table = within(pane).getByRole("table");
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(8);
+    expectWrappedTable(table);
+  });
+
+  it("DOC-06 limits document text to 90ch", async () => {
+    seedItem(
+      "plain",
+      "A paragraph that should stay within a readable line length.",
+      "Hello",
+    );
+    renderApp(`/items/${itemId}`);
+    const pane = await openDocument();
+    const markdown = pane.querySelector("[data-markdown='document']");
+    expect(markdown).toHaveClass("max-w-[90ch]", "w-full");
+  });
+
+  it("DOC-07 keeps description headings and tables in the baseline layout", async () => {
+    seedItem(`${headingSource}\n\n${fieldTable}`, "plain", "Hello");
+    renderApp(`/items/${itemId}`);
+    await screen.findByRole("heading", { level: 1 });
+    await openDetailsTab();
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: "Title",
+    });
+    expect(heading).toHaveClass("font-medium", "tracking-tight");
+    expect(heading).not.toHaveClass("text-3xl");
+    const table = screen.getByRole("table");
+    expect(table.closest("[data-markdown='prose']")).not.toBeNull();
+    expect(document.querySelector("[data-label-table]")).toBeNull();
+    expectWrappedTable(table);
+  });
+
+  it("DOC-03 DOC-07 wraps a table in a message and keeps it a table", async () => {
+    seedItem("plain", "plain", fieldTable);
+    renderApp(`/items/${itemId}`);
+    const table = await screen.findByRole("table");
+    expect(table.closest("[data-markdown='prose']")).not.toBeNull();
+    expect(document.querySelector("[data-label-table]")).toBeNull();
+    expectWrappedTable(table);
+  });
+
+  it("DOC-07 keeps form preview headings and tables in the baseline layout", async () => {
+    seedItem("plain", "Current draft", "Hello");
+    const user = userEvent.setup();
+    renderApp(`/items/${itemId}`);
+    await user.click(
+      await screen.findByRole("button", { name: "Document actions" }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Submit new version" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Submit new version",
+    });
+    await user.click(within(dialog).getByLabelText("Content"));
+    await user.paste(`${headingSource}\n\n${fieldTable}`);
+    await user.click(within(dialog).getByRole("tab", { name: "Preview" }));
+    const heading = within(dialog).getByRole("heading", {
+      level: 1,
+      name: "Title",
+    });
+    expect(heading).not.toHaveClass("text-3xl");
+    const table = within(dialog).getByRole("table");
+    expect(dialog.querySelector("[data-label-table]")).toBeNull();
+    expectWrappedTable(table);
+  });
+
+  it("DOC-08 keeps stored text, code, links, and raw HTML unchanged", async () => {
+    const source = [
+      "# Title",
+      "",
+      "See [docs](https://example.com) and `code`.",
+      "",
+      "```",
+      "wide code block that should scroll sideways when it is long",
+      "```",
+      "",
+      "<script>window.hacked=3</script>",
+    ].join("\n");
+    seedItem("plain", source, "Hello");
+    renderApp(`/items/${itemId}`);
+    const pane = await openDocument();
+    expect(
+      within(pane).getByRole("heading", { level: 1, name: "Title" }),
+    ).toBeVisible();
+    const link = within(pane).getByRole("link", { name: "docs" });
+    expect(link).toHaveAttribute("href", "https://example.com");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    const code = pane.querySelector("pre");
+    expect(code).toHaveClass("overflow-x-auto");
+    expect(code).toHaveTextContent(
+      "wide code block that should scroll sideways when it is long",
+    );
+    expect(pane.querySelector("script")).toBeNull();
+    expect(pane).toHaveTextContent("<script>window.hacked=3</script>");
+    expect(db.artifacts[itemId]?.[0]?.content).toBe(source);
+  });
+});
