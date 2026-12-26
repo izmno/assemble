@@ -146,6 +146,49 @@ func TestClientCreateGetRawArtifact(t *testing.T) {
 	}
 }
 
+func TestClientAddGetListArtifactVersions(t *testing.T) {
+	var gotUser string
+	var gotBody []byte
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/artifacts/dddddddd-dddd-4ddd-8ddd-dddddddddddd/versions":
+			gotUser = r.Header.Get("X-User-Id")
+			gotBody, _ = io.ReadAll(r.Body)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"id":"dddddddd-dddd-4ddd-8ddd-dddddddddddd","version":2,"typeId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","typeVersion":1,"mediaType":"text/markdown","sizeBytes":5,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","createdBy":"user-ada","createdAt":"2026-12-08T12:00:00Z"}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/artifacts/dddddddd-dddd-4ddd-8ddd-dddddddddddd":
+			_, _ = io.WriteString(w, `{"id":"dddddddd-dddd-4ddd-8ddd-dddddddddddd","version":2,"typeId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","typeVersion":1,"mediaType":"text/markdown","sizeBytes":5,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","createdBy":"user-ada","createdAt":"2026-12-08T12:00:00Z"}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/artifacts/dddddddd-dddd-4ddd-8ddd-dddddddddddd/versions":
+			_, _ = io.WriteString(w, `{"versions":[{"id":"dddddddd-dddd-4ddd-8ddd-dddddddddddd","version":2,"typeId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","typeVersion":1,"mediaType":"text/markdown","sizeBytes":5,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","createdBy":"user-ada","createdAt":"2026-12-08T12:00:00Z"},{"id":"dddddddd-dddd-4ddd-8ddd-dddddddddddd","version":1,"typeId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","typeVersion":1,"mediaType":"text/markdown","sizeBytes":5,"sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","createdBy":"user-ada","createdAt":"2026-12-08T12:00:00Z"}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	c := artifacts.NewWithClient(inproc.BaseURL, inproc.Client(h))
+	created, err := c.AddArtifactVersion(context.Background(), "user-ada", "dddddddd-dddd-4ddd-8ddd-dddddddddddd", []byte(`{"content":"hello"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Version != 2 || created.CreatedBy != "user-ada" || gotUser != "user-ada" || string(gotBody) != `{"content":"hello"}` {
+		t.Fatalf("created %+v user %q body %s", created, gotUser, gotBody)
+	}
+	latest, err := c.GetArtifact(context.Background(), created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if latest.Version != 2 {
+		t.Fatalf("latest %+v", latest)
+	}
+	rows, err := c.ListArtifactVersions(context.Background(), created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].Version != 2 || rows[1].Version != 1 {
+		t.Fatalf("list %+v", rows)
+	}
+}
+
 func TestClientRenderedAndText(t *testing.T) {
 	page := []byte("<!DOCTYPE html><p>hello</p>")
 	plain := []byte("hello\n")

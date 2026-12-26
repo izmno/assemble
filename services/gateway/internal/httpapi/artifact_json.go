@@ -16,10 +16,18 @@ type createArtifactFields struct {
 	TypeVersion json.RawMessage `json:"typeVersion"`
 }
 
+type addArtifactVersionFields struct {
+	Content json.RawMessage `json:"content"`
+}
+
 type forwardedArtifact struct {
 	Content     string          `json:"content"`
 	TypeID      json.RawMessage `json:"typeId,omitempty"`
 	TypeVersion json.RawMessage `json:"typeVersion,omitempty"`
+}
+
+type forwardedAddArtifactVersion struct {
+	Content string `json:"content"`
 }
 
 // parseCreateArtifact checks the public body and returns the decoded content
@@ -60,7 +68,52 @@ func parseCreateArtifact(body []byte) (string, []byte, error) {
 	return content, forwarded, nil
 }
 
+// parseAddArtifactVersion checks the public body and returns the decoded
+// content plus a JSON object to forward. Empty content is forwarded so the
+// artifacts service can reject it. Invalid UTF-8 and unpaired surrogate
+// escapes are rejected; encoding/json would otherwise replace them with U+FFFD.
+func parseAddArtifactVersion(body []byte) (string, []byte, error) {
+	if !utf8.Valid(body) {
+		return "", nil, errors.New("invalid utf-8")
+	}
+	if err := rejectUnpairedSurrogates(body); err != nil {
+		return "", nil, err
+	}
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return "", nil, errors.New("expected object")
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	var raw addArtifactVersionFields
+	if err := dec.Decode(&raw); err != nil {
+		return "", nil, err
+	}
+	if dec.More() {
+		return "", nil, errors.New("trailing json")
+	}
+	content, err := jsonUTF8String(raw.Content)
+	if err != nil {
+		return "", nil, err
+	}
+	forwarded, err := encodeForwardedAddArtifactVersion(forwardedAddArtifactVersion{Content: content})
+	if err != nil {
+		return "", nil, err
+	}
+	return content, forwarded, nil
+}
+
 func encodeForwardedArtifact(v forwardedArtifact) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(buf.Bytes(), "\n"), nil
+}
+
+func encodeForwardedAddArtifactVersion(v forwardedAddArtifactVersion) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
