@@ -20,20 +20,24 @@ import {
   decisionMessage,
   firstTodoIndex,
   getReviewSession,
+  lastShownEntry,
   markNoLongerWaiting,
   nextTodoIndex,
-  parseReviewPosition,
+  parseReviewSearch,
   patchItemDraft,
   type ReviewDecision,
   type ReviewEntry,
   type ReviewSession,
   type ReviewStartPage,
+  reopenSkippedEntries,
   resetReviewSession,
   reviewEntriesFromGroups,
   reviewHasUnsentText,
   reviewIsDeciding,
+  reviewIsFinished,
   reviewStartLocation,
   setEntryResult,
+  setLastShownIndex,
   setReviewDecisionHandler,
   setReviewViewItem,
   startReviewSession,
@@ -46,6 +50,7 @@ type LeaveKind = "exit" | "end";
 type ReviewViewValue = {
   session: ReviewSession | null;
   inReviewView: boolean;
+  onEndPage: boolean;
   position: number | null;
   entry: ReviewEntry | null;
   startReview: (
@@ -58,6 +63,7 @@ type ReviewViewValue = {
   next: () => Promise<void>;
   previous: () => Promise<void>;
   openPosition: (position: number) => Promise<void>;
+  openSkipped: () => Promise<void>;
   requestLeave: (kind: LeaveKind) => void;
   confirmLeave: () => void;
   cancelLeave: () => void;
@@ -116,16 +122,27 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
   const advancing = useRef(false);
   const exitButtonRef = useRef<HTMLButtonElement | null>(null);
 
-  const reviewPos = parseReviewPosition(
+  const reviewSearch = parseReviewSearch(
     (location.search as { review?: unknown }).review,
   );
+  const reviewPos = typeof reviewSearch === "number" ? reviewSearch : null;
+  const onEndPage = Boolean(
+    session &&
+      location.pathname.startsWith("/items/") &&
+      reviewSearch === "end" &&
+      reviewIsFinished(session.entries),
+  );
   const onItemPage = location.pathname.startsWith("/items/");
-  const inReviewView = Boolean(session && onItemPage && reviewPos != null);
-  const position = inReviewView ? (reviewPos ?? null) : null;
+  const inReviewView = Boolean(
+    session && onItemPage && (reviewPos != null || onEndPage),
+  );
+  const position = inReviewView && !onEndPage ? (reviewPos ?? null) : null;
   const entry =
     session && position != null
       ? (session.entries[position - 1] ?? null)
-      : null;
+      : onEndPage
+        ? lastShownEntry(session)
+        : null;
 
   const goStart = useCallback(() => {
     const current = getReviewSession();
@@ -139,6 +156,20 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
     void navigate({ to: "/review", search: start.search, replace: true });
   }, [navigate]);
 
+  const goEnd = useCallback(() => {
+    const current = getReviewSession();
+    const last = lastShownEntry(current);
+    if (!current || !last) {
+      goStart();
+      return;
+    }
+    void navigate({
+      to: "/items/$itemId",
+      params: { itemId: last.itemId },
+      search: { review: "end" },
+    });
+  }, [goStart, navigate]);
+
   const openIndex = useCallback(
     async (index: number) => {
       const current = getReviewSession();
@@ -150,6 +181,7 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
           markNoLongerWaiting(index);
         }
       }
+      setLastShownIndex(index);
       await navigate({
         to: "/items/$itemId",
         params: { itemId: row.itemId },
@@ -171,11 +203,7 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
           if (!current) return;
           const next = nextTodoIndex(current.entries, cursor);
           if (next == null) {
-            if (reviewHasUnsentText()) {
-              setLeaveOpen(true);
-              return;
-            }
-            goStart();
+            goEnd();
             return;
           }
           const row = current.entries[next];
@@ -183,9 +211,11 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
           const item = await loadItem(queryClient, row.itemId);
           if (!item || !stillWaiting(item, row.stationId)) {
             markNoLongerWaiting(next);
+            setLastShownIndex(next);
             cursor = next;
             continue;
           }
+          setLastShownIndex(next);
           await navigate({
             to: "/items/$itemId",
             params: { itemId: row.itemId },
@@ -193,16 +223,12 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
           });
           return;
         }
-        if (reviewHasUnsentText()) {
-          setLeaveOpen(true);
-          return;
-        }
-        goStart();
+        goEnd();
       } finally {
         advancing.current = false;
       }
     },
-    [goStart, navigate, queryClient],
+    [goEnd, navigate, queryClient],
   );
 
   const startReview = useCallback(
@@ -214,7 +240,7 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
     ) => {
       const entries = reviewEntriesFromGroups(groups, stationId);
       if (entries.length === 0) return;
-      startReviewSession(entries, startProject, startPage);
+      startReviewSession(entries, startProject, startPage, stationId);
       let cursor = -1;
       const total = entries.length;
       for (let step = 0; step < total; step += 1) {
@@ -229,6 +255,7 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
         if (!row) break;
         const item = await loadItem(queryClient, row.itemId);
         if (item && stillWaiting(item, row.stationId)) {
+          setLastShownIndex(next);
           await navigate({
             to: "/items/$itemId",
             params: { itemId: row.itemId },
@@ -237,11 +264,12 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
           return;
         }
         markNoLongerWaiting(next);
+        setLastShownIndex(next);
         cursor = next;
       }
-      goStart();
+      goEnd();
     },
-    [goStart, navigate, queryClient],
+    [goEnd, navigate, queryClient],
   );
 
   const skip = useCallback(async () => {
@@ -256,9 +284,15 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
   }, [advanceFrom, position]);
 
   const previous = useCallback(async () => {
+    if (onEndPage) {
+      const current = getReviewSession();
+      if (!current) return;
+      await openIndex(current.lastShownIndex);
+      return;
+    }
     if (position == null || position <= 1) return;
     await openIndex(position - 2);
-  }, [openIndex, position]);
+  }, [onEndPage, openIndex, position]);
 
   const openPosition = useCallback(
     async (nextPosition: number) => {
@@ -266,6 +300,12 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
     },
     [openIndex],
   );
+
+  const openSkipped = useCallback(async () => {
+    const first = reopenSkippedEntries();
+    if (first == null) return;
+    await openIndex(first);
+  }, [openIndex]);
 
   const requestLeave = useCallback(
     (_kind: LeaveKind) => {
@@ -323,18 +363,60 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
   }, [completeDecision]);
 
   useEffect(() => {
-    setReviewViewItem(inReviewView && entry ? entry.itemId : null);
+    setReviewViewItem(
+      inReviewView && !onEndPage && entry ? entry.itemId : null,
+    );
     return () => setReviewViewItem(null);
-  }, [entry, inReviewView]);
+  }, [entry, inReviewView, onEndPage]);
 
   useEffect(() => {
-    if (reviewPos == null) return;
+    if (reviewSearch == null) return;
     if (!session) {
       void navigate({ to: "/review", replace: true });
       return;
     }
     if (!onItemPage) return;
-    const row = session.entries[reviewPos - 1];
+    const itemId = location.pathname.slice("/items/".length);
+    if (reviewSearch === "end") {
+      if (!reviewIsFinished(session.entries)) {
+        const row = lastShownEntry(session);
+        if (!row) {
+          const start = reviewStartLocation(session);
+          if (start.to === "/board") {
+            void navigate({
+              to: "/board",
+              search: start.search,
+              replace: true,
+            });
+            return;
+          }
+          void navigate({
+            to: "/review",
+            search: start.search,
+            replace: true,
+          });
+          return;
+        }
+        void navigate({
+          to: "/items/$itemId",
+          params: { itemId: row.itemId },
+          search: { review: session.lastShownIndex + 1 },
+          replace: true,
+        });
+        return;
+      }
+      const last = lastShownEntry(session);
+      if (last && itemId !== last.itemId) {
+        void navigate({
+          to: "/items/$itemId",
+          params: { itemId: last.itemId },
+          search: { review: "end" },
+          replace: true,
+        });
+      }
+      return;
+    }
+    const row = session.entries[reviewSearch - 1];
     if (!row) {
       const start = reviewStartLocation(session);
       if (start.to === "/board") {
@@ -348,21 +430,21 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
       });
       return;
     }
-    const itemId = location.pathname.slice("/items/".length);
     if (itemId !== row.itemId) {
       void navigate({
         to: "/items/$itemId",
         params: { itemId: row.itemId },
-        search: { review: reviewPos },
+        search: { review: reviewSearch },
         replace: true,
       });
     }
-  }, [location.pathname, navigate, onItemPage, reviewPos, session]);
+  }, [location.pathname, navigate, onItemPage, reviewSearch, session]);
 
   const value = useMemo<ReviewViewValue>(
     () => ({
       session,
       inReviewView,
+      onEndPage,
       position,
       entry,
       startReview,
@@ -370,6 +452,7 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
       next,
       previous,
       openPosition,
+      openSkipped,
       requestLeave,
       confirmLeave,
       cancelLeave,
@@ -387,7 +470,9 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
       leaveOpen,
       markCurrentNotReviewable,
       next,
+      onEndPage,
       openPosition,
+      openSkipped,
       position,
       previous,
       requestLeave,

@@ -525,6 +525,12 @@ describe("board column review", () => {
       await screen.findByRole("button", { name: "Approve and move to Build" }),
     );
     expect(
+      await screen.findByRole("heading", {
+        name: "You've been through 1 item",
+      }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back to the Board" }));
+    expect(
       await screen.findByRole("heading", { name: "Board" }),
     ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/board");

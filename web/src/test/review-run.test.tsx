@@ -218,7 +218,9 @@ describe("review run", () => {
       await screen.findByText("#8 approved. Item done."),
     ).toBeInTheDocument();
     expect(
-      await screen.findByRole("heading", { name: "Review" }),
+      await screen.findByRole("heading", {
+        name: "You've been through 1 item",
+      }),
     ).toBeInTheDocument();
 
     cleanup();
@@ -277,7 +279,9 @@ describe("review run", () => {
     await user.click(within(reject).getByRole("button", { name: "Reject" }));
     expect(await screen.findByText("#11 rejected.")).toBeInTheDocument();
     expect(
-      await screen.findByRole("heading", { name: "Review" }),
+      await screen.findByRole("heading", {
+        name: "You've been through all 3 items",
+      }),
     ).toBeInTheDocument();
   });
 
@@ -333,9 +337,11 @@ describe("review run", () => {
     await screen.findByRole("heading", { name: /Second spec/ });
     await user.click(screen.getByRole("button", { name: "Skip" }));
     expect(
-      await screen.findByRole("heading", { name: "Review" }),
+      await screen.findByRole("heading", {
+        name: "You've been through all 3 items",
+      }),
     ).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe("/review");
+    expect(router.state.location.search).toMatchObject({ review: "end" });
   });
 
   it("RUN-07 previous steps back onto handled items and is unavailable on the first", async () => {
@@ -675,14 +681,19 @@ describe("review run", () => {
       "Still writing",
     );
     await user.click(screen.getByRole("button", { name: "Skip" }));
+    expect(
+      await screen.findByRole("heading", {
+        name: "You've been through 1 item",
+      }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Exit review" }));
     const leave = await screen.findByRole("dialog", { name: "Leave review?" });
     await user.click(within(leave).getByRole("button", { name: "Stay" }));
     expect(
-      await screen.findByRole("heading", { name: /First spec/ }),
+      await screen.findByRole("heading", {
+        name: "You've been through 1 item",
+      }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue(
-      "Still writing",
-    );
   });
 
   it("RUN-13 redirects a review address without a running review", async () => {
