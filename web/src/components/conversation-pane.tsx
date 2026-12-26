@@ -1,18 +1,27 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { cn } from "cn";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type ComposerKind,
   ConversationComposer,
 } from "@/components/conversation-composer";
 import {
-  ConversationMessage,
-  QuestionCard,
-} from "@/components/conversation-message";
+  ConversationEntries,
+  EarlierStations,
+  FoldedPart,
+  ReadingStationNotice,
+} from "@/components/conversation-fold";
 import { Button } from "@/components/ui/button";
+import { useArtifacts } from "@/lib/api/artifacts";
 import { ApiError } from "@/lib/api/errors";
 import { useStationConfig, useStations } from "@/lib/api/stations";
 import type { Item, MessageList, Station } from "@/lib/api/types";
+import {
+  groupConversation,
+  newestVersion,
+  type PartKey,
+  versionsForStation,
+} from "@/lib/conversation-fold";
 import { conversationEntries } from "@/lib/conversation-messages";
 
 function openCount(messages: MessageList["messages"] | undefined): number {
@@ -76,9 +85,14 @@ function choicesFor(
   return options;
 }
 
+function partId(key: PartKey): string {
+  return key === "before" ? "before" : String(key);
+}
+
 export function ConversationPane({
   item,
   station,
+  shownVersion,
   onStationChange,
   draft,
   kind,
@@ -99,6 +113,7 @@ export function ConversationPane({
 }: {
   item: Item;
   station: string;
+  shownVersion: number | null;
   onStationChange: (station: string) => void;
   draft: string;
   kind: ComposerKind;
@@ -117,9 +132,9 @@ export function ConversationPane({
   fill: boolean;
   messages: UseQueryResult<MessageList, Error>;
 }) {
-  const stationField = useId();
   const endRef = useRef<HTMLDivElement>(null);
   const stations = useStations();
+  const artifacts = useArtifacts(item.id);
   const currentKey = item.stationId ?? "inbox";
   const readOnly = station !== currentKey;
   const viewed = stationName(stations.data?.stations, station);
@@ -138,12 +153,37 @@ export function ConversationPane({
     ? `This is a later station. Switch to ${currentName} to write.`
     : `This is an earlier station. Switch to ${currentName} to write.`;
   const rows = messages.data?.messages ?? [];
-  const entries = conversationEntries(rows);
   const count = openCount(messages.data?.messages);
   const unauthorized =
     messages.isError &&
     messages.error instanceof ApiError &&
     messages.error.status === 401;
+  const versionsReady = artifacts.isSuccess;
+  const versions = versionsReady
+    ? versionsForStation(artifacts.data.artifacts, viewedStationId)
+    : [];
+  const fold = versions.length > 0;
+  const newest = newestVersion(versions);
+  const parts = fold ? groupConversation(rows, versions) : [];
+  const [manualOpen, setManualOpen] = useState<Set<string>>(new Set());
+  const [foldStation, setFoldStation] = useState(station);
+  const [foldItem, setFoldItem] = useState(item.id);
+  const [seenVersion, setSeenVersion] = useState(shownVersion);
+  if (foldStation !== station || foldItem !== item.id) {
+    setFoldStation(station);
+    setFoldItem(item.id);
+    setManualOpen(new Set());
+    setSeenVersion(shownVersion);
+  } else if (seenVersion !== shownVersion) {
+    setSeenVersion(shownVersion);
+    if (shownVersion != null) {
+      setManualOpen((current) => {
+        const next = new Set(current);
+        next.add(String(shownVersion));
+        return next;
+      });
+    }
+  }
 
   useEffect(() => {
     if (scrollNonce === 0 || rows.length === 0) return;
@@ -152,10 +192,42 @@ export function ConversationPane({
 
   if (unauthorized) return null;
 
+  const earlierNames =
+    choices
+      ?.filter((choice) => choice.value !== currentKey)
+      .map((choice) =>
+        choice.label.endsWith(" (current)")
+          ? choice.label.slice(0, -" (current)".length)
+          : choice.label,
+      ) ?? [];
+
+  const answers = {
+    readOnly,
+    answerDrafts,
+    answerErrors,
+    sending,
+    sendingAnswerId,
+    onAnswerDraft,
+    onSendAnswer,
+  };
+
+  function partOpen(key: PartKey): boolean {
+    if (newest != null && key === newest) return true;
+    if (shownVersion != null && key === shownVersion) return true;
+    return manualOpen.has(partId(key));
+  }
+
   return (
     <div
       className={cn("flex min-h-0 flex-col gap-4", fill && "min-h-0 flex-1")}
     >
+      {readOnly && viewed ? (
+        <ReadingStationNotice
+          shown={viewed}
+          current={currentName}
+          onBack={() => onStationChange(currentKey)}
+        />
+      ) : null}
       <div className="flex shrink-0 items-baseline justify-between gap-3">
         <h2
           id="conversation-heading"
@@ -171,21 +243,12 @@ export function ConversationPane({
         ) : null}
       </div>
       {choices && choices.length > 1 ? (
-        <div className="flex shrink-0 items-center gap-2 text-sm">
-          <label htmlFor={stationField}>Station</label>
-          <select
-            id={stationField}
-            className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
-            value={station}
-            onChange={(event) => onStationChange(event.target.value)}
-          >
-            {choices.map((choice) => (
-              <option key={choice.value} value={choice.value}>
-                {choice.label}
-              </option>
-            ))}
-          </select>
-        </div>
+        <EarlierStations
+          names={earlierNames}
+          choices={choices}
+          selected={station}
+          onStationChange={onStationChange}
+        />
       ) : null}
       <div
         className={cn(
@@ -216,33 +279,35 @@ export function ConversationPane({
               ? "No messages yet."
               : "No messages yet. Start the conversation below."}
           </p>
+        ) : fold ? (
+          parts.map((part) => (
+            <FoldedPart
+              key={partId(part.key)}
+              part={part}
+              open={partOpen(part.key)}
+              onToggle={() => {
+                setManualOpen((current) => {
+                  const next = new Set(current);
+                  next.add(partId(part.key));
+                  return next;
+                });
+              }}
+              itemId={item.id}
+              stationId={viewedStationId}
+              stationName={viewed ?? "this station"}
+              informOnly={informOnly}
+              answers={answers}
+            />
+          ))
         ) : (
-          entries.map((entry) =>
-            entry.type === "question" ? (
-              <QuestionCard
-                key={entry.question.id}
-                question={entry.question}
-                answers={entry.answers}
-                readOnly={readOnly}
-                draft={answerDrafts[entry.question.id] ?? ""}
-                error={answerErrors[entry.question.id] ?? null}
-                pending={sending || sendingAnswerId === entry.question.id}
-                onDraftChange={(value) =>
-                  onAnswerDraft(entry.question.id, value)
-                }
-                onSend={() => onSendAnswer(entry.question.id)}
-              />
-            ) : (
-              <ConversationMessage
-                key={entry.message.id}
-                message={entry.message}
-                itemId={item.id}
-                stationId={viewedStationId}
-                stationName={viewed ?? "this station"}
-                informOnly={informOnly}
-              />
-            ),
-          )
+          <ConversationEntries
+            entries={conversationEntries(rows)}
+            itemId={item.id}
+            stationId={viewedStationId}
+            stationName={viewed ?? "this station"}
+            informOnly={informOnly}
+            answers={answers}
+          />
         )}
         <div ref={endRef} />
       </div>

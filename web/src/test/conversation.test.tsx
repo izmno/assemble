@@ -473,15 +473,22 @@ describe("conversation", () => {
     expect(
       await within(aside).findByText("Current question"),
     ).toBeInTheDocument();
-    const select = await within(aside).findByRole("combobox", {
-      name: "Station",
+    const earlier = await within(aside).findByRole("button", {
+      name: /Earlier stations/,
     });
+    expect(earlier).toHaveTextContent("Earlier stations: Inbox, Input, Spec");
+    expect(earlier).toHaveAttribute("aria-expanded", "false");
+    await user.click(earlier);
+    expect(earlier).toHaveAttribute("aria-expanded", "true");
     expect(
-      within(select)
-        .getAllByRole("option")
-        .map((option) => option.textContent),
+      within(aside)
+        .getAllByRole("button")
+        .map((button) => button.textContent)
+        .filter((text) =>
+          ["Inbox", "Input", "Spec", "Build (current)"].includes(text ?? ""),
+        ),
     ).toEqual(["Inbox", "Input", "Spec", "Build (current)"]);
-    await user.selectOptions(select, inputId);
+    await user.click(within(aside).getByRole("button", { name: "Input" }));
     expect(await within(aside).findByText("Earlier note")).toBeInTheDocument();
     expect(
       within(aside).queryByText("Current question"),
@@ -519,6 +526,9 @@ describe("conversation", () => {
         name: "Conversation - Inbox",
       }),
     ).toBeInTheDocument();
+    expect(
+      within(aside).queryByRole("button", { name: /Earlier stations/ }),
+    ).not.toBeInTheDocument();
     expect(
       within(aside).queryByRole("combobox", { name: "Station" }),
     ).not.toBeInTheDocument();

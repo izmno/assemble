@@ -43,3 +43,19 @@ export async function chooseItemAction(
 export async function openItemEdit(user: UserEvent, title?: string) {
   await chooseItemAction(user, "Edit", title);
 }
+
+export async function chooseConversationStation(
+  user: UserEvent,
+  label: string,
+) {
+  const aside = await screen.findByRole("complementary", {
+    name: "Conversation",
+  });
+  const toggle = await within(aside).findByRole("button", {
+    name: /Earlier stations/,
+  });
+  if (toggle.getAttribute("aria-expanded") !== "true") {
+    await user.click(toggle);
+  }
+  await user.click(within(aside).getByRole("button", { name: label }));
+}
