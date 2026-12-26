@@ -27,14 +27,15 @@ import {
   type ReviewDecision,
   type ReviewEntry,
   type ReviewSession,
+  type ReviewStartPage,
   resetReviewSession,
   reviewEntriesFromGroups,
   reviewHasUnsentText,
   reviewIsDeciding,
+  reviewStartLocation,
   setEntryResult,
   setReviewDecisionHandler,
   setReviewViewItem,
-  startPageSearch,
   startReviewSession,
   stillWaiting,
   subscribeReviewSession,
@@ -51,6 +52,7 @@ type ReviewViewValue = {
     groups: ReviewStationGroup[],
     startProject: string | undefined,
     stationId?: string,
+    startPage?: ReviewStartPage,
   ) => Promise<void>;
   skip: () => Promise<void>;
   next: () => Promise<void>;
@@ -127,10 +129,14 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
 
   const goStart = useCallback(() => {
     const current = getReviewSession();
-    const search = startPageSearch(current?.startProject);
+    const start = reviewStartLocation(current);
     setLeaveOpen(false);
     resetReviewSession();
-    void navigate({ to: "/review", search, replace: true });
+    if (start.to === "/board") {
+      void navigate({ to: "/board", search: start.search, replace: true });
+      return;
+    }
+    void navigate({ to: "/review", search: start.search, replace: true });
   }, [navigate]);
 
   const openIndex = useCallback(
@@ -204,10 +210,11 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
       groups: ReviewStationGroup[],
       startProject: string | undefined,
       stationId?: string,
+      startPage?: ReviewStartPage,
     ) => {
       const entries = reviewEntriesFromGroups(groups, stationId);
       if (entries.length === 0) return;
-      startReviewSession(entries, startProject);
+      startReviewSession(entries, startProject, startPage);
       let cursor = -1;
       const total = entries.length;
       for (let step = 0; step < total; step += 1) {
@@ -329,9 +336,14 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
     if (!onItemPage) return;
     const row = session.entries[reviewPos - 1];
     if (!row) {
+      const start = reviewStartLocation(session);
+      if (start.to === "/board") {
+        void navigate({ to: "/board", search: start.search, replace: true });
+        return;
+      }
       void navigate({
         to: "/review",
-        search: startPageSearch(session.startProject),
+        search: start.search,
         replace: true,
       });
       return;
