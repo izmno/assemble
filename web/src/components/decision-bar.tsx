@@ -294,6 +294,17 @@ export function RequestChangesDialog({
   if (open && !edited && comment !== findingsPrefill) {
     setComment(findingsPrefill);
   }
+  const shownComment = open && !edited ? findingsPrefill : comment;
+  if (open && reasonTooLong(shownComment) && changesError !== reasonLimitCopy) {
+    setChangesError(reasonLimitCopy);
+  }
+  if (
+    open &&
+    !reasonTooLong(shownComment) &&
+    changesError === reasonLimitCopy
+  ) {
+    setChangesError(null);
+  }
 
   function persistChanges(next: {
     comment?: string;
@@ -391,6 +402,12 @@ export function RequestChangesDialog({
               onChange={(event) => {
                 setEdited(true);
                 setComment(event.target.value);
+                if (
+                  changesError === reasonLimitCopy &&
+                  !reasonTooLong(event.target.value)
+                ) {
+                  setChangesError(null);
+                }
                 persistChanges({
                   comment: event.target.value,
                   edited: true,
@@ -465,6 +482,15 @@ export function SendBackDialog({
       current.trim() === "" && prefillReason !== "" ? prefillReason : current,
     );
   }, [open, prefillReason, targets]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (reasonTooLong(reason)) {
+      setSendError(reasonLimitCopy);
+      return;
+    }
+    setSendError((current) => (current === reasonLimitCopy ? null : current));
+  }, [open, reason]);
 
   function closeSend() {
     setReason("");
@@ -599,6 +625,12 @@ export function SendBackDialog({
               aria-required="true"
               onChange={(event) => {
                 setReason(event.target.value);
+                if (
+                  sendError === reasonLimitCopy &&
+                  !reasonTooLong(event.target.value)
+                ) {
+                  setSendError(null);
+                }
                 drafts.save({
                   sendBackReason: event.target.value,
                   sendBackOpen: true,

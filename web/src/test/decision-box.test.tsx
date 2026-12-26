@@ -563,12 +563,13 @@ describe("decision box", () => {
     const changes = await screen.findByRole("dialog", {
       name: "Request changes",
     });
-    await user.click(
-      within(changes).getByRole("button", { name: "Request changes" }),
-    );
     expect(await within(changes).findByRole("alert")).toHaveTextContent(
       reasonLimit,
     );
+    await user.click(
+      within(changes).getByRole("button", { name: "Request changes" }),
+    );
+    expect(within(changes).getByRole("alert")).toHaveTextContent(reasonLimit);
     expect(watched.calls).toHaveLength(0);
     await user.click(within(changes).getByRole("button", { name: "Cancel" }));
 
@@ -580,12 +581,13 @@ describe("decision box", () => {
     const send = await screen.findByRole("dialog", {
       name: "Send back to an earlier station",
     });
-    const sendButton = within(send).getByRole("button", { name: "Send back" });
-    await waitFor(() => expect(sendButton).toBeEnabled());
-    await user.click(sendButton);
     expect(await within(send).findByRole("alert")).toHaveTextContent(
       reasonLimit,
     );
+    const sendButton = within(send).getByRole("button", { name: "Send back" });
+    await waitFor(() => expect(sendButton).toBeEnabled());
+    await user.click(sendButton);
+    expect(within(send).getByRole("alert")).toHaveTextContent(reasonLimit);
     expect(watched.calls).toHaveLength(0);
     watched.stop();
   });
@@ -812,6 +814,27 @@ describe("decision box", () => {
     expect(
       screen.getByRole("textbox", { name: "Message" }),
     ).toBeInTheDocument();
+  });
+
+  it("keeps the narrow comment draft after a decision", async () => {
+    setViewportWidth(800);
+    seedLine([item("s1", "Spec wait", { number: 1 })]);
+    const user = userEvent.setup();
+    renderApp("/review");
+    await startAll(user);
+    await user.type(
+      await screen.findByRole("textbox", { name: "Message" }),
+      "Keep this note",
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Approve and move to Build" }),
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Leave review?" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: "Message", hidden: true }),
+    ).toHaveValue("Keep this note");
   });
 
   it.each([1280, 1024, 1023, 800])(
