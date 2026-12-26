@@ -35,6 +35,7 @@ func TestCreateArtifactHTTP(t *testing.T) {
 	mem.add(doneItem, &artStation, "done")
 	mem.add(reviewItem, &artStation, "awaiting_review")
 	svc := artifacts.New(mem, mem)
+	svc.SetDocs(stubDocs{})
 	when := time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC)
 	svc.SetClock(func() time.Time { return when })
 	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(newAPIStore(), newAPIStore()), nil, svc, nil, nil, nil, nil)))
@@ -295,6 +296,7 @@ func TestRecordInspectionHTTP(t *testing.T) {
 		ItemID: old, StationID: artStation, Version: 1, Type: "text", Status: "superseded", Content: "was", UserID: artUser,
 	})
 	svc := artifacts.New(mem, mem)
+	svc.SetDocs(stubDocs{})
 	h := httpapi.Router(httpapi.New(nil, nil, svc, nil, nil, nil, nil))
 	call := func(method, url, body string) (int, string) {
 		t.Helper()
@@ -357,6 +359,7 @@ func TestNoStationsHTTP(t *testing.T) {
 	id := "22222222-2222-4222-8222-222222222222"
 	mem.add(id, nil, "in_progress")
 	svc := artifacts.New(mem, mem)
+	svc.SetDocs(stubDocs{})
 	svc.SetStations(artLine{})
 	h := httpapi.Router(httpapi.New(nil, nil, svc, nil, nil, nil, nil))
 	call := func() (int, string) {

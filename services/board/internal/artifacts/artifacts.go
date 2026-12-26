@@ -69,6 +69,9 @@ var ErrAlreadyClaimed = errors.New("item is claimed by someone else")
 // ErrNoStations means the assembly line has no stations.
 var ErrNoStations = errors.New("the line has no stations")
 
+// ErrStorageUnavailable means the artifacts service could not store content.
+var ErrStorageUnavailable = errors.New("artifact storage is unavailable")
+
 // Artifact is a stored version with the submitter's display name.
 // CreatedBy is that name at submit time. Note is nil when the version has none.
 type Artifact struct {
@@ -101,16 +104,18 @@ type ItemState struct {
 
 // Record is a stored version. UserID is the accounts user id, not the display name.
 type Record struct {
-	ID        string
-	ItemID    string
-	StationID string
-	Version   int
-	Type      string
-	Status    string
-	Content   string
-	Note      *string
-	UserID    string
-	CreatedAt time.Time
+	ID              string
+	ItemID          string
+	StationID       string
+	Version         int
+	Type            string
+	Status          string
+	Content         string
+	Note            *string
+	UserID          string
+	CreatedAt       time.Time
+	ArtifactID      string
+	ArtifactVersion int
 }
 
 // Submission is the station read before the submit lock and the status to store.
@@ -157,11 +162,18 @@ type inspectors interface {
 	Line(ctx context.Context) ([]string, error)
 }
 
+// Docs stores Markdown in the artifacts service. A successful call returns
+// the new artifact id. StoreMarkdown must not log content.
+type Docs interface {
+	StoreMarkdown(ctx context.Context, userID, content string) (id string, version int, err error)
+}
+
 // Service submits artifact versions and reads them back.
 type Service struct {
 	store    Store
 	users    items.Users
 	stations inspectors
+	docs     Docs
 	now      func() time.Time
 }
 
@@ -185,6 +197,12 @@ func (s *Service) SetClock(now func() time.Time) {
 // A nil client leaves the inspector off. Do not pass a typed nil.
 func (s *Service) SetStations(line inspectors) {
 	s.stations = line
+}
+
+// SetDocs sets the artifacts service client used on submit. A nil client
+// makes Create return ErrStorageUnavailable after the unlocked checks.
+func (s *Service) SetDocs(docs Docs) {
+	s.docs = docs
 }
 
 // Create stores the next artifact version. Checks run in order: fields, the
@@ -222,17 +240,21 @@ func (s *Service) Create(ctx context.Context, itemID string, in Input) (Artifact
 	if err != nil {
 		return Artifact{}, err
 	}
+	artifactID, artifactVersion, err := s.storeMarkdown(ctx, norm.userID, norm.content)
+	if err != nil {
+		return Artifact{}, err
+	}
 	rec, err := s.store.Submit(ctx, itemID, Submission{StationID: stationID, Status: status, Take: take}, func(state ItemState, latest int) (Record, error) {
 		if take != nil {
 			if state.StationID != nil || state.Status != statusInProgress {
 				return Record{}, ErrNotAccepting
 			}
-			return s.version(state, *take, latest+1, norm), nil
+			return s.version(state, *take, latest+1, norm, artifactID, artifactVersion), nil
 		}
 		if !accepting(state) {
 			return Record{}, ErrNotAccepting
 		}
-		return s.version(state, *state.StationID, latest+1, norm), nil
+		return s.version(state, *state.StationID, latest+1, norm, artifactID, artifactVersion), nil
 	})
 	if err != nil {
 		return Artifact{}, err
@@ -364,18 +386,31 @@ func (s *Service) firstStation(ctx context.Context) (string, error) {
 	return ids[0], nil
 }
 
-func (s *Service) version(state ItemState, stationID string, version int, norm normalized) Record {
+func (s *Service) storeMarkdown(ctx context.Context, userID, content string) (string, int, error) {
+	if s.docs == nil {
+		return "", 0, ErrStorageUnavailable
+	}
+	id, _, err := s.docs.StoreMarkdown(ctx, userID, content)
+	if err != nil || id == "" {
+		return "", 0, ErrStorageUnavailable
+	}
+	return id, 1, nil
+}
+
+func (s *Service) version(state ItemState, stationID string, version int, norm normalized, artifactID string, artifactVersion int) Record {
 	return Record{
-		ID:        uuid.NewString(),
-		ItemID:    state.ID,
-		StationID: stationID,
-		Version:   version,
-		Type:      norm.typ,
-		Status:    StatusCurrent,
-		Content:   norm.content,
-		Note:      norm.note,
-		UserID:    norm.userID,
-		CreatedAt: s.now().UTC().Truncate(time.Microsecond),
+		ID:              uuid.NewString(),
+		ItemID:          state.ID,
+		StationID:       stationID,
+		Version:         version,
+		Type:            norm.typ,
+		Status:          StatusCurrent,
+		Content:         norm.content,
+		Note:            norm.note,
+		UserID:          norm.userID,
+		CreatedAt:       s.now().UTC().Truncate(time.Microsecond),
+		ArtifactID:      artifactID,
+		ArtifactVersion: artifactVersion,
 	}
 }
 

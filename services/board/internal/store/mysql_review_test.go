@@ -33,7 +33,7 @@ func TestMigrateDecisionsFromVersion6(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -15); err != nil {
+	if err := store.Steps(testDSN, -16); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 6 || dirty {
@@ -42,13 +42,13 @@ func TestMigrateDecisionsFromVersion6(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 21 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 22 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
 	if schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'board_decisions'`) != 1 || schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'board_decisions' AND column_name = 'deleted_at'`) != 0 {
 		t.Fatal("schema")
 	}
-	if err := store.Steps(testDSN, -15); err != nil {
+	if err := store.Steps(testDSN, -16); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 6 || dirty || schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'board_decisions'`) != 0 {
@@ -339,10 +339,10 @@ func TestMigrateDecisionTarget(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 21 || dirty || targetColumn(ctx, t, db) != 1 {
+	if version, dirty := migrationVersion(ctx, t, db); version != 22 || dirty || targetColumn(ctx, t, db) != 1 {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
-	if err := store.Steps(testDSN, -14); err != nil {
+	if err := store.Steps(testDSN, -15); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 7 || dirty || targetColumn(ctx, t, db) != 0 {
@@ -364,13 +364,13 @@ func TestMigrateDecisionTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	var target sql.NullString
-	if version, dirty := migrationVersion(ctx, t, db); version != 21 || dirty || targetColumn(ctx, t, db) != 1 {
+	if version, dirty := migrationVersion(ctx, t, db); version != 22 || dirty || targetColumn(ctx, t, db) != 1 {
 		t.Fatalf("up %d dirty %v", version, dirty)
 	}
 	if err := db.QueryRowContext(ctx, `SELECT target_station_id FROM board_decisions WHERE id = ?`, decID).Scan(&target); err != nil || target.Valid {
 		t.Fatalf("%v valid %v", err, target.Valid)
 	}
-	if err := store.Steps(testDSN, -14); err != nil {
+	if err := store.Steps(testDSN, -15); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 7 || dirty || targetColumn(ctx, t, db) != 0 || decisionCount(ctx, t, db) != 1 {

@@ -776,6 +776,9 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "503":
+          description: The artifacts service could not store content. Code storage_unavailable. Nothing is stored in board.
+          $ref: "#/components/responses/Error"
   /v1/items/{itemId}/artifacts/{version}:
     parameters:
       - name: itemId

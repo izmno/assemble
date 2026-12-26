@@ -27,7 +27,7 @@ func TestInboxSubmit(t *testing.T) {
 			m.add(itemID, nil, statusInProgress)
 			m.line = []string{station, otherStation}
 			m.inspector.Enabled = tc.on
-			svc := New(m, m)
+			svc := ready(m, m)
 			svc.SetStations(m)
 			got, err := svc.Create(context.Background(), itemID, Input{UserID: userAda, Content: "draft"})
 			if err != nil || got.Version != 1 || got.StationID != station || got.Content != "draft" || got.Status != StatusCurrent {
@@ -46,7 +46,7 @@ func TestInboxEmptyLine(t *testing.T) {
 	m.names[userAda] = "Ada"
 	m.add(itemID, nil, statusInProgress)
 	m.msgs = []conv{{ID: "q", Kind: "question", Role: "human", Author: userAda}}
-	svc := New(m, m)
+	svc := ready(m, m)
 	svc.SetStations(m)
 	_, err := svc.Create(context.Background(), itemID, Input{UserID: userAda, Content: "draft"})
 	if !errors.Is(err, ErrNoStations) || err.Error() != "the line has no stations" || m.items[itemID].StationID != nil || m.items[itemID].Status != statusInProgress || len(m.rows) != 0 || m.msgs[0].Station != nil {
@@ -61,7 +61,7 @@ func TestInboxClaimBlocksOtherSubmit(t *testing.T) {
 	m.add(itemID, nil, statusInProgress)
 	m.line = []string{station, otherStation}
 	m.claim = &claims.Row{ItemID: itemID, StationID: station, Role: "builder", UserID: "user-grace", ExpiresAt: time.Now().Add(time.Hour)}
-	svc := New(m, m)
+	svc := ready(m, m)
 	svc.SetStations(m)
 	_, err := svc.Create(context.Background(), itemID, Input{UserID: userAda, Content: "draft"})
 	if !errors.Is(err, ErrAlreadyClaimed) || m.items[itemID].StationID != nil || len(m.rows) != 0 || m.claim.UserID != "user-grace" {
@@ -75,7 +75,7 @@ func TestInboxLineChanged(t *testing.T) {
 	m.add(itemID, nil, statusInProgress)
 	m.line = []string{otherStation, station}
 	m.claim = &claims.Row{ItemID: itemID, StationID: station, Role: "builder", UserID: userAda, ExpiresAt: time.Now().Add(time.Hour)}
-	svc := New(m, m)
+	svc := ready(m, m)
 	svc.SetStations(m)
 	got, err := svc.Create(context.Background(), itemID, Input{UserID: userAda, Content: "draft"})
 	if err != nil || got.Version != 1 || got.StationID != otherStation {
@@ -98,7 +98,7 @@ func TestInboxMessagesMove(t *testing.T) {
 		{ID: q, Kind: "question", Role: "human", Author: userAda},
 		{ID: a, Kind: "answer", Role: "builder", Author: "user-grace", ReplyTo: &q},
 	}
-	svc := New(m, m)
+	svc := ready(m, m)
 	svc.SetStations(m)
 	if _, err := svc.Create(context.Background(), itemID, Input{UserID: userAda, Content: "draft"}); err != nil {
 		t.Fatal(err)
@@ -117,7 +117,7 @@ func TestInboxQuestionBlocksApproval(t *testing.T) {
 	m.add(itemID, nil, statusInProgress)
 	m.line = []string{station, otherStation}
 	m.msgs = []conv{{ID: "11111111-1111-4111-8111-111111111112", Kind: "question", Role: "human", Author: userAda}}
-	svc := New(m, m)
+	svc := ready(m, m)
 	svc.SetStations(m)
 	if _, err := svc.Create(context.Background(), itemID, Input{UserID: userAda, Content: "draft"}); err != nil {
 		t.Fatal(err)
@@ -143,7 +143,7 @@ func TestStationItemBaseline(t *testing.T) {
 		t.Fatalf("%v %+v %+v", err, got, box.row)
 	}
 	m.add(itemID, &at, statusInProgress)
-	art, err := New(m, m).Create(context.Background(), itemID, Input{UserID: userAda, Content: "draft"})
+	art, err := ready(m, m).Create(context.Background(), itemID, Input{UserID: userAda, Content: "draft"})
 	st := m.items[itemID]
 	if err != nil || art.Version != 1 || art.StationID != otherStation || st.StationID == nil || *st.StationID != otherStation || st.Status != statusAwaitingReview {
 		t.Fatalf("%v %+v item %+v", err, art, st)

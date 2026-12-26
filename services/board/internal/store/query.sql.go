@@ -462,23 +462,27 @@ INSERT INTO board_artifacts (
     content,
     note,
     created_by,
-    created_at
+    created_at,
+    artifact_id,
+    artifact_version
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 )
 `
 
 type InsertArtifactParams struct {
-	ID        string
-	ItemID    string
-	StationID string
-	Version   uint32
-	Type      string
-	Status    string
-	Content   string
-	Note      sql.NullString
-	CreatedBy string
-	CreatedAt time.Time
+	ID              string
+	ItemID          string
+	StationID       string
+	Version         uint32
+	Type            string
+	Status          string
+	Content         string
+	Note            sql.NullString
+	CreatedBy       string
+	CreatedAt       time.Time
+	ArtifactID      sql.NullString
+	ArtifactVersion sql.NullInt32
 }
 
 func (q *Queries) InsertArtifact(ctx context.Context, arg InsertArtifactParams) error {
@@ -493,6 +497,8 @@ func (q *Queries) InsertArtifact(ctx context.Context, arg InsertArtifactParams) 
 		arg.Note,
 		arg.CreatedBy,
 		arg.CreatedAt,
+		arg.ArtifactID,
+		arg.ArtifactVersion,
 	)
 	return err
 }

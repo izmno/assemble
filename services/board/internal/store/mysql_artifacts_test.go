@@ -24,7 +24,7 @@ func TestMigrateArtifactsFromVersion5(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -16); err != nil {
+	if err := store.Steps(testDSN, -17); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 5 || dirty {
@@ -45,7 +45,7 @@ func TestMigrateArtifactsFromVersion5(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 21 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 22 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
 	if got := artifactTable(ctx, t, db); got != 1 {
@@ -60,7 +60,7 @@ func TestMigrateArtifactsFromVersion5(t *testing.T) {
 	if got := itemCount(ctx, t, db); got != 3 {
 		t.Fatalf("items %d", got)
 	}
-	if err := store.Steps(testDSN, -16); err != nil {
+	if err := store.Steps(testDSN, -17); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 5 || dirty {
@@ -95,6 +95,7 @@ func TestMySQLArtifactStations(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := artifacts.New(store.NewArtifacts(db), users)
+	svc.SetDocs(stubDocs{})
 	when := time.Date(2026, 12, 12, 8, 0, 0, 123456789, time.UTC)
 	svc.SetClock(func() time.Time { return when })
 	first, err := svc.Create(ctx, created.ID, artifacts.Input{UserID: ada, Content: "v1"})
@@ -160,6 +161,7 @@ func TestMySQLArtifactSubmitRace(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := artifacts.New(store.NewArtifacts(db), users)
+	svc.SetDocs(stubDocs{})
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 	var mu sync.Mutex

@@ -33,6 +33,11 @@ type Config struct {
 		// When both are absent, approval cannot read the assembly line.
 		BaseURL string `env:"BASE_URL" desc:"Stations base URL. Optional; assemble all calls stations in-process"`
 	} `env:"STATIONS"`
+	Artifacts struct {
+		// BaseURL is required for `assemble board`. `assemble all` calls
+		// artifacts in-process and ignores it.
+		BaseURL string `env:"BASE_URL" desc:"Artifacts base URL. Required for assemble board; ignored by assemble all"`
+	} `env:"ARTIFACTS"`
 }
 
 // Load reads Config from the environment.

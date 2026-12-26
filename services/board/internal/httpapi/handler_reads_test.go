@@ -45,7 +45,9 @@ func TestReadRoutes(t *testing.T) {
 		{ItemID: readItem, StationID: station, Version: 1, Type: "text", Status: "outdated", Content: "first", UserID: artUser, CreatedAt: when.Add(-time.Hour)},
 		{ItemID: otherItem, StationID: station, Version: 9, Type: "text", Status: "current", Content: "elsewhere", UserID: artUser, CreatedAt: when},
 	}
-	h := httpapi.New(items.New(itemStore, itemStore), nil, artifacts.New(mem, mem), nil, nil, nil, nil)
+	arts := artifacts.New(mem, mem)
+	arts.SetDocs(stubDocs{})
+	h := httpapi.New(items.New(itemStore, itemStore), nil, arts, nil, nil, nil, nil)
 	srv := httptest.NewServer(httpapi.Router(h))
 	t.Cleanup(srv.Close)
 	base := srv.URL + "/v1/items/" + readItem

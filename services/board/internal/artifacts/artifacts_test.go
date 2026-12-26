@@ -24,7 +24,7 @@ func TestRejectsFields(t *testing.T) {
 	m := newMem()
 	m.add(itemID, &station, statusInProgress)
 	m.names[userAda] = "Ada"
-	svc := New(m, m)
+	svc := ready(m, m)
 	longNote := strings.Repeat("á", MaxNote+1)
 	cases := []struct {
 		name string
@@ -55,7 +55,7 @@ func TestRejectsFields(t *testing.T) {
 
 func TestCreateOrder(t *testing.T) {
 	m := newMem()
-	svc := New(m, m)
+	svc := ready(m, m)
 	in := Input{UserID: userAda, Content: "hello"}
 	if _, err := svc.Create(context.Background(), itemID, Input{Content: "x"}); invalidMessage(err) != "user is required" || m.exists != 0 {
 		t.Fatalf("field %v exists %d", err, m.exists)
@@ -90,7 +90,7 @@ func TestNotAccepting(t *testing.T) {
 			m := newMem()
 			m.names[userAda] = "Ada"
 			m.add(itemID, tc.station, tc.status)
-			_, err := New(m, m).Create(context.Background(), itemID, Input{UserID: userAda, Content: "x"})
+			_, err := ready(m, m).Create(context.Background(), itemID, Input{UserID: userAda, Content: "x"})
 			if !errors.Is(err, ErrNotAccepting) || len(m.rows) != 0 {
 				t.Fatalf("%v rows %d", err, len(m.rows))
 			}
@@ -102,7 +102,7 @@ func TestVersions(t *testing.T) {
 	m := newMem()
 	m.names[userAda] = "Ada"
 	m.add(itemID, &station, statusInProgress)
-	svc := New(m, m)
+	svc := ready(m, m)
 	raw := time.Date(2026, 12, 12, 15, 4, 5, 123456789, time.FixedZone("X", 3600))
 	svc.SetClock(func() time.Time { return raw })
 	got, err := svc.Create(context.Background(), itemID, Input{UserID: userAda, Content: " hello "})
@@ -131,7 +131,7 @@ func TestLimits(t *testing.T) {
 	m := newMem()
 	m.names[userAda] = "Ada"
 	m.add(itemID, &station, statusInProgress)
-	svc := New(m, m)
+	svc := ready(m, m)
 	exact := strings.Repeat("á", MaxContent)
 	got, err := svc.Create(context.Background(), itemID, Input{UserID: userAda, Content: exact})
 	if err != nil || got.Content != exact || utf8.RuneCountInString(got.Content) != MaxContent {
@@ -178,7 +178,7 @@ func TestListAndGet(t *testing.T) {
 		{ItemID: itemID, StationID: station, Version: 1, Type: TypeText, Status: StatusOutdated, Content: "body", UserID: userAda, CreatedAt: when.Add(-time.Hour)},
 		{ItemID: otherItem, StationID: station, Version: 7, Type: TypeText, Status: StatusCurrent, Content: "else", UserID: userAda, CreatedAt: when.Add(time.Hour)},
 	}
-	svc := New(m, m)
+	svc := ready(m, m)
 	listed, err := svc.List(context.Background(), itemID)
 	if err != nil || len(listed) != 2 || listed[0].Version != 2 || listed[0].StationID != other || listed[0].CreatedBy != "Grace" || listed[0].Content != "" || listed[0].Note == nil || *listed[0].Note != note || listed[0].Status != StatusSuperseded || listed[1].Version != 1 || listed[1].StationID != station || listed[1].CreatedBy != "Ada" || listed[1].Status != StatusOutdated || listed[1].Content != "" {
 		t.Fatalf("%v %+v", err, listed)

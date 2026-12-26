@@ -48,7 +48,7 @@ func TestSubmitInspector(t *testing.T) {
 			m.inspector.Enabled = tc.enabled
 			m.inspectErr = tc.serr
 			m.useLock, m.lockStation = tc.useLock, tc.lock
-			svc := New(m, m)
+			svc := ready(m, m)
 			if tc.client {
 				svc.SetStations(m)
 			}
@@ -91,7 +91,7 @@ func TestInspectRejects(t *testing.T) {
 		{1, InspectionInput{UserID: userAda, Kind: KindHuman, Verdict: VerdictPass, Summary: &blank, Findings: []Finding{{Text: " ", Severity: "bad"}}}, "finding text is required"},
 	}
 	m := newMem()
-	svc := New(m, m)
+	svc := ready(m, m)
 	for _, tc := range cases {
 		_, err := svc.Inspect(context.Background(), "missing", tc.version, tc.in)
 		if invalidMessage(err) != tc.want || m.exists != 0 || m.lookups != 0 || m.inspectCalls != 0 {
@@ -106,7 +106,7 @@ func TestInspectStores(t *testing.T) {
 	m.names[userAda], m.names[grace] = "Ada", "Grace"
 	m.add(itemID, &station, statusInProgress)
 	m.rows = []Record{{ItemID: itemID, StationID: station, Version: 1, Type: TypeText, Status: StatusCurrent, Content: "body", UserID: userAda}}
-	svc := New(m, m)
+	svc := ready(m, m)
 	when := time.Date(2026, 12, 13, 4, 5, 6, 0, time.UTC)
 	var n int
 	svc.SetClock(func() time.Time {
