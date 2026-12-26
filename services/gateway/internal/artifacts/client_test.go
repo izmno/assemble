@@ -106,6 +106,38 @@ func TestClientCreateGetRawArtifact(t *testing.T) {
 	}
 }
 
+func TestClientRenderedAndText(t *testing.T) {
+	page := []byte("<!DOCTYPE html><p>hello</p>")
+	plain := []byte("hello\n")
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/artifacts/dddddddd-dddd-4ddd-8ddd-dddddddddddd/versions/1/rendered":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write(page)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/artifacts/dddddddd-dddd-4ddd-8ddd-dddddddddddd/versions/1/text":
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			_, _ = w.Write(plain)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	c := artifacts.NewWithClient(inproc.BaseURL, inproc.Client(h))
+	gotPage, err := c.GetArtifactVersionRendered(context.Background(), "dddddddd-dddd-4ddd-8ddd-dddddddddddd", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotPage) != string(page) {
+		t.Fatalf("rendered %q", gotPage)
+	}
+	gotText, err := c.GetArtifactVersionText(context.Background(), "dddddddd-dddd-4ddd-8ddd-dddddddddddd", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotText) != string(plain) {
+		t.Fatalf("text %q", gotText)
+	}
+}
+
 func TestClientDefaultTimeout(t *testing.T) {
 	started := time.Now()
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {

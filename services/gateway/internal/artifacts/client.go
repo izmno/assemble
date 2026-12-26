@@ -138,7 +138,21 @@ func (c *Client) GetArtifactVersion(ctx context.Context, artifactID string, vers
 
 // GetArtifactVersionRaw returns the stored Markdown bytes of one version.
 func (c *Client) GetArtifactVersionRaw(ctx context.Context, artifactID string, version int) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+artifactVersionPath(artifactID, version)+"/raw", nil)
+	return c.getArtifactBytes(ctx, artifactVersionPath(artifactID, version)+"/raw")
+}
+
+// GetArtifactVersionRendered returns the rendered HTML bytes of one version.
+func (c *Client) GetArtifactVersionRendered(ctx context.Context, artifactID string, version int) ([]byte, error) {
+	return c.getArtifactBytes(ctx, artifactVersionPath(artifactID, version)+"/rendered")
+}
+
+// GetArtifactVersionText returns the plain-text bytes of one version.
+func (c *Client) GetArtifactVersionText(ctx context.Context, artifactID string, version int) ([]byte, error) {
+	return c.getArtifactBytes(ctx, artifactVersionPath(artifactID, version)+"/text")
+}
+
+func (c *Client) getArtifactBytes(ctx context.Context, path string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
 	if err != nil {
 		return nil, err
 	}

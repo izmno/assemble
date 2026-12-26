@@ -823,6 +823,105 @@ paths:
           $ref: "#/components/responses/Error"
         "503":
           $ref: "#/components/responses/Error"
+  /api/artifacts/{artifactId}/versions/{version}/rendered:
+    parameters:
+      - $ref: "#/components/parameters/ArtifactDocId"
+      - $ref: "#/components/parameters/ArtifactDocVersion"
+    get:
+      operationId: getArtifactVersionRendered
+      summary: Read one artifact version as an HTML page.
+      description: |
+        Cookie session or API key. Cookie GET callers do not send
+        X-Requested-With. The rendered HTML bytes are returned unchanged.
+        Every 200 sets Content-Type, Content-Security-Policy,
+        X-Content-Type-Options, and Referrer-Policy. An unknown artifact
+        or version is 404 not_found.
+      responses:
+        "200":
+          description: The rendered HTML page.
+          headers:
+            Content-Type:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - text/html; charset=utf-8
+            Content-Security-Policy:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
+            X-Content-Type-Options:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - nosniff
+            Referrer-Policy:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-referrer
+          content:
+            text/html:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/artifacts/{artifactId}/versions/{version}/text:
+    parameters:
+      - $ref: "#/components/parameters/ArtifactDocId"
+      - $ref: "#/components/parameters/ArtifactDocVersion"
+    get:
+      operationId: getArtifactVersionText
+      summary: Read one artifact version as plain text.
+      description: |
+        Cookie session or API key. Cookie GET callers do not send
+        X-Requested-With. The plain-text bytes are returned unchanged.
+        Every 200 sets Content-Type, X-Content-Type-Options, and
+        Referrer-Policy. An unknown artifact or version is 404 not_found.
+      responses:
+        "200":
+          description: The plain-text form of the stored Markdown.
+          headers:
+            Content-Type:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - text/plain; charset=utf-8
+            X-Content-Type-Options:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - nosniff
+            Referrer-Policy:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-referrer
+          content:
+            text/plain:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
   /api/projects:
     get:
       operationId: listProjects

@@ -12,7 +12,12 @@ import (
 	"github.com/Izmno/assemble/services/gateway/internal/artifacts" // pragma: allowlist secret
 )
 
-const rawMarkdownType = "text/markdown; charset=utf-8"
+const (
+	rawMarkdownType  = "text/markdown; charset=utf-8"
+	renderedHTMLType = "text/html; charset=utf-8"
+	plainTextType    = "text/plain; charset=utf-8"
+	renderedCSP      = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
+)
 
 // CreateArtifact implements ServerInterface.
 // Checks run in order: 401, 403, 413 for the raw body, 400, then 413 for content.
@@ -103,6 +108,49 @@ func (h *Server) GetArtifactVersionRaw(w http.ResponseWriter, r *http.Request, a
 	w.Header().Set("Content-Disposition", "inline")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(raw)
+}
+
+// GetArtifactVersionRendered implements ServerInterface.
+func (h *Server) GetArtifactVersionRendered(w http.ResponseWriter, r *http.Request, artifactID string, version int) {
+	if _, ok := h.currentUser(w, r); !ok {
+		return
+	}
+	if h.artifacts == nil {
+		h.writeArtifactDocError(w, errors.New("artifacts client is not configured"))
+		return
+	}
+	page, err := h.artifacts.GetArtifactVersionRendered(r.Context(), artifactID, version)
+	if err != nil {
+		h.writeArtifactDocError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", renderedHTMLType)
+	w.Header().Set("Content-Security-Policy", renderedCSP)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(page)
+}
+
+// GetArtifactVersionText implements ServerInterface.
+func (h *Server) GetArtifactVersionText(w http.ResponseWriter, r *http.Request, artifactID string, version int) {
+	if _, ok := h.currentUser(w, r); !ok {
+		return
+	}
+	if h.artifacts == nil {
+		h.writeArtifactDocError(w, errors.New("artifacts client is not configured"))
+		return
+	}
+	text, err := h.artifacts.GetArtifactVersionText(r.Context(), artifactID, version)
+	if err != nil {
+		h.writeArtifactDocError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", plainTextType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(text)
 }
 
 func artifactDocRejected(r *http.Request) bool {
