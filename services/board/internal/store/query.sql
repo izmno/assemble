@@ -169,9 +169,11 @@ INSERT INTO board_artifacts (
     content,
     note,
     created_by,
-    created_at
+    created_at,
+    artifact_id,
+    artifact_version
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 );
 
 -- name: GetArtifactAt :one

@@ -11,6 +11,10 @@
 // Creator names come from the accounts API. Run expects
 // BOARD_ACCOUNTS_BASE_URL; Mount, used by assemble all, calls the in-process
 // accounts handler instead and does not read it.
+//
+// Submit stores Markdown in the artifacts service. Run expects
+// BOARD_ARTIFACTS_BASE_URL. assemble all ignores that variable and calls
+// the in-process artifacts handler on first submit.
 package board
 
 import (
@@ -19,29 +23,31 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/Izmno/groundwork/app" // pragma: allowlist secret
 
-	"github.com/Izmno/assemble/pkg/httpsvc"                       // pragma: allowlist secret
-	"github.com/Izmno/assemble/pkg/inproc"                        // pragma: allowlist secret
-	"github.com/Izmno/assemble/pkg/runtime"                       // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/accounts"  // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/artifacts" // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/changes"   // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/claims"    // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/config"    // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/decisions" // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/flags"     // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/httpapi"   // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/items"     // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/links"     // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/messages"  // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/projects"  // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/review"    // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/stations"  // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/store"     // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/board/internal/work"      // pragma: allowlist secret
+	"github.com/Izmno/assemble/pkg/httpsvc"                           // pragma: allowlist secret
+	"github.com/Izmno/assemble/pkg/inproc"                            // pragma: allowlist secret
+	"github.com/Izmno/assemble/pkg/runtime"                           // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/accounts"      // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/artifacts"     // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/artifactstore" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/changes"       // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/claims"        // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/config"        // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/decisions"     // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/flags"         // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/httpapi"       // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/items"         // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/links"         // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/messages"      // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/projects"      // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/review"        // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/stations"      // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/store"         // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/board/internal/work"          // pragma: allowlist secret
 )
 
 // Run serves the board HTTP API until the process is signaled.
@@ -102,6 +108,10 @@ func setup(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, co
 	if err != nil {
 		return nil, config.Config{}, err
 	}
+	docs, err := artifactsDocs(cfg, deps, log)
+	if err != nil {
+		return nil, config.Config{}, err
+	}
 	db, err := store.Open(cfg.DB.DSN)
 	if err != nil {
 		return nil, config.Config{}, err
@@ -117,6 +127,7 @@ func setup(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, co
 	svc := items.New(store.NewMySQL(db), users)
 	msgs := messages.New(store.NewMessages(db), users)
 	arts := artifacts.New(store.NewArtifacts(db), users)
+	arts.SetDocs(docs)
 	line := stationsClient(cfg, deps, log)
 	if line != nil {
 		svc.SetStations(line)
@@ -163,6 +174,32 @@ func newClaims(db *sql.DB, users *accounts.Client, line review.Line) *claims.Ser
 		gates = src
 	}
 	return claims.New(store.NewClaims(db), users, gates)
+}
+
+// artifactsDocs prefers a lazy in-process lookup. assemble all mounts board
+// before artifacts, so the handler is resolved on first submit. Standalone
+// board requires BOARD_ARTIFACTS_BASE_URL.
+func artifactsDocs(cfg config.Config, deps runtime.Deps, log *slog.Logger) (artifacts.Docs, error) {
+	if deps.Handlers != nil {
+		log.Info("artifacts client", "mode", "in-process")
+		return artifactstore.NewLazy(deps, log), nil
+	}
+	if err := artifactsBaseURL(cfg.Artifacts.BaseURL); err != nil {
+		return nil, err
+	}
+	log.Info("artifacts client", "mode", "http")
+	return artifactstore.New(cfg.Artifacts.BaseURL, log), nil
+}
+
+func artifactsBaseURL(raw string) error {
+	if raw == "" {
+		return errors.New("board requires BOARD_ARTIFACTS_BASE_URL when it runs on its own")
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return errors.New("BOARD_ARTIFACTS_BASE_URL must be an absolute http or https URL")
+	}
+	return nil
 }
 
 func accountsClient(cfg config.Config, deps runtime.Deps, log *slog.Logger) (*accounts.Client, error) {

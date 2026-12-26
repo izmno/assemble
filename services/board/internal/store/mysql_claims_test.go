@@ -23,7 +23,7 @@ func TestMySQLClaims(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -11); err != nil {
+	if err := store.Steps(testDSN, -12); err != nil {
 		t.Fatal(err)
 	}
 	if schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'board_claims'`) != 0 {
@@ -38,6 +38,7 @@ func TestMySQLClaims(t *testing.T) {
 	svc := claims.New(store.NewClaims(db), users, onStations{})
 	svc.SetClock(func() time.Time { return now })
 	arts := artifacts.New(store.NewArtifacts(db), users)
+	arts.SetDocs(stubDocs{})
 	id := placeItem(ctx, t, db, users, station, "in_progress")
 	if _, err := svc.Claim(ctx, id, claims.RoleBuilder, ada); err != nil {
 		t.Fatal(err)

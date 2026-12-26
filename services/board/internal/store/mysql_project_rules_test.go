@@ -18,7 +18,7 @@ func TestBD_PRL_MySQLMigrationAndDefault(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 21 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 22 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
 	if schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'board_project_rules'`) != 1 {
@@ -36,7 +36,7 @@ func TestBD_PRL_MySQLMigrationAndDefault(t *testing.T) {
 	if n := schemaCount(ctx, t, db, `SELECT COUNT(*) FROM board_project_rules`); n != 0 {
 		t.Fatalf("backfill %d", n)
 	}
-	if err := store.Steps(testDSN, -1); err != nil {
+	if err := store.Steps(testDSN, -2); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 20 || dirty || schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'board_project_rules'`) != 0 {

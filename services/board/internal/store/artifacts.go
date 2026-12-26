@@ -164,16 +164,18 @@ func (a *Artifacts) Submit(ctx context.Context, itemID string, sub artifacts.Sub
 		return artifacts.Record{}, err
 	}
 	if err := q.InsertArtifact(ctx, InsertArtifactParams{
-		ID:        rec.ID,
-		ItemID:    rec.ItemID,
-		StationID: rec.StationID,
-		Version:   uint32(rec.Version),
-		Type:      rec.Type,
-		Status:    rec.Status,
-		Content:   rec.Content,
-		Note:      nullString(rec.Note),
-		CreatedBy: rec.UserID,
-		CreatedAt: rec.CreatedAt,
+		ID:              rec.ID,
+		ItemID:          rec.ItemID,
+		StationID:       rec.StationID,
+		Version:         uint32(rec.Version),
+		Type:            rec.Type,
+		Status:          rec.Status,
+		Content:         rec.Content,
+		Note:            nullString(rec.Note),
+		CreatedBy:       rec.UserID,
+		CreatedAt:       rec.CreatedAt,
+		ArtifactID:      artifactID(rec.ArtifactID),
+		ArtifactVersion: artifactVersion(rec.ArtifactVersion),
 	}); err != nil {
 		return artifacts.Record{}, err
 	}
@@ -370,6 +372,20 @@ func decodeFindings(raw json.RawMessage) ([]artifacts.Finding, error) {
 		return []artifacts.Finding{}, nil
 	}
 	return out, nil
+}
+
+func artifactID(id string) sql.NullString {
+	if id == "" {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: id, Valid: true}
+}
+
+func artifactVersion(version int) sql.NullInt32 {
+	if version < 1 {
+		return sql.NullInt32{}
+	}
+	return sql.NullInt32{Int32: int32(version), Valid: true}
 }
 
 func sameStation(a, b *string) bool {

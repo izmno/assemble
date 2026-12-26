@@ -11,17 +11,19 @@ import (
 )
 
 type Artifact struct {
-	ID        string
-	ItemID    string
-	StationID string
-	Version   uint32
-	Type      string
-	Status    string
-	Content   string
-	Note      sql.NullString
-	CreatedBy string
-	CreatedAt time.Time
-	Seq       uint64
+	ID              string
+	ItemID          string
+	StationID       string
+	Version         uint32
+	Type            string
+	Status          string
+	Content         string
+	Note            sql.NullString
+	CreatedBy       string
+	CreatedAt       time.Time
+	Seq             uint64
+	ArtifactID      sql.NullString
+	ArtifactVersion sql.NullInt32
 }
 
 type BoardChange struct {

@@ -43,6 +43,16 @@ func TestLoadAccountsBaseURL(t *testing.T) {
 	}
 }
 
+func TestLoadArtifactsBaseURL(t *testing.T) {
+	cfg, err := conf.Load[config.Config](conf.Prefix("BOARD"), conf.Strict(), conf.FromMap(map[string]string{
+		"BOARD_DB_DSN":             "assemble:assemble@tcp(127.0.0.1:3306)/assemble?parseTime=true",
+		"BOARD_ARTIFACTS_BASE_URL": "http://artifacts:8080",
+	}))
+	if err != nil || cfg.Artifacts.BaseURL != "http://artifacts:8080" {
+		t.Fatalf("%v %q", err, cfg.Artifacts.BaseURL)
+	}
+}
+
 func TestLoadStationsBaseURL(t *testing.T) {
 	cfg, err := conf.Load[config.Config](conf.Prefix("BOARD"), conf.Strict(), conf.FromMap(map[string]string{
 		"BOARD_DB_DSN":            "assemble:assemble@tcp(127.0.0.1:3306)/assemble?parseTime=true",

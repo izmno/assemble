@@ -902,6 +902,10 @@ func (h *Server) writeArtifactError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "no_stations", "the line has no stations")
 		return
 	}
+	if errors.Is(err, artifacts.ErrStorageUnavailable) {
+		writeError(w, http.StatusServiceUnavailable, "storage_unavailable", "artifact storage is unavailable")
+		return
+	}
 	h.log.Error("artifact", "err", err)
 	writeError(w, http.StatusInternalServerError, "internal", "internal error")
 }
