@@ -389,7 +389,7 @@ test("WEB-ROW-01 stacks twenty stations vertically in a narrow window", async ({
       if (!response.ok) throw new Error(`create ${index}: ${response.status}`);
     }
   });
-  await page.getByRole("link", { name: "Line" }).click();
+  await page.reload();
 
   const region = page.getByRole("region", { name: "Assembly line" });
   await expect(region.getByRole("article")).toHaveCount(20);
@@ -553,7 +553,7 @@ async function openLineWithStations(page: Page) {
   await page.evaluate((rows) => {
     sessionStorage.setItem("assemble.mock.stations", JSON.stringify(rows));
   }, lineStations);
-  await page.getByRole("link", { name: "Line" }).click();
+  await page.reload();
   await expect(
     page.getByRole("article", { name: "Implementation" }),
   ).toBeVisible();
@@ -648,7 +648,7 @@ test("hides send-back lists while counts load or fail", async ({ page }) => {
   await page.evaluate((rows) => {
     sessionStorage.setItem("assemble.mock.stations", JSON.stringify(rows));
   }, lineStations);
-  await page.getByRole("link", { name: "Line" }).click();
+  await page.reload();
   await expect(
     page.getByRole("article", { name: "Implementation" }),
   ).toBeVisible();
@@ -816,7 +816,7 @@ test("WEB-INB-04 WEB-INB-05 WEB-INB-06 shows people at work on the Line", async 
       ]),
     );
   });
-  await page.getByRole("link", { name: "Line" }).click();
+  await page.reload();
 
   const proposal = page.getByRole("article", { name: "Proposal" });
   await expect(
