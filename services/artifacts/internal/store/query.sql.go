@@ -11,6 +11,42 @@ import (
 	"time"
 )
 
+const getLatestVersion = `-- name: GetLatestVersion :one
+SELECT
+    artifact_id,
+    version,
+    type_id,
+    type_version,
+    media_type,
+    size_bytes,
+    sha256,
+    object_key,
+    created_by,
+    created_at
+FROM artifacts_versions
+WHERE artifact_id = ?
+ORDER BY version DESC
+LIMIT 1
+`
+
+func (q *Queries) GetLatestVersion(ctx context.Context, artifactID string) (ArtifactsVersion, error) {
+	row := q.db.QueryRowContext(ctx, getLatestVersion, artifactID)
+	var i ArtifactsVersion
+	err := row.Scan(
+		&i.ArtifactID,
+		&i.Version,
+		&i.TypeID,
+		&i.TypeVersion,
+		&i.MediaType,
+		&i.SizeBytes,
+		&i.Sha256,
+		&i.ObjectKey,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getType = `-- name: GetType :one
 SELECT
     id,
@@ -238,6 +274,108 @@ func (q *Queries) ListTypes(ctx context.Context) ([]ArtifactsType, error) {
 			&i.Version,
 			&i.MediaType,
 			&i.MaxBytes,
+			&i.CreatedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVersions = `-- name: ListVersions :many
+SELECT
+    artifact_id,
+    version,
+    type_id,
+    type_version,
+    media_type,
+    size_bytes,
+    sha256,
+    object_key,
+    created_by,
+    created_at
+FROM artifacts_versions
+WHERE artifact_id = ?
+ORDER BY version DESC
+`
+
+func (q *Queries) ListVersions(ctx context.Context, artifactID string) ([]ArtifactsVersion, error) {
+	rows, err := q.db.QueryContext(ctx, listVersions, artifactID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ArtifactsVersion{}
+	for rows.Next() {
+		var i ArtifactsVersion
+		if err := rows.Scan(
+			&i.ArtifactID,
+			&i.Version,
+			&i.TypeID,
+			&i.TypeVersion,
+			&i.MediaType,
+			&i.SizeBytes,
+			&i.Sha256,
+			&i.ObjectKey,
+			&i.CreatedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockArtifactVersions = `-- name: LockArtifactVersions :many
+SELECT
+    artifact_id,
+    version,
+    type_id,
+    type_version,
+    media_type,
+    size_bytes,
+    sha256,
+    object_key,
+    created_by,
+    created_at
+FROM artifacts_versions
+WHERE artifact_id = ?
+FOR UPDATE
+`
+
+func (q *Queries) LockArtifactVersions(ctx context.Context, artifactID string) ([]ArtifactsVersion, error) {
+	rows, err := q.db.QueryContext(ctx, lockArtifactVersions, artifactID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ArtifactsVersion{}
+	for rows.Next() {
+		var i ArtifactsVersion
+		if err := rows.Scan(
+			&i.ArtifactID,
+			&i.Version,
+			&i.TypeID,
+			&i.TypeVersion,
+			&i.MediaType,
+			&i.SizeBytes,
+			&i.Sha256,
+			&i.ObjectKey,
 			&i.CreatedBy,
 			&i.CreatedAt,
 		); err != nil {

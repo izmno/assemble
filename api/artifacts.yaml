@@ -15,8 +15,12 @@ info:
     POST /v1/types and POST /v1/types/{typeId}/versions require X-User-Id.
     GET requests do not.
 
-    POST /v1/artifacts requires X-User-Id. Artifact reads do not.
-    An artifact is stored as version 1. Content is Markdown.
+    POST /v1/artifacts and POST /v1/artifacts/{artifactId}/versions
+    require X-User-Id. Artifact reads do not.
+    An artifact is stored as version 1. Later versions keep the pinned
+    type and type version. Content is Markdown.
+    GET /v1/artifacts/{artifactId} returns the latest version.
+    GET /v1/artifacts/{artifactId}/versions lists versions newest first.
     GET .../rendered returns an HTML page. GET .../text returns plain text.
 
     Errors use `{ "error": { "code": string, "message": string } }`.
@@ -160,6 +164,64 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
         "503":
+          $ref: "#/components/responses/Error"
+  /v1/artifacts/{artifactId}:
+    parameters:
+      - $ref: "#/components/parameters/ArtifactId"
+    get:
+      operationId: getArtifact
+      summary: Read the latest version of an artifact.
+      responses:
+        "200":
+          description: The latest stored version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactVersion"
+        "404":
+          $ref: "#/components/responses/Error"
+  /v1/artifacts/{artifactId}/versions:
+    parameters:
+      - $ref: "#/components/parameters/ArtifactId"
+    post:
+      operationId: addArtifactVersion
+      summary: Add the next version of an artifact.
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddArtifactVersion"
+      responses:
+        "201":
+          description: The stored version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactVersion"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+    get:
+      operationId: listArtifactVersions
+      summary: List artifact versions, newest first.
+      responses:
+        "200":
+          description: Every stored version of the artifact.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactVersionList"
+        "404":
           $ref: "#/components/responses/Error"
   /v1/artifacts/{artifactId}/versions/{version}:
     parameters:
@@ -359,6 +421,14 @@ components:
           type: string
         typeVersion:
           type: integer
+    AddArtifactVersion:
+      type: object
+      additionalProperties: false
+      required:
+        - content
+      properties:
+        content:
+          type: string
     ArtifactVersion:
       type: object
       additionalProperties: false
@@ -407,6 +477,16 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ArtifactType"
+    ArtifactVersionList:
+      type: object
+      additionalProperties: false
+      required:
+        - versions
+      properties:
+        versions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArtifactVersion"
     ErrorResponse:
       type: object
       additionalProperties: false

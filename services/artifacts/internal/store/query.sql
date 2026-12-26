@@ -102,3 +102,52 @@ SELECT
     created_at
 FROM artifacts_versions
 WHERE artifact_id = ? AND version = ?;
+
+-- name: GetLatestVersion :one
+SELECT
+    artifact_id,
+    version,
+    type_id,
+    type_version,
+    media_type,
+    size_bytes,
+    sha256,
+    object_key,
+    created_by,
+    created_at
+FROM artifacts_versions
+WHERE artifact_id = ?
+ORDER BY version DESC
+LIMIT 1;
+
+-- name: ListVersions :many
+SELECT
+    artifact_id,
+    version,
+    type_id,
+    type_version,
+    media_type,
+    size_bytes,
+    sha256,
+    object_key,
+    created_by,
+    created_at
+FROM artifacts_versions
+WHERE artifact_id = ?
+ORDER BY version DESC;
+
+-- name: LockArtifactVersions :many
+SELECT
+    artifact_id,
+    version,
+    type_id,
+    type_version,
+    media_type,
+    size_bytes,
+    sha256,
+    object_key,
+    created_by,
+    created_at
+FROM artifacts_versions
+WHERE artifact_id = ?
+FOR UPDATE;

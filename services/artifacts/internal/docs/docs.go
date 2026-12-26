@@ -1,8 +1,9 @@
 // Package docs stores immutable Markdown artifacts.
 //
-// Each artifact has an id and version 1. Bytes are written under a name of
-// their own. A failed attempt removes only what it wrote. Bytes without a
-// stored version are never served.
+// Each artifact has an id. Version 1 is stored when the artifact is added.
+// Later versions keep the pinned type and type version. Bytes are written
+// under a name of their own. A failed attempt removes only what it wrote.
+// Bytes without a stored version are never served.
 package docs
 
 import (
@@ -20,7 +21,7 @@ import (
 )
 
 const (
-	// Version is the only version this change stores.
+	// Version is the first version stored for a new artifact.
 	Version = 1
 	// MediaMarkdown is the media type of a stored Markdown artifact.
 	MediaMarkdown = "text/markdown"
@@ -63,6 +64,9 @@ type Create struct {
 type Store interface {
 	Insert(ctx context.Context, v VersionFacts) error
 	Get(ctx context.Context, artifactID string, version int) (VersionFacts, error)
+	Latest(ctx context.Context, artifactID string) (VersionFacts, error)
+	List(ctx context.Context, artifactID string) ([]VersionFacts, error)
+	Append(ctx context.Context, v VersionFacts) (VersionFacts, error)
 }
 
 // Objects stores artifact bytes.
@@ -75,6 +79,7 @@ type Objects interface {
 // Types looks up a stored type.
 type Types interface {
 	Get(ctx context.Context, id string) (types.Type, error)
+	GetVersion(ctx context.Context, id string, version int) (types.Type, error)
 }
 
 // TooLargeError reports the limit that the content exceeded.
@@ -147,6 +152,74 @@ func (s *Service) Create(ctx context.Context, in Create) (VersionFacts, error) {
 		return VersionFacts{}, err
 	}
 	return facts, nil
+}
+
+// Append stores content as the next version of an existing artifact.
+// Checks run in this order: artifact id, pinned type limit, storage, insert.
+// The new version keeps the type and type version pinned on the artifact.
+func (s *Service) Append(ctx context.Context, artifactID string, content []byte, caller string) (VersionFacts, error) {
+	parsed, err := uuid.Parse(artifactID)
+	if err != nil {
+		return VersionFacts{}, ErrNotFound
+	}
+	id := parsed.String()
+	latest, err := s.store.Latest(ctx, id)
+	if err != nil {
+		return VersionFacts{}, err
+	}
+	typ, err := s.types.GetVersion(ctx, latest.TypeID, latest.TypeVersion)
+	if err != nil {
+		if errors.Is(err, types.ErrNotFound) {
+			return VersionFacts{}, fmt.Errorf("pinned type version is missing")
+		}
+		return VersionFacts{}, err
+	}
+	limit := s.effectiveLimit(typ)
+	if int64(len(content)) > limit {
+		return VersionFacts{}, TooLargeError{Limit: limit}
+	}
+	sum := sha256.Sum256(content)
+	key := objectKey(id, latest.Version+1, s.newID())
+	if err := s.objects.Put(ctx, key, content); err != nil {
+		return VersionFacts{}, fmt.Errorf("%w: %w", ErrStorage, err)
+	}
+	facts := VersionFacts{
+		ID:          id,
+		TypeID:      latest.TypeID,
+		TypeVersion: latest.TypeVersion,
+		MediaType:   latest.MediaType,
+		SizeBytes:   int64(len(content)),
+		SHA256:      hex.EncodeToString(sum[:]),
+		ObjectKey:   key,
+		CreatedBy:   caller,
+		CreatedAt:   s.now().UTC().Truncate(time.Microsecond),
+	}
+	stored, err := s.store.Append(ctx, facts)
+	if err != nil {
+		s.deleteObject(ctx, key)
+		return VersionFacts{}, err
+	}
+	return stored, nil
+}
+
+// Latest returns the facts of the newest stored version. A missing or
+// non-UUID artifact id is ErrNotFound.
+func (s *Service) Latest(ctx context.Context, artifactID string) (VersionFacts, error) {
+	parsed, err := uuid.Parse(artifactID)
+	if err != nil {
+		return VersionFacts{}, ErrNotFound
+	}
+	return s.store.Latest(ctx, parsed.String())
+}
+
+// List returns every stored version of an artifact, newest first. A missing
+// or non-UUID artifact id is ErrNotFound.
+func (s *Service) List(ctx context.Context, artifactID string) ([]VersionFacts, error) {
+	parsed, err := uuid.Parse(artifactID)
+	if err != nil {
+		return nil, ErrNotFound
+	}
+	return s.store.List(ctx, parsed.String())
 }
 
 // Get returns the facts of one stored version. A missing or non-UUID
