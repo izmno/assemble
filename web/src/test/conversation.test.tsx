@@ -156,14 +156,19 @@ describe("conversation", () => {
         name: "Conversation - Spec",
       }),
     ).toBeInTheDocument();
-    expect(aside.textContent).toMatch(/Human[\s\S]*Builder[\s\S]*Inspector/);
+    expect(aside.textContent).toMatch(
+      /Ada Lovelace[\s\S]*Builder[\s\S]*Inspector/,
+    );
     expect(aside.textContent).toMatch(
       /Hello[\s\S]*What is the limit\?[\s\S]*Ship it/,
     );
     expect(within(aside).getByText("Ada Lovelace")).toBeInTheDocument();
-    expect(within(aside).getByText("Grace Hopper")).toBeInTheDocument();
+    expect(within(aside).getByText("AL")).toBeInTheDocument();
+    expect(within(aside).getByText("Builder")).toBeInTheDocument();
+    expect(within(aside).queryByText("Grace Hopper")).not.toBeInTheDocument();
     const ship = within(aside).getByText("Ship it").closest("article");
     expect(ship).not.toHaveTextContent("Ada Lovelace");
+    expect(ship).toHaveTextContent("Inspector");
     expect(within(aside).getByText("30 min ago")).toHaveAttribute(
       "title",
       formatDate(oldest),

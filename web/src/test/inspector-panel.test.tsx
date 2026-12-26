@@ -77,7 +77,7 @@ async function enabledApprove() {
 }
 
 describe("inspector panel", () => {
-  beforeEach(() => setViewportWidth(1280));
+  beforeEach(() => setViewportWidth(800));
 
   it("shows a waiting note while the item is inspecting", async () => {
     seed({ status: "inspecting" });
@@ -294,7 +294,7 @@ describe("inspector panel", () => {
     expect(draft).toHaveValue("");
     await user.type(draft, "keep mine");
     held.release();
-    expect(await screen.findByText("broken lock")).toBeInTheDocument();
+    expect(await screen.findByText(blockingCopy)).toBeInTheDocument();
     expect(draft).toHaveValue("keep mine");
     await waitFor(() => {
       expect(
@@ -338,5 +338,23 @@ describe("inspector panel", () => {
     ).toBeInTheDocument();
     await enabledApprove();
     expect(screen.queryByText(blockingCopy)).not.toBeInTheDocument();
+  });
+
+  it("hides the findings box on a wide screen and keeps the waiting notice", async () => {
+    setViewportWidth(1280);
+    seed({ status: "inspecting" });
+    const waiting = renderApp(`/items/${itemId}`);
+    expect(await screen.findByText(waitingCopy)).toBeInTheDocument();
+    waiting.unmount();
+    resetMockDb();
+    seed({
+      inspections: [inspection("findings", [finding("major", "broken lock")])],
+    });
+    renderApp(`/items/${itemId}`);
+    await screen.findByRole("heading", { name: "Artifact v1 (current)" });
+    expect(
+      screen.queryByRole("region", { name: "Inspector" }),
+    ).not.toBeInTheDocument();
+    await enabledApprove();
   });
 });

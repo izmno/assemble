@@ -8,7 +8,7 @@ import {
 import { ConversationMessage } from "@/components/conversation-message";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api/errors";
-import { useStations } from "@/lib/api/stations";
+import { useStationConfig, useStations } from "@/lib/api/stations";
 import type { Item, MessageList, Station } from "@/lib/api/types";
 
 function openCount(messages: MessageList["messages"] | undefined): number {
@@ -125,6 +125,12 @@ export function ConversationPane({
   const currentKey = item.stationId ?? "inbox";
   const readOnly = station !== currentKey;
   const viewed = stationName(stations.data?.stations, station);
+  const viewedStationId = station === "inbox" ? null : station;
+  const config = useStationConfig(viewedStationId);
+  const informOnly =
+    config.isSuccess &&
+    config.data.inspector.enabled === true &&
+    config.data.inspector.blocksApproval === false;
   const title = viewed ? `Conversation - ${viewed}` : "Conversation";
   const currentName =
     stationName(stations.data?.stations, currentKey) ?? "the current station";
@@ -216,6 +222,10 @@ export function ConversationPane({
             <ConversationMessage
               key={message.id}
               message={message}
+              itemId={item.id}
+              stationId={viewedStationId}
+              stationName={viewed ?? "this station"}
+              informOnly={informOnly}
               readOnly={readOnly}
               answering={answeringId === message.id && !readOnly}
               answerText={answerDraft}

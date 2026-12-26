@@ -204,7 +204,7 @@ describe("decision bar", () => {
       screen.getByRole("combobox", { name: "Station" }),
       inputId,
     );
-    expect(await screen.findByText("Approved v2.")).toBeInTheDocument();
+    expect(await screen.findByText("Approved v2")).toBeInTheDocument();
     await user.click(itemBoardLink());
     const card = await screen.findByRole("link", { name: /Rate-limit login/ });
     expect(within(card).getByText("In progress")).toBeInTheDocument();
@@ -235,9 +235,7 @@ describe("decision bar", () => {
     noBar();
     expect(screen.getByText("Changes requested")).toBeInTheDocument();
     expect(await screen.findByText("Changes requested.")).toBeInTheDocument();
-    expect(
-      await screen.findByText("Requested changes on v2."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Changes requested v2")).toBeInTheDocument();
   });
 
   it("clears a cancelled request-changes dialog", async () => {

@@ -96,7 +96,13 @@ function findingsHeading(count: number, blocking: boolean) {
   return `Inspector: ${count} ${noun}${suffix}`;
 }
 
-export function InspectorPanel({ review }: { review: InspectorReview }) {
+export function InspectorPanel({
+  review,
+  showFindings = true,
+}: {
+  review: InspectorReview;
+  showFindings?: boolean;
+}) {
   const [expanded, setExpanded] = useState(true);
   const detailsId = useId();
   if (review.waiting) {
@@ -109,7 +115,7 @@ export function InspectorPanel({ review }: { review: InspectorReview }) {
       </p>
     );
   }
-  if (!review.showPanel) return null;
+  if (!showFindings || !review.showPanel) return null;
   return (
     <section
       aria-label="Inspector"
