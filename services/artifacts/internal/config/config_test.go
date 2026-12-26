@@ -42,6 +42,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.MaxArtifactBytes != 10485760 || cfg.MaxTypeBytes != 1048576 {
 		t.Fatalf("limits %d %d", cfg.MaxArtifactBytes, cfg.MaxTypeBytes)
 	}
+	if cfg.RenderCacheBytes != 67108864 {
+		t.Fatalf("render cache %d", cfg.RenderCacheBytes)
+	}
 	if !cfg.UsePathStyle() {
 		t.Fatal("path style")
 	}
@@ -66,6 +69,8 @@ func TestLoadRejectsMissingAndInvalid(t *testing.T) {
 		{"limit zero", func(e map[string]string) { e["ARTIFACTS_MAX_ARTIFACT_BYTES"] = "0" }, "ARTIFACTS_MAX_ARTIFACT_BYTES"},
 		{"limit negative", func(e map[string]string) { e["ARTIFACTS_MAX_TYPE_BYTES"] = "-1" }, "ARTIFACTS_MAX_TYPE_BYTES"},
 		{"limit text", func(e map[string]string) { e["ARTIFACTS_MAX_ARTIFACT_BYTES"] = "ten" }, "ARTIFACTS_MAX_ARTIFACT_BYTES"},
+		{"cache negative", func(e map[string]string) { e["ARTIFACTS_RENDER_CACHE_BYTES"] = "-1" }, "ARTIFACTS_RENDER_CACHE_BYTES"},
+		{"cache text", func(e map[string]string) { e["ARTIFACTS_RENDER_CACHE_BYTES"] = "ten" }, "ARTIFACTS_RENDER_CACHE_BYTES"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -82,6 +87,18 @@ func TestLoadRejectsMissingAndInvalid(t *testing.T) {
 				t.Fatalf("secret leaked: %v", err)
 			}
 		})
+	}
+}
+
+func TestLoadAcceptsCacheZero(t *testing.T) {
+	env := validEnv()
+	env["ARTIFACTS_RENDER_CACHE_BYTES"] = "0"
+	cfg, err := load(t, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RenderCacheBytes != 0 {
+		t.Fatalf("cache %d", cfg.RenderCacheBytes)
 	}
 }
 

@@ -17,6 +17,7 @@ require (
 	github.com/oapi-codegen/runtime v1.10.0
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/mysql v0.45.0
+	github.com/yuin/goldmark v1.8.8
 	golang.org/x/oauth2 v0.38.0
 )
 
