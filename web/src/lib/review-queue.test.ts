@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Item, Station } from "@/lib/api/types";
 import {
+  columnReviewLabel,
+  columnReviewName,
   compareWaitingItems,
   groupWaitingByStation,
   otherProjectsLine,
   reviewNavLabel,
+  statusesHideWaiting,
   waitingCountLine,
   waitingItemsForProject,
   waitingItemsInOtherProjects,
@@ -176,5 +179,19 @@ describe("review queue", () => {
         skippedItemIds: ["skip"],
       }).map((row) => row.id),
     ).toEqual(["proj"]);
+  });
+
+  it("hides waiting items only when chosen statuses omit awaiting review", () => {
+    expect(statusesHideWaiting([])).toBe(false);
+    expect(statusesHideWaiting(["in_progress"])).toBe(true);
+    expect(statusesHideWaiting(["awaiting_review"])).toBe(false);
+    expect(statusesHideWaiting(["awaiting_review", "inspecting"])).toBe(false);
+  });
+
+  it("names a column review button with the station", () => {
+    expect(columnReviewLabel(5)).toBe("Review 5");
+    expect(columnReviewName(5, "Change proposal")).toBe(
+      "Review 5 at Change proposal",
+    );
   });
 });

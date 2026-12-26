@@ -106,6 +106,18 @@ export function reviewNavLabel(count: number | undefined): string {
   return `Review (${count})`;
 }
 
+export function statusesHideWaiting(statuses: readonly string[]): boolean {
+  return statuses.length > 0 && !statuses.includes("awaiting_review");
+}
+
+export function columnReviewLabel(count: number): string {
+  return `Review ${count}`;
+}
+
+export function columnReviewName(count: number, columnName: string): string {
+  return `Review ${count} at ${columnName}`;
+}
+
 export function waitingCountLine(count: number): string {
   if (count === 1) return "1 item waits for a decision.";
   return `${count} items wait for a decision.`;

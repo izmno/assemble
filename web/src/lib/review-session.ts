@@ -1,5 +1,4 @@
 import type { Item } from "@/lib/api/types";
-import type { ItemSearchParams } from "@/lib/item-search";
 import type { ReviewStationGroup } from "@/lib/review-queue";
 
 export type ReviewResult =
@@ -36,22 +35,26 @@ export type ItemDraft = {
   rejectOpen: boolean;
 };
 
-export type ReviewStartPage = "review" | "board";
-
-export type ReviewStartOptions = {
-  startPage?: ReviewStartPage;
-  startStationId?: string;
-  startQuery?: string;
-  startBoardSearch?: ItemSearchParams;
+export type ReviewPageStart = {
+  kind: "review";
+  project?: string;
 };
+
+export type ReviewBoardStart = {
+  kind: "board";
+  q?: string;
+  project?: string;
+  status?: string;
+  stationId?: string;
+};
+
+export type ReviewStartPage = ReviewPageStart | ReviewBoardStart;
 
 export type ReviewSession = {
   entries: ReviewEntry[];
   startProject?: string;
   startPage: ReviewStartPage;
   startStationId?: string;
-  startQuery?: string;
-  startBoardSearch?: ItemSearchParams;
   lastShownIndex: number;
   drafts: Record<string, ItemDraft>;
 };
@@ -153,15 +156,17 @@ export function notifyReviewDecision(item: Item, decision: ReviewDecision) {
 export function startReviewSession(
   entries: ReviewEntry[],
   startProject?: string,
-  options?: ReviewStartOptions,
+  startPage?: ReviewStartPage,
+  startStationId?: string,
 ) {
   session = {
     entries: entries.map((entry) => ({ ...entry, result: "open" })),
     startProject,
-    startPage: options?.startPage ?? "review",
-    startStationId: options?.startStationId,
-    startQuery: options?.startQuery,
-    startBoardSearch: options?.startBoardSearch,
+    startPage: startPage ?? {
+      kind: "review",
+      ...(startProject ? { project: startProject } : {}),
+    },
+    startStationId,
     lastShownIndex: 0,
     drafts: {},
   };
@@ -284,17 +289,13 @@ export function waitingNowActionLabel(count: number): string {
 }
 
 export function backToStartLabel(page: ReviewStartPage): string {
-  return page === "board" ? "Back to the Board" : "Back to Review";
+  return page.kind === "board" ? "Back to the Board" : "Back to Review";
 }
 
-export function startPageTarget(current: ReviewSession | null): {
-  to: "/review" | "/board";
-  search: ItemSearchParams | { project?: string };
-} {
-  if (current?.startPage === "board") {
-    return { to: "/board", search: current.startBoardSearch ?? {} };
-  }
-  return { to: "/review", search: startPageSearch(current?.startProject) };
+export function reviewStartQuery(
+  current: ReviewSession | null,
+): string | undefined {
+  return current?.startPage.kind === "board" ? current.startPage.q : undefined;
 }
 
 export function reviewEntriesFromGroups(
@@ -466,4 +467,32 @@ export function reviewHasUnsentText(): boolean {
 
 export function startPageSearch(startProject?: string): { project?: string } {
   return startProject ? { project: startProject } : {};
+}
+
+export function boardStartSearch(start: ReviewBoardStart): {
+  q?: string;
+  project?: string;
+  status?: string;
+  stationId?: string;
+} {
+  return {
+    ...(start.q ? { q: start.q } : {}),
+    ...(start.project ? { project: start.project } : {}),
+    ...(start.status ? { status: start.status } : {}),
+    ...(start.stationId ? { stationId: start.stationId } : {}),
+  };
+}
+
+export function reviewStartLocation(
+  current: ReviewSession | null,
+):
+  | { to: "/board"; search: ReturnType<typeof boardStartSearch> }
+  | { to: "/review"; search: { project?: string } } {
+  if (current?.startPage.kind === "board") {
+    return { to: "/board", search: boardStartSearch(current.startPage) };
+  }
+  return {
+    to: "/review",
+    search: startPageSearch(current?.startProject),
+  };
 }

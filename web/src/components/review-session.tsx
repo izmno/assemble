@@ -28,18 +28,18 @@ import {
   type ReviewDecision,
   type ReviewEntry,
   type ReviewSession,
-  type ReviewStartOptions,
+  type ReviewStartPage,
   reopenSkippedEntries,
   resetReviewSession,
   reviewEntriesFromGroups,
   reviewHasUnsentText,
   reviewIsDeciding,
   reviewIsFinished,
+  reviewStartLocation,
   setEntryResult,
   setLastShownIndex,
   setReviewDecisionHandler,
   setReviewViewItem,
-  startPageTarget,
   startReviewSession,
   stillWaiting,
   subscribeReviewSession,
@@ -57,7 +57,7 @@ type ReviewViewValue = {
     groups: ReviewStationGroup[],
     startProject: string | undefined,
     stationId?: string,
-    start?: ReviewStartOptions,
+    startPage?: ReviewStartPage,
   ) => Promise<void>;
   skip: () => Promise<void>;
   next: () => Promise<void>;
@@ -146,10 +146,14 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
 
   const goStart = useCallback(() => {
     const current = getReviewSession();
-    const target = startPageTarget(current);
+    const start = reviewStartLocation(current);
     setLeaveOpen(false);
     resetReviewSession();
-    void navigate({ to: target.to, search: target.search, replace: true });
+    if (start.to === "/board") {
+      void navigate({ to: "/board", search: start.search, replace: true });
+      return;
+    }
+    void navigate({ to: "/review", search: start.search, replace: true });
   }, [navigate]);
 
   const goEnd = useCallback(() => {
@@ -232,14 +236,11 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
       groups: ReviewStationGroup[],
       startProject: string | undefined,
       stationId?: string,
-      start?: ReviewStartOptions,
+      startPage?: ReviewStartPage,
     ) => {
       const entries = reviewEntriesFromGroups(groups, stationId);
       if (entries.length === 0) return;
-      startReviewSession(entries, startProject, {
-        ...start,
-        startStationId: start?.startStationId ?? stationId,
-      });
+      startReviewSession(entries, startProject, startPage, stationId);
       let cursor = -1;
       const total = entries.length;
       for (let step = 0; step < total; step += 1) {
@@ -380,10 +381,18 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
       if (!reviewIsFinished(session.entries)) {
         const row = lastShownEntry(session);
         if (!row) {
-          const target = startPageTarget(session);
+          const start = reviewStartLocation(session);
+          if (start.to === "/board") {
+            void navigate({
+              to: "/board",
+              search: start.search,
+              replace: true,
+            });
+            return;
+          }
           void navigate({
-            to: target.to,
-            search: target.search,
+            to: "/review",
+            search: start.search,
             replace: true,
           });
           return;
@@ -409,10 +418,14 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
     }
     const row = session.entries[reviewSearch - 1];
     if (!row) {
-      const target = startPageTarget(session);
+      const start = reviewStartLocation(session);
+      if (start.to === "/board") {
+        void navigate({ to: "/board", search: start.search, replace: true });
+        return;
+      }
       void navigate({
-        to: target.to,
-        search: target.search,
+        to: "/review",
+        search: start.search,
         replace: true,
       });
       return;

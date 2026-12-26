@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { itemHeadingText } from "@/components/item-number";
 import { useReviewView } from "@/components/review-session";
 import { Button } from "@/components/ui/button";
-import { useWaitingItems, waitingItemsQueryKey } from "@/lib/api/items";
+import { itemListsQueryKey, useWaitingItems } from "@/lib/api/items";
 import { useStations } from "@/lib/api/stations";
 import { groupWaitingByStation, waitingNowItems } from "@/lib/review-queue";
 import {
@@ -13,6 +13,7 @@ import {
   handledEndEntries,
   resultLabel,
   reviewIsFinished,
+  reviewStartQuery,
   skippedActionLabel,
   skippedEntries,
   visibleResultCounts,
@@ -56,7 +57,7 @@ export function ReviewEndPage() {
   const session = view?.session ?? null;
 
   useEffect(() => {
-    void queryClient.invalidateQueries({ queryKey: waitingItemsQueryKey });
+    void queryClient.invalidateQueries({ queryKey: itemListsQueryKey });
   }, [queryClient]);
 
   const skipped = session ? skippedEntries(session.entries) : [];
@@ -65,7 +66,7 @@ export function ReviewEndPage() {
     return waitingNowItems(waiting.data, {
       startProject: session.startProject,
       startStationId: session.startStationId,
-      startQuery: session.startQuery,
+      startQuery: reviewStartQuery(session),
       skippedItemIds: skippedEntries(session.entries).map(
         (entry) => entry.itemId,
       ),
@@ -99,12 +100,7 @@ export function ReviewEndPage() {
       groups,
       session.startProject,
       session.startStationId,
-      {
-        startPage: session.startPage,
-        startStationId: session.startStationId,
-        startQuery: session.startQuery,
-        startBoardSearch: session.startBoardSearch,
-      },
+      session.startPage,
     );
   };
 

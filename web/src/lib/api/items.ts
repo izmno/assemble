@@ -28,10 +28,22 @@ export type ItemFilters = {
 
 export const itemsPageSize = 50;
 export const waitingItemsPageSize = 200;
-export const waitingItemsQueryKey = [
-  ...itemListsQueryKey,
-  { status: "awaiting_review" },
-] as const;
+
+export type WaitingListFilters = {
+  q?: string;
+  projectId?: string;
+};
+
+export function waitingItemsQueryKey(filters: WaitingListFilters = {}) {
+  const key: {
+    status: "awaiting_review";
+    q?: string;
+    projectId?: string;
+  } = { status: "awaiting_review" };
+  if (filters.q) key.q = filters.q;
+  if (filters.projectId) key.projectId = filters.projectId;
+  return [...itemListsQueryKey, key] as const;
+}
 
 function hasFilters(filters: ItemFilters): boolean {
   return Boolean(
@@ -58,14 +70,20 @@ export async function listItems(filters: ItemFilters = {}): Promise<Item[]> {
 
 // The list without limit returns only the newest 200 matching items and a
 // null nextCursor, so the waiting list must page with limit=200 until the
-// cursor is null. Review and the nav count share this query.
-export async function listWaitingItems(): Promise<Item[]> {
+// cursor is null. Review, the nav count, and the Board share this query.
+// Board passes q and projectId when those filters are set, and still reads
+// every matching page in one list rather than once per column.
+export async function listWaitingItems(
+  filters: WaitingListFilters = {},
+): Promise<Item[]> {
   const items: Item[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < 1000; page += 1) {
     const result = await fetchItems({
       status: "awaiting_review",
       limit: String(waitingItemsPageSize),
+      ...(filters.q ? { q: filters.q } : {}),
+      ...(filters.projectId ? { projectId: filters.projectId } : {}),
       ...(cursor ? { cursor } : {}),
     });
     items.push(...(result.items ?? []));
@@ -79,10 +97,18 @@ export async function listWaitingItems(): Promise<Item[]> {
   throw new ApiError(0, "request_failed", "The request failed.");
 }
 
-export function useWaitingItems(options?: { enabled?: boolean }) {
+export function useWaitingItems(options?: {
+  enabled?: boolean;
+  q?: string;
+  projectId?: string;
+}) {
+  const filters: WaitingListFilters = {
+    ...(options?.q ? { q: options.q } : {}),
+    ...(options?.projectId ? { projectId: options.projectId } : {}),
+  };
   return useQuery({
-    queryKey: waitingItemsQueryKey,
-    queryFn: listWaitingItems,
+    queryKey: waitingItemsQueryKey(filters),
+    queryFn: () => listWaitingItems(filters),
     enabled: options?.enabled ?? true,
   });
 }

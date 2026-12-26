@@ -678,6 +678,28 @@ describe("review end page", () => {
     expect(router.state.location.pathname).toBe("/review");
   });
 
+  it("END-07 returns to the Board after a column review finishes", async () => {
+    seedLine([item("s1", "First spec", { number: 1 })]);
+    const user = userEvent.setup();
+    const { router } = renderApp("/board?q=First");
+    await user.click(
+      await screen.findByRole("button", { name: "Review 1 at Spec" }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: /First spec/ }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Skip" }));
+    expect(
+      await screen.findByRole("button", { name: "Back to the Board" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back to the Board" }));
+    expect(
+      await screen.findByRole("heading", { name: "Board" }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/board");
+    expect(router.state.location.search).toMatchObject({ q: "First" });
+  });
+
   it("END-07 returns to the Board when the review started there", async () => {
     seedLine([item("s1", "First spec", { number: 1 })]);
     startReviewSession(
@@ -692,8 +714,9 @@ describe("review end page", () => {
       ],
       "all",
       {
-        startPage: "board",
-        startBoardSearch: { q: "First", project: assembleId },
+        kind: "board",
+        q: "First",
+        project: assembleId,
       },
     );
     setEntryResult(0, "skipped");
