@@ -14,16 +14,21 @@ INSERT INTO artifacts_types (
 
 -- name: ListTypes :many
 SELECT
-    id,
-    name,
-    kind,
-    version,
-    media_type,
-    max_bytes,
-    created_by,
-    created_at
-FROM artifacts_types
-ORDER BY name ASC;
+    t.id,
+    t.name,
+    t.kind,
+    t.version,
+    t.media_type,
+    t.max_bytes,
+    t.created_by,
+    t.created_at
+FROM artifacts_types AS t
+INNER JOIN (
+    SELECT id, MAX(version) AS version
+    FROM artifacts_types
+    GROUP BY id
+) AS latest ON t.id = latest.id AND t.version = latest.version
+ORDER BY t.name ASC;
 
 -- name: GetType :one
 SELECT
@@ -36,7 +41,36 @@ SELECT
     created_by,
     created_at
 FROM artifacts_types
-WHERE id = ?;
+WHERE id = ?
+ORDER BY version DESC
+LIMIT 1;
+
+-- name: GetTypeVersion :one
+SELECT
+    id,
+    name,
+    kind,
+    version,
+    media_type,
+    max_bytes,
+    created_by,
+    created_at
+FROM artifacts_types
+WHERE id = ? AND version = ?;
+
+-- name: LockTypeVersions :many
+SELECT
+    id,
+    name,
+    kind,
+    version,
+    media_type,
+    max_bytes,
+    created_by,
+    created_at
+FROM artifacts_types
+WHERE id = ?
+FOR UPDATE;
 
 -- name: InsertVersion :exec
 INSERT INTO artifacts_versions (
