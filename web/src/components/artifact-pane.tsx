@@ -404,7 +404,7 @@ export function ArtifactPane({
             Loading artifact…
           </p>
         ) : artifact.data ? (
-          <MarkdownView source={artifact.data.content} />
+          <MarkdownView source={artifact.data.content} document />
         ) : null}
       </DocumentPane>
     </section>
