@@ -99,12 +99,14 @@ function markdownComponents(document: boolean): Components {
       }
       return (
         <div className="w-full min-w-0 overflow-x-auto">
-          <table className="w-full border-collapse text-sm">{children}</table>
+          <table className="w-full border-collapse text-sm [&_tbody>tr:last-child]:border-b-0">
+            {children}
+          </table>
         </div>
       );
     },
     tr: ({ children }) => (
-      <tr className="border-b border-border last:border-b-0">{children}</tr>
+      <tr className="border-b border-border">{children}</tr>
     ),
     th: ({ children }) => (
       <th className={cn(tableCellClass, "font-medium")}>{children}</th>
@@ -191,14 +193,14 @@ function LabelTable({ children }: { children: ReactNode }) {
 
   return (
     <dl data-label-table="" className="flex flex-col text-sm">
-      {pairs.map((pair) => (
+      {pairs.map((pair, index) => (
         <div
-          key={`${nodeText(pair[0])}\u0000${nodeText(pair[1])}`}
-          className="grid grid-cols-[minmax(12ch,max-content)_minmax(0,1fr)] gap-x-4 border-b border-border py-1 last:border-b-0"
+          // Duplicate label/value pairs are valid; the row index keeps keys unique.
+          // biome-ignore lint/suspicious/noArrayIndexKey: markdown table rows have no ids
+          key={`${index}:${nodeText(pair[0])}\u0000${nodeText(pair[1])}`}
+          className="grid grid-cols-[minmax(12ch,40%)_minmax(0,1fr)] gap-x-4 border-b border-border py-1 last:border-b-0"
         >
-          <dt className="min-w-[12ch] font-medium break-words">
-            {pair[0] ?? null}
-          </dt>
+          <dt className="min-w-0 font-medium break-words">{pair[0] ?? null}</dt>
           <dd className="min-w-0 break-words">{pair[1] ?? null}</dd>
         </div>
       ))}

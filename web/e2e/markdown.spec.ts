@@ -192,6 +192,21 @@ test("renders an artifact table inside the pane", async ({ page }) => {
   await expect(table.getByRole("columnheader", { name: "B" })).toBeVisible();
   await expect(table.getByRole("cell", { name: "1" })).toBeVisible();
   await expect(table.getByRole("cell", { name: "2" })).toBeVisible();
+  const rowLines = await table.evaluate((node) => {
+    const view = node.ownerDocument.defaultView;
+    const headerRow = node.querySelector("thead tr");
+    const lastBodyRow = node.querySelector("tbody tr:last-child");
+    return {
+      headerBottom: headerRow
+        ? (view?.getComputedStyle(headerRow).borderBottomWidth ?? "")
+        : "",
+      lastBodyBottom: lastBodyRow
+        ? (view?.getComputedStyle(lastBodyRow).borderBottomWidth ?? "")
+        : "",
+    };
+  });
+  expect(rowLines.headerBottom).toBe("1px");
+  expect(rowLines.lastBodyBottom).toBe("0px");
 
   const wideTable = artifact.getByRole("table").filter({
     has: page.getByRole("columnheader", { name: "C12" }),
@@ -302,6 +317,38 @@ test("DOC-04 eight-column table on a narrow screen scrolls sideways", async ({
   expect(metrics.minHeader).toBeGreaterThanOrEqual(twelve - 1);
   expect(metrics.wraps).toBe(true);
   expect(metrics.tableScrolls).toBe(true);
+});
+
+test("DOC-05 long label keeps the value column readable at 390px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await mockArtifact(
+    page,
+    [
+      "| Field | Content |",
+      "| --- | --- |",
+      "| Very long label that should wrap instead of squeezing | Kept readable |",
+    ].join("\n"),
+  );
+  await page.goto(`/items/${itemId}`);
+  const list = page
+    .getByRole("region", { name: "Document" })
+    .locator("[data-label-table]");
+  await expect(list).toBeVisible();
+  const metrics = await list.evaluate((node) => {
+    const row = node.querySelector(":scope > div");
+    const label = row?.querySelector("dt");
+    const value = row?.querySelector("dd");
+    return {
+      container: node.getBoundingClientRect().width,
+      label: label?.getBoundingClientRect().width ?? 0,
+      value: value?.getBoundingClientRect().width ?? 0,
+    };
+  });
+  expect(metrics.value).toBeGreaterThanOrEqual(metrics.container / 2);
+  expect(metrics.label).toBeLessThanOrEqual(metrics.container * 0.45);
+  expect(metrics.value).toBeGreaterThan(40);
 });
 
 test("DOC-05 DOC-07 DOC-08 label tables, descriptions, messages, and code", async ({
