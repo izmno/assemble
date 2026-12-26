@@ -283,7 +283,7 @@ func TestGWSET07_READMEListsArtifactsSettings(t *testing.T) {
 	if !strings.Contains(base, "gateway only") || !strings.Contains(base, "ignored by `assemble all`") {
 		t.Fatalf("base row %q", base)
 	}
-	if !strings.Contains(limit, "not used yet") || !strings.Contains(limit, "10485760") {
+	if !strings.Contains(limit, "10485760") {
 		t.Fatalf("limit row %q", limit)
 	}
 }

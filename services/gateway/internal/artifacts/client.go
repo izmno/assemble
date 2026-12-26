@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -23,6 +24,19 @@ type Type struct {
 	MaxBytes  *int      `json:"maxBytes"`
 	CreatedBy *string   `json:"createdBy"`
 	CreatedAt time.Time `json:"createdAt"`
+}
+
+// Version is the facts of one stored artifact version.
+type Version struct {
+	ID          string    `json:"id"`
+	Version     int       `json:"version"`
+	TypeID      string    `json:"typeId"`
+	TypeVersion int       `json:"typeVersion"`
+	MediaType   string    `json:"mediaType"`
+	SizeBytes   int       `json:"sizeBytes"`
+	SHA256      string    `json:"sha256"`
+	CreatedBy   string    `json:"createdBy"`
+	CreatedAt   time.Time `json:"createdAt"`
 }
 
 const defaultBodyLimit = 1 << 20
@@ -101,6 +115,50 @@ func (c *Client) Get(ctx context.Context, id string) (Type, error) {
 
 func typePath(id string) string {
 	return "/v1/types/" + url.PathEscape(id)
+}
+
+// CreateArtifact stores a Markdown artifact. body is the JSON object forwarded
+// to the artifacts service. A non-empty userID is sent as X-User-Id.
+func (c *Client) CreateArtifact(ctx context.Context, userID string, body []byte) (Version, error) {
+	var out Version
+	if err := c.do(ctx, http.MethodPost, "/v1/artifacts", body, userID, http.StatusCreated, &out); err != nil {
+		return Version{}, err
+	}
+	return out, nil
+}
+
+// GetArtifactVersion returns the facts of one stored version.
+func (c *Client) GetArtifactVersion(ctx context.Context, artifactID string, version int) (Version, error) {
+	var out Version
+	if err := c.do(ctx, http.MethodGet, artifactVersionPath(artifactID, version), nil, "", http.StatusOK, &out); err != nil {
+		return Version{}, err
+	}
+	return out, nil
+}
+
+// GetArtifactVersionRaw returns the stored Markdown bytes of one version.
+func (c *Client) GetArtifactVersionRaw(ctx context.Context, artifactID string, version int) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+artifactVersionPath(artifactID, version)+"/raw", nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	payload, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, apiError(resp.StatusCode, payload)
+	}
+	return payload, nil
+}
+
+func artifactVersionPath(artifactID string, version int) string {
+	return "/v1/artifacts/" + url.PathEscape(artifactID) + "/versions/" + strconv.Itoa(version)
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body []byte, userID string, want int, dst any) error {

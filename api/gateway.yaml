@@ -19,7 +19,8 @@ info:
     DELETE /api/me/mcp-sessions/{sessionId}, POST /api/stations,
     PATCH /api/stations/{stationId}, DELETE /api/stations/{stationId},
     PUT /api/stations/{stationId}/config, POST /api/agents,
-    PATCH /api/agents/{agentId}, POST /api/artifact-types, POST /api/projects,
+    PATCH /api/agents/{agentId}, POST /api/artifact-types, POST /api/artifacts,
+    POST /api/projects,
     PATCH /api/projects/{projectId}, PUT /api/projects/{projectId}/rules,
     POST /api/items,
     POST /api/items/{itemId}/artifacts,
@@ -699,6 +700,123 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ArtifactType"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/artifacts:
+    post:
+      operationId: createArtifact
+      summary: Add a Markdown artifact.
+      description: |
+        Cookie session or API key. Cookie callers send
+        `X-Requested-With: assemble`. content is required. typeId and
+        typeVersion are optional. The stored version is 1. A body larger
+        than twice the global artifact limit plus 4096 bytes, or content
+        larger than the global limit, is 413 too_large. Invalid JSON,
+        invalid UTF-8, an unpaired surrogate escape, and any field other
+        than content, typeId, and typeVersion are 400 invalid_request.
+        An unknown type is 404 not_found. A type that is not markdown is
+        400 unsupported_kind.
+      parameters:
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateArtifact"
+      responses:
+        "201":
+          description: The stored version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactVersion"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/artifacts/{artifactId}/versions/{version}:
+    parameters:
+      - $ref: "#/components/parameters/ArtifactDocId"
+      - $ref: "#/components/parameters/ArtifactDocVersion"
+    get:
+      operationId: getArtifactVersion
+      summary: Read the facts of one artifact version.
+      description: |
+        Cookie session or API key. The nine version fields are returned
+        unchanged. An unknown artifact or version is 404 not_found.
+      responses:
+        "200":
+          description: The stored version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactVersion"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/artifacts/{artifactId}/versions/{version}/raw:
+    parameters:
+      - $ref: "#/components/parameters/ArtifactDocId"
+      - $ref: "#/components/parameters/ArtifactDocVersion"
+    get:
+      operationId: getArtifactVersionRaw
+      summary: Read the raw bytes of one artifact version.
+      description: |
+        Cookie session or API key. The stored Markdown bytes are returned
+        unchanged, including a full-size document. An unknown artifact or
+        version is 404 not_found.
+      responses:
+        "200":
+          description: The stored Markdown bytes.
+          headers:
+            Content-Type:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - text/markdown; charset=utf-8
+            X-Content-Type-Options:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - nosniff
+            Referrer-Policy:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-referrer
+            Content-Disposition:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - inline
+          content:
+            text/markdown:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/Error"
         "401":
           $ref: "#/components/responses/Error"
         "404":
@@ -1813,6 +1931,20 @@ components:
       description: Artifact type id from the artifact types list.
       schema:
         type: string
+    ArtifactDocId:
+      name: artifactId
+      in: path
+      required: true
+      description: Artifact id from a stored Markdown artifact.
+      schema:
+        type: string
+    ArtifactDocVersion:
+      name: version
+      in: path
+      required: true
+      description: Artifact version number. Version 1 is the first stored version.
+      schema:
+        type: integer
     ProjectId:
       name: projectId
       in: path
@@ -2275,6 +2407,56 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ArtifactType"
+    CreateArtifact:
+      type: object
+      additionalProperties: false
+      required:
+        - content
+      properties:
+        content:
+          type: string
+        typeId:
+          type: string
+        typeVersion:
+          type: integer
+    ArtifactVersion:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - version
+        - typeId
+        - typeVersion
+        - mediaType
+        - sizeBytes
+        - sha256
+        - createdBy
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        typeId:
+          type: string
+          format: uuid
+        typeVersion:
+          type: integer
+        mediaType:
+          type: string
+          enum:
+            - text/markdown
+        sizeBytes:
+          type: integer
+        sha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
     UpdateAgentRequest:
       type: object
       additionalProperties: false
@@ -3673,6 +3855,10 @@ components:
             or an inspection (409, message "item has history; reject it instead"),
             `stale_revision` when an item edit names a revision that is not
             current (409), and
+            `too_large` when an artifact body or its content is over the
+            size limit (413), `storage_unavailable` when artifact bytes
+            cannot be stored or read (503), `unavailable` when the
+            artifacts service cannot be reached (503), and
             `internal` for an unexpected failure.
             `session_required` is also returned by the API key routes when
             called with an API key.

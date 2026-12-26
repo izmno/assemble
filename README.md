@@ -205,7 +205,7 @@ curl -H "Authorization: Bearer asm_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 
 
 ### CSRF
 
-Cookie callers send `X-Requested-With: assemble` on `POST /auth/logout`, `PATCH /api/me`, `POST /api/me/api-keys`, `DELETE /api/me/api-keys/{keyId}`, `POST /api/stations`, `PUT /api/stations/{stationId}/config`, `POST /api/artifact-types`, `POST /api/items`, `POST /api/items/{itemId}/artifacts`, `POST /api/items/{itemId}/artifacts/{version}/inspection`, `POST /api/items/{itemId}/messages`, and `POST /api/items/{itemId}/review`. API key callers are exempt: they may omit the header, and a wrong value is ignored. Combined with `SameSite=Lax`, a cross-site form cannot send the cookie on POST, and a cross-site `fetch` cannot set that header without a CORS preflight. The gateway does not send CORS headers. A missing or wrong header on a cookie call is `403` with `{ "error": { "code": "forbidden", "message": "..." } }`.
+Cookie callers send `X-Requested-With: assemble` on `POST /auth/logout`, `PATCH /api/me`, `POST /api/me/api-keys`, `DELETE /api/me/api-keys/{keyId}`, `POST /api/stations`, `PUT /api/stations/{stationId}/config`, `POST /api/artifact-types`, `POST /api/artifacts`, `POST /api/items`, `POST /api/items/{itemId}/artifacts`, `POST /api/items/{itemId}/artifacts/{version}/inspection`, `POST /api/items/{itemId}/messages`, and `POST /api/items/{itemId}/review`. API key callers are exempt: they may omit the header, and a wrong value is ignored. Combined with `SameSite=Lax`, a cross-site form cannot send the cookie on POST, and a cross-site `fetch` cannot set that header without a CORS preflight. The gateway does not send CORS headers. A missing or wrong header on a cookie call is `403` with `{ "error": { "code": "forbidden", "message": "..." } }`.
 
 Do not add a permissive CORS policy later without keeping this header check, and never reflect an arbitrary `Origin` with credentials.
 
@@ -221,7 +221,7 @@ Do not add a permissive CORS policy later without keeping this header check, and
 | `GATEWAY_STATIONS_BASE_URL` | gateway only | ignored by `assemble all` |
 | `GATEWAY_BOARD_BASE_URL` | gateway only | ignored by `assemble all` |
 | `GATEWAY_ARTIFACTS_BASE_URL` | gateway only | ignored by `assemble all` |
-| `GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES` | | `10485760`; not used yet |
+| `GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES` | | `10485760` |
 | `ARTIFACTS_HTTP_ADDR` | | `:8080` (used by `assemble artifacts`, ignored by `assemble all`) |
 | `ARTIFACTS_LOG_LEVEL` | | `info` |
 | `ARTIFACTS_DB_DSN` | yes | MySQL DSN. A database of its own or a shared one |

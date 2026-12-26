@@ -38,8 +38,8 @@ type Config struct {
 		// BaseURL is required for `assemble gateway`. `assemble all` calls
 		// artifacts in-process and ignores it.
 		BaseURL string `env:"BASE_URL" desc:"Artifacts base URL. Required for assemble gateway; ignored by assemble all"`
-		// MaxArtifactBytes is unused. The default is 10 MiB.
-		MaxArtifactBytes int64 `env:"MAX_ARTIFACT_BYTES" default:"10485760" desc:"Maximum artifact size in bytes. Not used yet"`
+		// MaxArtifactBytes is the global artifact size limit. The default is 10 MiB.
+		MaxArtifactBytes int64 `env:"MAX_ARTIFACT_BYTES" default:"10485760" desc:"Maximum artifact size in bytes"`
 	} `env:"ARTIFACTS"`
 	OIDC struct {
 		Issuer       string `env:"ISSUER" conf:"required,notempty" desc:"OIDC issuer URL"`

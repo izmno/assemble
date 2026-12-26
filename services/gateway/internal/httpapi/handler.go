@@ -25,19 +25,20 @@ const loginFailed = "/?error=login_failed"
 
 // Server serves the public API and the OIDC browser flow.
 type Server struct {
-	oidc       oidcFlow
-	users      accountAPI
-	stations   stationAPI
-	items      itemAPI
-	projects   projectAPI
-	sessions   sessionAPI
-	artifacts  artifactTypeAPI
-	events     *EventHub
-	eventsOnce sync.Once
-	cookies    auth.Cookies
-	ready      func() bool
-	now        func() time.Time
-	log        *slog.Logger
+	oidc          oidcFlow
+	users         accountAPI
+	stations      stationAPI
+	items         itemAPI
+	projects      projectAPI
+	sessions      sessionAPI
+	artifacts     artifactTypeAPI
+	artifactLimit int64
+	events        *EventHub
+	eventsOnce    sync.Once
+	cookies       auth.Cookies
+	ready         func() bool
+	now           func() time.Time
+	log           *slog.Logger
 }
 
 type oidcFlow interface {
@@ -120,6 +121,11 @@ func Router(h *Server) http.Handler {
 			if workQueryRejected(r, err) {
 				h.ListWork(w, r, ListWorkParams{})
 				return
+			}
+			if artifactDocRejected(r) {
+				if _, ok := h.currentUser(w, r); !ok {
+					return
+				}
 			}
 			paramError(w, r, err)
 		},

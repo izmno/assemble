@@ -1,12 +1,14 @@
 package artifacts_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/Izmno/assemble/pkg/inproc"                          // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/gateway/internal/artifacts" // pragma: allowlist secret
@@ -55,6 +57,69 @@ func TestClientListCreateGet(t *testing.T) {
 	}
 	if got.ID != created.ID || got.CreatedBy == nil || *got.CreatedBy != "user-ada" {
 		t.Fatalf("get %+v", got)
+	}
+}
+
+func TestClientCreateGetRawArtifact(t *testing.T) {
+	content := bytes.Repeat([]byte("a"), (1<<20)+50)
+	var gotUser string
+	var gotBody []byte
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/artifacts":
+			gotUser = r.Header.Get("X-User-Id")
+			gotBody, _ = io.ReadAll(r.Body)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"id":"dddddddd-dddd-4ddd-8ddd-dddddddddddd","version":1,"typeId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","typeVersion":1,"mediaType":"text/markdown","sizeBytes":1048626,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","createdBy":"user-ada","createdAt":"2026-12-08T12:00:00Z"}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/artifacts/dddddddd-dddd-4ddd-8ddd-dddddddddddd/versions/1":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"id":"dddddddd-dddd-4ddd-8ddd-dddddddddddd","version":1,"typeId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","typeVersion":1,"mediaType":"text/markdown","sizeBytes":1048626,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","createdBy":"user-ada","createdAt":"2026-12-08T12:00:00Z"}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/artifacts/dddddddd-dddd-4ddd-8ddd-dddddddddddd/versions/1/raw":
+			w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+			_, _ = w.Write(content)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	c := artifacts.NewWithClient(inproc.BaseURL, inproc.Client(h))
+	created, err := c.CreateArtifact(context.Background(), "user-ada", []byte(`{"content":"hello"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.CreatedBy != "user-ada" || gotUser != "user-ada" || string(gotBody) != `{"content":"hello"}` {
+		t.Fatalf("created %+v user %q body %s", created, gotUser, gotBody)
+	}
+	got, err := c.GetArtifactVersion(context.Background(), created.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != created.ID || got.SizeBytes != 1048626 {
+		t.Fatalf("get %+v", got)
+	}
+	raw, err := c.GetArtifactVersionRaw(context.Background(), created.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) != len(content) {
+		t.Fatalf("raw %d", len(raw))
+	}
+}
+
+func TestClientDefaultTimeout(t *testing.T) {
+	started := time.Now()
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		time.Sleep(11 * time.Second)
+	}))
+	t.Cleanup(srv.Close)
+	c := artifacts.New(srv.URL)
+	_, err := c.GetArtifactVersion(context.Background(), "dddddddd-dddd-4ddd-8ddd-dddddddddddd", 1)
+	if err == nil {
+		t.Fatal("expected timeout")
+	}
+	elapsed := time.Since(started)
+	if elapsed < 9*time.Second || elapsed > 15*time.Second {
+		t.Fatalf("timeout after %s", elapsed)
 	}
 }
 
