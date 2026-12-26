@@ -44,6 +44,7 @@ import {
   stillWaiting,
   subscribeReviewSession,
 } from "@/lib/review-session";
+import { useWideScreen } from "@/lib/use-wide-screen";
 
 type LeaveKind = "exit" | "end";
 
@@ -115,6 +116,7 @@ async function loadItem(
 
 export function ReviewSessionProvider({ children }: { children: ReactNode }) {
   const session = useSessionSnapshot();
+  const wide = useWideScreen();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useRouterState({ select: (state) => state.location });
@@ -344,10 +346,21 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
       } else {
         setEntryResult(index, "rejected");
       }
+      patchItemDraft(item.id, {
+        ...(wide ? { composer: "", kind: "comment" as const } : {}),
+        changesComment: "",
+        changesEdited: false,
+        changesOpen: false,
+        sendBackReason: "",
+        sendBackTarget: "",
+        sendBackOpen: false,
+        rejectReason: "",
+        rejectOpen: false,
+      });
       toast.success(decisionMessage(item.number, decision));
       await advanceFrom(index);
     },
-    [advanceFrom],
+    [advanceFrom, wide],
   );
 
   const markCurrentNotReviewable = useCallback(() => {

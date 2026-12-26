@@ -209,9 +209,7 @@ describe("review end page", () => {
     const user = userEvent.setup();
     renderApp("/review");
     await startAll(user);
-    await user.click(
-      await screen.findByRole("button", { name: "Approve and move to Build" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Approve" }));
     expect(
       await screen.findByRole("heading", {
         name: "You've been through 1 item",
@@ -241,9 +239,7 @@ describe("review end page", () => {
     await startAll(user);
     await user.click(screen.getByRole("button", { name: "Skip" }));
     await screen.findByRole("heading", { name: /Second spec/ });
-    await user.click(
-      await screen.findByRole("button", { name: "Approve and move to Build" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Approve" }));
     await screen.findByRole("heading", { name: /Third spec/ });
     await user.click(screen.getByRole("button", { name: "Skip" }));
     expect(
@@ -322,7 +318,10 @@ describe("review end page", () => {
       within(changes).getByRole("button", { name: "Request changes" }),
     );
     await screen.findByRole("heading", { name: /Send me/ });
-    await chooseItemAction(user, "Send back...", "Send me");
+    await user.click(screen.getByRole("button", { name: "Decision actions" }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Send back..." }),
+    );
     const send = await screen.findByRole("dialog", {
       name: "Send back to an earlier station",
     });
@@ -442,13 +441,9 @@ describe("review end page", () => {
       await screen.findByRole("heading", { name: /First spec/ }),
     ).toBeInTheDocument();
     expect(screen.getByText("Reviewing 1 of 2")).toBeInTheDocument();
-    await user.click(
-      await screen.findByRole("button", { name: "Approve and move to Build" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Approve" }));
     await screen.findByRole("heading", { name: /Second spec/ });
-    await user.click(
-      await screen.findByRole("button", { name: "Approve and move to Build" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Approve" }));
     expect(
       await screen.findByRole("heading", {
         name: "You've been through all 2 items",
@@ -483,9 +478,7 @@ describe("review end page", () => {
     const user = userEvent.setup();
     renderApp("/review");
     await startAll(user);
-    await user.click(
-      await screen.findByRole("button", { name: "Approve and move to Build" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Approve" }));
     await screen.findByRole("heading", {
       name: "You've been through 1 item",
     });
@@ -521,9 +514,7 @@ describe("review end page", () => {
     const user = userEvent.setup();
     const view = renderApp("/review");
     await startAll(user);
-    await user.click(
-      await screen.findByRole("button", { name: "Approve and move to Build" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Approve" }));
     await screen.findByRole("heading", {
       name: "You've been through 1 item",
     });
@@ -617,9 +608,7 @@ describe("review end page", () => {
     const spec = await screen.findByRole("region", { name: "Spec 1 waiting" });
     await user.click(within(spec).getByRole("button", { name: "Review 1" }));
     await screen.findByRole("heading", { name: /Spec wait/ });
-    await user.click(
-      await screen.findByRole("button", { name: "Approve and move to Build" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Approve" }));
     await screen.findByRole("heading", {
       name: "You've been through 1 item",
     });

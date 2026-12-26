@@ -521,9 +521,7 @@ describe("board column review", () => {
     await user.click(
       await screen.findByRole("button", { name: "Review 1 at Spec" }),
     );
-    await user.click(
-      await screen.findByRole("button", { name: "Approve and move to Build" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Approve" }));
     expect(
       await screen.findByRole("heading", {
         name: "You've been through 1 item",

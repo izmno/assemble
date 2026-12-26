@@ -16,6 +16,7 @@ export function ItemSideColumn({
   onTabChange,
   conversation,
   details,
+  footer,
 }: {
   wide: boolean;
   tab: ItemSideTab;
@@ -23,6 +24,7 @@ export function ItemSideColumn({
   onTabChange: (tab: ItemSideTab) => void;
   conversation: ReactNode;
   details: ReactNode;
+  footer?: ReactNode;
 }) {
   const conversationRef = useRef<HTMLButtonElement>(null);
   const detailsRef = useRef<HTMLButtonElement>(null);
@@ -97,27 +99,42 @@ export function ItemSideColumn({
         tabIndex={wide ? 0 : undefined}
         className={
           wide
-            ? "min-h-[400px] min-w-0 flex-1 overflow-y-auto rounded-xl border border-border bg-card p-4 text-card-foreground"
+            ? footer
+              ? "flex min-h-[400px] min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground"
+              : "min-h-[400px] min-w-0 flex-1 overflow-y-auto rounded-xl border border-border bg-card p-4 text-card-foreground"
             : "flex min-w-0 flex-col gap-3"
         }
       >
         <div
-          role="tabpanel"
-          id="item-conversation-panel"
-          aria-labelledby="item-conversation-tab"
-          hidden={wide && tab !== "conversation"}
+          className={
+            wide && footer
+              ? "min-h-0 flex-1 overflow-y-auto p-4"
+              : wide
+                ? undefined
+                : "flex flex-col gap-3"
+          }
         >
-          {conversation}
-        </div>
-        {wide ? (
           <div
             role="tabpanel"
-            id="item-details-panel"
-            aria-labelledby="item-details-tab"
-            hidden={tab !== "details"}
+            id="item-conversation-panel"
+            aria-labelledby="item-conversation-tab"
+            hidden={wide && tab !== "conversation"}
           >
-            {details}
+            {conversation}
           </div>
+          {wide ? (
+            <div
+              role="tabpanel"
+              id="item-details-panel"
+              aria-labelledby="item-details-tab"
+              hidden={tab !== "details"}
+            >
+              {details}
+            </div>
+          ) : null}
+        </div>
+        {wide && footer ? (
+          <div className="shrink-0 border-t border-border p-4">{footer}</div>
         ) : null}
       </section>
     </div>

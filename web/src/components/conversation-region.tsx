@@ -75,6 +75,7 @@ export function ConversationRegion({
   onOpenSheet,
   onCloseSheet,
   onBack,
+  hideComposer = false,
 }: {
   item: Item;
   station: string;
@@ -84,6 +85,7 @@ export function ConversationRegion({
   onOpenSheet: () => void;
   onCloseSheet: () => void;
   onBack: () => void;
+  hideComposer?: boolean;
 }) {
   const layout = useConversationLayout();
   const wide = useWideScreen();
@@ -229,6 +231,7 @@ export function ConversationRegion({
       scrollNonce={scrollNonce}
       fill={layout === "sheet"}
       messages={messages}
+      hideComposer={hideComposer}
     />
   );
 

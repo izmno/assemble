@@ -80,6 +80,7 @@ export function ItemHeader({
   const wide = useWideScreen();
   const reviewView = useReviewView();
   const inReview = Boolean(reviewView?.inReviewView);
+  const wideReview = wide && inReview;
   const reviewEntry =
     inReview && reviewView?.entry?.itemId === item.id ? reviewView.entry : null;
   const handled = reviewEntry != null && reviewEntry.result !== "open";
@@ -151,9 +152,11 @@ export function ItemHeader({
             item={item}
             blocking={review.blocking}
             findingsPrefill={review.prefill}
-            showReview={awaitingReview && viewingCurrentText && !handled}
+            showReview={
+              awaitingReview && viewingCurrentText && !handled && !wideReview
+            }
             notice={
-              readingOther ? (
+              readingOther && !wideReview ? (
                 <ReadingNotice
                   viewingCurrentStation={viewingCurrentStation}
                   shownVersion={shownVersion}
@@ -174,6 +177,7 @@ export function ItemHeader({
               <ItemMenu
                 item={item}
                 viewingCurrentText={viewingCurrentText}
+                hideSendBack={wideReview}
                 onEdit={() => {
                   setActionError(null);
                   onEdit();
@@ -301,11 +305,13 @@ function ReadingNotice({
 function ItemMenu({
   item,
   viewingCurrentText,
+  hideSendBack = false,
   onEdit,
   onError,
 }: {
   item: Item;
   viewingCurrentText: boolean;
+  hideSendBack?: boolean;
   onEdit: () => void;
   onError: (message: string | null) => void;
 }) {
@@ -323,7 +329,7 @@ function ItemMenu({
     item.status === "awaiting_review" && item.stationId != null;
   const sendBack = useSendBackTargets(
     item,
-    awaitingReview && viewingCurrentText && !handled,
+    awaitingReview && viewingCurrentText && !handled && !hideSendBack,
   );
   const rejected = item.status === "rejected";
   const canDelete = versions.isSuccess && versions.data.artifacts.length === 0;

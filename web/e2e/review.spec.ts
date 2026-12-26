@@ -60,7 +60,7 @@ test("starts a review, skips, decides, and shows the end page", async ({
 
   await page.getByRole("button", { name: "Skip" }).click();
   await expect(page.getByText("Reviewing 2 of 2")).toBeVisible();
-  await page.getByRole("button", { name: "Approve and move to Build" }).click();
+  await page.getByRole("button", { name: "Approve" }).click();
   await expect(page.getByText(/approved\. Moved to Build\./)).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "You've been through all 2 items" }),
