@@ -7,6 +7,7 @@ import {
 import { AppShell } from "@/components/app-shell";
 import { ErrorState } from "@/components/error-state";
 import { LiveEvents } from "@/components/live-events";
+import { ReviewSessionProvider } from "@/components/review-session";
 import { useMe } from "@/lib/api/me";
 import { sanitizeRedirect } from "@/lib/redirect";
 
@@ -36,12 +37,12 @@ function AuthenticatedLayout() {
   const current = me.data === undefined ? user : me.data;
   if (!current) return null;
   return (
-    <>
+    <ReviewSessionProvider>
       <AppShell user={current}>
         <Outlet />
       </AppShell>
       <LiveEvents />
-    </>
+    </ReviewSessionProvider>
   );
 }
 

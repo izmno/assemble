@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { notifyReviewDecision } from "@/lib/review-session";
 import { itemQueryKey } from "./artifacts";
 import { api, csrfHeader } from "./client";
 import { ApiError, toApiError } from "./errors";
@@ -99,6 +100,7 @@ export function useRejectItem(itemId: string) {
     mutationFn: (reason: string) => rejectItem(itemId, reason),
     onSuccess: async (item) => {
       await publish(item);
+      notifyReviewDecision(item, { kind: "rejected" });
       await queryClient.invalidateQueries({
         queryKey: ["items", itemId, "messages"],
       });

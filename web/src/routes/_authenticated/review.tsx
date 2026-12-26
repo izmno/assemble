@@ -6,6 +6,7 @@ import {
   ProjectsLoadError,
   UnknownProjectNotice,
 } from "@/components/project-filter";
+import { useReviewView } from "@/components/review-session";
 import { Button } from "@/components/ui/button";
 import { useWaitingItems } from "@/lib/api/items";
 import { useStations } from "@/lib/api/stations";
@@ -61,10 +62,12 @@ function ReviewStation({
   headingId,
   name,
   items,
+  onReview,
 }: {
   headingId: string;
   name: string;
   items: Item[];
+  onReview: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const hidden = Math.max(0, items.length - visiblePerStation);
@@ -72,9 +75,14 @@ function ReviewStation({
     expanded || hidden === 0 ? items : items.slice(0, visiblePerStation);
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
-      <h2 id={headingId} className="text-sm font-medium">
-        {name} {items.length} waiting
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id={headingId} className="text-sm font-medium">
+          {name} {items.length} waiting
+        </h2>
+        <Button type="button" variant="outline" onClick={onReview}>
+          {`Review ${items.length}`}
+        </Button>
+      </div>
       <ul className="flex flex-col gap-3">
         {visible.map((item) => (
           <ReviewItemRow key={item.id} item={item} />
@@ -99,6 +107,7 @@ function ReviewPage() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const projectFilter = useProjectFilter(search, navigate);
+  const review = useReviewView();
   const waiting = useWaitingItems();
   const stations = useStations();
   const loadFailed = waiting.isError || stations.isError;
@@ -161,9 +170,19 @@ function ReviewPage() {
         </div>
       ) : null}
       {ready && chosenItems.length > 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {waitingCountLine(chosenItems.length)}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-muted-foreground">
+            {waitingCountLine(chosenItems.length)}
+          </p>
+          <Button
+            type="button"
+            onClick={() =>
+              void review?.startReview(groups, projectFilter.value)
+            }
+          >
+            {`Review all ${chosenItems.length}`}
+          </Button>
+        </div>
       ) : null}
       {ready && chosenItems.length === 0 ? (
         <p className="text-sm text-muted-foreground">
@@ -181,6 +200,13 @@ function ReviewPage() {
           headingId={`review-station-${group.station.id}`}
           name={group.station.name}
           items={group.items}
+          onReview={() =>
+            void review?.startReview(
+              groups,
+              projectFilter.value,
+              group.station.id,
+            )
+          }
         />
       ))}
     </div>

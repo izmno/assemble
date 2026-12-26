@@ -15,10 +15,15 @@ import { useResolvedItem } from "@/lib/api/artifacts";
 import { ApiError } from "@/lib/api/errors";
 import { stationKey, useMessages } from "@/lib/api/messages";
 import type { Item, Message } from "@/lib/api/types";
+import { parseReviewPosition } from "@/lib/review-session";
 import { usePaneFillHeight } from "@/lib/use-pane-fill-height";
 import { useWideScreen } from "@/lib/use-wide-screen";
 
-type ItemSearch = { conversation?: "open"; tab?: "details" };
+type ItemSearch = {
+  conversation?: "open";
+  tab?: "details";
+  review?: number;
+};
 
 export const Route = createFileRoute("/_authenticated/items/$itemId")({
   staticData: { title: "Item" },
@@ -26,6 +31,8 @@ export const Route = createFileRoute("/_authenticated/items/$itemId")({
     const next: ItemSearch = {};
     if (search.conversation === "open") next.conversation = "open";
     if (search.tab === "details") next.tab = "details";
+    const review = parseReviewPosition(search.review);
+    if (review != null) next.review = review;
     return next;
   },
   component: ItemPage,
@@ -150,6 +157,7 @@ function ItemView({ item }: { item: Item }) {
 
   const conversation = (
     <ConversationRegion
+      key={item.id}
       item={item}
       station={stationKeySelected}
       shownVersion={shownVersion}

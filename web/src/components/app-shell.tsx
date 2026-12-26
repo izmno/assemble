@@ -9,6 +9,8 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Logo } from "@/components/logo";
+import { ReviewBar } from "@/components/review-bar";
+import { useReviewView } from "@/components/review-session";
 import { UserMenu } from "@/components/user-menu";
 import { useWaitingItems } from "@/lib/api/items";
 import type { User } from "@/lib/api/types";
@@ -39,9 +41,20 @@ export function AppShell({
     setCountReady(true);
   }, []);
   const waiting = useWaitingItems({ enabled: countReady });
+  const review = useReviewView();
   const reviewLabel = reviewNavLabel(
     waiting.isSuccess ? waiting.data.length : undefined,
   );
+  if (review?.inReviewView) {
+    return (
+      <div className="flex min-h-svh flex-col">
+        <ReviewBar />
+        <main id="main" className="flex-1 px-5 py-8 md:px-8">
+          {children}
+        </main>
+      </div>
+    );
+  }
   return (
     <div className="flex min-h-svh flex-col md:grid md:grid-cols-[15rem_minmax(0,1fr)] md:grid-rows-[3.5rem_minmax(0,1fr)]">
       <aside className="flex flex-col border-b border-sidebar-border bg-sidebar text-sidebar-foreground md:col-start-1 md:row-span-2 md:row-start-1 md:border-r md:border-b-0">
