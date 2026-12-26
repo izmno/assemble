@@ -143,6 +143,29 @@ export function cutAfterLines(
   return { text: lines.slice(0, limit).join("\n"), cut: true };
 }
 
+// jsdom does not wrap text, so estimate displayed lines from length when
+// layout metrics are missing. Real browsers use overflow measurement.
+const charsPerLine = 72;
+
+export function estimatedDisplayLines(text: string): number {
+  if (text === "") return 0;
+  return text.split("\n").reduce((total, line) => {
+    if (line.length === 0) return total + 1;
+    return total + Math.max(1, Math.ceil(line.length / charsPerLine));
+  }, 0);
+}
+
+export function textOverflows(
+  node: HTMLElement,
+  source: string,
+  limit: number,
+): boolean {
+  if (node.clientHeight === 0 && node.scrollHeight === 0) {
+    return estimatedDisplayLines(source) > limit;
+  }
+  return node.scrollHeight > node.clientHeight + 1;
+}
+
 export function decisionLabel(
   decision: DecisionHeader,
   stationName: string,

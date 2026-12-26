@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Artifact, Station } from "@/lib/api/types";
 import {
   cutAfterLines,
+  estimatedDisplayLines,
   matchInspection,
   parseDecision,
   parseInspectionHeader,
@@ -181,6 +182,12 @@ describe("conversation message parsers", () => {
       cut: false,
     });
     expect(cutAfterLines("1\n2\n3\n4\n5\n6\n7\n8\n9", 8).cut).toBe(true);
+    expect(estimatedDisplayLines("short finding")).toBe(1);
+    expect(
+      estimatedDisplayLines(
+        Array.from({ length: 120 }, (_, index) => `word${index}`).join(" "),
+      ),
+    ).toBeGreaterThan(3);
   });
 
   it("matches inspection details from the body, including a truncated body", () => {
@@ -594,6 +601,101 @@ describe("conversation messages", () => {
       .getByText("Open question")
       .closest("article");
     expect(question?.textContent).toContain("l");
+    expect(
+      within(question as HTMLElement).queryByRole("button", {
+        name: "Show all",
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("MSG-06 cuts long single-paragraph findings and comments", async () => {
+    const findingText = Array.from(
+      { length: 120 },
+      (_, index) => `findingword${index}`,
+    ).join(" ");
+    const commentText = Array.from(
+      { length: 200 },
+      (_, index) => `commentword${index}`,
+    ).join(" ");
+    const questionText = Array.from(
+      { length: 200 },
+      (_, index) => `questionword${index}`,
+    ).join(" ");
+    seed({
+      inspections: [
+        inspection({
+          kind: "agent",
+          verdict: "findings",
+          findings: [finding("major", findingText)],
+        }),
+      ],
+    });
+    db.messages = {
+      [itemId]: [
+        stored({
+          id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4",
+          kind: "comment",
+          role: "inspector",
+          body: inspectionBody(1, "agent", "findings", null, [
+            finding("major", findingText),
+          ]),
+          createdAt: created,
+        }),
+        stored({
+          id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa9",
+          kind: "comment",
+          body: commentText,
+          createdAt: created,
+        }),
+        stored({
+          id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10",
+          kind: "question",
+          body: questionText,
+          createdAt: created,
+        }),
+      ],
+    };
+    const user = userEvent.setup();
+    renderApp(`/items/${itemId}`);
+    const aside = await conversation();
+    const cutFinding = (await within(aside).findByText("MAJOR")).closest(
+      "article",
+    );
+    const findingToggle = await within(cutFinding as HTMLElement).findByRole(
+      "button",
+      { name: "Show all" },
+    );
+    expect(findingToggle).toHaveAttribute("aria-expanded", "false");
+    expect(cutFinding?.querySelector(".line-clamp-3")).not.toBeNull();
+    await user.click(findingToggle);
+    expect(
+      within(cutFinding as HTMLElement).getByRole("button", {
+        name: "Show less",
+      }),
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(cutFinding?.querySelector(".line-clamp-3")).toBeNull();
+    expect(cutFinding).toHaveTextContent("findingword119");
+
+    const comment = within(aside)
+      .getAllByText("Ada Lovelace")
+      .map((node) => node.closest("article"))
+      .find(
+        (article) => article?.textContent?.includes("Open question") !== true,
+      );
+    const commentToggle = within(comment as HTMLElement).getByRole("button", {
+      name: "Show all",
+    });
+    expect(comment?.querySelector(".line-clamp-8")).not.toBeNull();
+    await user.click(commentToggle);
+    expect(
+      within(comment as HTMLElement).getByRole("button", { name: "Show less" }),
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(comment).toHaveTextContent("commentword199");
+
+    const question = within(aside)
+      .getByText("Open question")
+      .closest("article");
+    expect(question).toHaveTextContent("questionword199");
     expect(
       within(question as HTMLElement).queryByRole("button", {
         name: "Show all",
