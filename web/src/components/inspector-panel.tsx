@@ -13,6 +13,8 @@ export type InspectorReview = {
   blocking: boolean;
   informOnly: boolean;
   findings: Finding[];
+  major: number;
+  minor: number;
   prefill: string;
 };
 
@@ -43,6 +45,7 @@ function reviewFrom(
     inspector?.enabled === true &&
     inspector.blocksApproval === true &&
     ordered.some((finding) => finding.severity === "major");
+  const findings = showPanel && !passed ? ordered : [];
   return {
     waiting: status === "inspecting",
     showPanel,
@@ -52,7 +55,9 @@ function reviewFrom(
       showPanel &&
       inspector?.enabled === true &&
       inspector.blocksApproval === false,
-    findings: showPanel && !passed ? ordered : [],
+    findings,
+    major: findings.filter((finding) => finding.severity === "major").length,
+    minor: findings.filter((finding) => finding.severity === "minor").length,
     prefill: ordered
       .map((finding) => `${finding.severity.toUpperCase()}: ${finding.text}`)
       .join("\n"),

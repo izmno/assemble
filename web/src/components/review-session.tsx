@@ -344,6 +344,18 @@ export function ReviewSessionProvider({ children }: { children: ReactNode }) {
       } else {
         setEntryResult(index, "rejected");
       }
+      patchItemDraft(item.id, {
+        composer: "",
+        kind: "comment",
+        changesComment: "",
+        changesEdited: false,
+        changesOpen: false,
+        sendBackReason: "",
+        sendBackTarget: "",
+        sendBackOpen: false,
+        rejectReason: "",
+        rejectOpen: false,
+      });
       toast.success(decisionMessage(item.number, decision));
       await advanceFrom(index);
     },

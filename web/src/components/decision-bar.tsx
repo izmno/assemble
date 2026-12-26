@@ -94,6 +94,23 @@ export function questionApproveReason(count: number): string {
     : `Answer ${count} questions to approve`;
 }
 
+export const reasonLimitCopy = "A reason can have at most 2,000 characters.";
+
+export function reasonLength(text: string): number {
+  return Array.from(text.trim()).length;
+}
+
+export function reasonTooLong(text: string): boolean {
+  return reasonLength(text) > 2000;
+}
+
+export function changesPrefill(findings: string, boxText: string): string {
+  const note = boxText.trim();
+  if (findings.trim() === "") return boxText;
+  if (note === "") return findings;
+  return `${findings}\n${boxText}`;
+}
+
 export function DecisionPlace({
   item,
   blocking = false,
@@ -121,19 +138,11 @@ export function DecisionPlace({
       reviewView.entry.result === "open",
   );
   const [open, setOpen] = useState(saved?.changesOpen ?? false);
-  const [comment, setComment] = useState(saved?.changesComment ?? "");
-  const [edited, setEdited] = useState(saved?.changesEdited ?? false);
   const [approveError, setApproveError] = useState<string | null>(null);
-  const [changesError, setChangesError] = useState<string | null>(null);
-  const commentId = useId();
   const questionsId = useId();
   const blockingId = useId();
   const visible =
     showReview && item.status === "awaiting_review" && item.stationId != null;
-  // An untouched field picks up findings, including ones that arrive after open.
-  if (visible && open && !edited && comment !== findingsPrefill) {
-    setComment(findingsPrefill);
-  }
   const copy = approveCopy(
     stations.isSuccess ? stations.data.stations : undefined,
     item.stationId ?? "",
@@ -152,7 +161,139 @@ export function DecisionPlace({
       .join(" ") || undefined;
   const pending = review.isPending;
   const approving = pending && review.variables?.decision === "approve";
+
+  function failApprove(error: unknown) {
+    const text = decisionError(error);
+    if (text == null) return;
+    if (
+      error instanceof ApiError &&
+      error.status === 409 &&
+      error.code === "not_reviewable"
+    ) {
+      toast.error(text);
+      setOpen(false);
+      setApproveError(null);
+      if (inReview) reviewView?.markCurrentNotReviewable();
+      return;
+    }
+    setApproveError(text);
+  }
+
+  const changesDialog = (
+    <RequestChangesDialog
+      item={item}
+      open={open}
+      findingsPrefill={findingsPrefill}
+      onOpenChange={(next) => {
+        setOpen(next);
+        drafts.save({ changesOpen: next });
+      }}
+    />
+  );
+
+  return (
+    <>
+      {visible ? (
+        <div className="flex flex-col items-stretch gap-2 lg:items-end">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending}
+              onClick={() => {
+                setOpen(true);
+                drafts.save({ changesOpen: true });
+              }}
+            >
+              Request changes
+            </Button>
+            <Button
+              type="button"
+              disabled={
+                pending || messages.isPending || openQuestions > 0 || blocking
+              }
+              aria-describedby={describedBy}
+              onClick={() => {
+                setApproveError(null);
+                if (inReview) setReviewDeciding(item.id);
+                review.mutate(
+                  { decision: "approve" },
+                  {
+                    onSuccess: () => {
+                      setReviewDeciding(null);
+                      if (inReview) return;
+                      toast.success(copy.toast);
+                    },
+                    onError: (error) => {
+                      setReviewDeciding(null);
+                      failApprove(error);
+                    },
+                  },
+                );
+              }}
+            >
+              {approving ? "Approving…" : copy.label}
+            </Button>
+            {menu}
+          </div>
+          {openQuestions > 0 || blocking ? (
+            <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+              {openQuestions > 0 ? (
+                <span id={questionsId}>
+                  {questionApproveReason(openQuestions)}
+                </span>
+              ) : null}
+              {blocking ? (
+                <span id={blockingId}>Major findings block approval</span>
+              ) : null}
+            </div>
+          ) : null}
+          {approveError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {approveError}
+            </p>
+          ) : null}
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {notice}
+          {menu}
+        </div>
+      )}
+      {changesDialog}
+    </>
+  );
+}
+
+export function RequestChangesDialog({
+  item,
+  open,
+  findingsPrefill,
+  onOpenChange,
+}: {
+  item: Item;
+  open: boolean;
+  findingsPrefill: string;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const review = useReviewItem(item.id);
+  const reviewView = useReviewView();
+  const drafts = useReviewDrafts(item.id);
+  const saved = drafts.draft;
+  const inReview = Boolean(
+    reviewView?.inReviewView &&
+      reviewView.entry?.itemId === item.id &&
+      reviewView.entry.result === "open",
+  );
+  const [comment, setComment] = useState(saved?.changesComment ?? "");
+  const [edited, setEdited] = useState(saved?.changesEdited ?? false);
+  const [changesError, setChangesError] = useState<string | null>(null);
+  const commentId = useId();
+  const pending = review.isPending;
   const trimmed = comment.trim();
+  if (open && !edited && comment !== findingsPrefill) {
+    setComment(findingsPrefill);
+  }
 
   function persistChanges(next: {
     comment?: string;
@@ -170,15 +311,15 @@ export function DecisionPlace({
     setComment("");
     setEdited(false);
     setChangesError(null);
-    setOpen(false);
     drafts.save({
       changesComment: "",
       changesEdited: false,
       changesOpen: false,
     });
+    onOpenChange(false);
   }
 
-  function fail(error: unknown, where: "approve" | "changes") {
+  function fail(error: unknown) {
     const text = decisionError(error);
     if (text == null) return;
     if (
@@ -188,162 +329,92 @@ export function DecisionPlace({
     ) {
       toast.error(text);
       closeDialog();
-      setApproveError(null);
       if (inReview) reviewView?.markCurrentNotReviewable();
       return;
     }
-    if (where === "approve") setApproveError(text);
-    else setChangesError(text);
-  }
-
-  if (!visible) {
-    return (
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {notice}
-        {menu}
-      </div>
-    );
+    setChangesError(text);
   }
 
   return (
-    <div className="flex flex-col items-stretch gap-2 lg:items-end">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={pending}
-          onClick={() => {
-            if (!edited) setComment(findingsPrefill);
-            setOpen(true);
-            persistChanges({
-              comment: !edited ? findingsPrefill : comment,
-              open: true,
-            });
-          }}
-        >
-          Request changes
-        </Button>
-        <Button
-          type="button"
-          disabled={
-            pending || messages.isPending || openQuestions > 0 || blocking
-          }
-          aria-describedby={describedBy}
-          onClick={() => {
-            setApproveError(null);
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) closeDialog();
+        else {
+          persistChanges({ open: true });
+          onOpenChange(true);
+        }
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Request changes</DialogTitle>
+          <DialogDescription className="sr-only">
+            A comment is required.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="mt-4 flex flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (trimmed === "" || pending) return;
+            if (reasonTooLong(comment)) {
+              setChangesError(reasonLimitCopy);
+              return;
+            }
+            setChangesError(null);
             if (inReview) setReviewDeciding(item.id);
             review.mutate(
-              { decision: "approve" },
+              { decision: "request_changes", comment: trimmed },
               {
                 onSuccess: () => {
+                  closeDialog();
                   setReviewDeciding(null);
                   if (inReview) return;
-                  toast.success(copy.toast);
+                  toast.success("Changes requested.");
                 },
                 onError: (error) => {
                   setReviewDeciding(null);
-                  fail(error, "approve");
+                  fail(error);
                 },
               },
             );
           }}
         >
-          {approving ? "Approving…" : copy.label}
-        </Button>
-        {menu}
-      </div>
-      {openQuestions > 0 || blocking ? (
-        <div className="flex flex-col gap-1 text-sm text-muted-foreground">
-          {openQuestions > 0 ? (
-            <span id={questionsId}>{questionApproveReason(openQuestions)}</span>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={commentId}>What should the builder change?</Label>
+            <Textarea
+              id={commentId}
+              name="comment"
+              value={comment}
+              aria-required="true"
+              onChange={(event) => {
+                setEdited(true);
+                setComment(event.target.value);
+                persistChanges({
+                  comment: event.target.value,
+                  edited: true,
+                  open: true,
+                });
+              }}
+            />
+          </div>
+          {changesError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {changesError}
+            </p>
           ) : null}
-          {blocking ? (
-            <span id={blockingId}>Major findings block approval</span>
-          ) : null}
-        </div>
-      ) : null}
-      {approveError ? (
-        <p role="alert" className="text-sm text-destructive">
-          {approveError}
-        </p>
-      ) : null}
-      <Dialog
-        open={open}
-        onOpenChange={(next) => {
-          if (!next) closeDialog();
-          else {
-            setOpen(true);
-            persistChanges({ open: true });
-          }
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Request changes</DialogTitle>
-            <DialogDescription className="sr-only">
-              A comment is required.
-            </DialogDescription>
-          </DialogHeader>
-          <form
-            className="mt-4 flex flex-col gap-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (trimmed === "" || pending) return;
-              setChangesError(null);
-              if (inReview) setReviewDeciding(item.id);
-              review.mutate(
-                { decision: "request_changes", comment: trimmed },
-                {
-                  onSuccess: () => {
-                    closeDialog();
-                    setReviewDeciding(null);
-                    if (inReview) return;
-                    toast.success("Changes requested.");
-                  },
-                  onError: (error) => {
-                    setReviewDeciding(null);
-                    fail(error, "changes");
-                  },
-                },
-              );
-            }}
-          >
-            <div className="flex flex-col gap-2">
-              <Label htmlFor={commentId}>What should the builder change?</Label>
-              <Textarea
-                id={commentId}
-                name="comment"
-                value={comment}
-                aria-required="true"
-                maxLength={2000}
-                onChange={(event) => {
-                  setEdited(true);
-                  setComment(event.target.value);
-                  persistChanges({
-                    comment: event.target.value,
-                    edited: true,
-                    open: true,
-                  });
-                }}
-              />
-            </div>
-            {changesError ? (
-              <p role="alert" className="text-sm text-destructive">
-                {changesError}
-              </p>
-            ) : null}
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={closeDialog}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={trimmed === "" || pending}>
-                Request changes
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={closeDialog}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={trimmed === "" || pending}>
+              Request changes
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -351,10 +422,12 @@ export function SendBackDialog({
   item,
   open,
   onOpenChange,
+  prefillReason = "",
 }: {
   item: Item;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  prefillReason?: string;
 }) {
   const stations = useStations();
   const review = useReviewItem(item.id);
@@ -367,7 +440,9 @@ export function SendBackDialog({
       reviewView.entry.result === "open",
   );
   const config = useStationConfig(item.stationId ?? null);
-  const [reason, setReason] = useState(saved?.sendBackReason ?? "");
+  const [reason, setReason] = useState(
+    saved?.sendBackReason || prefillReason || "",
+  );
   const [targetId, setTargetId] = useState(saved?.sendBackTarget ?? "");
   const [sendError, setSendError] = useState<string | null>(null);
   const returnId = useId();
@@ -386,7 +461,10 @@ export function SendBackDialog({
   useEffect(() => {
     if (!open) return;
     setTargetId((current) => current || targets[0]?.id || "");
-  }, [open, targets]);
+    setReason((current) =>
+      current.trim() === "" && prefillReason !== "" ? prefillReason : current,
+    );
+  }, [open, prefillReason, targets]);
 
   function closeSend() {
     setReason("");
@@ -432,7 +510,13 @@ export function SendBackDialog({
         else {
           if (!drafts.active) {
             setTargetId(targets[0]?.id ?? "");
-            setReason("");
+            setReason(prefillReason);
+          } else if ((saved?.sendBackReason ?? reason).trim() === "") {
+            setReason(prefillReason);
+            drafts.save({
+              sendBackReason: prefillReason,
+              sendBackOpen: true,
+            });
           }
           setSendError(null);
           drafts.save({ sendBackOpen: true });
@@ -452,6 +536,10 @@ export function SendBackDialog({
           onSubmit={(event) => {
             event.preventDefault();
             if (trimmedReason === "" || pending || !selected) return;
+            if (reasonTooLong(reason)) {
+              setSendError(reasonLimitCopy);
+              return;
+            }
             setSendError(null);
             const target = selected;
             if (inReview) setReviewDeciding(item.id);
@@ -509,7 +597,6 @@ export function SendBackDialog({
               name="reason"
               value={reason}
               aria-required="true"
-              maxLength={2000}
               onChange={(event) => {
                 setReason(event.target.value);
                 drafts.save({

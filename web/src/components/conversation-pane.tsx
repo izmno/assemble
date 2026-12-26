@@ -109,6 +109,7 @@ export function ConversationPane({
   scrollNonce,
   fill,
   messages,
+  hideComposer = false,
 }: {
   item: Item;
   station: string;
@@ -129,6 +130,7 @@ export function ConversationPane({
   scrollNonce: number;
   fill: boolean;
   messages: UseQueryResult<MessageList, Error>;
+  hideComposer?: boolean;
 }) {
   const endRef = useRef<HTMLDivElement>(null);
   const stations = useStations();
@@ -311,7 +313,7 @@ export function ConversationPane({
       </div>
       {readOnly ? (
         <p className="shrink-0 text-sm text-muted-foreground">{readOnlyNote}</p>
-      ) : (
+      ) : hideComposer ? null : (
         <ConversationComposer
           kind={kind}
           text={draft}

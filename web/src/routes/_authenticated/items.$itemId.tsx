@@ -2,6 +2,7 @@ import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { ArtifactPane } from "@/components/artifact-pane";
 import { ConversationRegion } from "@/components/conversation-region";
+import { DecisionBox } from "@/components/decision-box";
 import { ItemDetails } from "@/components/item-details";
 import { ItemFlags } from "@/components/item-flags";
 import { ItemHeader } from "@/components/item-header";
@@ -11,6 +12,7 @@ import {
 } from "@/components/item-side-column";
 import { LineageStrip } from "@/components/lineage-strip";
 import { ReviewEndPage } from "@/components/review-end";
+import { useReviewView } from "@/components/review-session";
 import { Button } from "@/components/ui/button";
 import { useResolvedItem } from "@/lib/api/artifacts";
 import { ApiError } from "@/lib/api/errors";
@@ -110,6 +112,8 @@ function ItemView({ item }: { item: Item }) {
   const navigate = Route.useNavigate();
   const router = useRouter();
   const wide = useWideScreen();
+  const reviewView = useReviewView();
+  const wideReview = Boolean(wide && reviewView?.inReviewView);
   const currentKey = item.stationId ?? "inbox";
   const [selected, setSelected] = useState(currentKey);
   const [tracked, setTracked] = useState(currentKey);
@@ -189,6 +193,7 @@ function ItemView({ item }: { item: Item }) {
       onBack={() => {
         router.history.back();
       }}
+      hideComposer={wideReview}
     />
   );
 
@@ -254,6 +259,20 @@ function ItemView({ item }: { item: Item }) {
           onTabChange={setTab}
           conversation={conversation}
           details={details}
+          footer={
+            wideReview ? (
+              <DecisionBox
+                key={item.id}
+                item={item}
+                viewingStationId={stationId}
+                viewingVersion={shownVersion}
+                onReturnToCurrent={() => {
+                  setSelected(currentKey);
+                  setVersion(null);
+                }}
+              />
+            ) : null
+          }
         />
       </div>
       {wide ? null : details}
