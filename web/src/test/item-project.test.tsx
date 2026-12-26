@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Project, Station } from "@/lib/api/types";
 import { db, type MockItem } from "@/mocks/db";
 import { server } from "@/mocks/node";
+import { itemBoardLink, openItemEdit } from "./item-page-helpers";
 import { renderApp } from "./render-app";
 import { setViewportWidth } from "./viewport";
 
@@ -149,7 +150,7 @@ describe("item projects", () => {
     const seen = recordBodies("PATCH", `/api/items/${assignedId}`);
     const user = userEvent.setup();
     renderApp(`/items/${assignedId}`);
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await openItemEdit(user);
     const select = await screen.findByLabelText("Project");
     expect(select).toHaveValue(goblineryId);
 
@@ -167,7 +168,7 @@ describe("item projects", () => {
       description: "Note",
     });
 
-    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await openItemEdit(user);
     await user.selectOptions(await screen.findByLabelText("Project"), "");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(seen.bodies).toHaveLength(2));
@@ -175,7 +176,7 @@ describe("item projects", () => {
     expect(seen.bodies[1]).toMatchObject({ projectId: null });
     expect(await screen.findByText("No project")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await openItemEdit(user);
     await user.selectOptions(
       await screen.findByLabelText("Project"),
       goblineryId,
@@ -184,7 +185,7 @@ describe("item projects", () => {
     await waitFor(() => expect(seen.bodies).toHaveLength(3));
     await seen.flush();
     expect(seen.bodies[2]).toMatchObject({ projectId: goblineryId });
-    expect(await screen.findByText("Goblinery")).toBeInTheDocument();
+    expect((await screen.findAllByText("Goblinery")).length).toBeGreaterThan(0);
   });
 
   it("shows a truncated project name on the card and hides it when unassigned", async () => {
@@ -253,12 +254,16 @@ describe("item projects", () => {
     });
     const header = heading.closest("header");
     if (!(header instanceof HTMLElement)) throw new Error("missing header");
-    expect(await within(header).findByText(longName)).toBeInTheDocument();
+    expect(
+      (await within(header).findAllByText(longName)).length,
+    ).toBeGreaterThan(0);
     expect(await within(header).findByText("Spec")).toBeInTheDocument();
     expect(within(header).getByText("In progress")).toBeInTheDocument();
-    expect(within(header).getByText(longName)).not.toHaveClass("truncate");
+    expect(within(header).getAllByText(longName)[0]).not.toHaveClass(
+      "truncate",
+    );
 
-    await user.click(screen.getByRole("link", { name: "Back to Board" }));
+    await user.click(itemBoardLink());
     await user.click(await screen.findByRole("link", { name: /Open work/ }));
     const openHeading = await screen.findByRole("heading", {
       level: 1,
@@ -307,7 +312,7 @@ describe("item projects", () => {
     if (!(header instanceof HTMLElement)) throw new Error("missing header");
     expect(within(header).queryByText("Goblinery")).not.toBeInTheDocument();
     expect(within(header).queryByText("No project")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await openItemEdit(user);
     expect(screen.queryByLabelText("Project")).not.toBeInTheDocument();
   });
 
@@ -341,7 +346,7 @@ describe("item projects", () => {
     const seen = recordBodies("PATCH", `/api/items/${assignedId}`);
     const user = userEvent.setup();
     renderApp(`/items/${assignedId}`);
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await openItemEdit(user);
     expect(screen.queryByLabelText("Project")).not.toBeInTheDocument();
     const title = screen.getByLabelText("Title");
     await user.clear(title);
@@ -382,7 +387,7 @@ describe("item projects", () => {
     await user.click(
       within(dialog).getByRole("button", { name: "Save changes" }),
     );
-    expect(await screen.findByText("Mapworks")).toBeInTheDocument();
+    expect((await screen.findAllByText("Mapworks")).length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole("link", { name: "Board" }));
     expect(
@@ -404,7 +409,7 @@ describe("item projects", () => {
     });
     const header = heading.closest("header");
     if (!(header instanceof HTMLElement)) throw new Error("missing header");
-    expect(within(header).getByText("Mapworks")).toBeInTheDocument();
+    expect(within(header).getAllByText("Mapworks").length).toBeGreaterThan(0);
   });
 
   it("keeps Line, Board order, and Start at unchanged", async () => {

@@ -4,6 +4,7 @@ import { HttpResponse, http } from "msw/http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/mocks/db";
 import { server } from "@/mocks/node";
+import { itemBoardLink } from "./item-page-helpers";
 import { renderApp } from "./render-app";
 import { setViewportWidth } from "./viewport";
 
@@ -149,7 +150,7 @@ describe("item actions", () => {
       "title",
       "This item is rejected.",
     );
-    await user.click(screen.getByRole("link", { name: "Back to Board" }));
+    await user.click(itemBoardLink());
     expect(
       await screen.findByRole("heading", { name: "Spec - 0" }),
     ).toBeInTheDocument();

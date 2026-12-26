@@ -341,7 +341,9 @@ describe("board columns", () => {
     });
     expect(link).toHaveAttribute("href", "https://example.com/x");
     expect(link).toHaveAttribute("target", "_blank");
-    expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Actions for / }),
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /^(move|delete)/i }),
     ).not.toBeInTheDocument();

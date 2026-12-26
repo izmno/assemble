@@ -14,6 +14,7 @@ import {
 } from "@/mocks/db";
 import { holdReview } from "@/mocks/handlers";
 import { server } from "@/mocks/node";
+import { openItemMenu } from "./item-page-helpers";
 import { renderApp } from "./render-app";
 import { setViewportWidth } from "./viewport";
 
@@ -27,7 +28,9 @@ const noon = "2026-12-11T12:00:00.000Z";
 const back = "Send back...";
 const dialogName = "Send back to an earlier station";
 const why = "Why?";
-const review = { name: "Your review" };
+async function reviewReady() {
+  await screen.findByRole("button", { name: "Request changes" });
+}
 const note = "The artifacts at Spec and later become outdated.";
 const csrf = { [CSRF_HEADER]: CSRF_VALUE, "content-type": "application/json" };
 let unlock = () => {};
@@ -95,8 +98,16 @@ async function errorCode(body: unknown) {
 }
 
 async function openSend(user: UserEvent) {
-  await user.click(await screen.findByRole("button", { name: back }));
+  await openItemMenu(user);
+  await user.click(await screen.findByRole("menuitem", { name: back }));
   return screen.findByRole("dialog", { name: dialogName });
+}
+
+async function sendBackVisible(user: UserEvent) {
+  await openItemMenu(user);
+  const item = screen.queryByRole("menuitem", { name: back });
+  await user.keyboard("{Escape}");
+  return item;
 }
 
 // biome-ignore format: tables and fixtures stay one case per line
@@ -115,12 +126,13 @@ describe("send back", () => {
       const [stationId, sendBack, expectShown] = row.split("|");
       seed(stationId ?? "", (sendBack ?? "none") as StationConfig["sendBack"]);
       const view = renderApp(`/items/${itemId}`);
-      await screen.findByRole("region", review);
+      const user = userEvent.setup();
+      await reviewReady();
       if (expectShown === "yes") {
-        expect(await screen.findByRole("button", { name: back })).toBeEnabled();
+        expect(await sendBackVisible(user)).toBeEnabled();
       } else {
         await screen.findByRole("button", { name: /Approve/ });
-        expect(screen.queryByRole("button", { name: back })).not.toBeInTheDocument();
+        expect(await sendBackVisible(user)).not.toBeInTheDocument();
       }
       view.unmount();
       resetMockDb();
@@ -132,17 +144,19 @@ describe("send back", () => {
       return HttpResponse.json({ error: { code: "internal", message: "nope" } }, { status: 500 });
     }));
     const broken = renderApp(`/items/${itemId}`);
+    const brokenUser = userEvent.setup();
     await screen.findByRole("button", { name: "Approve and finish" });
     await waitFor(() => expect(failed).toBeGreaterThan(0));
-    expect(screen.queryByRole("button", { name: back })).not.toBeInTheDocument();
+    expect(await sendBackVisible(brokenUser)).not.toBeInTheDocument();
     broken.unmount();
     resetMockDb();
     server.resetHandlers();
     seed(buildId);
     db.messages = { [itemId]: [{ id: "55555555-5555-4555-8555-555555555555", stationId: buildId, kind: "question", role: "human", author: "Ada Lovelace", body: "Which limit?", replyTo: null, resolved: false, createdAt: created }] };
     renderApp(`/items/${itemId}`);
-    expect(await screen.findByText("Answer the open question first")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: back })).toBeEnabled();
+    const questionUser = userEvent.setup();
+    expect(await screen.findByText("Answer 1 question to approve")).toBeInTheDocument();
+    expect(await sendBackVisible(questionUser)).toBeEnabled();
     expect(screen.getByRole("button", { name: "Approve and finish" })).toBeDisabled();
   });
 
@@ -188,7 +202,9 @@ describe("send back", () => {
     const header = screen.getByRole("heading", { level: 1 }).closest("header");
     expect(header).toHaveTextContent("Spec");
     expect(header).toHaveTextContent("Changes requested");
-    expect(screen.queryByRole("region", review)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Request changes" }),
+    ).not.toBeInTheDocument();
   });
 
   it("clears a cancelled send-back dialog", async () => {
@@ -262,7 +278,11 @@ describe("send back", () => {
     await user.type(within(dialog).getByLabelText(why), "too late");
     await user.click(within(dialog).getByRole("button", { name: "Send back" }));
     expect(await screen.findByText("This item is no longer awaiting review.")).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByRole("region", review)).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Request changes" }),
+      ).not.toBeInTheDocument(),
+    );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 

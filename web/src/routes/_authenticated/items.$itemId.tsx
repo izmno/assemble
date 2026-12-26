@@ -100,7 +100,15 @@ function ItemView({ item }: { item: Item }) {
 
   return (
     <div className="flex w-full flex-col gap-6 pb-16 sm:pb-0">
-      <ItemHeader item={item} />
+      <ItemHeader
+        item={item}
+        viewingStationId={stationId}
+        viewingVersion={shownVersion}
+        onReturnToCurrent={() => {
+          setSelected(currentKey);
+          setVersion(null);
+        }}
+      />
       <ItemFlags item={item} />
       <ItemProperties item={item} />
       <LineageStrip

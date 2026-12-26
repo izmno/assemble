@@ -32,8 +32,10 @@ test("opens an inbox item and returns to the board", async ({ page }) => {
     page.getByRole("button", { name: "Submit artifact" }),
   ).toBeDisabled();
 
-  const back = page.getByRole("link", { name: "Back to Board" });
-  await expect(back).toHaveText("< Board");
+  const back = page
+    .getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("link", { name: "Board" });
+  await expect(back).toHaveText("Board");
   await back.click();
   await expect(page).toHaveURL(/\/board$/);
   await expect(page.getByRole("heading", { name: "Board" })).toBeVisible();
@@ -53,7 +55,8 @@ test("edits an item title and description", async ({ page }) => {
   await expect(dialog).toBeHidden();
 
   await page.getByRole("link", { name: /Rate-limit login/ }).click();
-  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("button", { name: /Actions for / }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
   const editor = page.locator("form", { has: page.getByLabel("Title") });
   await expect(editor.getByRole("tab", { name: "Write" })).toBeVisible();
   await expect(editor.getByRole("tab", { name: "Preview" })).toBeVisible();
@@ -67,7 +70,10 @@ test("edits an item title and description", async ({ page }) => {
   await expect(page).toHaveTitle(/#\d+ B · Assemble/);
   await expect(page.getByText("Updated note.")).toBeVisible();
   await expect(page.getByText("Too many tries.")).toHaveCount(0);
-  await page.getByRole("link", { name: "Back to Board" }).click();
+  await page
+    .getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("link", { name: "Board" })
+    .click();
   const inbox = page.getByRole("region", { name: "Inbox - 1" });
   await expect(
     inbox.getByRole("link", { name: /^(?:#\d+\s+)?B/ }),

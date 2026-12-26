@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,7 +20,7 @@ import type { Item, Station, StationConfig } from "@/lib/api/types";
 const blockingFallback =
   "A blocking inspector finding stops approval. Request changes instead.";
 
-function decisionError(error: unknown): string | null {
+export function decisionError(error: unknown): string | null {
   if (!(error instanceof ApiError)) {
     return "Could not record your decision. Try again.";
   }
@@ -51,7 +51,7 @@ function sendBackFailure(error: unknown): string | null {
   return error.message;
 }
 
-function earlierTargets(
+export function earlierTargets(
   stations: Station[],
   stationId: string,
   rule: StationConfig["sendBack"] | null,
@@ -65,7 +65,10 @@ function earlierTargets(
   return ordered.slice(0, index).reverse();
 }
 
-function approveCopy(stations: Station[] | undefined, stationId: string) {
+export function approveCopy(
+  stations: Station[] | undefined,
+  stationId: string,
+) {
   const ordered = [...(stations ?? [])].sort((a, b) => a.position - b.position);
   const index = stations
     ? ordered.findIndex((station) => station.id === stationId)
@@ -83,14 +86,26 @@ function approveCopy(stations: Station[] | undefined, stationId: string) {
   };
 }
 
-export function DecisionBar({
+export function questionApproveReason(count: number): string {
+  return count === 1
+    ? "Answer 1 question to approve"
+    : `Answer ${count} questions to approve`;
+}
+
+export function DecisionPlace({
   item,
   blocking = false,
   findingsPrefill = "",
+  showReview = true,
+  notice,
+  menu,
 }: {
   item: Item;
   blocking?: boolean;
   findingsPrefill?: string;
+  showReview?: boolean;
+  notice?: ReactNode;
+  menu?: ReactNode;
 }) {
   const stations = useStations();
   const messages = useMessages(item.id, stationKey(item));
@@ -100,18 +115,11 @@ export function DecisionBar({
   const [edited, setEdited] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
   const [changesError, setChangesError] = useState<string | null>(null);
-  const [sendOpen, setSendOpen] = useState(false);
-  const [reason, setReason] = useState("");
-  const [targetId, setTargetId] = useState("");
-  const [sendError, setSendError] = useState<string | null>(null);
-  const headingId = useId();
   const commentId = useId();
-  const reasonId = useId();
+  const questionsId = useId();
   const blockingId = useId();
-  const returnId = useId();
-  const whyId = useId();
-  const visible = item.status === "awaiting_review" && item.stationId != null;
-  const config = useStationConfig(visible ? (item.stationId ?? null) : null);
+  const visible =
+    showReview && item.status === "awaiting_review" && item.stationId != null;
   // An untouched field picks up findings, including ones that arrive after open.
   if (visible && open && !edited && comment !== findingsPrefill) {
     setComment(findingsPrefill);
@@ -120,65 +128,27 @@ export function DecisionBar({
     stations.isSuccess ? stations.data.stations : undefined,
     item.stationId ?? "",
   );
-  const openQuestion =
-    messages.isSuccess &&
-    messages.data.messages.some(
-      (message) => message.kind === "question" && !message.resolved,
-    );
+  const openQuestions = messages.isSuccess
+    ? messages.data.messages.filter(
+        (message) => message.kind === "question" && !message.resolved,
+      ).length
+    : 0;
   const describedBy =
-    [openQuestion ? reasonId : undefined, blocking ? blockingId : undefined]
+    [
+      openQuestions > 0 ? questionsId : undefined,
+      blocking ? blockingId : undefined,
+    ]
       .filter((id): id is string => id != null)
       .join(" ") || undefined;
   const pending = review.isPending;
   const approving = pending && review.variables?.decision === "approve";
-  const sending = pending && review.variables?.decision === "send_back";
   const trimmed = comment.trim();
-  const trimmedReason = reason.trim();
-  const targets = earlierTargets(
-    stations.isSuccess ? stations.data.stations : [],
-    item.stationId ?? "",
-    config.isSuccess ? config.data.sendBack : null,
-  );
-  const showSendBack =
-    stations.isSuccess && config.isSuccess && targets.length > 0;
-  const selected =
-    targets.find((station) => station.id === targetId) ?? targets[0] ?? null;
 
   function closeDialog() {
     setComment("");
     setEdited(false);
     setChangesError(null);
     setOpen(false);
-  }
-
-  function closeSend() {
-    setReason("");
-    setTargetId("");
-    setSendError(null);
-    setSendOpen(false);
-  }
-
-  function failSend(error: unknown) {
-    const text = sendBackFailure(error);
-    if (text == null) return;
-    if (
-      error instanceof ApiError &&
-      error.status === 409 &&
-      error.code === "not_reviewable"
-    ) {
-      toast.error(text);
-      closeSend();
-      return;
-    }
-    if (
-      error instanceof ApiError &&
-      error.status === 409 &&
-      error.code === "send_back_not_allowed"
-    ) {
-      void stations.refetch();
-      void config.refetch();
-    }
-    setSendError(text);
   }
 
   function fail(error: unknown, where: "approve" | "changes") {
@@ -198,32 +168,18 @@ export function DecisionBar({
     else setChangesError(text);
   }
 
-  if (!visible) return null;
+  if (!visible) {
+    return (
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {notice}
+        {menu}
+      </div>
+    );
+  }
 
   return (
-    <section
-      aria-labelledby={headingId}
-      className="flex flex-col gap-3 border-t border-border pt-4"
-    >
-      <h2 id={headingId} className="text-sm font-medium">
-        Your review
-      </h2>
+    <div className="flex flex-col items-stretch gap-2 lg:items-end">
       <div className="flex flex-wrap items-center gap-2">
-        {showSendBack ? (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={pending}
-            onClick={() => {
-              setTargetId(targets[0]?.id ?? "");
-              setReason("");
-              setSendError(null);
-              setSendOpen(true);
-            }}
-          >
-            Send back...
-          </Button>
-        ) : null}
         <Button
           type="button"
           variant="outline"
@@ -237,7 +193,9 @@ export function DecisionBar({
         </Button>
         <Button
           type="button"
-          disabled={pending || messages.isPending || openQuestion || blocking}
+          disabled={
+            pending || messages.isPending || openQuestions > 0 || blocking
+          }
           aria-describedby={describedBy}
           onClick={() => {
             setApproveError(null);
@@ -252,17 +210,18 @@ export function DecisionBar({
         >
           {approving ? "Approving…" : copy.label}
         </Button>
-        {openQuestion ? (
-          <span id={reasonId} className="text-sm text-muted-foreground">
-            Answer the open question first
-          </span>
-        ) : null}
-        {blocking ? (
-          <span id={blockingId} className="text-sm text-muted-foreground">
-            Blocking inspector findings: request changes or send back
-          </span>
-        ) : null}
+        {menu}
       </div>
+      {openQuestions > 0 || blocking ? (
+        <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+          {openQuestions > 0 ? (
+            <span id={questionsId}>{questionApproveReason(openQuestions)}</span>
+          ) : null}
+          {blocking ? (
+            <span id={blockingId}>Major findings block approval</span>
+          ) : null}
+        </div>
+      ) : null}
       {approveError ? (
         <p role="alert" className="text-sm text-destructive">
           {approveError}
@@ -330,93 +289,181 @@ export function DecisionBar({
           </form>
         </DialogContent>
       </Dialog>
-      <Dialog
-        open={sendOpen}
-        onOpenChange={(next) => {
-          if (!next) closeSend();
-          else setSendOpen(true);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Send back to an earlier station</DialogTitle>
-            <DialogDescription className="sr-only">
-              Choose an earlier station and a reason.
-            </DialogDescription>
-          </DialogHeader>
-          <form
-            className="mt-4 flex flex-col gap-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (trimmedReason === "" || pending || !selected) return;
-              setSendError(null);
-              const target = selected;
-              review.mutate(
-                {
-                  decision: "send_back",
-                  targetStationId: target.id,
-                  comment: trimmedReason,
-                },
-                {
-                  onSuccess: () => {
-                    toast.success(`Sent back to ${target.name}.`);
-                    closeSend();
-                  },
-                  onError: (error) => failSend(error),
-                },
-              );
-            }}
-          >
-            <div className="flex flex-col gap-2">
-              <Label htmlFor={returnId}>Return to</Label>
-              <select
-                id={returnId}
-                className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
-                value={selected?.id ?? ""}
-                onChange={(event) => setTargetId(event.target.value)}
-              >
-                {targets.map((station) => (
-                  <option key={station.id} value={station.id}>
-                    {station.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor={whyId}>Why?</Label>
-              <Textarea
-                id={whyId}
-                name="reason"
-                value={reason}
-                aria-required="true"
-                maxLength={2000}
-                onChange={(event) => setReason(event.target.value)}
-              />
-            </div>
-            {selected ? (
-              <p className="text-sm text-muted-foreground">
-                {`The artifacts at ${selected.name} and later become outdated.`}
-              </p>
-            ) : null}
-            {sendError ? (
-              <p role="alert" className="text-sm text-destructive">
-                {sendError}
-              </p>
-            ) : null}
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={closeSend}>
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                disabled={trimmedReason === "" || pending || !selected}
-              >
-                {sending ? "Sending back..." : "Send back"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </section>
+    </div>
   );
+}
+
+export function SendBackDialog({
+  item,
+  open,
+  onOpenChange,
+}: {
+  item: Item;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const stations = useStations();
+  const review = useReviewItem(item.id);
+  const config = useStationConfig(item.stationId ?? null);
+  const [reason, setReason] = useState("");
+  const [targetId, setTargetId] = useState("");
+  const [sendError, setSendError] = useState<string | null>(null);
+  const returnId = useId();
+  const whyId = useId();
+  const pending = review.isPending;
+  const sending = pending && review.variables?.decision === "send_back";
+  const trimmedReason = reason.trim();
+  const targets = earlierTargets(
+    stations.isSuccess ? stations.data.stations : [],
+    item.stationId ?? "",
+    config.isSuccess ? config.data.sendBack : null,
+  );
+  const selected =
+    targets.find((station) => station.id === targetId) ?? targets[0] ?? null;
+
+  useEffect(() => {
+    if (!open) return;
+    setTargetId((current) => current || targets[0]?.id || "");
+  }, [open, targets]);
+
+  function closeSend() {
+    setReason("");
+    setTargetId("");
+    setSendError(null);
+    onOpenChange(false);
+  }
+
+  function failSend(error: unknown) {
+    const text = sendBackFailure(error);
+    if (text == null) return;
+    if (
+      error instanceof ApiError &&
+      error.status === 409 &&
+      error.code === "not_reviewable"
+    ) {
+      toast.error(text);
+      closeSend();
+      return;
+    }
+    if (
+      error instanceof ApiError &&
+      error.status === 409 &&
+      error.code === "send_back_not_allowed"
+    ) {
+      void stations.refetch();
+      void config.refetch();
+    }
+    setSendError(text);
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) closeSend();
+        else {
+          setTargetId(targets[0]?.id ?? "");
+          setReason("");
+          setSendError(null);
+          onOpenChange(true);
+        }
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Send back to an earlier station</DialogTitle>
+          <DialogDescription className="sr-only">
+            Choose an earlier station and a reason.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="mt-4 flex flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (trimmedReason === "" || pending || !selected) return;
+            setSendError(null);
+            const target = selected;
+            review.mutate(
+              {
+                decision: "send_back",
+                targetStationId: target.id,
+                comment: trimmedReason,
+              },
+              {
+                onSuccess: () => {
+                  toast.success(`Sent back to ${target.name}.`);
+                  closeSend();
+                },
+                onError: (error) => failSend(error),
+              },
+            );
+          }}
+        >
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={returnId}>Return to</Label>
+            <select
+              id={returnId}
+              className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
+              value={selected?.id ?? ""}
+              onChange={(event) => setTargetId(event.target.value)}
+            >
+              {targets.map((station) => (
+                <option key={station.id} value={station.id}>
+                  {station.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={whyId}>Why?</Label>
+            <Textarea
+              id={whyId}
+              name="reason"
+              value={reason}
+              aria-required="true"
+              maxLength={2000}
+              onChange={(event) => setReason(event.target.value)}
+            />
+          </div>
+          {selected ? (
+            <p className="text-sm text-muted-foreground">
+              {`The artifacts at ${selected.name} and later become outdated.`}
+            </p>
+          ) : null}
+          {sendError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {sendError}
+            </p>
+          ) : null}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={closeSend}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={trimmedReason === "" || pending || !selected}
+            >
+              {sending ? "Sending back..." : "Send back"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function useSendBackTargets(item: Item, enabled: boolean) {
+  const stations = useStations();
+  const config = useStationConfig(enabled ? (item.stationId ?? null) : null);
+  const targets = earlierTargets(
+    stations.isSuccess ? stations.data.stations : [],
+    item.stationId ?? "",
+    config.isSuccess ? config.data.sendBack : null,
+  );
+  return {
+    ready: stations.isSuccess && config.isSuccess,
+    targets,
+    show:
+      enabled && stations.isSuccess && config.isSuccess && targets.length > 0,
+  };
 }

@@ -56,5 +56,7 @@ test("takes an inbox item at the first station", async ({ page }) => {
     header.getByText("Change proposal", { exact: true }),
   ).toBeVisible();
   await expect(header.getByText("Awaiting review")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Your review" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Request changes" }),
+  ).toBeVisible();
 });

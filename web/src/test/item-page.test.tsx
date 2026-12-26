@@ -6,6 +6,7 @@ import { CSRF_HEADER, CSRF_VALUE } from "@/lib/api/csrf";
 import type { Station } from "@/lib/api/types";
 import { db, type MockArtifact, resetMockDb } from "@/mocks/db";
 import { server } from "@/mocks/node";
+import { itemBoardLink } from "./item-page-helpers";
 import { renderApp } from "./render-app";
 import { setViewportWidth } from "./viewport";
 
@@ -132,8 +133,8 @@ describe("item page", () => {
     expect(
       screen.queryByRole("button", { name: "Open link" }),
     ).not.toBeInTheDocument();
-    const back = screen.getByRole("link", { name: "Back to Board" });
-    expect(back).toHaveTextContent("< Board");
+    const back = itemBoardLink();
+    expect(back).toHaveTextContent("Board");
     await user.click(back);
     expect(
       await screen.findByRole("heading", { name: "Board" }),
