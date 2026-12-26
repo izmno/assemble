@@ -165,14 +165,14 @@ describe("items page", () => {
       expect.any(String),
     ]);
     expect(tableRows()[1]).toHaveTextContent("Inbox");
-    expect(queries[0]?.get("limit")).toBe("50");
+    expect(queries.some((query) => query.get("limit") === "50")).toBe(true);
 
     await user.click(screen.getByRole("button", { name: "Load more" }));
 
     await waitFor(() => expect(tableRows()).toHaveLength(60));
     expect(tableRows()[59]).toHaveTextContent("Item 1");
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
-    expect(queries.at(-1)?.get("cursor")).toBe("50");
+    expect(queries.some((query) => query.get("cursor") === "50")).toBe(true);
   });
 
   it("restores the search and filters from the URL", async () => {

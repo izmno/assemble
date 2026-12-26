@@ -1,18 +1,22 @@
 import { Link } from "@tanstack/react-router";
 import {
+  ClipboardCheckIcon,
   Columns3Icon,
   FolderKanbanIcon,
   ListIcon,
   SettingsIcon,
   WaypointsIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Logo } from "@/components/logo";
 import { UserMenu } from "@/components/user-menu";
+import { useWaitingItems } from "@/lib/api/items";
 import type { User } from "@/lib/api/types";
 import { useVersion } from "@/lib/api/version";
+import { reviewNavLabel } from "@/lib/review-queue";
 
 const links = [
+  { to: "/review", label: "Review", icon: ClipboardCheckIcon },
   { to: "/line", label: "Line", icon: WaypointsIcon },
   { to: "/board", label: "Board", icon: Columns3Icon },
   { to: "/items", label: "Items", icon: ListIcon },
@@ -28,6 +32,16 @@ export function AppShell({
   children: ReactNode;
 }) {
   const version = useVersion().data;
+  // Start the waiting-list request after the current page has begun its own
+  // loads, so the nav count does not crowd those requests out.
+  const [countReady, setCountReady] = useState(false);
+  useEffect(() => {
+    setCountReady(true);
+  }, []);
+  const waiting = useWaitingItems({ enabled: countReady });
+  const reviewLabel = reviewNavLabel(
+    waiting.isSuccess ? waiting.data.length : undefined,
+  );
   return (
     <div className="flex min-h-svh flex-col md:grid md:grid-cols-[15rem_minmax(0,1fr)] md:grid-rows-[3.5rem_minmax(0,1fr)]">
       <aside className="flex flex-col border-b border-sidebar-border bg-sidebar text-sidebar-foreground md:col-start-1 md:row-span-2 md:row-start-1 md:border-r md:border-b-0">
@@ -56,7 +70,7 @@ export function AppShell({
                   }}
                 >
                   <Icon className="size-4 shrink-0 max-md:hidden" />
-                  {link.label}
+                  {link.to === "/review" ? reviewLabel : link.label}
                 </Link>
               );
             })}

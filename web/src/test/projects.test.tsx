@@ -54,7 +54,7 @@ describe("projects page", () => {
       within(nav)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["Line", "Board", "Items", "Projects", "Settings"]);
+    ).toEqual(["Review", "Line", "Board", "Items", "Projects", "Settings"]);
 
     await user.click(within(nav).getByRole("link", { name: "Projects" }));
 
