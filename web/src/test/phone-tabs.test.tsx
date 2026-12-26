@@ -252,9 +252,6 @@ describe("phone tabs", () => {
     await user.click(await screen.findByRole("tab", { name: "Conversation" }));
     scroll.y = 700;
     window.dispatchEvent(new Event("scroll"));
-    window.dispatchEvent(new PopStateEvent("popstate"));
-    scroll.y = 1458;
-    window.dispatchEvent(new Event("scroll"));
     act(() => {
       router.history.back();
     });
@@ -277,10 +274,18 @@ describe("phone tabs", () => {
     scroll.y = 1458;
     window.dispatchEvent(new Event("scroll"));
     scroll.y = 700;
-    window.dispatchEvent(new PopStateEvent("popstate"));
+    let tabWhenLeaving: string | null = null;
+    const unsubscribe = router.subscribe("onBeforeNavigate", () => {
+      const selected = document.querySelector(
+        '[role="tab"][aria-selected="true"]',
+      );
+      tabWhenLeaving = selected?.textContent?.trim() ?? null;
+    });
     act(() => {
       router.history.back();
     });
+    unsubscribe();
+    expect(tabWhenLeaving).toMatch(/^Conversation/);
     await waitFor(() => {
       expect(screen.getByRole("tab", { name: "Document" })).toHaveAttribute(
         "aria-selected",

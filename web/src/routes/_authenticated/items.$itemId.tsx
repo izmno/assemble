@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArtifactPane } from "@/components/artifact-pane";
@@ -61,6 +61,21 @@ function phoneTabFromSearch(search: ItemSearch): ItemPhoneTab {
     return "conversation";
   }
   return "document";
+}
+
+function phoneTabFromLocation(
+  itemId: string,
+  location: { pathname: string; search: Record<string, unknown> },
+): ItemPhoneTab | null {
+  if (location.pathname !== `/items/${itemId}`) return null;
+  return phoneTabFromSearch({
+    tab:
+      location.search.tab === "details" ||
+      location.search.tab === "conversation"
+        ? location.search.tab
+        : undefined,
+    conversation: location.search.conversation === "open" ? "open" : undefined,
+  });
 }
 
 function capturePhoneScroll(
@@ -142,6 +157,7 @@ function ItemPage() {
 function ItemView({ item }: { item: Item }) {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
+  const router = useRouter();
   const wide = useWideScreen();
   const reviewView = useReviewView();
   const wideReview = Boolean(wide && reviewView?.inReviewView);
@@ -249,21 +265,22 @@ function ItemView({ item }: { item: Item }) {
       lastScroll.current = window.scrollY;
       tabScroll[committedTab.current] = window.scrollY;
     };
-    const onHistory = () => {
+    window.addEventListener("scroll", onScroll, { passive: true });
+    const unsubscribe = router.subscribe("onBeforeNavigate", (event) => {
+      const nextTab = phoneTabFromLocation(item.id, event.toLocation);
+      if (nextTab === committedTab.current) return;
       restoreGen.current += 1;
       window.cancelAnimationFrame(restoreFrame.current);
       lastScroll.current = capturePhoneScroll(committedTab.current, tabScroll);
       capturedLeavingTab.current = true;
       frozenScroll.current = true;
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("popstate", onHistory, { capture: true });
+    });
     return () => {
       window.history.scrollRestoration = previousRestoration;
       window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("popstate", onHistory, { capture: true });
+      unsubscribe();
     };
-  }, [wide, tabScroll]);
+  }, [wide, tabScroll, router, item.id]);
 
   function setSideTab(next: ItemSideTab) {
     if (next === "details") {
