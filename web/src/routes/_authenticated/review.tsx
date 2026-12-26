@@ -1,0 +1,188 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { itemHeadingText } from "@/components/item-number";
+import {
+  ProjectFilterMenu,
+  ProjectsLoadError,
+  UnknownProjectNotice,
+} from "@/components/project-filter";
+import { Button } from "@/components/ui/button";
+import { useWaitingItems } from "@/lib/api/items";
+import { useStations } from "@/lib/api/stations";
+import type { Item } from "@/lib/api/types";
+import { parseProjectParam } from "@/lib/project-filter";
+import { formatRelativeTime } from "@/lib/relative-time";
+import {
+  groupWaitingByStation,
+  otherProjectsLine,
+  waitingCountLine,
+  waitingItemsForProject,
+  waitingItemsInOtherProjects,
+  waitingSince,
+} from "@/lib/review-queue";
+import { useProjectFilter } from "@/lib/use-project-filter";
+
+const visiblePerStation = 3;
+const loadFailure = "Could not load the items that wait for a decision.";
+
+type ReviewSearch = {
+  project?: string;
+};
+
+export const Route = createFileRoute("/_authenticated/review")({
+  staticData: { title: "Review" },
+  validateSearch: (search: Record<string, unknown>): ReviewSearch => {
+    const project = parseProjectParam(search.project);
+    return project ? { project } : {};
+  },
+  component: ReviewPage,
+});
+
+function ReviewItemRow({ item }: { item: Item }) {
+  return (
+    <li>
+      <Link
+        to="/items/$itemId"
+        params={{ itemId: item.id }}
+        className="flex w-full min-w-0 flex-col gap-1 rounded-xl bg-card px-4 py-3 text-left ring-1 ring-foreground/10 hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        <span className="font-medium break-words">
+          {itemHeadingText(item.number, item.title)}
+        </span>
+        <span className="text-sm text-muted-foreground">
+          {formatRelativeTime(waitingSince(item))}
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+function ReviewStation({
+  headingId,
+  name,
+  items,
+}: {
+  headingId: string;
+  name: string;
+  items: Item[];
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const hidden = Math.max(0, items.length - visiblePerStation);
+  const visible =
+    expanded || hidden === 0 ? items : items.slice(0, visiblePerStation);
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+      <h2 id={headingId} className="text-sm font-medium">
+        {name} {items.length} waiting
+      </h2>
+      <ul className="flex flex-col gap-3">
+        {visible.map((item) => (
+          <ReviewItemRow key={item.id} item={item} />
+        ))}
+      </ul>
+      {hidden > 0 ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="w-fit"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((current) => !current)}
+        >
+          {hidden} more
+        </Button>
+      ) : null}
+    </section>
+  );
+}
+
+function ReviewPage() {
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const projectFilter = useProjectFilter(search, navigate);
+  const waiting = useWaitingItems();
+  const stations = useStations();
+  const loadFailed = waiting.isError || stations.isError;
+  const ready =
+    projectFilter.ready &&
+    !projectFilter.unknown &&
+    waiting.isSuccess &&
+    stations.isSuccess;
+  const chosenItems =
+    ready && waiting.data
+      ? waitingItemsForProject(waiting.data, projectFilter.value)
+      : [];
+  const otherCount =
+    ready && waiting.data
+      ? waitingItemsInOtherProjects(waiting.data, projectFilter.value).length
+      : 0;
+  const groups =
+    ready && waiting.data && stations.data
+      ? groupWaitingByStation(
+          waiting.data,
+          stations.data.stations,
+          projectFilter.value,
+        )
+      : [];
+  const showOtherProjects =
+    ready &&
+    projectFilter.value !== "all" &&
+    chosenItems.length === 0 &&
+    otherCount >= 1;
+
+  const retry = () => {
+    if (waiting.isError) void waiting.refetch();
+    if (stations.isError) void stations.refetch();
+  };
+
+  return (
+    <div className="flex w-full flex-col gap-6">
+      <h1 className="text-2xl font-medium tracking-tight">Review</h1>
+      {projectFilter.projectsFailed ? (
+        <ProjectsLoadError onRetry={projectFilter.retryProjects} />
+      ) : null}
+      {projectFilter.unknown ? (
+        <UnknownProjectNotice onShowAll={projectFilter.showAll} />
+      ) : null}
+      {projectFilter.showMenu ? (
+        <ProjectFilterMenu
+          value={projectFilter.value}
+          projects={projectFilter.projects}
+          onChange={projectFilter.select}
+        />
+      ) : null}
+      {projectFilter.ready && !projectFilter.unknown && loadFailed ? (
+        <div className="flex flex-col items-start gap-3">
+          <p role="alert" className="text-sm text-destructive">
+            {loadFailure}
+          </p>
+          <Button type="button" variant="outline" onClick={retry}>
+            Retry
+          </Button>
+        </div>
+      ) : null}
+      {ready && chosenItems.length > 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {waitingCountLine(chosenItems.length)}
+        </p>
+      ) : null}
+      {ready && chosenItems.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          Nothing waits for a decision.
+        </p>
+      ) : null}
+      {showOtherProjects ? (
+        <p className="text-sm text-muted-foreground">
+          {otherProjectsLine(otherCount)}
+        </p>
+      ) : null}
+      {groups.map((group) => (
+        <ReviewStation
+          key={group.station.id}
+          headingId={`review-station-${group.station.id}`}
+          name={group.station.name}
+          items={group.items}
+        />
+      ))}
+    </div>
+  );
+}

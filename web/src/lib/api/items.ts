@@ -27,6 +27,11 @@ export type ItemFilters = {
 };
 
 export const itemsPageSize = 50;
+export const waitingItemsPageSize = 200;
+export const waitingItemsQueryKey = [
+  ...itemListsQueryKey,
+  { status: "awaiting_review" },
+] as const;
 
 function hasFilters(filters: ItemFilters): boolean {
   return Boolean(
@@ -49,6 +54,37 @@ async function fetchItems(
 
 export async function listItems(filters: ItemFilters = {}): Promise<Item[]> {
   return (await fetchItems(filters)).items;
+}
+
+// The list without limit returns only the newest 200 matching items and a
+// null nextCursor, so the waiting list must page with limit=200 until the
+// cursor is null. Review and the nav count share this query.
+export async function listWaitingItems(): Promise<Item[]> {
+  const items: Item[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 1000; page += 1) {
+    const result = await fetchItems({
+      status: "awaiting_review",
+      limit: String(waitingItemsPageSize),
+      ...(cursor ? { cursor } : {}),
+    });
+    items.push(...(result.items ?? []));
+    const next = result.nextCursor ?? undefined;
+    if (!next) return items;
+    if (next === cursor) {
+      throw new ApiError(0, "request_failed", "The request failed.");
+    }
+    cursor = next;
+  }
+  throw new ApiError(0, "request_failed", "The request failed.");
+}
+
+export function useWaitingItems(options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: waitingItemsQueryKey,
+    queryFn: listWaitingItems,
+    enabled: options?.enabled ?? true,
+  });
 }
 
 // Without filters the list keeps the plain items key, which the item

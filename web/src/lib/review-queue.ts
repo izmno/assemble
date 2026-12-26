@@ -1,0 +1,79 @@
+import type { Item, Station } from "@/lib/api/types";
+
+export type ReviewStationGroup = {
+  station: Station;
+  items: Item[];
+};
+
+export function waitingSince(
+  item: Pick<Item, "statusChangedAt" | "createdAt">,
+) {
+  return item.statusChangedAt ?? item.createdAt;
+}
+
+export function itemInChosenProject(
+  item: Pick<Item, "project">,
+  chosen: string,
+): boolean {
+  if (chosen === "all") return true;
+  if (chosen === "none") return item.project == null;
+  return item.project?.id === chosen;
+}
+
+export function compareWaitingItems(a: Item, b: Item): number {
+  const since = waitingSince(a).localeCompare(waitingSince(b));
+  if (since !== 0) return since;
+  return (a.number ?? 0) - (b.number ?? 0);
+}
+
+export function waitingItemsForProject(items: Item[], chosen: string): Item[] {
+  return items.filter(
+    (item) =>
+      (item.status ?? "in_progress") === "awaiting_review" &&
+      itemInChosenProject(item, chosen),
+  );
+}
+
+export function waitingItemsInOtherProjects(
+  items: Item[],
+  chosen: string,
+): Item[] {
+  if (chosen === "all") return [];
+  return items.filter(
+    (item) =>
+      (item.status ?? "in_progress") === "awaiting_review" &&
+      !itemInChosenProject(item, chosen),
+  );
+}
+
+export function groupWaitingByStation(
+  items: Item[],
+  stations: Station[],
+  chosen: string,
+): ReviewStationGroup[] {
+  const waiting = waitingItemsForProject(items, chosen);
+  return [...stations]
+    .sort((a, b) => a.position - b.position)
+    .map((station) => ({
+      station,
+      items: waiting
+        .filter((item) => item.stationId === station.id)
+        .sort(compareWaitingItems),
+    }))
+    .filter((group) => group.items.length > 0);
+}
+
+export function reviewNavLabel(count: number | undefined): string {
+  if (count === undefined || count < 1) return "Review";
+  return `Review (${count})`;
+}
+
+export function waitingCountLine(count: number): string {
+  if (count === 1) return "1 item waits for a decision.";
+  return `${count} items wait for a decision.`;
+}
+
+export function otherProjectsLine(count: number): string {
+  if (count === 1) return "1 item waits in other projects.";
+  return `${count} items wait in other projects.`;
+}
