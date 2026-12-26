@@ -32,8 +32,9 @@ test("adds a dependency and clears the flag it raises", async ({ page }) => {
   await addItem(page, "Rate-limit login");
 
   await page.getByRole("link", { name: /Rate-limit login/ }).click();
+  await page.getByRole("tab", { name: "Details" }).click();
   const links = page.getByRole("region", { name: "Links" });
-  await links.getByRole("button", { name: "+ Add dependency" }).click();
+  await links.getByRole("button", { name: "Link item" }).click();
   await links.getByRole("combobox").fill("stations");
   await links.getByRole("option", { name: /Board stations/ }).click();
   const depends = links.getByRole("list", { name: "Depends on" });
@@ -41,6 +42,7 @@ test("adds a dependency and clears the flag it raises", async ({ page }) => {
   await expect(depends).toContainText("Inbox · In progress");
 
   await depends.getByRole("link", { name: /Board stations/ }).click();
+  await page.getByRole("tab", { name: "Details" }).click();
   const by = page.getByRole("list", { name: "Depended on by" });
   await expect(by).toContainText("Rate-limit login");
   await page

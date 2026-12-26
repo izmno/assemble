@@ -36,6 +36,17 @@ export function useItem(itemId: string) {
   });
 }
 
+// Reads the item already loaded for the page. It does not fetch again on
+// mount, so a second subscriber cannot add another GET.
+export function useCachedItem(itemId: string) {
+  return useQuery({
+    queryKey: itemQueryKey(itemId),
+    queryFn: () => getItem(itemId),
+    retry: false,
+    refetchOnMount: false,
+  });
+}
+
 // The path may be an item id or a number. GET accepts either. The id is
 // stored under the item cache key. The number lookup is disabled once that
 // id is known, so a later refetch or live update reads the item by id.

@@ -29,12 +29,14 @@ test("adds a board item and opens its detail", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Rate-limit login" }),
   ).toBeVisible();
+  await page.getByRole("tab", { name: "Details" }).click();
   await expect(
     page.getByText("Too many tries on the login form."),
   ).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "https://example.com/x" }),
-  ).toHaveAttribute("href", "https://example.com/x");
+  await expect(page.getByRole("link", { name: "example.com" })).toHaveAttribute(
+    "href",
+    "https://example.com/x",
+  );
   await page.getByRole("button", { name: /Actions for / }).click();
   await expect(page.getByRole("menuitem", { name: "Edit" })).toBeVisible();
   await expect(
@@ -120,6 +122,7 @@ test("shows a column for each station", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Rate-limit login" }),
   ).toBeVisible();
+  await page.getByRole("tab", { name: "Details" }).click();
   await expect(
     page.getByText("Too many tries on the login form."),
   ).toBeVisible();

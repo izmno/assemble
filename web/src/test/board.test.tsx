@@ -213,7 +213,7 @@ describe("board", () => {
     expect(
       screen.getByText("Too many tries on the login form."),
     ).toBeInTheDocument();
-    const link = screen.getByRole("link", { name: "https://example.com/x" });
+    const link = screen.getByRole("link", { name: "example.com" });
     expect(link).toHaveAttribute("href", "https://example.com/x");
     expect(link).toHaveAttribute("target", "_blank");
     expect(

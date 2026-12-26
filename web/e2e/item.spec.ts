@@ -21,12 +21,14 @@ test("opens an inbox item and returns to the board", async ({ page }) => {
     page.getByRole("heading", { name: "Rate-limit login" }),
   ).toBeVisible();
   await expect(page).toHaveTitle(/#\d+ Rate-limit login · Assemble/);
+  await page.getByRole("tab", { name: "Details" }).click();
   await expect(
     page.getByText("Too many tries on the login form."),
   ).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "https://example.com/x" }),
-  ).toHaveAttribute("href", "https://example.com/x");
+  await expect(page.getByRole("link", { name: "example.com" })).toHaveAttribute(
+    "href",
+    "https://example.com/x",
+  );
   await expect(page.getByText("Inbox", { exact: true })).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Submit artifact" }),

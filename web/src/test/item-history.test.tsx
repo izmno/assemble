@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ItemDecision } from "@/lib/api/types";
 import { db, type MockDecision } from "@/mocks/db";
 import { server } from "@/mocks/node";
+import { openDetailsTab } from "./details";
 import { renderApp } from "./render-app";
 import { setViewportWidth } from "./viewport";
 
@@ -41,6 +42,8 @@ function decision(minutes: number, extra: Partial<ItemDecision> = {}) {
 }
 
 async function historyList() {
+  await screen.findByRole("heading", { level: 1 });
+  await openDetailsTab();
   const section = await screen.findByRole("region", { name: "History" });
   const list = await within(section).findByRole("list", { name: "History" });
   return { section, list };
@@ -248,6 +251,8 @@ describe("item history", () => {
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
 
+    await screen.findByRole("heading", { level: 1 });
+    await openDetailsTab();
     const section = await screen.findByRole("region", { name: "History" });
     expect(
       await within(section).findByText("Could not load the history."),

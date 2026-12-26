@@ -6,6 +6,7 @@ import { CSRF_HEADER, CSRF_VALUE } from "@/lib/api/csrf";
 import type { Station } from "@/lib/api/types";
 import { db, type MockArtifact, resetMockDb } from "@/mocks/db";
 import { server } from "@/mocks/node";
+import { openDetailsTab } from "./details";
 import { itemBoardLink } from "./item-page-helpers";
 import { renderApp } from "./render-app";
 import { setViewportWidth } from "./viewport";
@@ -114,11 +115,12 @@ describe("item page", () => {
     await waitFor(() =>
       expect(document.title).toBe("Rate-limit login · Assemble"),
     );
+    await openDetailsTab();
     const description = screen.getByText(/Too many tries/).closest("p");
     expect(description?.innerHTML).toMatch(
       /Too many tries<br\s*\/?>\s*on the login form\./,
     );
-    const source = screen.getByRole("link", { name: "https://example.com/x" });
+    const source = screen.getByRole("link", { name: "example.com" });
     expect(source).toHaveAttribute("href", "https://example.com/x");
     expect(source).toHaveAttribute("target", "_blank");
     expect(source).toHaveAttribute("rel", "noopener noreferrer");
@@ -227,7 +229,7 @@ describe("item page", () => {
       name: "Conversation",
     });
     expect(aside).toHaveAttribute("data-slot", "conversation");
-    expect(aside.parentElement).toHaveClass("grid", "lg:grid-cols-2");
+    expect(aside.closest(".grid")).toHaveClass("grid", "lg:grid-cols-2");
     const artifactPane = screen.getByRole("region", { name: "Artifact" });
     expect(
       aside.compareDocumentPosition(artifactPane) &

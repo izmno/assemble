@@ -5,6 +5,7 @@ import { MarkdownView } from "@/components/markdown-view";
 import type { Station } from "@/lib/api/types";
 import { db, type MockArtifact, type MockMessage } from "@/mocks/db";
 import { server } from "@/mocks/node";
+import { openDetailsTab } from "./details";
 import { renderApp } from "./render-app";
 import { setViewportWidth } from "./viewport";
 
@@ -70,6 +71,8 @@ describe("markdown view", () => {
   it("renders description, artifact content, and message bodies", async () => {
     seedItem("## Note", scope, "**ready**");
     renderApp(`/items/${itemId}`);
+    await screen.findByRole("heading", { level: 1 });
+    await openDetailsTab();
 
     expect(
       await screen.findByRole("heading", { level: 2, name: "Scope" }),
