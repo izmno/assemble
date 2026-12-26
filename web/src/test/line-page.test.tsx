@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw/http";
 import { describe, expect, it } from "vitest";
@@ -396,7 +396,7 @@ describe("line page", () => {
 
     await user.click(screen.getByRole("link", { name: "Assemble home" }));
     expect(
-      await screen.findByRole("heading", { name: "The line is quiet" }),
+      await screen.findByRole("heading", { name: "Line" }),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("link", { name: "Settings" }));
@@ -404,5 +404,29 @@ describe("line page", () => {
       await screen.findByRole("heading", { name: "Settings" }),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Display name")).toHaveValue("Ada Lovelace");
+  });
+
+  it("sends Assemble home to the Line and keeps Back on the previous page", async () => {
+    db.authenticated = true;
+    const user = userEvent.setup();
+    const { router } = renderApp("/board");
+
+    expect(
+      await screen.findByRole("heading", { name: "Board" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: "Assemble home" }));
+    expect(
+      await screen.findByRole("heading", { name: "Line" }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/line");
+
+    act(() => {
+      router.history.back();
+    });
+    expect(
+      await screen.findByRole("heading", { name: "Board" }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/board");
   });
 });

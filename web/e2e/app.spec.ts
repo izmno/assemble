@@ -12,9 +12,9 @@ test("signs in, edits the display name, and logs out", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: /Ada Lovelace account menu/ }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "The line is quiet" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Line" })).toBeVisible();
+  await expect(page).toHaveURL(/\/line$/);
+  await expect(page).toHaveTitle("Line · Assemble");
 
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();

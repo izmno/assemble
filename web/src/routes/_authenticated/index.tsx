@@ -1,17 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { EmptyState } from "@/components/empty-state";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/_authenticated/")({
-  staticData: { title: "Home" },
-  component: HomePage,
+  beforeLoad: () => {
+    throw redirect({ to: "/line", replace: true });
+  },
 });
-
-function HomePage() {
-  return (
-    <EmptyState
-      kicker="Assembly line"
-      title="The line is quiet"
-      description="Stations, artifacts, and reviews will show up here when a run is on the line. Nothing is in motion yet."
-    />
-  );
-}
