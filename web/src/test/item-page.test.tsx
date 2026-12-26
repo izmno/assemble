@@ -7,7 +7,12 @@ import type { Station } from "@/lib/api/types";
 import { db, type MockArtifact, resetMockDb } from "@/mocks/db";
 import { server } from "@/mocks/node";
 import { openDetailsTab } from "./details";
-import { itemBoardLink } from "./item-page-helpers";
+import {
+  findVersionMenu,
+  itemBoardLink,
+  openDocumentMenu,
+  selectedVersionText,
+} from "./item-page-helpers";
 import { renderApp } from "./render-app";
 import { setViewportWidth } from "./viewport";
 
@@ -166,14 +171,19 @@ describe("item page", () => {
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
 
-    expect(
-      await screen.findByRole("heading", { name: "Artifact v4 (current)" }),
-    ).toBeInTheDocument();
+    expect(await findVersionMenu()).toBeInTheDocument();
+    expect(selectedVersionText()).toBe("v4 current");
     expect(await screen.findByText("Current draft")).toBeInTheDocument();
     expect(screen.getByText('"Ship it"')).toBeInTheDocument();
-    expect(
-      screen.getByText("Submitted by Ada Lovelace - 2 min ago"),
-    ).toBeInTheDocument();
+    const submitted = screen.getByRole("button", {
+      name: "Submitted 2 min ago",
+    });
+    expect(submitted).toBeInTheDocument();
+    const versionRow = submitted.closest("[data-slot='version-row']");
+    if (!(versionRow instanceof HTMLElement)) {
+      throw new Error("missing version row");
+    }
+    expect(within(versionRow).getByText("Ada Lovelace")).toHaveClass("sr-only");
     expect(
       screen.queryByText("Earlier station secret"),
     ).not.toBeInTheDocument();
@@ -186,16 +196,13 @@ describe("item page", () => {
       within(select)
         .getAllByRole("option")
         .map((option) => option.textContent),
-    ).toEqual(["v4", "v3", "v2", "v1"]);
+    ).toEqual(["v4 current", "v3 superseded", "v2 outdated", "v1 superseded"]);
 
     await user.selectOptions(select, "1");
-    expect(
-      screen.getByRole("heading", { name: "Artifact v1" }),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Superseded")).toBeInTheDocument();
+    expect(selectedVersionText()).toBe("v1 superseded");
     expect(await screen.findByText("First draft")).toBeInTheDocument();
     expect(
-      screen.getByText("Submitted by Grace Hopper - 1 hr ago"),
+      screen.getByRole("button", { name: "Submitted 1 hr ago" }),
     ).toBeInTheDocument();
     expect(screen.queryByText('"Ship it"')).not.toBeInTheDocument();
 
@@ -203,17 +210,16 @@ describe("item page", () => {
     expect(await screen.findByText("Sent back")).toBeInTheDocument();
     expect(screen.getByText("Outdated")).toBeInTheDocument();
     expect(screen.getByText('"Needs work"')).toBeInTheDocument();
-    expect(screen.queryByText("Superseded")).not.toBeInTheDocument();
+    expect(selectedVersionText()).toBe("v2 outdated");
 
     await user.selectOptions(select, "3");
     expect(await screen.findByText("Mystery draft")).toBeInTheDocument();
-    expect(screen.getByText("Superseded")).toBeInTheDocument();
+    expect(selectedVersionText()).toBe("v3 superseded");
     expect(screen.queryByText("Outdated")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Back to current" }));
-    expect(
-      await screen.findByRole("heading", { name: "Artifact v4 (current)" }),
-    ).toBeInTheDocument();
+    expect(await findVersionMenu()).toBeInTheDocument();
+    expect(selectedVersionText()).toBe("v4 current");
     expect(
       screen.queryByRole("button", { name: "Back to current" }),
     ).not.toBeInTheDocument();
@@ -229,7 +235,10 @@ describe("item page", () => {
       name: "Conversation",
     });
     expect(aside).toHaveAttribute("data-slot", "conversation");
-    expect(aside.closest(".grid")).toHaveClass("grid", "lg:grid-cols-2");
+    expect(aside.closest("[data-slot='panes-row']")).toHaveClass(
+      "grid",
+      "grid-cols-[minmax(0,2fr)_minmax(340px,1fr)]",
+    );
     const artifactPane = screen.getByRole("region", { name: "Artifact" });
     expect(
       aside.compareDocumentPosition(artifactPane) &
@@ -299,14 +308,13 @@ describe("item page", () => {
       [itemId]: [artifact(1, specId, "current", "Shipped")],
     };
     renderApp(`/items/${itemId}`);
-    const done = await screen.findByRole("button", {
+    await findVersionMenu();
+    await openDocumentMenu(userEvent.setup());
+    const done = await screen.findByRole("menuitem", {
       name: "Submit new version",
     });
-    expect(done).toBeDisabled();
-    expect(done.parentElement).toHaveAttribute("title", "This item is done.");
-    expect(
-      document.getElementById(done.getAttribute("aria-describedby") ?? ""),
-    ).toHaveClass("sr-only");
+    expect(done).toHaveAttribute("aria-disabled", "true");
+    expect(done).toHaveAttribute("title", "This item is done.");
   });
 
   it("submits a version and shows it as current", async () => {
@@ -332,20 +340,22 @@ describe("item page", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
-    expect(
-      await screen.findByRole("heading", { name: "Artifact v1 (current)" }),
-    ).toBeInTheDocument();
+    expect(await findVersionMenu()).toBeInTheDocument();
+    expect(selectedVersionText()).toBe("v1 current");
     expect((await screen.findByText("team")).tagName).toBe("STRONG");
     expect(screen.getByText('"first pass"')).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Spec, Awaiting review" }),
     ).toBeInTheDocument();
-    const again = screen.getByRole("button", { name: "Submit new version" });
-    expect(again).toBeDisabled();
-    expect(again.parentElement).toHaveAttribute(
-      "title",
-      "This item is awaiting review.",
-    );
+    expect(
+      screen.queryByRole("button", { name: "Submit new version" }),
+    ).not.toBeInTheDocument();
+    await openDocumentMenu(user);
+    const again = await screen.findByRole("menuitem", {
+      name: "Submit new version",
+    });
+    expect(again).toHaveAttribute("aria-disabled", "true");
+    expect(again).toHaveAttribute("title", "This item is awaiting review.");
     expect(db.items[0]?.status).toBe("awaiting_review");
     expect(db.artifacts[itemId]?.[0]?.status).toBe("current");
     expect(db.artifacts[itemId]?.[0]?.content).toBe("Hello **team**");

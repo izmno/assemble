@@ -99,10 +99,13 @@ test("keeps the title and Approve button in view on a wide screen", async ({
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openLongReviewItem(page);
-  await page.evaluate("window.scrollTo(0, document.body.scrollHeight)");
+  const documentPane = page.locator("[data-slot='document-pane']");
+  await documentPane.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+  });
   await expect
-    .poll(async () => page.evaluate("window.scrollY"))
-    .toBeGreaterThan(800);
+    .poll(async () => documentPane.evaluate((node) => node.scrollTop))
+    .toBeGreaterThan(400);
 
   const title = page.getByRole("heading", { level: 1 });
   const approve = page.getByRole("button", {

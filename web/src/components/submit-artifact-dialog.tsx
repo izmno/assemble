@@ -14,7 +14,10 @@ import { Label } from "@/components/ui/label";
 import { useSubmitArtifact } from "@/lib/api/artifacts";
 import type { Item } from "@/lib/api/types";
 
-function blockedReason(item: Item, allowInbox: boolean): string | null {
+export function artifactSubmitReason(
+  item: Item,
+  allowInbox: boolean,
+): string | null {
   if (item.status === "rejected") return "This item is rejected.";
   if (item.stationId == null) {
     if (allowInbox && (item.status == null || item.status === "in_progress")) {
@@ -32,21 +35,28 @@ export function SubmitArtifactDialog({
   hasVersion,
   allowInbox = false,
   buttonLabel,
+  hideTrigger = false,
+  open: openProp,
+  onOpenChange,
 }: {
   item: Item;
   hasVersion: boolean;
   allowInbox?: boolean;
   buttonLabel?: string;
+  hideTrigger?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const submit = useSubmitArtifact(item.id);
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = openProp ?? uncontrolledOpen;
   const [content, setContent] = useState("");
   const [note, setNote] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const contentId = useId();
   const noteId = useId();
   const reasonId = useId();
-  const reason = blockedReason(item, allowInbox);
+  const reason = artifactSubmitReason(item, allowInbox);
   const title = hasVersion ? "Submit new version" : "Submit artifact";
   const label = buttonLabel ?? title;
   const contentMissing = content.trim() === "";
@@ -60,7 +70,8 @@ export function SubmitArtifactDialog({
 
   function handleOpenChange(next: boolean) {
     if (!next) reset();
-    setOpen(next);
+    if (openProp === undefined) setUncontrolledOpen(next);
+    onOpenChange?.(next);
   }
 
   const opener = (
@@ -68,7 +79,7 @@ export function SubmitArtifactDialog({
       type="button"
       disabled={reason !== null}
       aria-describedby={reason ? reasonId : undefined}
-      onClick={() => setOpen(true)}
+      onClick={() => handleOpenChange(true)}
     >
       {label}
     </Button>
@@ -76,7 +87,7 @@ export function SubmitArtifactDialog({
 
   return (
     <>
-      {reason ? (
+      {hideTrigger ? null : reason ? (
         <span title={reason} className="inline-flex">
           {opener}
           <span id={reasonId} className="sr-only">

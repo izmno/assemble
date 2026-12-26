@@ -783,7 +783,7 @@ describe("conversation messages", () => {
     });
     setViewportWidth(1280);
     renderApp(`/items/${itemId}`);
-    await screen.findByRole("heading", { name: "Artifact v1 (current)" });
+    await screen.findByRole("combobox", { name: "Version" });
     expect(
       screen.queryByRole("region", { name: "Inspector" }),
     ).not.toBeInTheDocument();

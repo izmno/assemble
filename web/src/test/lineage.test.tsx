@@ -164,22 +164,20 @@ describe("lineage", () => {
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
     expect(
-      await screen.findByRole("heading", { name: "Artifact v2 (current)" }),
+      await screen.findByRole("combobox", { name: "Version" }),
     ).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Input" }));
     expect(step("Input")).toHaveAttribute("aria-current", "true");
     expect(
-      await screen.findByRole("heading", {
-        name: "Artifact - Input v1 (approved)",
-      }),
-    ).toBeInTheDocument();
+      await screen.findByRole("combobox", { name: "Version" }),
+    ).toHaveDisplayValue("v1 approved");
     expect(screen.getByText("Input draft")).toBeInTheDocument();
     const aside = screen.getByRole("complementary", { name: "Conversation" });
     expect(within(aside).getByText("Earlier note")).toBeInTheDocument();
     await user.click(step(/Spec, Awaiting review/));
     expect(
-      await screen.findByRole("heading", { name: "Artifact v2 (current)" }),
-    ).toBeInTheDocument();
+      await screen.findByRole("combobox", { name: "Version" }),
+    ).toHaveDisplayValue("v2 current");
     expect(step(/Spec, Awaiting review/)).toHaveAttribute(
       "aria-current",
       "true",
@@ -221,14 +219,14 @@ describe("lineage", () => {
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
     expect(
-      await screen.findByRole("heading", { name: "Artifact v1 (current)" }),
-    ).toBeInTheDocument();
+      await screen.findByRole("combobox", { name: "Version" }),
+    ).toHaveDisplayValue("v1 current");
     const build = await screen.findByRole("button", { name: "Build" });
     expect(build).toBeDisabled();
     await user.click(build);
     expect(
-      screen.getByRole("heading", { name: "Artifact v1 (current)" }),
-    ).toBeInTheDocument();
+      screen.getByRole("combobox", { name: "Version" }),
+    ).toHaveDisplayValue("v1 current");
     expect(screen.getByText("Spec draft")).toBeInTheDocument();
     expect(step(/Spec, In progress/)).toHaveAttribute("aria-current", "true");
   });
@@ -267,7 +265,9 @@ describe("lineage", () => {
       "1",
     );
     expect(await screen.findByText("Old spec")).toBeInTheDocument();
-    expect(screen.getByText("Superseded")).toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", { name: "Version" }),
+    ).toHaveDisplayValue("v1 superseded");
   });
 
   it("LIN-06 shows the send-back line only while that send back is the last move", async () => {

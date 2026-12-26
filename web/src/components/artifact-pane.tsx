@@ -1,4 +1,5 @@
-import { useId, useState } from "react";
+import { cn } from "cn";
+import { type ReactNode, useId, useState } from "react";
 import { ExactTime } from "@/components/exact-time";
 import {
   InspectorPanel,
@@ -6,8 +7,17 @@ import {
 } from "@/components/inspector-panel";
 import { versionState } from "@/components/lineage-strip";
 import { MarkdownView } from "@/components/markdown-view";
-import { SubmitArtifactDialog } from "@/components/submit-artifact-dialog";
+import {
+  artifactSubmitReason,
+  SubmitArtifactDialog,
+} from "@/components/submit-artifact-dialog";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useArtifact, useArtifacts } from "@/lib/api/artifacts";
 import {
   outdatedSendBack,
@@ -23,12 +33,6 @@ import { useWideScreen } from "@/lib/use-wide-screen";
 function byNewest(a: ArtifactSummary, b: ArtifactSummary) {
   if (a.createdAt === b.createdAt) return b.version - a.version;
   return a.createdAt < b.createdAt ? 1 : -1;
-}
-
-function badgeFor(status: string): "Outdated" | "Superseded" | null {
-  if (status === "current") return null;
-  if (status === "outdated") return "Outdated";
-  return "Superseded";
 }
 
 function canTakeFromInbox(item: Item): boolean {
@@ -56,6 +60,108 @@ function emptyArtifactAction(
     );
   }
   return <SubmitArtifactDialog item={item} hasVersion={false} />;
+}
+
+function versionOptionLabel(row: ArtifactSummary, item: Item): string {
+  return `v${row.version} ${versionState(row, item)}`;
+}
+
+function SubmittedStamp({
+  createdBy,
+  createdAt,
+}: {
+  createdBy: string;
+  createdAt: string;
+}) {
+  const tipId = useId();
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="relative inline-flex items-center gap-2">
+      <button
+        type="button"
+        aria-describedby={tipId}
+        className="rounded-sm text-sm text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        onMouseEnter={() => setOpen(true)}
+        onMouseLeave={() => setOpen(false)}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+      >
+        {`Submitted ${formatRelativeTime(createdAt)}`}
+      </button>
+      {open ? (
+        <span id={tipId} className="text-sm text-foreground">
+          {createdBy}
+        </span>
+      ) : (
+        <span id={tipId} className="sr-only">
+          {createdBy}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function DocumentMenu({ item }: { item: Item }) {
+  const [open, setOpen] = useState(false);
+  const reason = artifactSubmitReason(item, false);
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Document actions"
+          >
+            <span aria-hidden="true">…</span>
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-44">
+          <DropdownMenuItem
+            disabled={reason !== null}
+            title={reason ?? undefined}
+            onSelect={() => setOpen(true)}
+          >
+            Submit new version
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <SubmitArtifactDialog
+        item={item}
+        hasVersion
+        hideTrigger
+        open={open}
+        onOpenChange={setOpen}
+      />
+    </>
+  );
+}
+
+function DocumentPane({
+  wide,
+  children,
+}: {
+  wide: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      data-slot="document-pane"
+      aria-label="Document"
+      tabIndex={wide ? 0 : undefined}
+      className={cn(
+        "flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-4 text-card-foreground",
+        wide && "min-h-[400px] flex-1 overflow-y-auto",
+      )}
+    >
+      {children}
+    </section>
+  );
+}
+
+function paneShell(wide: boolean) {
+  return cn("flex min-h-0 min-w-0 flex-col gap-3", wide && "h-full");
 }
 
 export function ArtifactPane({
@@ -135,37 +241,57 @@ export function ArtifactPane({
 
   if (list.isPending) {
     return (
-      <section aria-label="Artifact" className="flex flex-col gap-4">
-        {panel}
-        <p role="status" className="text-sm text-muted-foreground">
-          Loading artifact…
-        </p>
+      <section aria-label="Artifact" className={paneShell(wide)}>
+        <DocumentPane wide={wide}>
+          {panel}
+          <p role="status" className="text-sm text-muted-foreground">
+            Loading artifact…
+          </p>
+        </DocumentPane>
       </section>
     );
   }
 
   if (list.isError || artifact.isError) {
     return (
-      <div className="flex flex-col gap-4">
-        {panel}
-        <ArtifactError
-          onRetry={() => {
-            if (list.isError) void list.refetch();
-            if (artifact.isError) void artifact.refetch();
-          }}
-        />
-        {backToStation}
-      </div>
+      <section aria-label="Artifact" className={paneShell(wide)}>
+        {backToStation ? (
+          <div
+            data-slot="version-row"
+            className="flex flex-wrap items-center gap-2"
+          >
+            <p className="text-sm font-medium">{stationName}</p>
+            {backToStation}
+          </div>
+        ) : null}
+        <DocumentPane wide={wide}>
+          {panel}
+          <ArtifactError
+            onRetry={() => {
+              if (list.isError) void list.refetch();
+              if (artifact.isError) void artifact.refetch();
+            }}
+          />
+        </DocumentPane>
+      </section>
     );
   }
 
   if (!viewingCurrent && versions.length === 0) {
     return (
-      <section aria-label="Artifact" className="flex flex-col gap-3">
-        <p className="text-sm text-muted-foreground">
-          {`No artifact at ${stationName}.`}
-        </p>
-        {backToStation}
+      <section aria-label="Artifact" className={paneShell(wide)}>
+        <div
+          data-slot="version-row"
+          className="flex flex-wrap items-center gap-2"
+        >
+          <p className="text-sm font-medium">{stationName}</p>
+          {backToStation}
+        </div>
+        <DocumentPane wide={wide}>
+          <p className="text-sm text-muted-foreground">
+            {`No artifact at ${stationName}.`}
+          </p>
+        </DocumentPane>
       </section>
     );
   }
@@ -177,29 +303,25 @@ export function ArtifactPane({
     const first = line?.[0];
     const emptyLine = taking && line !== null && first == null;
     return (
-      <section aria-label="Artifact" className="flex flex-col gap-3">
-        {panel}
-        <p className="text-sm text-muted-foreground">
-          {inbox
-            ? "No artifact yet. This item is in the Inbox."
-            : "No artifact yet. The builder of this station has not submitted one."}
-        </p>
-        {emptyLine ? (
+      <section aria-label="Artifact" className={paneShell(wide)}>
+        <DocumentPane wide={wide}>
+          {panel}
           <p className="text-sm text-muted-foreground">
-            Add a station on the Line first.
+            {inbox
+              ? "No artifact yet. This item is in the Inbox."
+              : "No artifact yet. The builder of this station has not submitted one."}
           </p>
-        ) : null}
-        {emptyArtifactAction(item, taking, stations.isPending, first?.name)}
+          {emptyLine ? (
+            <p className="text-sm text-muted-foreground">
+              Add a station on the Line first.
+            </p>
+          ) : null}
+          {emptyArtifactAction(item, taking, stations.isPending, first?.name)}
+        </DocumentPane>
       </section>
     );
   }
 
-  const badge = badgeFor(shown.status);
-  const heading = viewingCurrent
-    ? badge
-      ? `Artifact v${shown.version}`
-      : `Artifact v${shown.version} (current)`
-    : `Artifact - ${stationName} v${shown.version} (${versionState(shown, item)})`;
   const history =
     shown.status === "outdated" && sendBacks.isSuccess && stations.isSuccess
       ? {
@@ -215,85 +337,89 @@ export function ArtifactPane({
     : null;
   const day = found ? formatDayMonth(found.at) : null;
   const onCurrent = shown.version === current?.version;
+  const outdated = shown.status === "outdated";
 
   return (
-    <section aria-label="Artifact" className="flex min-w-0 flex-col gap-4">
-      {panel}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-lg font-medium tracking-tight">{heading}</h2>
-          {badge ? (
-            <span className="inline-flex w-fit items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-              {badge}
-            </span>
-          ) : null}
-          {phrase && found && day ? (
-            <span className="text-sm text-muted-foreground">
-              {phrase.slice(0, -day.length)}
-              <ExactTime value={found.at} />
-            </span>
-          ) : null}
+    <section aria-label="Artifact" className={paneShell(wide)}>
+      <div
+        data-slot="version-row"
+        className="flex flex-wrap items-center gap-2"
+      >
+        <p className="text-sm font-medium">{stationName}</p>
+        <div className="flex items-center gap-2 text-sm">
+          <label htmlFor={versionId} className="sr-only">
+            Version
+          </label>
+          <select
+            id={versionId}
+            className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
+            value={String(shown.version)}
+            onChange={(event) => {
+              const version = Number(event.target.value);
+              pick(version === current?.version ? null : version);
+            }}
+          >
+            {versions.map((row) => (
+              <option key={row.version} value={row.version}>
+                {versionOptionLabel(row, item)}
+              </option>
+            ))}
+          </select>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-2 text-sm">
-            <label htmlFor={versionId}>Version</label>
-            <select
-              id={versionId}
-              className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
-              value={String(shown.version)}
-              onChange={(event) => {
-                const version = Number(event.target.value);
-                pick(version === current?.version ? null : version);
-              }}
-            >
-              {versions.map((row) => (
-                <option key={row.version} value={row.version}>
-                  {`v${row.version}`}
-                </option>
-              ))}
-            </select>
-          </div>
-          {viewingCurrent ? (
-            <SubmitArtifactDialog item={item} hasVersion />
-          ) : (
-            backToStation
-          )}
-        </div>
+        {artifact.data ? (
+          <SubmittedStamp
+            createdBy={artifact.data.createdBy}
+            createdAt={artifact.data.createdAt}
+          />
+        ) : null}
+        {outdated ? (
+          <span className="inline-flex w-fit items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+            Outdated
+          </span>
+        ) : null}
+        {phrase && found && day ? (
+          <span className="text-sm text-muted-foreground">
+            {phrase.slice(0, -day.length)}
+            <ExactTime value={found.at} />
+          </span>
+        ) : null}
+        {onCurrent ? null : (
+          <Button type="button" variant="outline" onClick={() => pick(null)}>
+            Back to current
+          </Button>
+        )}
+        {backToStation}
+        {viewingCurrent ? <DocumentMenu item={item} /> : null}
       </div>
-      {artifact.isLoading ? (
-        <p role="status" className="text-sm text-muted-foreground">
-          Loading artifact…
-        </p>
-      ) : artifact.data ? (
-        <div className="flex flex-col gap-3">
-          <p className="text-sm text-muted-foreground">
-            Submitted by {artifact.data.createdBy} -{" "}
-            {formatRelativeTime(artifact.data.createdAt)}
-          </p>
-          {artifact.data.note != null ? (
-            <p className="text-sm">"{artifact.data.note}"</p>
-          ) : null}
-          <MarkdownView source={artifact.data.content} />
-          {onCurrent ? null : (
-            <Button type="button" variant="outline" onClick={() => pick(null)}>
-              Back to current
-            </Button>
-          )}
-        </div>
+      {artifact.data?.note != null ? (
+        <p className="text-sm">"{artifact.data.note}"</p>
       ) : null}
+      <DocumentPane
+        key={`${stationId ?? "inbox"}-${shown.version}`}
+        wide={wide}
+      >
+        {panel}
+        {artifact.isLoading ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            Loading artifact…
+          </p>
+        ) : artifact.data ? (
+          <MarkdownView source={artifact.data.content} />
+        ) : null}
+      </DocumentPane>
     </section>
   );
 }
 
 function ArtifactError({ onRetry }: { onRetry: () => void }) {
   return (
-    <section aria-label="Artifact" className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3">
       <p role="alert" className="text-sm text-destructive">
         Could not load the artifact.
       </p>
       <Button type="button" variant="outline" onClick={onRetry}>
         Retry
       </Button>
-    </section>
+    </div>
   );
 }

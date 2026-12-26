@@ -252,8 +252,8 @@ export function ConversationPane({
       ) : null}
       <div
         className={cn(
-          "flex min-h-0 flex-col gap-4 overflow-y-auto",
-          fill ? "flex-1" : "max-h-[70dvh]",
+          "flex min-h-0 flex-col gap-4",
+          fill && "flex-1 overflow-y-auto",
         )}
       >
         {messages.isPending ? (

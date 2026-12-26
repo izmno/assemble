@@ -50,7 +50,13 @@ export function ItemSideColumn({
   }
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-col gap-3">
+    <div
+      className={
+        wide
+          ? "flex h-full min-h-0 min-w-0 flex-col gap-3"
+          : "flex min-h-0 min-w-0 flex-col gap-3"
+      }
+    >
       <div
         role="tablist"
         aria-label="Item"
@@ -85,24 +91,35 @@ export function ItemSideColumn({
           Details
         </button>
       </div>
-      <div
-        role="tabpanel"
-        id="item-conversation-panel"
-        aria-labelledby="item-conversation-tab"
-        hidden={wide && tab !== "conversation"}
+      <section
+        data-slot="side-pane"
+        aria-label="Side column"
+        tabIndex={wide ? 0 : undefined}
+        className={
+          wide
+            ? "min-h-[400px] flex-1 overflow-y-auto rounded-xl border border-border bg-card p-4 text-card-foreground"
+            : "flex min-w-0 flex-col gap-3"
+        }
       >
-        {conversation}
-      </div>
-      {wide ? (
         <div
           role="tabpanel"
-          id="item-details-panel"
-          aria-labelledby="item-details-tab"
-          hidden={tab !== "details"}
+          id="item-conversation-panel"
+          aria-labelledby="item-conversation-tab"
+          hidden={wide && tab !== "conversation"}
         >
-          {details}
+          {conversation}
         </div>
-      ) : null}
+        {wide ? (
+          <div
+            role="tabpanel"
+            id="item-details-panel"
+            aria-labelledby="item-details-tab"
+            hidden={tab !== "details"}
+          >
+            {details}
+          </div>
+        ) : null}
+      </section>
     </div>
   );
 }
