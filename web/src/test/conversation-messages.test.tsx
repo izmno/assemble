@@ -666,14 +666,14 @@ describe("conversation messages", () => {
       { name: "Show all" },
     );
     expect(findingToggle).toHaveAttribute("aria-expanded", "false");
-    expect(cutFinding?.querySelector(".line-clamp-3")).not.toBeNull();
+    expect(cutFinding?.querySelector("[data-clipped='true']")).not.toBeNull();
     await user.click(findingToggle);
     expect(
       within(cutFinding as HTMLElement).getByRole("button", {
         name: "Show less",
       }),
     ).toHaveAttribute("aria-expanded", "true");
-    expect(cutFinding?.querySelector(".line-clamp-3")).toBeNull();
+    expect(cutFinding?.querySelector("[data-clipped='true']")).toBeNull();
     expect(cutFinding).toHaveTextContent("findingword119");
 
     const comment = within(aside)
@@ -685,7 +685,7 @@ describe("conversation messages", () => {
     const commentToggle = within(comment as HTMLElement).getByRole("button", {
       name: "Show all",
     });
-    expect(comment?.querySelector(".line-clamp-8")).not.toBeNull();
+    expect(comment?.querySelector("[data-clipped='true']")).not.toBeNull();
     await user.click(commentToggle);
     expect(
       within(comment as HTMLElement).getByRole("button", { name: "Show less" }),

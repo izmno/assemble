@@ -966,6 +966,141 @@ export const handlers = [
     return HttpResponse.json(toArtifact(row));
   }),
 
+  http.post(
+    "/api/items/:itemId/artifacts/:version/inspection",
+    async ({ params, request }) => {
+      if (!hasCsrf(request)) {
+        return error(403, "forbidden", "missing X-Requested-With header");
+      }
+      if (!db.authenticated) {
+        return error(401, "unauthenticated", "Sign in required");
+      }
+      let body: unknown;
+      try {
+        body = await request.json();
+      } catch {
+        return error(400, "invalid_request", "invalid JSON body");
+      }
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return error(400, "invalid_request", "invalid request");
+      }
+      const record = body as {
+        verdict?: unknown;
+        findings?: unknown;
+        summary?: unknown;
+      };
+      if (record.verdict !== "pass" && record.verdict !== "findings") {
+        return error(
+          400,
+          "invalid_request",
+          "verdict must be pass or findings",
+        );
+      }
+      const verdict: "pass" | "findings" = record.verdict;
+      const findings = Array.isArray(record.findings) ? record.findings : [];
+      const parsedFindings: { severity: "major" | "minor"; text: string }[] =
+        [];
+      for (const row of findings) {
+        if (!row || typeof row !== "object" || Array.isArray(row)) {
+          return error(400, "invalid_request", "invalid request");
+        }
+        const finding = row as { severity?: unknown; text?: unknown };
+        if (
+          (finding.severity !== "major" && finding.severity !== "minor") ||
+          typeof finding.text !== "string" ||
+          finding.text.trim() === ""
+        ) {
+          return error(400, "invalid_request", "invalid request");
+        }
+        parsedFindings.push({
+          severity: finding.severity,
+          text: finding.text,
+        });
+      }
+      const summary =
+        typeof record.summary === "string" && record.summary.trim() !== ""
+          ? record.summary.trim()
+          : null;
+      const itemId = String(params.itemId);
+      const item = db.items.find((row) => row.id === itemId);
+      if (!item) return error(404, "not_found", "item not found");
+      const version = versionNumber(String(params.version));
+      if (version == null) {
+        return error(
+          400,
+          "invalid_request",
+          "version must be a positive integer",
+        );
+      }
+      const stationId = item.stationId;
+      if (stationId == null) {
+        return error(404, "not_found", "artifact not found");
+      }
+      const rows = db.artifacts[itemId] ?? [];
+      const current = rows.find(
+        (artifact) =>
+          artifact.stationId === stationId && artifact.version === version,
+      );
+      if (!current) return error(404, "not_found", "artifact not found");
+      const inspection = {
+        by: db.user.displayName,
+        userId: db.user.id,
+        kind: "human" as const,
+        verdict,
+        findings: parsedFindings,
+        summary,
+        at: new Date().toISOString(),
+      };
+      const nextArtifact = {
+        ...current,
+        inspections: [
+          ...(current.inspections ?? []).filter(
+            (row) => row.userId !== db.user.id,
+          ),
+          inspection,
+        ],
+      };
+      db.artifacts = {
+        ...db.artifacts,
+        [itemId]: rows.map((row) => (row === current ? nextArtifact : row)),
+      };
+      let messageBody = `Inspection of v${version} (human): ${verdict}.`;
+      if (summary) messageBody += `\n\n${summary}`;
+      if (parsedFindings.length > 0) {
+        messageBody += `\n\n${parsedFindings
+          .map((finding) => `- ${finding.severity}: ${finding.text}`)
+          .join("\n")}`;
+      }
+      const stored = {
+        id: crypto.randomUUID(),
+        stationId,
+        kind: "comment" as const,
+        role: "inspector" as const,
+        author: db.user.displayName,
+        body: messageBody,
+        replyTo: null,
+        resolved: false,
+        createdAt: inspection.at,
+      };
+      db.messages = {
+        ...db.messages,
+        [itemId]: [...(db.messages[itemId] ?? []), stored],
+      };
+      if ((item.status ?? "in_progress") === "inspecting") {
+        db.items = db.items.map((row) =>
+          row.id === itemId
+            ? {
+                ...row,
+                status: "awaiting_review",
+                statusChangedAt: inspection.at,
+              }
+            : row,
+        );
+      }
+      return HttpResponse.json(toArtifact(nextArtifact));
+    },
+  ),
+
   http.post("/api/items/:itemId/artifacts", async ({ params, request }) => {
     if (!hasCsrf(request)) {
       return error(403, "forbidden", "missing X-Requested-With header");

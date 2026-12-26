@@ -155,15 +155,32 @@ export function estimatedDisplayLines(text: string): number {
   }, 0);
 }
 
+function lineHeightOf(node: HTMLElement): number {
+  const content =
+    node.firstElementChild instanceof HTMLElement
+      ? node.firstElementChild
+      : node;
+  const parsed = Number.parseFloat(getComputedStyle(content).lineHeight);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
 export function textOverflows(
   node: HTMLElement,
   source: string,
   limit: number,
 ): boolean {
   if (node.clientHeight === 0 && node.scrollHeight === 0) {
-    return estimatedDisplayLines(source) > limit;
+    return (
+      cutAfterLines(source, limit).cut || estimatedDisplayLines(source) > limit
+    );
   }
-  return node.scrollHeight > node.clientHeight + 1;
+  const lineHeight = lineHeightOf(node);
+  if (lineHeight === 0) {
+    return (
+      cutAfterLines(source, limit).cut || estimatedDisplayLines(source) > limit
+    );
+  }
+  return node.scrollHeight > lineHeight * limit + 2;
 }
 
 export function decisionLabel(

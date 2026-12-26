@@ -1,15 +1,6 @@
-import { cn } from "cn";
 import { useLayoutEffect, useRef, useState } from "react";
 import { MarkdownView } from "@/components/markdown-view";
-import {
-  cutAfterLines,
-  estimatedDisplayLines,
-  textOverflows,
-} from "@/lib/conversation-messages";
-
-function clampClass(limit: number) {
-  return limit <= 3 ? "line-clamp-3" : "line-clamp-8";
-}
+import { cutAfterLines, textOverflows } from "@/lib/conversation-messages";
 
 export function ClippedText({
   source,
@@ -21,9 +12,7 @@ export function ClippedText({
   neverCut?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [overflows, setOverflows] = useState(
-    () => !neverCut && estimatedDisplayLines(source) > limit,
-  );
+  const [overflows, setOverflows] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const newline = neverCut
     ? { text: source, cut: false }
@@ -41,7 +30,6 @@ export function ClippedText({
     if (!node) return;
 
     const measure = () => {
-      if (open) return;
       setOverflows(textOverflows(node, source, limit));
     };
     measure();
@@ -49,13 +37,19 @@ export function ClippedText({
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [source, limit, neverCut, open]);
+  }, [source, limit, neverCut]);
 
   return (
     <div className="flex flex-col items-start gap-1">
       <div
         ref={box}
-        className={cn("w-full min-w-0", clamped && clampClass(limit))}
+        data-clipped={clamped ? "true" : undefined}
+        className="w-full min-w-0 text-sm leading-6"
+        style={
+          clamped
+            ? { maxHeight: `${limit * 1.5}rem`, overflow: "hidden" }
+            : undefined
+        }
       >
         <MarkdownView source={shown} />
       </div>

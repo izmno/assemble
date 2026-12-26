@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ClippedText } from "@/components/clipped-text";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -222,6 +222,14 @@ export function ConversationMessage({
     header && artifact.isSuccess
       ? matchInspection(message, artifact.data.inspections)
       : null;
+  const refreshed = useRef(false);
+  useEffect(() => {
+    if (!header || !artifact.isSuccess || inspection || refreshed.current) {
+      return;
+    }
+    refreshed.current = true;
+    void artifact.refetch();
+  }, [header, artifact, inspection]);
   const decision = parseDecision(message);
   const neverCut = message.kind === "question" && !message.resolved;
 
