@@ -108,7 +108,7 @@ describe("decision bar", () => {
       if (row.stationId === null) {
         await screen.findByText("No artifact yet. This item is in the Inbox.");
       } else {
-        await screen.findByRole("heading", { name: "Artifact v2 (current)" });
+        await screen.findByRole("combobox", { name: "Version" });
       }
       noBar();
       view.unmount();

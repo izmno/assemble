@@ -310,7 +310,7 @@ describe("item actions", () => {
     seed({ artifact: true });
     renderApp(`/items/${itemId}`);
     expect(
-      await screen.findByRole("heading", { name: "Artifact v1 (current)" }),
+      await screen.findByRole("combobox", { name: "Version" }),
     ).toBeInTheDocument();
     await openMenu("Rate-limit login");
     const menu = await screen.findByRole("menu");

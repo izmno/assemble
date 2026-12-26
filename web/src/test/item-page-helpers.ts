@@ -25,6 +25,29 @@ export function itemBoardLink() {
   return screen.getByRole("link", { name: "Back to Board" });
 }
 
+export async function findVersionMenu() {
+  return screen.findByRole("combobox", { name: "Version" });
+}
+
+export function versionMenu() {
+  return screen.getByRole("combobox", { name: "Version" });
+}
+
+export function selectedVersionText() {
+  const select = versionMenu();
+  if (!(select instanceof HTMLSelectElement)) {
+    throw new Error("version menu is not a select");
+  }
+  return select.selectedOptions[0]?.textContent ?? "";
+}
+
+export async function openDocumentMenu(user: UserEvent) {
+  await user.click(
+    await screen.findByRole("button", { name: "Document actions" }),
+  );
+  await screen.findByRole("menu");
+}
+
 export async function openItemMenu(user: UserEvent, title?: string) {
   const name = title ? `Actions for ${title}` : /Actions for /;
   await user.click(await screen.findByRole("button", { name }));

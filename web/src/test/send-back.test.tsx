@@ -295,7 +295,7 @@ describe("send back", () => {
     db.artifacts = { [itemId]: [version(1, "superseded", morning), version(2, "outdated", morning), version(3, "current", "2026-12-12T12:00:00.000Z")] };
     db.sendBacks = [returned(buildId, specId, "2026-12-10T12:00:00.000Z"), returned(specId, inputId, noon), returned(inputId, specId, "2026-12-12T12:00:00.000Z")];
     const matched = renderApp(`/items/${itemId}`);
-    await screen.findByRole("heading", { name: "Artifact v3 (current)" });
+    await screen.findByRole("combobox", { name: "Version" });
     await user.selectOptions(screen.getByRole("combobox", { name: "Version" }), "2");
     await waitFor(() => {
       expect(screen.getByRole("region", { name: "Artifact" })).toHaveTextContent(
@@ -304,7 +304,9 @@ describe("send back", () => {
     });
     expect(screen.getByText("Outdated")).toBeInTheDocument();
     await user.selectOptions(screen.getByRole("combobox", { name: "Version" }), "1");
-    expect(await screen.findByText("Superseded")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Version" })).toHaveDisplayValue(
+      "v1 superseded",
+    );
     expect(screen.queryByText(/sent back from/)).not.toBeInTheDocument();
     matched.unmount();
     for (const fail of [false, true]) {
@@ -319,7 +321,7 @@ describe("send back", () => {
         server.use(http.get("/api/items/:itemId/send-backs", () => HttpResponse.json({ error: { code: "internal", message: "nope" } }, { status: 500 })));
       }
       const view = renderApp(`/items/${itemId}`);
-      expect(await screen.findByRole("heading", { name: "Artifact v1" })).toBeInTheDocument();
+      expect(await screen.findByRole("combobox", { name: "Version" })).toHaveDisplayValue("v1 outdated");
       expect(screen.getByText("Outdated")).toBeInTheDocument();
       expect(screen.queryByText(/sent back from/)).not.toBeInTheDocument();
       view.unmount();

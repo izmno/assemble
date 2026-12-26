@@ -82,13 +82,14 @@ describe("inspector panel", () => {
   it("shows a waiting note while the item is inspecting", async () => {
     seed({ status: "inspecting" });
     const view = renderApp(`/items/${itemId}`);
-    const heading = await screen.findByRole("heading", {
-      name: "Artifact v1 (current)",
-    });
+    const version = await screen.findByRole("combobox", { name: "Version" });
     const note = screen.getByText(waitingCopy);
     expect(
-      note.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING,
+      version.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    expect(
+      screen.getByRole("region", { name: "Document" }).contains(note),
+    ).toBe(true);
     expect(screen.getByText("Inspecting")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Request changes" }),
@@ -102,7 +103,7 @@ describe("inspector panel", () => {
       inspections: [inspection("findings", [finding("major", "broken lock")])],
     });
     renderApp(`/items/${itemId}`);
-    await screen.findByRole("heading", { name: "Artifact v1 (current)" });
+    await screen.findByRole("combobox", { name: "Version" });
     expect(screen.queryByText(waitingCopy)).not.toBeInTheDocument();
     expect(
       screen.queryByRole("region", { name: "Inspector" }),
@@ -140,11 +141,11 @@ describe("inspector panel", () => {
     });
     renderApp(`/items/${itemId}`);
     const panel = await screen.findByRole("region", { name: "Inspector" });
-    const artifact = screen.getByRole("heading", {
-      name: "Artifact v2 (current)",
-    });
+    const documentPane = screen.getByRole("region", { name: "Document" });
+    expect(documentPane.contains(panel)).toBe(true);
+    const artifact = screen.getByRole("combobox", { name: "Version" });
     expect(
-      panel.compareDocumentPosition(artifact) &
+      artifact.compareDocumentPosition(panel) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
@@ -306,7 +307,7 @@ describe("inspector panel", () => {
   it("leaves review unchanged when the station has no inspections", async () => {
     seed();
     const plain = renderApp(`/items/${itemId}`);
-    await screen.findByRole("heading", { name: "Artifact v1 (current)" });
+    await screen.findByRole("combobox", { name: "Version" });
     expect(
       screen.queryByRole("region", { name: "Inspector" }),
     ).not.toBeInTheDocument();
@@ -315,7 +316,7 @@ describe("inspector panel", () => {
     resetMockDb();
     seed({ enabled: true, blocksApproval: true });
     renderApp(`/items/${itemId}`);
-    await screen.findByRole("heading", { name: "Artifact v1 (current)" });
+    await screen.findByRole("combobox", { name: "Version" });
     expect(
       screen.queryByRole("region", { name: "Inspector" }),
     ).not.toBeInTheDocument();
@@ -351,7 +352,7 @@ describe("inspector panel", () => {
       inspections: [inspection("findings", [finding("major", "broken lock")])],
     });
     renderApp(`/items/${itemId}`);
-    await screen.findByRole("heading", { name: "Artifact v1 (current)" });
+    await screen.findByRole("combobox", { name: "Version" });
     expect(
       screen.queryByRole("region", { name: "Inspector" }),
     ).not.toBeInTheDocument();

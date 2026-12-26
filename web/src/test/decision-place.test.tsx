@@ -498,7 +498,7 @@ describe("item decision place", () => {
       await screen.findByRole("button", { name: "Go to version 2." }),
     );
     expect(
-      await screen.findByRole("heading", { name: "Artifact v2 (current)" }),
+      await screen.findByRole("combobox", { name: "Version" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Approve and finish" }),
@@ -511,7 +511,7 @@ describe("item decision place", () => {
     expect(await screen.findByText("Earlier station note")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Go to Spec." }));
     expect(
-      await screen.findByRole("heading", { name: "Artifact v2 (current)" }),
+      await screen.findByRole("combobox", { name: "Version" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Approve and finish" }),
@@ -523,7 +523,7 @@ describe("item decision place", () => {
     seed({ status: "in_progress" });
     const user = userEvent.setup();
     renderApp(`/items/${itemId}`);
-    await screen.findByRole("heading", { name: "Artifact v2 (current)" });
+    await screen.findByRole("combobox", { name: "Version" });
     await user.selectOptions(
       screen.getByRole("combobox", { name: "Version" }),
       "1",
@@ -536,7 +536,7 @@ describe("item decision place", () => {
     ).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Back to current" }));
     expect(
-      await screen.findByRole("heading", { name: "Artifact v2 (current)" }),
+      await screen.findByRole("combobox", { name: "Version" }),
     ).toBeInTheDocument();
   });
 

@@ -15,6 +15,7 @@ import { useResolvedItem } from "@/lib/api/artifacts";
 import { ApiError } from "@/lib/api/errors";
 import { stationKey, useMessages } from "@/lib/api/messages";
 import type { Item, Message } from "@/lib/api/types";
+import { usePaneFillHeight } from "@/lib/use-pane-fill-height";
 import { useWideScreen } from "@/lib/use-wide-screen";
 
 type ItemSearch = { conversation?: "open"; tab?: "details" };
@@ -104,7 +105,9 @@ function ItemView({ item }: { item: Item }) {
   const [editing, setEditing] = useState(false);
   const [editingId, setEditingId] = useState(item.id);
   const formRef = useRef<HTMLDivElement>(null);
+  const panesRef = useRef<HTMLDivElement>(null);
   const currentMessages = useMessages(item.id, stationKey(item));
+  const paneHeight = usePaneFillHeight(wide, panesRef);
   let stationKeySelected = selected;
   let shownVersion = version;
   if (tracked !== currentKey || trackedItem !== item.id) {
@@ -210,7 +213,16 @@ function ItemView({ item }: { item: Item }) {
         }}
       />
       <div id="conversation-jump" className="empty:hidden lg:hidden" />
-      <div className="grid items-start gap-6 lg:grid-cols-2">
+      <div
+        ref={panesRef}
+        data-slot="panes-row"
+        className={
+          wide
+            ? "grid min-h-[400px] grid-cols-[minmax(0,2fr)_minmax(340px,1fr)] grid-rows-[minmax(0,1fr)] items-stretch gap-6"
+            : "grid grid-cols-1 items-start gap-6"
+        }
+        style={wide && paneHeight != null ? { height: paneHeight } : undefined}
+      >
         <ArtifactPane
           item={item}
           stationId={stationId}

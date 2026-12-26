@@ -665,7 +665,7 @@ describe("conversation folding", () => {
     );
     expect(await within(aside).findByText("Input note")).toBeInTheDocument();
     expect(
-      await screen.findByRole("heading", { name: "Artifact v1 (current)" }),
+      await screen.findByRole("combobox", { name: "Version" }),
     ).toBeInTheDocument();
   });
 
