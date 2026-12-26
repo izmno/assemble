@@ -63,13 +63,11 @@ function phoneTabFromSearch(search: ItemSearch): ItemPhoneTab {
   return "document";
 }
 
-function snapshotPhoneScroll(
+function capturePhoneScroll(
   tab: ItemPhoneTab,
-  lastScroll: number,
   tabScroll: Record<ItemPhoneTab, number>,
-  preferLive: boolean,
 ) {
-  const y = preferLive && domPhoneTab() === tab ? window.scrollY : lastScroll;
+  const y = window.scrollY;
   tabScroll[tab] = y;
   return y;
 }
@@ -189,6 +187,7 @@ function ItemView({ item }: { item: Item }) {
   const lastScroll = useRef(0);
   const restoredTab = useRef<ItemPhoneTab | null>(null);
   const frozenScroll = useRef(false);
+  const capturedLeavingTab = useRef(false);
   const restoreGen = useRef(0);
   const restoreFrame = useRef(0);
 
@@ -209,14 +208,12 @@ function ItemView({ item }: { item: Item }) {
       committedTab.current = phoneTab;
       return;
     }
-    if (!frozenScroll.current) {
-      lastScroll.current = snapshotPhoneScroll(
-        committedTab.current,
-        lastScroll.current,
-        tabScroll,
-        true,
-      );
+    if (!capturedLeavingTab.current && domPhoneTab() === committedTab.current) {
+      lastScroll.current = capturePhoneScroll(committedTab.current, tabScroll);
+      capturedLeavingTab.current = true;
+      frozenScroll.current = true;
     }
+    capturedLeavingTab.current = false;
     restoredTab.current = phoneTab;
     committedTab.current = phoneTab;
     const top = tabScroll[phoneTab] ?? 0;
@@ -255,20 +252,16 @@ function ItemView({ item }: { item: Item }) {
     const onHistory = () => {
       restoreGen.current += 1;
       window.cancelAnimationFrame(restoreFrame.current);
-      lastScroll.current = snapshotPhoneScroll(
-        committedTab.current,
-        lastScroll.current,
-        tabScroll,
-        domPhoneTab() === committedTab.current,
-      );
+      lastScroll.current = capturePhoneScroll(committedTab.current, tabScroll);
+      capturedLeavingTab.current = true;
       frozenScroll.current = true;
     };
     window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("popstate", onHistory, true);
+    window.addEventListener("popstate", onHistory, { capture: true });
     return () => {
       window.history.scrollRestoration = previousRestoration;
       window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("popstate", onHistory, true);
+      window.removeEventListener("popstate", onHistory, { capture: true });
     };
   }, [wide, tabScroll]);
 
@@ -293,13 +286,8 @@ function ItemView({ item }: { item: Item }) {
     if (next === phoneTab) return;
     restoreGen.current += 1;
     window.cancelAnimationFrame(restoreFrame.current);
-    frozenScroll.current = false;
-    lastScroll.current = snapshotPhoneScroll(
-      committedTab.current,
-      lastScroll.current,
-      tabScroll,
-      true,
-    );
+    lastScroll.current = capturePhoneScroll(committedTab.current, tabScroll);
+    capturedLeavingTab.current = true;
     frozenScroll.current = true;
     void navigate({
       search: (prev) => {
