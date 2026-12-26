@@ -496,6 +496,7 @@ describe("station worker", () => {
       "Readerworks at Spec",
       "Writerworks here",
       "No agent",
+      "New agent",
     ]);
     await user.keyboard("{Escape}");
     await waitFor(() =>
@@ -518,5 +519,355 @@ describe("station worker", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Configuration saved")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("WB-ADD-01 creates a named agent from the page instructions and assigns it", async () => {
+    const writer = agent("agent-writer", "Writer", "Do X");
+    seed({
+      stations: [
+        station(1, "Proposal", "proposal", {
+          id: writer.id,
+          name: writer.name,
+        }),
+      ],
+      agents: [writer],
+      configs: {
+        "station-1": defaultConfig({
+          builder: { instructions: writer.instructions },
+        }),
+      },
+    });
+    const posts: unknown[] = [];
+    const patches: unknown[] = [];
+    const controller = new AbortController();
+    aborts.push(controller);
+    server.events.on(
+      "request:start",
+      ({ request }) => {
+        const path = new URL(request.url).pathname;
+        if (request.method === "POST" && path === "/api/agents") {
+          void request
+            .clone()
+            .json()
+            .then((body) => {
+              posts.push(body);
+            });
+        }
+        if (request.method === "PATCH" && path === "/api/stations/station-1") {
+          void request
+            .clone()
+            .json()
+            .then((body) => {
+              patches.push(body);
+            });
+        }
+      },
+      { signal: controller.signal },
+    );
+    const { user } = await openStationPage();
+    expect(instructions()).toHaveValue("Do X");
+    await user.click(screen.getByRole("button", { name: "Change agent" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change agent" });
+    await user.click(
+      await within(dialog).findByRole("radio", { name: "New agent" }),
+    );
+    const nameField = within(dialog).getByLabelText("Name");
+    expect(nameField).toHaveFocus();
+    expect(
+      within(dialog).getByText("Starts with the instructions on this page."),
+    ).toBeInTheDocument();
+    await user.type(nameField, "Spec writer");
+    await user.click(within(dialog).getByRole("button", { name: "Use agent" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Change agent" })).toBeNull(),
+    );
+    await waitFor(() =>
+      expect(posts).toEqual([{ name: "Spec writer", instructions: "Do X" }]),
+    );
+    const created = db.agents.find((row) => row.name === "Spec writer");
+    expect(created?.instructions).toBe("Do X");
+    await waitFor(() => expect(patches).toEqual([{ workerId: created?.id }]));
+    await waitFor(() =>
+      expect(
+        within(workerSection()).getByText("Spec writer"),
+      ).toBeInTheDocument(),
+    );
+    await waitFor(() => expect(instructions()).toHaveValue("Do X"));
+    expect(db.agents.find((row) => row.id === writer.id)?.instructions).toBe(
+      "Do X",
+    );
+  });
+
+  it("WB-ADD-02 rejects an empty or 81-character name without sending a request", async () => {
+    seed({
+      stations: [station(1, "Proposal", "proposal")],
+      configs: {
+        "station-1": defaultConfig({
+          builder: { instructions: "Do X" },
+        }),
+      },
+    });
+    const posts: unknown[] = [];
+    const controller = new AbortController();
+    aborts.push(controller);
+    server.events.on(
+      "request:start",
+      ({ request }) => {
+        if (
+          request.method === "POST" &&
+          new URL(request.url).pathname === "/api/agents"
+        ) {
+          void request
+            .clone()
+            .json()
+            .then((body) => {
+              posts.push(body);
+            });
+        }
+      },
+      { signal: controller.signal },
+    );
+    const { user } = await openStationPage();
+    await user.click(screen.getByRole("button", { name: "Change agent" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change agent" });
+    await user.click(
+      await within(dialog).findByRole("radio", { name: "New agent" }),
+    );
+    const nameField = within(dialog).getByLabelText("Name");
+    await user.click(within(dialog).getByRole("button", { name: "Use agent" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Use 1 to 80 characters.",
+    );
+    expect(nameField).toHaveAttribute("aria-invalid", "true");
+    expect(nameField.getAttribute("aria-describedby")).toContain(
+      within(dialog).getByRole("alert").id,
+    );
+    expect(dialog).toBeInTheDocument();
+    await user.type(nameField, "   ");
+    await user.click(within(dialog).getByRole("button", { name: "Use agent" }));
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "Use 1 to 80 characters.",
+    );
+    await user.clear(nameField);
+    await user.type(nameField, "a".repeat(81));
+    await user.click(within(dialog).getByRole("button", { name: "Use agent" }));
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "Use 1 to 80 characters.",
+    );
+    expect(posts).toEqual([]);
+    expect(db.agents).toEqual([]);
+  });
+
+  it("WB-ADD-02 keeps the dialog open when the agent name is already taken", async () => {
+    const writer = agent("agent-writer", "Writer", "Writer text");
+    seed({
+      stations: [
+        station(1, "Proposal", "proposal", {
+          id: writer.id,
+          name: writer.name,
+        }),
+      ],
+      agents: [writer],
+      configs: {
+        "station-1": defaultConfig({
+          builder: { instructions: writer.instructions },
+        }),
+      },
+    });
+    const { user } = await openStationPage();
+    await user.click(screen.getByRole("button", { name: "Change agent" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change agent" });
+    await user.click(
+      await within(dialog).findByRole("radio", { name: "New agent" }),
+    );
+    await user.type(within(dialog).getByLabelText("Name"), "Writer");
+    await user.click(within(dialog).getByRole("button", { name: "Use agent" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "An agent with this name already exists.",
+    );
+    expect(dialog).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Name")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(within(workerSection()).getByText("Writer")).toBeInTheDocument();
+    expect(db.agents).toHaveLength(1);
+  });
+
+  it("WB-ADD-03 disables New agent when 100 agents already exist", async () => {
+    const agents = Array.from({ length: 100 }, (_, index) =>
+      agent(`agent-${index}`, `Agent ${String(index).padStart(3, "0")}`, ""),
+    );
+    seed({
+      stations: [station(1, "Proposal", "proposal")],
+      agents,
+      configs: { "station-1": defaultConfig() },
+    });
+    const { user } = await openStationPage();
+    await user.click(screen.getByRole("button", { name: "Change agent" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change agent" });
+    const create = await within(dialog).findByRole("radio", {
+      name: /New agent/,
+    });
+    expect(create).toBeDisabled();
+    expect(
+      within(dialog).getByText("No more agents can be added."),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText("Name")).not.toBeInTheDocument();
+  });
+
+  it("WB-ADD-04 keeps the new agent selected when assigning it fails", async () => {
+    const writer = agent("agent-writer", "Writer", "Writer text");
+    seed({
+      stations: [
+        station(1, "Proposal", "proposal", {
+          id: writer.id,
+          name: writer.name,
+        }),
+      ],
+      agents: [writer],
+      configs: {
+        "station-1": defaultConfig({
+          builder: { instructions: writer.instructions },
+        }),
+      },
+    });
+    let posts = 0;
+    let patches = 0;
+    const controller = new AbortController();
+    aborts.push(controller);
+    server.events.on(
+      "request:start",
+      ({ request }) => {
+        const path = new URL(request.url).pathname;
+        if (request.method === "POST" && path === "/api/agents") posts += 1;
+        if (request.method === "PATCH" && path === "/api/stations/station-1") {
+          patches += 1;
+        }
+      },
+      { signal: controller.signal },
+    );
+    server.use(
+      http.patch("/api/stations/:stationId", () =>
+        HttpResponse.json(
+          { error: { code: "internal", message: "station is unavailable" } },
+          { status: 500 },
+        ),
+      ),
+    );
+    const { user } = await openStationPage();
+    await user.click(screen.getByRole("button", { name: "Change agent" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change agent" });
+    await user.click(
+      await within(dialog).findByRole("radio", { name: "New agent" }),
+    );
+    await user.type(within(dialog).getByLabelText("Name"), "Spec writer");
+    await user.click(within(dialog).getByRole("button", { name: "Use agent" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "The agent was added, but the station could not be updated.",
+    );
+    expect(dialog).toBeInTheDocument();
+    const created = db.agents.find((row) => row.name === "Spec writer");
+    expect(created).toBeDefined();
+    const createdChoice = await within(dialog).findByRole("radio", {
+      name: /Spec writer/,
+    });
+    expect(createdChoice).toBeChecked();
+    expect(within(workerSection()).getByText("Writer")).toBeInTheDocument();
+    await waitFor(() => expect(posts).toBe(1));
+    await waitFor(() => expect(patches).toBe(1));
+    await user.click(within(dialog).getByRole("button", { name: "Use agent" }));
+    await waitFor(() => expect(patches).toBe(2));
+    expect(posts).toBe(1);
+    expect(dialog).toBeInTheDocument();
+    expect(createdChoice).toBeChecked();
+  });
+
+  it("WB-ADD-01 keeps a shared agent's instructions when a new agent is assigned", async () => {
+    const writer = agent("agent-writer", "Writer", "Shared text");
+    seed({
+      stations: [
+        station(1, "Proposal", "proposal", {
+          id: writer.id,
+          name: writer.name,
+        }),
+        station(2, "Spec", "spec", { id: writer.id, name: writer.name }),
+      ],
+      agents: [writer],
+      configs: {
+        "station-1": defaultConfig({
+          builder: { instructions: writer.instructions },
+        }),
+        "station-2": defaultConfig({
+          builder: { instructions: writer.instructions },
+        }),
+      },
+    });
+    const { user } = await openStationPage();
+    expect(instructions()).toHaveValue("Shared text");
+    await user.click(screen.getByRole("button", { name: "Change agent" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change agent" });
+    await user.click(
+      await within(dialog).findByRole("radio", { name: "New agent" }),
+    );
+    await user.type(within(dialog).getByLabelText("Name"), "Spec writer");
+    await user.click(within(dialog).getByRole("button", { name: "Use agent" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Change agent" })).toBeNull(),
+    );
+    const created = db.agents.find((row) => row.name === "Spec writer");
+    expect(created?.instructions).toBe("Shared text");
+    expect(db.agents.find((row) => row.id === writer.id)?.instructions).toBe(
+      "Shared text",
+    );
+    expect(db.stations.find((row) => row.id === "station-1")?.worker).toEqual({
+      id: created?.id,
+      name: "Spec writer",
+    });
+    expect(db.stations.find((row) => row.id === "station-2")?.worker).toEqual({
+      id: writer.id,
+      name: writer.name,
+    });
+    await waitFor(() =>
+      expect(
+        within(workerSection()).getByText("Spec writer"),
+      ).toBeInTheDocument(),
+    );
+    await waitFor(() => expect(instructions()).toHaveValue("Shared text"));
+    expect(
+      within(workerSection()).queryByText(/Also works at/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("WB-ADD-02 shows a concurrent agent-cap error and keeps the dialog open", async () => {
+    seed({
+      stations: [station(1, "Proposal", "proposal")],
+      configs: {
+        "station-1": defaultConfig({
+          builder: { instructions: "Do X" },
+        }),
+      },
+    });
+    server.use(
+      http.post("/api/agents", () =>
+        HttpResponse.json(
+          { error: { code: "invalid_request", message: "invalid request" } },
+          { status: 400 },
+        ),
+      ),
+    );
+    const { user } = await openStationPage();
+    await user.click(screen.getByRole("button", { name: "Change agent" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change agent" });
+    await user.click(
+      await within(dialog).findByRole("radio", { name: "New agent" }),
+    );
+    await user.type(within(dialog).getByLabelText("Name"), "Spec writer");
+    await user.click(within(dialog).getByRole("button", { name: "Use agent" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "invalid request",
+    );
+    expect(dialog).toBeInTheDocument();
+    expect(db.agents).toEqual([]);
   });
 });

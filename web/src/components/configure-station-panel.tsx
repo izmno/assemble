@@ -708,6 +708,7 @@ export function ConfigureStationPage({
       )}
       <ChangeAgentDialog
         station={station}
+        instructions={ready?.form.builderInstructions ?? ""}
         open={agentOpen}
         onOpenChange={setAgentOpen}
       />
