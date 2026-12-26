@@ -244,6 +244,30 @@ describe("phone tabs", () => {
     expect(scroll.y).toBe(120);
   });
 
+  it("PHO-04 keeps the saved Conversation scroll when Back restores the page", async () => {
+    seed({ status: "in_progress" });
+    const scroll = mockScroll();
+    const user = userEvent.setup();
+    const { router } = renderApp(`/items/${itemId}`);
+    await user.click(await screen.findByRole("tab", { name: "Conversation" }));
+    scroll.y = 700;
+    window.dispatchEvent(new Event("scroll"));
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    scroll.y = 1458;
+    window.dispatchEvent(new Event("scroll"));
+    act(() => {
+      router.history.back();
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: "Document" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+    });
+    await user.click(screen.getByRole("tab", { name: "Conversation" }));
+    expect(scroll.y).toBe(700);
+  });
+
   it("PHO-05 shows the short step and opens the list of steps", async () => {
     seed();
     const user = userEvent.setup();

@@ -20,12 +20,14 @@ export function ConversationRegion({
   shownVersion,
   onStationChange,
   composerHost,
+  hideComposer = false,
 }: {
   item: Item;
   station: string;
   shownVersion: number | null;
   onStationChange: (station: string) => void;
   composerHost?: HTMLElement | null;
+  hideComposer?: boolean;
 }) {
   const currentKey = stationKey(item);
   const drafts = useReviewDrafts(item.id);
@@ -45,7 +47,7 @@ export function ConversationRegion({
 
   const messages = useMessages(item.id, station);
   const create = useCreateMessage(item.id);
-  const hideComposer = composerHost !== undefined;
+  const paneHidesComposer = hideComposer || composerHost !== undefined;
   const readOnly = station !== currentKey;
 
   function send() {
@@ -131,13 +133,13 @@ export function ConversationRegion({
       onSendAnswer={sendAnswer}
       scrollNonce={scrollNonce}
       fill={false}
-      hideComposer={hideComposer}
+      hideComposer={paneHidesComposer}
       messages={messages}
     />
   );
 
   const composer =
-    hideComposer && !readOnly ? (
+    composerHost !== undefined && !hideComposer && !readOnly ? (
       <ConversationComposer
         kind={kind}
         text={draft}

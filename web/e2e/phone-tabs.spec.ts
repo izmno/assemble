@@ -62,6 +62,9 @@ test("switches phone tabs, restores Back, and keeps scroll", async ({
     "aria-selected",
     "true",
   );
+  await expect(
+    page.getByText("Paragraph 120 of the long review draft."),
+  ).toBeVisible();
   await page.evaluate("window.scrollTo(0, 600)");
   await expect.poll(async () => page.evaluate("window.scrollY")).toBe(600);
 
@@ -111,10 +114,9 @@ test("restores Conversation scroll after browser Back", async ({ page }) => {
     ).toBeVisible();
     await expect(composer).toHaveValue("");
   }
+  await expect(page.getByText("Conversation note 8.")).toBeVisible();
   await page.evaluate("window.scrollTo(0, 700)");
-  await expect
-    .poll(async () => page.evaluate("window.scrollY"))
-    .toBeGreaterThan(200);
+  await expect.poll(async () => page.evaluate("window.scrollY")).toBe(700);
   const saved = Number(await page.evaluate("window.scrollY"));
 
   await page.goBack();

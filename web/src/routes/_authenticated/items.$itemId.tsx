@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArtifactPane } from "@/components/artifact-pane";
 import { ConversationRegion } from "@/components/conversation-region";
+import { DecisionBox } from "@/components/decision-box";
 import { ItemDetails } from "@/components/item-details";
 import { ItemFlags } from "@/components/item-flags";
 import { ItemHeader } from "@/components/item-header";
@@ -13,20 +14,22 @@ import {
 } from "@/components/item-side-column";
 import { LineageStrip } from "@/components/lineage-strip";
 import { PhoneBottomBar } from "@/components/phone-bottom-bar";
+import { ReviewEndPage } from "@/components/review-end";
+import { useReviewView } from "@/components/review-session";
 import { Button } from "@/components/ui/button";
 import { useResolvedItem } from "@/lib/api/artifacts";
 import { ApiError } from "@/lib/api/errors";
 import { stationKey, useMessages } from "@/lib/api/messages";
 import type { Item, Message } from "@/lib/api/types";
 import { phoneScrollFor } from "@/lib/phone-tab-scroll";
-import { parseReviewPosition } from "@/lib/review-session";
+import { parseReviewSearch } from "@/lib/review-session";
 import { usePaneFillHeight } from "@/lib/use-pane-fill-height";
 import { useWideScreen } from "@/lib/use-wide-screen";
 
 type ItemSearch = {
   conversation?: "open";
   tab?: "details" | "conversation";
-  review?: number;
+  review?: number | "end";
 };
 
 export const Route = createFileRoute("/_authenticated/items/$itemId")({
@@ -37,7 +40,7 @@ export const Route = createFileRoute("/_authenticated/items/$itemId")({
     if (search.tab === "details" || search.tab === "conversation") {
       next.tab = search.tab;
     }
-    const review = parseReviewPosition(search.review);
+    const review = parseReviewSearch(search.review);
     if (review != null) next.review = review;
     return next;
   },
@@ -62,7 +65,12 @@ function phoneTabFromSearch(search: ItemSearch): ItemPhoneTab {
 
 function ItemPage() {
   const { itemId } = Route.useParams();
+  const search = Route.useSearch();
   const item = useResolvedItem(itemId);
+
+  if (search.review === "end") {
+    return <ReviewEndPage />;
+  }
 
   if (item.isPending && !item.data) {
     return (
@@ -117,6 +125,8 @@ function ItemView({ item }: { item: Item }) {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const wide = useWideScreen();
+  const reviewView = useReviewView();
+  const wideReview = Boolean(wide && reviewView?.inReviewView);
   const currentKey = item.stationId ?? "inbox";
   const [selected, setSelected] = useState(currentKey);
   const [tracked, setTracked] = useState(currentKey);
@@ -155,25 +165,42 @@ function ItemView({ item }: { item: Item }) {
     search.tab === "details" ? "details" : "conversation";
   const phoneTab = phoneTabFromSearch(search);
 
+  const activePhoneTab = useRef(phoneTab);
   const restoredTab = useRef<ItemPhoneTab | null>(null);
   const restoringScroll = useRef(false);
+  const holdScroll = useRef(false);
+
+  function rememberScroll(tab: ItemPhoneTab) {
+    tabScroll[tab] = window.scrollY;
+  }
+
   useLayoutEffect(() => {
     if (wide) {
       restoredTab.current = null;
+      activePhoneTab.current = phoneTab;
+      holdScroll.current = false;
       return;
     }
     if (restoredTab.current === null) {
       restoredTab.current = phoneTab;
+      activePhoneTab.current = phoneTab;
       return;
     }
-    if (restoredTab.current === phoneTab) return;
+    if (restoredTab.current === phoneTab) {
+      activePhoneTab.current = phoneTab;
+      if (!restoringScroll.current) holdScroll.current = false;
+      return;
+    }
     restoredTab.current = phoneTab;
+    activePhoneTab.current = phoneTab;
     const top = tabScroll[phoneTab] ?? 0;
     restoringScroll.current = true;
+    holdScroll.current = true;
     window.scrollTo(0, top);
     const frame = window.requestAnimationFrame(() => {
       window.scrollTo(0, top);
       restoringScroll.current = false;
+      holdScroll.current = false;
     });
     return () => {
       window.cancelAnimationFrame(frame);
@@ -184,12 +211,20 @@ function ItemView({ item }: { item: Item }) {
   useEffect(() => {
     if (wide) return;
     const onScroll = () => {
-      if (restoringScroll.current) return;
-      tabScroll[phoneTab] = window.scrollY;
+      if (restoringScroll.current || holdScroll.current) return;
+      tabScroll[activePhoneTab.current] = window.scrollY;
+    };
+    const onHistory = () => {
+      tabScroll[activePhoneTab.current] = window.scrollY;
+      holdScroll.current = true;
     };
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, [phoneTab, wide, tabScroll]);
+    window.addEventListener("popstate", onHistory);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("popstate", onHistory);
+    };
+  }, [wide, tabScroll]);
 
   function setSideTab(next: ItemSideTab) {
     if (next === "details") {
@@ -210,7 +245,8 @@ function ItemView({ item }: { item: Item }) {
 
   function setPhoneTab(next: ItemPhoneTab) {
     if (next === phoneTab) return;
-    tabScroll[phoneTab] = window.scrollY;
+    rememberScroll(phoneTab);
+    holdScroll.current = true;
     void navigate({
       search: (prev) => {
         const { tab: _tab, conversation: _conversation, ...rest } = prev;
@@ -241,6 +277,7 @@ function ItemView({ item }: { item: Item }) {
         setVersion(null);
       }}
       composerHost={wide ? undefined : composerHost}
+      hideComposer={wideReview}
     />
   );
 
@@ -326,6 +363,20 @@ function ItemView({ item }: { item: Item }) {
             onTabChange={setSideTab}
             conversation={conversation}
             details={details}
+            footer={
+              wideReview ? (
+                <DecisionBox
+                  key={item.id}
+                  item={item}
+                  viewingStationId={stationId}
+                  viewingVersion={shownVersion}
+                  onReturnToCurrent={() => {
+                    setSelected(currentKey);
+                    setVersion(null);
+                  }}
+                />
+              ) : null
+            }
           />
         </div>
       ) : (

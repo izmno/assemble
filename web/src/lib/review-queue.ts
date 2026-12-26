@@ -34,6 +34,44 @@ export function waitingItemsForProject(items: Item[], chosen: string): Item[] {
   );
 }
 
+export function itemMatchesWaitingQuery(
+  item: Pick<Item, "title" | "description" | "number">,
+  query: string,
+): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const text = `${item.title}\n${item.description ?? ""}`.toLowerCase();
+  return text.includes(q) || (/^\d+$/.test(q) && String(item.number) === q);
+}
+
+export function waitingNowItems(
+  waiting: Item[],
+  options: {
+    startProject?: string;
+    startStationId?: string;
+    startQuery?: string;
+    skippedItemIds: Iterable<string>;
+  },
+): Item[] {
+  const skipped = new Set(options.skippedItemIds);
+  const chosen = options.startProject ?? "all";
+  return waiting.filter((item) => {
+    if (skipped.has(item.id)) return false;
+    if ((item.status ?? "in_progress") !== "awaiting_review") return false;
+    if (options.startStationId && item.stationId !== options.startStationId) {
+      return false;
+    }
+    if (!itemInChosenProject(item, chosen)) return false;
+    if (
+      options.startQuery &&
+      !itemMatchesWaitingQuery(item, options.startQuery)
+    ) {
+      return false;
+    }
+    return true;
+  });
+}
+
 export function waitingItemsInOtherProjects(
   items: Item[],
   chosen: string,
@@ -66,6 +104,18 @@ export function groupWaitingByStation(
 export function reviewNavLabel(count: number | undefined): string {
   if (count === undefined || count < 1) return "Review";
   return `Review (${count})`;
+}
+
+export function statusesHideWaiting(statuses: readonly string[]): boolean {
+  return statuses.length > 0 && !statuses.includes("awaiting_review");
+}
+
+export function columnReviewLabel(count: number): string {
+  return `Review ${count}`;
+}
+
+export function columnReviewName(count: number, columnName: string): string {
+  return `Review ${count} at ${columnName}`;
 }
 
 export function waitingCountLine(count: number): string {

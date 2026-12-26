@@ -82,6 +82,7 @@ export function ItemHeader({
   const wide = useWideScreen();
   const reviewView = useReviewView();
   const inReview = Boolean(reviewView?.inReviewView);
+  const wideReview = wide && inReview;
   const reviewEntry =
     inReview && reviewView?.entry?.itemId === item.id ? reviewView.entry : null;
   const handled = reviewEntry != null && reviewEntry.result !== "open";
@@ -154,10 +155,14 @@ export function ItemHeader({
             blocking={review.blocking}
             findingsPrefill={review.prefill}
             showReview={
-              !hideDecisions && awaitingReview && viewingCurrentText && !handled
+              !hideDecisions &&
+              awaitingReview &&
+              viewingCurrentText &&
+              !handled &&
+              !wideReview
             }
             notice={
-              !hideDecisions && readingOther ? (
+              !hideDecisions && readingOther && !wideReview ? (
                 <ReadingNotice
                   viewingCurrentStation={viewingCurrentStation}
                   shownVersion={shownVersion}
@@ -178,6 +183,7 @@ export function ItemHeader({
               <ItemMenu
                 item={item}
                 viewingCurrentText={viewingCurrentText}
+                hideSendBack={wideReview}
                 onEdit={() => {
                   setActionError(null);
                   onEdit();
@@ -305,11 +311,13 @@ export function ReadingNotice({
 function ItemMenu({
   item,
   viewingCurrentText,
+  hideSendBack = false,
   onEdit,
   onError,
 }: {
   item: Item;
   viewingCurrentText: boolean;
+  hideSendBack?: boolean;
   onEdit: () => void;
   onError: (message: string | null) => void;
 }) {
@@ -327,7 +335,7 @@ function ItemMenu({
     item.status === "awaiting_review" && item.stationId != null;
   const sendBack = useSendBackTargets(
     item,
-    awaitingReview && viewingCurrentText && !handled,
+    awaitingReview && viewingCurrentText && !handled && !hideSendBack,
   );
   const rejected = item.status === "rejected";
   const canDelete = versions.isSuccess && versions.data.artifacts.length === 0;

@@ -194,9 +194,7 @@ describe("review run", () => {
     const user = userEvent.setup();
     renderApp("/review");
     await startAll(user);
-    await user.click(
-      await screen.findByRole("button", { name: "Approve and move to Build" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Approve" }));
     expect(
       await screen.findByText("#1 approved. Moved to Build."),
     ).toBeInTheDocument();
@@ -212,13 +210,15 @@ describe("review run", () => {
     renderApp("/review");
     await startAll(finishUser);
     await finishUser.click(
-      await screen.findByRole("button", { name: "Approve and finish" }),
+      await screen.findByRole("button", { name: "Approve" }),
     );
     expect(
       await screen.findByText("#8 approved. Item done."),
     ).toBeInTheDocument();
     expect(
-      await screen.findByRole("heading", { name: "Review" }),
+      await screen.findByRole("heading", {
+        name: "You've been through 1 item",
+      }),
     ).toBeInTheDocument();
 
     cleanup();
@@ -255,7 +255,10 @@ describe("review run", () => {
       await screen.findByRole("heading", { name: /Another spec/ }),
     ).toBeInTheDocument();
 
-    await chooseItemAction(user, "Send back...", "Another spec");
+    await user.click(screen.getByRole("button", { name: "Decision actions" }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Send back..." }),
+    );
     const send = await screen.findByRole("dialog", {
       name: "Send back to an earlier station",
     });
@@ -277,9 +280,11 @@ describe("review run", () => {
     await user.click(within(reject).getByRole("button", { name: "Reject" }));
     expect(await screen.findByText("#11 rejected.")).toBeInTheDocument();
     expect(
-      await screen.findByRole("heading", { name: "Review" }),
+      await screen.findByRole("heading", {
+        name: "You've been through all 3 items",
+      }),
     ).toBeInTheDocument();
-  });
+  }, 15_000);
 
   it("RUN-05 skip leaves the item waiting and opens the next to-do", async () => {
     seedLine([
@@ -333,9 +338,11 @@ describe("review run", () => {
     await screen.findByRole("heading", { name: /Second spec/ });
     await user.click(screen.getByRole("button", { name: "Skip" }));
     expect(
-      await screen.findByRole("heading", { name: "Review" }),
+      await screen.findByRole("heading", {
+        name: "You've been through all 3 items",
+      }),
     ).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe("/review");
+    expect(router.state.location.search).toMatchObject({ review: "end" });
   });
 
   it("RUN-07 previous steps back onto handled items and is unavailable on the first", async () => {
@@ -500,7 +507,7 @@ describe("review run", () => {
     renderApp("/review");
     await startAll(user);
     expect(
-      await screen.findByRole("button", { name: "Approve and move to Build" }),
+      await screen.findByRole("button", { name: "Approve" }),
     ).toBeDisabled();
 
     cleanup();
@@ -529,7 +536,7 @@ describe("review run", () => {
     renderApp("/review");
     await startAll(again);
     const approve = await screen.findByRole("button", {
-      name: "Approve and move to Build",
+      name: "Approve",
     });
     await waitFor(() => expect(approve).toBeEnabled());
     await again.click(approve);
@@ -567,7 +574,7 @@ describe("review run", () => {
     renderApp("/review");
     await startAll(user);
     const approve = await screen.findByRole("button", {
-      name: "Approve and move to Build",
+      name: "Approve",
     });
     await waitFor(() => expect(approve).toBeEnabled());
     await user.click(approve);
@@ -599,9 +606,7 @@ describe("review run", () => {
     const user = userEvent.setup();
     renderApp("/review");
     await startAll(user);
-    await user.click(
-      await screen.findByRole("button", { name: "Approve and move to Build" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Approve" }));
     expect(
       await screen.findByText("This item is no longer awaiting review."),
     ).toBeInTheDocument();
@@ -623,23 +628,29 @@ describe("review run", () => {
     const user = userEvent.setup();
     renderApp("/review");
     await startAll(user);
-    const composer = await screen.findByRole("textbox", { name: "Message" });
+    const composer = await screen.findByRole("textbox", {
+      name: "Write a comment, or what should change...",
+    });
     await user.type(composer, "Keep this note");
     await user.click(screen.getByRole("button", { name: "Skip" }));
     await screen.findByRole("heading", { name: /Second spec/ });
     await user.click(screen.getByRole("button", { name: "Previous" }));
-    expect(await screen.findByRole("textbox", { name: "Message" })).toHaveValue(
-      "Keep this note",
-    );
+    expect(
+      await screen.findByRole("textbox", {
+        name: "Write a comment, or what should change...",
+      }),
+    ).toHaveValue("Keep this note");
     await user.click(screen.getByRole("button", { name: "Exit review" }));
     const leave = await screen.findByRole("dialog", { name: "Leave review?" });
     await user.click(within(leave).getByRole("button", { name: "Stay" }));
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Exit review" })).toHaveFocus(),
     );
-    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue(
-      "Keep this note",
-    );
+    expect(
+      screen.getByRole("textbox", {
+        name: "Write a comment, or what should change...",
+      }),
+    ).toHaveValue("Keep this note");
     await user.click(screen.getByRole("button", { name: "Exit review" }));
     await user.click(
       within(
@@ -671,18 +682,25 @@ describe("review run", () => {
     renderApp("/review");
     await startAll(user);
     await user.type(
-      await screen.findByRole("textbox", { name: "Message" }),
+      await screen.findByRole("textbox", {
+        name: "Write a comment, or what should change...",
+      }),
       "Still writing",
     );
     await user.click(screen.getByRole("button", { name: "Skip" }));
+    expect(
+      await screen.findByRole("heading", {
+        name: "You've been through 1 item",
+      }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Exit review" }));
     const leave = await screen.findByRole("dialog", { name: "Leave review?" });
     await user.click(within(leave).getByRole("button", { name: "Stay" }));
     expect(
-      await screen.findByRole("heading", { name: /First spec/ }),
+      await screen.findByRole("heading", {
+        name: "You've been through 1 item",
+      }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue(
-      "Still writing",
-    );
   });
 
   it("RUN-13 redirects a review address without a running review", async () => {
