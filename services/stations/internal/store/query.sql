@@ -29,9 +29,10 @@ INSERT INTO stations_stations (
     artifact,
     position,
     created_at,
-    wip_limit
+    wip_limit,
+    line_id
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?
 );
 
 -- name: StationID :one

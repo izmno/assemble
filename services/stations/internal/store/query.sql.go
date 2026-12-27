@@ -152,9 +152,10 @@ INSERT INTO stations_stations (
     artifact,
     position,
     created_at,
-    wip_limit
+    wip_limit,
+    line_id
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?
 )
 `
 
@@ -166,6 +167,7 @@ type InsertStationParams struct {
 	Position  int32
 	CreatedAt time.Time
 	WipLimit  sql.NullInt16
+	LineID    string
 }
 
 func (q *Queries) InsertStation(ctx context.Context, arg InsertStationParams) error {
@@ -177,6 +179,7 @@ func (q *Queries) InsertStation(ctx context.Context, arg InsertStationParams) er
 		arg.Position,
 		arg.CreatedAt,
 		arg.WipLimit,
+		arg.LineID,
 	)
 	return err
 }

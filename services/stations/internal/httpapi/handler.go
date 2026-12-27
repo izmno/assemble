@@ -20,12 +20,14 @@ import (
 
 	"github.com/Izmno/assemble/services/stations/internal/agents" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/stations/internal/line"   // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/stations/internal/lines"  // pragma: allowlist secret
 )
 
 // Server serves the stations API.
 type Server struct {
 	line   lineAPI
 	agents agentsAPI
+	lines  linesAPI
 	db     *sql.DB
 	ready  func() bool
 	log    *slog.Logger
@@ -48,13 +50,18 @@ type agentsAPI interface {
 	Update(ctx context.Context, id string, in agents.Patch) (agents.Agent, error)
 }
 
+type linesAPI interface {
+	Create(ctx context.Context, name string) (lines.Line, error)
+	List(ctx context.Context) ([]lines.Line, error)
+}
+
 // New builds the handler. ready reports whether the process should take
 // traffic; a nil ready func is treated as ready. db is pinged by /readyz.
-func New(stations lineAPI, named agentsAPI, db *sql.DB, ready func() bool, log *slog.Logger) *Server {
+func New(stations lineAPI, named agentsAPI, namedLines linesAPI, db *sql.DB, ready func() bool, log *slog.Logger) *Server {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Server{line: stations, agents: named, db: db, ready: ready, log: log}
+	return &Server{line: stations, agents: named, lines: namedLines, db: db, ready: ready, log: log}
 }
 
 // Router is the HTTP handler, including logging and panic recovery.

@@ -44,6 +44,15 @@ info:
     ignoring case. PATCH /v1/agents/{agentId} changes name, instructions,
     or both. revision is required and must match the stored revision.
 
+    Lines are stored with a trimmed name of 1 to 64 characters, unique
+    ignoring case. At most 20 lines are stored. GET /v1/lines lists the
+    first line first, then the other lines in the order they were added.
+    The first line is Main line. POST /v1/lines stores a new line with no
+    stations. A name that matches another line ignoring case is 409
+    name_taken. While 20 lines are stored the answer is 400
+    invalid_request, including when the name is also taken. Unknown
+    fields and invalid JSON are 400.
+
     Errors use `{ "error": { "code": string, "message": string } }`.
 servers:
   - url: /
@@ -64,6 +73,50 @@ paths:
           description: The service can reach MySQL.
         "503":
           description: The service is not ready to take traffic.
+  /v1/lines:
+    get:
+      operationId: listLines
+      summary: List lines, first line first.
+      description: |
+        lines is the first line, then the other lines in the order they
+        were added. The first line stays first even if its name changes.
+      responses:
+        "200":
+          description: The lines.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LineList"
+    post:
+      operationId: createLine
+      summary: Store a named line.
+      description: |
+        name is required, trimmed, and 1 to 64 characters. A name that
+        matches another line ignoring case is 409 name_taken. While 20
+        lines are stored the answer is 400 invalid_request, including
+        when the name is also taken. Unknown fields and invalid JSON
+        are 400. A new line has no stations.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateLineRequest"
+      responses:
+        "201":
+          description: The stored line.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Line"
+        "400":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: Another line already has this name, ignoring case.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/stations:
     get:
       operationId: listStations
@@ -636,6 +689,44 @@ components:
             - string
             - "null"
           description: Optional. Omitted leaves instructions unchanged. Null clears them to an empty string. At most 10000 characters.
+    Line:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - createdAt
+      properties:
+        id:
+          type: string
+          description: Line id. Stable for the life of the line.
+        name:
+          type: string
+          description: Trimmed line name, unique ignoring case.
+        createdAt:
+          type: string
+          format: date-time
+          description: RFC 3339 UTC timestamp.
+    LineList:
+      type: object
+      additionalProperties: false
+      required:
+        - lines
+      properties:
+        lines:
+          type: array
+          description: The first line, then the other lines in the order they were added.
+          items:
+            $ref: "#/components/schemas/Line"
+    CreateLineRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          description: Line name. Trimmed, 1 to 64 characters, unique ignoring case.
     ErrorResponse:
       type: object
       additionalProperties: false

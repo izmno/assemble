@@ -40,6 +40,20 @@ type LineLock struct {
 	ID int8
 }
 
+type LinesLock struct {
+	ID int8
+}
+
+type NamedLine struct {
+	ID        string
+	Name      string
+	NameKey   string
+	IsFirst   bool
+	FirstKey  sql.NullInt16
+	Seq       int32
+	CreatedAt time.Time
+}
+
 type Station struct {
 	ID             string
 	Name           string
@@ -52,6 +66,7 @@ type Station struct {
 	ActivePosition sql.NullInt32
 	WipLimit       sql.NullInt16
 	WorkerID       sql.NullString
+	LineID         string
 }
 
 type StationConfig struct {
