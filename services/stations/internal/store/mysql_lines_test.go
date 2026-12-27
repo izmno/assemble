@@ -328,3 +328,147 @@ func TestMySQLLinesLeaveStationAndAgentCallsUnchanged(t *testing.T) {
 		t.Fatalf("agents %+v %v", agentsList, err)
 	}
 }
+
+func TestMySQLLinesRenameKeepsIdentityOrderAndStations(t *testing.T) {
+	db := reset(t)
+	stations := line.New(NewMySQL(db))
+	named := lines.New(NewLines(db))
+	ctx := context.Background()
+	input, err := stations.Add(ctx, line.Create{Name: "Input", Artifact: "entry"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec, err := stations.Add(ctx, line.Create{Name: "Spec", Artifact: "page"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := named.Create(ctx, "Discovery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := named.Update(ctx, created.ID, lines.Patch{HasName: true, Name: sp("  Delivery  ")})
+	if err != nil || got.ID != created.ID || got.Name != "Delivery" || !got.CreatedAt.Equal(created.CreatedAt) {
+		t.Fatalf("renamed %+v %v", got, err)
+	}
+	cased, err := named.Update(ctx, created.ID, lines.Patch{HasName: true, Name: sp("DELIVERY")})
+	if err != nil || cased.Name != "DELIVERY" {
+		t.Fatalf("case %+v %v", cased, err)
+	}
+	empty, err := named.Update(ctx, created.ID, lines.Patch{})
+	if err != nil || empty.Name != "DELIVERY" || empty.ID != created.ID {
+		t.Fatalf("empty %+v %v", empty, err)
+	}
+	first, err := named.Update(ctx, lines.FirstID, lines.Patch{HasName: true, Name: sp("Primary")})
+	if err != nil || first.ID != lines.FirstID || first.Name != "Primary" || !first.First {
+		t.Fatalf("first %+v %v", first, err)
+	}
+	if _, err := named.Update(ctx, created.ID, lines.Patch{HasName: true, Name: sp("PRIMARY")}); !errors.Is(err, lines.ErrNameTaken) {
+		t.Fatalf("taken %v", err)
+	}
+	if _, err := named.Update(ctx, created.ID, lines.Patch{HasName: true, Name: sp("   ")}); !errors.Is(err, lines.ErrInvalid) {
+		t.Fatalf("invalid %v", err)
+	}
+	if _, err := named.Update(ctx, "00000000-0000-4000-8000-000000000000", lines.Patch{}); !errors.Is(err, lines.ErrNotFound) {
+		t.Fatalf("unknown %v", err)
+	}
+	if _, err := named.Update(ctx, "missing", lines.Patch{HasName: true, Name: sp("Nope")}); !errors.Is(err, lines.ErrInvalid) {
+		t.Fatalf("malformed %v", err)
+	}
+
+	list, err := named.List(ctx)
+	if err != nil || len(list) != 2 || list[0].ID != lines.FirstID || list[0].Name != "Primary" || list[1].Name != "DELIVERY" {
+		t.Fatalf("list %+v %v", list, err)
+	}
+	rows, err := stations.List(ctx)
+	if err != nil || len(rows) != 2 || rows[0].ID != input.ID || rows[1].ID != spec.ID {
+		t.Fatalf("stations %+v %v", rows, err)
+	}
+	var onFirst int
+	mustScan(t, db, `SELECT COUNT(*) FROM stations_stations WHERE line_id = ? AND deleted_at IS NULL`, []any{&onFirst}, lines.FirstID)
+	if onFirst != 2 {
+		t.Fatalf("first line stations %d", onFirst)
+	}
+	var nameKey string
+	mustScan(t, db, `SELECT name_key FROM stations_lines WHERE id = ?`, []any{&nameKey}, created.ID)
+	if nameKey != "delivery" {
+		t.Fatalf("name_key %s", nameKey)
+	}
+
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(testDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	again, err := lines.New(NewLines(reopened)).List(ctx)
+	if err != nil || len(again) != 2 || again[0].Name != "Primary" || again[1].Name != "DELIVERY" {
+		t.Fatalf("reopened %+v %v", again, err)
+	}
+}
+
+func TestMySQLLinesConcurrentRenames(t *testing.T) {
+	db := reset(t)
+	svc := lines.New(NewLines(db))
+	ctx := context.Background()
+	created, err := svc.Create(ctx, "Discovery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	names := []string{"Alpha", "Beta"}
+	start := make(chan struct{})
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			_, errs[i] = svc.Update(ctx, created.ID, lines.Patch{HasName: true, Name: &names[i]})
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatalf("err %v", err)
+		}
+	}
+	list, err := svc.List(ctx)
+	if err != nil || len(list) != 2 || (list[1].Name != "Alpha" && list[1].Name != "Beta") {
+		t.Fatalf("stored %+v %v", list, err)
+	}
+
+	other, err := svc.Create(ctx, "Delivery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	errs = make([]error, 2)
+	ids := []string{created.ID, other.ID}
+	start = make(chan struct{})
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			_, errs[i] = svc.Update(ctx, ids[i], lines.Patch{HasName: true, Name: sp("Same")})
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	var ok, taken int
+	for _, err := range errs {
+		switch {
+		case err == nil:
+			ok++
+		case errors.Is(err, lines.ErrNameTaken):
+			taken++
+		default:
+			t.Fatalf("err %v", err)
+		}
+	}
+	if ok != 1 || taken != 1 {
+		t.Fatalf("ok %d taken %d %v", ok, taken, errs)
+	}
+}

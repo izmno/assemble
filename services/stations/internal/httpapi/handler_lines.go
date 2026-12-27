@@ -55,6 +55,31 @@ func (h *Server) ListLines(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, LineList{Lines: out})
 }
 
+// UpdateLine implements ServerInterface.
+func (h *Server) UpdateLine(w http.ResponseWriter, r *http.Request, lineID string) {
+	if h.lines == nil {
+		h.log.Error("update line", "err", "lines are not configured")
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	body, err := readBody(w, r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	in, err := decodeUpdateLine(body)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	updated, err := h.lines.Update(r.Context(), lineID, in)
+	if err != nil {
+		h.writeLinesError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toLine(updated))
+}
+
 func (h *Server) writeLinesError(w http.ResponseWriter, err error) {
 	var invalid *lines.Invalid
 	switch {
@@ -62,6 +87,8 @@ func (h *Server) writeLinesError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 	case errors.Is(err, lines.ErrNameTaken):
 		writeError(w, http.StatusConflict, "name_taken", "a line with this name already exists")
+	case errors.Is(err, lines.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "line not found")
 	default:
 		h.log.Error("line", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
@@ -91,4 +118,28 @@ func decodeCreateLine(body []byte) (string, error) {
 		return "", errors.New("trailing json")
 	}
 	return jsonString(raw.Name)
+}
+
+func decodeUpdateLine(body []byte) (lines.Patch, error) {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return lines.Patch{}, errors.New("expected object")
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	var raw rawLineFields
+	if err := dec.Decode(&raw); err != nil {
+		return lines.Patch{}, err
+	}
+	if dec.More() {
+		return lines.Patch{}, errors.New("trailing json")
+	}
+	if len(bytes.TrimSpace(raw.Name)) == 0 {
+		return lines.Patch{}, nil
+	}
+	name, err := jsonString(raw.Name)
+	if err != nil {
+		return lines.Patch{}, err
+	}
+	return lines.Patch{HasName: true, Name: &name}, nil
 }
