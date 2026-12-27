@@ -26,7 +26,7 @@ func TestBD_PRJ_01_CreateStoresProject(t *testing.T) {
 	if status != http.StatusCreated || json.Unmarshal([]byte(raw), &got) != nil {
 		t.Fatalf("create %d %s", status, raw)
 	}
-	if got.ID == "" || got.Name != "Alpha" || got.Description == nil || *got.Description != "First board" {
+	if got.ID == "" || got.Name != "Alpha" || got.Description == nil || *got.Description != "First board" || got.LineID != nil || !strings.Contains(raw, `"lineId":null`) {
 		t.Fatalf("%+v %s", got, raw)
 	}
 	if got.CreatedAt.Location() != time.UTC || got.CreatedAt.Format(time.RFC3339) == "" || !strings.Contains(raw, `"createdAt":"`) {
@@ -448,6 +448,7 @@ type projectBody struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
 	Description *string   `json:"description"`
+	LineID      *string   `json:"lineId"`
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
@@ -564,8 +565,13 @@ func (m *projectMem) Update(_ context.Context, id string, in projects.Patch) (pr
 			return projects.Project{}, projects.ErrNameTaken
 		}
 	}
+	lineID := m.rows[idx].LineID
+	if in.HasLineID {
+		lineID = in.LineID
+	}
 	m.rows[idx].Name = name
 	m.rows[idx].Description = desc
+	m.rows[idx].LineID = lineID
 	return m.rows[idx], nil
 }
 

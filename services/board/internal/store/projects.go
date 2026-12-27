@@ -44,8 +44,8 @@ func (p *Projects) Create(ctx context.Context, rec projects.Project) error {
 		if nameTaken(held, rec.Name, "") {
 			return projects.ErrNameTaken
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO board_projects (id, name, description, created_at) VALUES (?, ?, ?, ?)`,
-			rec.ID, rec.Name, nullString(rec.Description), rec.CreatedAt.UTC())
+		_, err = tx.ExecContext(ctx, `INSERT INTO board_projects (id, name, description, line_id, created_at) VALUES (?, ?, ?, ?, ?)`,
+			rec.ID, rec.Name, nullString(rec.Description), nullString(rec.LineID), rec.CreatedAt.UTC())
 		if dupProject(err) {
 			return projects.ErrNameTaken
 		}
@@ -58,7 +58,7 @@ func (p *Projects) Create(ctx context.Context, rec projects.Project) error {
 
 // List implements projects.Store.
 func (p *Projects) List(ctx context.Context) ([]projects.Project, error) {
-	rows, err := p.db.QueryContext(ctx, `SELECT id, name, description, created_at FROM board_projects ORDER BY name, id`)
+	rows, err := p.db.QueryContext(ctx, `SELECT id, name, description, line_id, created_at FROM board_projects ORDER BY name, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +76,7 @@ func (p *Projects) List(ctx context.Context) ([]projects.Project, error) {
 
 // Get implements projects.Store.
 func (p *Projects) Get(ctx context.Context, id string) (projects.Project, error) {
-	rec, err := scanProject(p.db.QueryRowContext(ctx, `SELECT id, name, description, created_at FROM board_projects WHERE id = ?`, id))
+	rec, err := scanProject(p.db.QueryRowContext(ctx, `SELECT id, name, description, line_id, created_at FROM board_projects WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return projects.Project{}, projects.ErrNotFound
 	}
@@ -118,12 +118,16 @@ func (p *Projects) Update(ctx context.Context, id string, in projects.Patch) (pr
 		if in.HasDescription {
 			desc = in.Description
 		}
+		lineID := cur.LineID
+		if in.HasLineID {
+			lineID = in.LineID
+		}
 		if nameTaken(held, name, id) {
 			return projects.ErrNameTaken
 		}
-		if name != cur.Name || !sameDescription(desc, cur.Description) {
-			_, err = tx.ExecContext(ctx, `UPDATE board_projects SET name = ?, description = ? WHERE id = ?`,
-				name, nullString(desc), id)
+		if name != cur.Name || !sameOptional(desc, cur.Description) || !sameOptional(lineID, cur.LineID) {
+			_, err = tx.ExecContext(ctx, `UPDATE board_projects SET name = ?, description = ?, line_id = ? WHERE id = ?`,
+				name, nullString(desc), nullString(lineID), id)
 			if dupProject(err) {
 				return projects.ErrNameTaken
 			}
@@ -136,13 +140,14 @@ func (p *Projects) Update(ctx context.Context, id string, in projects.Patch) (pr
 		}
 		cur.Name = name
 		cur.Description = desc
+		cur.LineID = lineID
 		out = cur
 		return nil
 	})
 	return out, err
 }
 
-func sameDescription(a, b *string) bool {
+func sameOptional(a, b *string) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
 	}
@@ -155,11 +160,12 @@ type projectScanner interface {
 
 func scanProject(row projectScanner) (projects.Project, error) {
 	var rec projects.Project
-	var desc sql.NullString
-	if err := row.Scan(&rec.ID, &rec.Name, &desc, &rec.CreatedAt); err != nil {
+	var desc, lineID sql.NullString
+	if err := row.Scan(&rec.ID, &rec.Name, &desc, &lineID, &rec.CreatedAt); err != nil {
 		return projects.Project{}, err
 	}
 	rec.Description = stringPtr(desc)
+	rec.LineID = stringPtr(lineID)
 	rec.CreatedAt = rec.CreatedAt.UTC()
 	return rec, nil
 }
@@ -169,7 +175,7 @@ func lockProjects(ctx context.Context, tx *sql.Tx) ([]projects.Project, error) {
 	if err := tx.QueryRowContext(ctx, `SELECT id FROM board_project_lock WHERE id = 1 FOR UPDATE`).Scan(&lockID); err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id, name, description, created_at FROM board_projects FOR UPDATE`)
+	rows, err := tx.QueryContext(ctx, `SELECT id, name, description, line_id, created_at FROM board_projects FOR UPDATE`)
 	if err != nil {
 		return nil, err
 	}

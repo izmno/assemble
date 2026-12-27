@@ -162,7 +162,7 @@ func TestBD_PRL_08_ExistingProjectEndpointsUnchanged(t *testing.T) {
 	if status != http.StatusCreated {
 		t.Fatalf("create %d %s", status, raw)
 	}
-	assertKeys(t, created, []string{"id", "name", "description", "createdAt"})
+	assertKeys(t, created, []string{"id", "name", "description", "lineId", "createdAt"})
 	id, _ := created["id"].(string)
 	status, raw = callJSON(t, srv, http.MethodPut, "/v1/projects/"+id+"/rules", `{"rules":"secret rules","revision":0}`)
 	if status != http.StatusOK {
@@ -178,7 +178,7 @@ func TestBD_PRL_08_ExistingProjectEndpointsUnchanged(t *testing.T) {
 		t.Fatalf("list %s", raw)
 	}
 	first, _ := projects[0].(map[string]any)
-	assertKeys(t, first, []string{"id", "name", "description", "createdAt"})
+	assertKeys(t, first, []string{"id", "name", "description", "lineId", "createdAt"})
 	if strings.Contains(raw, `"rules"`) || strings.Contains(raw, `"revision"`) {
 		t.Fatalf("list leaked rules %s", raw)
 	}
@@ -187,7 +187,7 @@ func TestBD_PRL_08_ExistingProjectEndpointsUnchanged(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("patch %d %s", status, raw)
 	}
-	assertKeys(t, patched, []string{"id", "name", "description", "createdAt"})
+	assertKeys(t, patched, []string{"id", "name", "description", "lineId", "createdAt"})
 }
 
 type rulesBody struct {

@@ -32,7 +32,7 @@ func TestBD_ITEM_04_MySQLExistingItemsHaveNoProject(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -4); err != nil {
+	if err := store.Steps(testDSN, -5); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 19 || dirty {
@@ -47,7 +47,7 @@ func TestBD_ITEM_04_MySQLExistingItemsHaveNoProject(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 23 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 24 || dirty {
 		t.Fatalf("up %d dirty %v", version, dirty)
 	}
 	got, err := store.NewMySQL(db).Get(ctx, id)
@@ -141,7 +141,7 @@ func TestBD_ITEM_09_MySQLProjectChangeWritesOneItemChanged(t *testing.T) {
 	users := &directory{names: map[string]string{"user-ada": "Ada Lovelace"}}
 	svc := items.New(store.NewMySQL(db), users)
 	proj := projects.New(store.NewProjects(db))
-	createdProject, err := proj.Create(ctx, "Alpha", nil)
+	createdProject, err := proj.Create(ctx, "Alpha", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,11 +172,11 @@ func TestBD_ITEM_10_MySQLConcurrentProjectEditsBothSucceed(t *testing.T) {
 	users := &directory{names: map[string]string{"user-ada": "Ada Lovelace"}}
 	svc := items.New(store.NewMySQL(db), users)
 	proj := projects.New(store.NewProjects(db))
-	left, err := proj.Create(ctx, "Left", nil)
+	left, err := proj.Create(ctx, "Left", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	right, err := proj.Create(ctx, "Right", nil)
+	right, err := proj.Create(ctx, "Right", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestBD_ITEM_11_MySQLRejectedAndInboxKeepPlacement(t *testing.T) {
 	users := &directory{names: map[string]string{"user-ada": "Ada Lovelace"}}
 	svc := items.New(store.NewMySQL(db), users)
 	proj := projects.New(store.NewProjects(db))
-	createdProject, err := proj.Create(ctx, "Alpha", nil)
+	createdProject, err := proj.Create(ctx, "Alpha", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestBD_ITEM_12_MySQLRenameShowsCurrentName(t *testing.T) {
 	users := &directory{names: map[string]string{"user-ada": "Ada Lovelace"}}
 	svc := items.New(store.NewMySQL(db), users)
 	proj := projects.New(store.NewProjects(db))
-	createdProject, err := proj.Create(ctx, "Alpha", nil)
+	createdProject, err := proj.Create(ctx, "Alpha", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,11 +270,11 @@ func TestBD_ITEM_13_MySQLNumbersStaySharedAndTextEditStillVersions(t *testing.T)
 	users := &directory{names: map[string]string{"user-ada": "Ada Lovelace"}}
 	svc := items.New(store.NewMySQL(db), users)
 	proj := projects.New(store.NewProjects(db))
-	alpha, err := proj.Create(ctx, "Alpha", nil)
+	alpha, err := proj.Create(ctx, "Alpha", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	beta, err := proj.Create(ctx, "Beta", nil)
+	beta, err := proj.Create(ctx, "Beta", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +311,7 @@ func TestBD_ITEM_08_MySQLStaleRevisionStoresNothing(t *testing.T) {
 	users := &directory{names: map[string]string{"user-ada": "Ada Lovelace"}}
 	svc := items.New(store.NewMySQL(db), users)
 	proj := projects.New(store.NewProjects(db))
-	createdProject, err := proj.Create(ctx, "Alpha", nil)
+	createdProject, err := proj.Create(ctx, "Alpha", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

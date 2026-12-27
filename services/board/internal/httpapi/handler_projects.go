@@ -17,6 +17,7 @@ func (h *Server) CreateProject(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name        jsonField `json:"name"`
 		Description jsonField `json:"description"`
+		LineID      jsonField `json:"lineId"`
 	}
 	if err := decodeJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
@@ -30,7 +31,11 @@ func (h *Server) CreateProject(w http.ResponseWriter, r *http.Request) {
 	if body.Description.set {
 		desc = body.Description.value
 	}
-	created, err := h.projects.Create(r.Context(), *body.Name.value, desc)
+	var lineID *string
+	if body.LineID.set {
+		lineID = body.LineID.value
+	}
+	created, err := h.projects.Create(r.Context(), *body.Name.value, desc, lineID)
 	if err != nil {
 		h.writeProjectError(w, err)
 		return
@@ -64,14 +69,15 @@ func (h *Server) UpdateProject(w http.ResponseWriter, r *http.Request, projectID
 	var body struct {
 		Name        jsonField `json:"name"`
 		Description jsonField `json:"description"`
+		LineID      jsonField `json:"lineId"`
 	}
 	if err := decodeJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
 		return
 	}
 	updated, err := h.projects.Update(r.Context(), projectID, projects.Patch{
-		Name: body.Name.value, Description: body.Description.value,
-		HasName: body.Name.set, HasDescription: body.Description.set,
+		Name: body.Name.value, Description: body.Description.value, LineID: body.LineID.value,
+		HasName: body.Name.set, HasDescription: body.Description.set, HasLineID: body.LineID.set,
 	})
 	if err != nil {
 		h.writeProjectError(w, err)
@@ -96,7 +102,7 @@ func (h *Server) writeProjectError(w http.ResponseWriter, err error) {
 }
 
 func toProject(p projects.Project) Project {
-	return Project{Id: p.ID, Name: p.Name, Description: p.Description, CreatedAt: p.CreatedAt.UTC()}
+	return Project{Id: p.ID, Name: p.Name, Description: p.Description, LineId: p.LineID, CreatedAt: p.CreatedAt.UTC()}
 }
 
 func toProjects(list []projects.Project) []Project {

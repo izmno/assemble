@@ -17,19 +17,19 @@ func TestRulesByProjectIDsBatchMixedAndEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := projects.New(store.NewProjects(db))
-	withRules, err := svc.Create(ctx, "WithRules", nil)
+	withRules, err := svc.Create(ctx, "WithRules", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cleared, err := svc.Create(ctx, "Cleared", nil)
+	cleared, err := svc.Create(ctx, "Cleared", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	never, err := svc.Create(ctx, "Never", nil)
+	never, err := svc.Create(ctx, "Never", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	unrelated, err := svc.Create(ctx, "Unrelated", nil)
+	unrelated, err := svc.Create(ctx, "Unrelated", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

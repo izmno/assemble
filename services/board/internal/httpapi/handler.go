@@ -105,7 +105,7 @@ type flagAPI interface {
 }
 
 type projectAPI interface {
-	Create(ctx context.Context, name string, description *string) (projects.Project, error)
+	Create(ctx context.Context, name string, description *string, lineID *string) (projects.Project, error)
 	List(ctx context.Context) ([]projects.Project, error)
 	Update(ctx context.Context, id string, in projects.Patch) (projects.Project, error)
 	GetRules(ctx context.Context, id string) (projects.ProjectRules, error)
