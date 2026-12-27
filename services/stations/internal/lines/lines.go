@@ -26,7 +26,15 @@ var (
 	ErrNameTaken = errors.New("name taken")
 	// ErrInvalid is a failed field check. The concrete type is *Invalid.
 	ErrInvalid = errors.New("invalid")
+	// ErrNotFound means the line id is not stored.
+	ErrNotFound = errors.New("not found")
 )
+
+// Patch is a partial edit of one line. HasName reports whether name was sent.
+type Patch struct {
+	Name    *string
+	HasName bool
+}
 
 // Invalid is a field check the caller can show to the user.
 type Invalid struct {
@@ -59,9 +67,14 @@ type Store interface {
 	// List returns every line: the first line, then the others in the
 	// order they were added.
 	List(ctx context.Context) ([]Line, error)
+	// Update applies in to the line with id. A missing id is ErrNotFound.
+	// A taken name is ErrNameTaken. An empty change returns the line as
+	// it is. Concurrent updates of the same line both succeed, and the
+	// stored name is whichever was stored last.
+	Update(ctx context.Context, id string, in Patch) (Line, error)
 }
 
-// Service lists and adds lines.
+// Service lists, adds, and renames lines.
 type Service struct {
 	store Store
 	now   func() time.Time
@@ -106,6 +119,22 @@ func (s *Service) List(ctx context.Context) ([]Line, error) {
 	return list, nil
 }
 
+// Update changes a line's name. An omitted name leaves the line as it is.
+// Name rules are checked before the id, so an invalid name is invalid even
+// when the line is unknown. A malformed id is invalid. An unknown id is
+// ErrNotFound.
+func (s *Service) Update(ctx context.Context, id string, in Patch) (Line, error) {
+	next, err := cleanPatch(in)
+	if err != nil {
+		return Line{}, err
+	}
+	canon, err := canonicalID(id)
+	if err != nil {
+		return Line{}, err
+	}
+	return s.store.Update(ctx, canon, next)
+}
+
 func normalizeName(name string) (string, error) {
 	trimmed := strings.TrimSpace(name)
 	n := utf8.RuneCountInString(trimmed)
@@ -113,4 +142,31 @@ func normalizeName(name string) (string, error) {
 		return "", &Invalid{Message: "invalid request"}
 	}
 	return trimmed, nil
+}
+
+func cleanPatch(in Patch) (Patch, error) {
+	out := Patch{HasName: in.HasName}
+	if !in.HasName {
+		return out, nil
+	}
+	if in.Name == nil {
+		return Patch{}, &Invalid{Message: "invalid request"}
+	}
+	trimmed, err := normalizeName(*in.Name)
+	if err != nil {
+		return Patch{}, err
+	}
+	out.Name = &trimmed
+	return out, nil
+}
+
+func canonicalID(id string) (string, error) {
+	if len(id) != 36 {
+		return "", &Invalid{Message: "invalid request"}
+	}
+	parsed, err := uuid.Parse(id)
+	if err != nil {
+		return "", &Invalid{Message: "invalid request"}
+	}
+	return parsed.String(), nil
 }

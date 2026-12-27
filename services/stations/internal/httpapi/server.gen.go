@@ -196,6 +196,12 @@ type UpdateAgentRequest struct {
 	Revision int `json:"revision"`
 }
 
+// UpdateLineRequest An empty object changes nothing. Null name is invalid.
+type UpdateLineRequest struct {
+	// Name Optional. Trimmed, 1 to 64 characters, unique ignoring case. Null is invalid.
+	Name *string `json:"name,omitempty"`
+}
+
 // UpdateStationRequest Any subset of the fields. An empty object changes nothing. Null is rejected for name, artifact, and position. Null wipLimit clears the limit. Null workerId clears the worker.
 type UpdateStationRequest struct {
 	Artifact *string `json:"artifact,omitempty"`
@@ -222,6 +228,9 @@ type WorkerRef struct {
 
 // AgentId defines model for AgentId.
 type AgentId = string
+
+// LineId defines model for LineId.
+type LineId = string
 
 // Revision defines model for Revision.
 type Revision = int
@@ -259,6 +268,9 @@ type UpdateAgentJSONRequestBody = UpdateAgentRequest
 // CreateLineJSONRequestBody defines body for CreateLine for application/json ContentType.
 type CreateLineJSONRequestBody = CreateLineRequest
 
+// UpdateLineJSONRequestBody defines body for UpdateLine for application/json ContentType.
+type UpdateLineJSONRequestBody = UpdateLineRequest
+
 // CreateStationJSONRequestBody defines body for CreateStation for application/json ContentType.
 type CreateStationJSONRequestBody = CreateStationRequest
 
@@ -291,6 +303,9 @@ type ServerInterface interface {
 	// CreateLine Store a named line.
 	// (POST /v1/lines)
 	CreateLine(w http.ResponseWriter, r *http.Request)
+	// UpdateLine Change a line's name.
+	// (PATCH /v1/lines/{lineId})
+	UpdateLine(w http.ResponseWriter, r *http.Request, lineId LineId)
 	// ListStations List stations ordered by position.
 	// (GET /v1/stations)
 	ListStations(w http.ResponseWriter, r *http.Request)
@@ -359,6 +374,12 @@ func (_ Unimplemented) ListLines(w http.ResponseWriter, r *http.Request) {
 // CreateLine Store a named line.
 // (POST /v1/lines)
 func (_ Unimplemented) CreateLine(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateLine Change a line's name.
+// (PATCH /v1/lines/{lineId})
+func (_ Unimplemented) UpdateLine(w http.ResponseWriter, r *http.Request, lineId LineId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -544,6 +565,32 @@ func (siw *ServerInterfaceWrapper) CreateLine(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateLine(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateLine operation middleware
+func (siw *ServerInterfaceWrapper) UpdateLine(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "lineId" -------------
+	var lineId LineId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "lineId", chi.URLParam(r, "lineId"), &lineId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lineId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateLine(w, r, lineId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -919,6 +966,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/lines", wrapper.CreateLine)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/v1/lines/{lineId}", wrapper.UpdateLine)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/stations", wrapper.ListStations)

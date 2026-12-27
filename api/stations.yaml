@@ -51,7 +51,9 @@ info:
     stations. A name that matches another line ignoring case is 409
     name_taken. While 20 lines are stored the answer is 400
     invalid_request, including when the name is also taken. Unknown
-    fields and invalid JSON are 400.
+    fields and invalid JSON are 400. PATCH /v1/lines/{lineId} changes a
+    line's name. An omitted name leaves the line unchanged. A malformed
+    lineId is 400. An unknown line is 404 when the body is valid.
 
     Errors use `{ "error": { "code": string, "message": string } }`.
 servers:
@@ -110,6 +112,48 @@ paths:
               schema:
                 $ref: "#/components/schemas/Line"
         "400":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: Another line already has this name, ignoring case.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/lines/{lineId}:
+    parameters:
+      - $ref: "#/components/parameters/LineId"
+    patch:
+      operationId: updateLine
+      summary: Change a line's name.
+      description: |
+        name is optional. Omitted name leaves the line unchanged and
+        returns 200 with the line as it is, or 404 when the line is
+        unknown. A sent name is trimmed, 1 to 64 characters, and unique
+        ignoring case among the other lines. Changing only the letter
+        case of the line's own name is allowed. Null name, a non-string
+        name, an empty or whitespace-only name, a name longer than 64
+        characters after trimming, an unknown field, invalid JSON, or a
+        malformed lineId is 400. Body validation runs first, so a
+        malformed body is 400 even when the line is unknown. A name that
+        matches another line ignoring case is 409 name_taken. Two
+        simultaneous renames of the same line both return 200, and the
+        stored name is whichever was stored last.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateLineRequest"
+      responses:
+        "200":
+          description: The line after the change, or unchanged when nothing differed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Line"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
           $ref: "#/components/responses/Error"
         "409":
           description: Another line already has this name, ignoring case.
@@ -375,6 +419,12 @@ components:
         type: string
     AgentId:
       name: agentId
+      in: path
+      required: true
+      schema:
+        type: string
+    LineId:
+      name: lineId
       in: path
       required: true
       schema:
@@ -727,6 +777,14 @@ components:
         name:
           type: string
           description: Line name. Trimmed, 1 to 64 characters, unique ignoring case.
+    UpdateLineRequest:
+      type: object
+      additionalProperties: false
+      description: An empty object changes nothing. Null name is invalid.
+      properties:
+        name:
+          type: string
+          description: Optional. Trimmed, 1 to 64 characters, unique ignoring case. Null is invalid.
     ErrorResponse:
       type: object
       additionalProperties: false

@@ -116,10 +116,66 @@ func lockLines(ctx context.Context, tx *sql.Tx) ([]lines.Line, error) {
 	return held, rows.Err()
 }
 
+// Update implements lines.Store. The lock serializes a rename against
+// concurrent creates and patches so unique names stay correct and the
+// last write of the same line wins.
+func (s *Lines) Update(ctx context.Context, id string, in lines.Patch) (lines.Line, error) {
+	var out lines.Line
+	err := retryDeadlock(func() error {
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		held, err := lockLines(ctx, tx)
+		if err != nil {
+			return err
+		}
+		idx := -1
+		for i, rec := range held {
+			if rec.ID == id {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			return lines.ErrNotFound
+		}
+		rec := held[idx]
+		if !in.HasName || in.Name == nil {
+			out = rec
+			return tx.Commit()
+		}
+		name := *in.Name
+		if lineNameTakenExcept(held, name, id) {
+			return lines.ErrNameTaken
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE stations_lines SET name = ?, name_key = ? WHERE id = ?`,
+			name, strings.ToLower(name), id)
+		if dupLine(err) {
+			return lines.ErrNameTaken
+		}
+		if err != nil {
+			return err
+		}
+		rec.Name = name
+		out = rec
+		return tx.Commit()
+	})
+	if err != nil {
+		return lines.Line{}, err
+	}
+	return out, nil
+}
+
 func lineNameTaken(held []lines.Line, name string) bool {
+	return lineNameTakenExcept(held, name, "")
+}
+
+func lineNameTakenExcept(held []lines.Line, name, exceptID string) bool {
 	key := strings.ToLower(name)
 	for _, rec := range held {
-		if strings.ToLower(rec.Name) == key {
+		if rec.ID != exceptID && strings.ToLower(rec.Name) == key {
 			return true
 		}
 	}

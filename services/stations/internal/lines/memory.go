@@ -61,17 +61,38 @@ func (m *Memory) List(ctx context.Context) ([]Line, error) {
 	return out, nil
 }
 
-// Rename changes a stored line name. Tests use it to prove list order
-// does not depend on the first line still being named Main line.
-func (m *Memory) Rename(id, name string) {
+// Update implements Store. The lock serializes a rename against concurrent
+// creates and patches so unique names stay correct and the last write wins.
+func (m *Memory) Update(ctx context.Context, id string, in Patch) (Line, error) {
+	if err := ctx.Err(); err != nil {
+		return Line{}, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	idx := -1
 	for i, row := range m.rows {
 		if row.ID == id {
-			m.rows[i].Name = name
-			return
+			idx = i
+			break
 		}
 	}
+	if idx < 0 {
+		return Line{}, ErrNotFound
+	}
+	cur := m.rows[idx]
+	if !in.HasName || in.Name == nil {
+		return cur, nil
+	}
+	name := *in.Name
+	key := strings.ToLower(name)
+	for i, row := range m.rows {
+		if i != idx && strings.ToLower(row.Name) == key {
+			return Line{}, ErrNameTaken
+		}
+	}
+	cur.Name = name
+	m.rows[idx] = cur
+	return cur, nil
 }
 
 func sortLines(rows []Line) {
