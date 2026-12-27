@@ -26,7 +26,7 @@ func TestBD_PRJ_04_MySQLConcurrentSameName(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			_, errs[i] = svc.Create(ctx, "SameName", nil)
+			_, errs[i] = svc.Create(ctx, "SameName", nil, nil)
 		}(i)
 	}
 	wg.Wait()
@@ -57,7 +57,7 @@ func TestBD_PRJ_05_MySQLLimitAndUniqueIndex(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 23 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 24 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
 	unique := schemaCount(ctx, t, db, `SELECT COUNT(DISTINCT index_name) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'board_projects' AND index_name = 'board_projects_name' AND non_unique = 0`)
@@ -66,7 +66,7 @@ func TestBD_PRJ_05_MySQLLimitAndUniqueIndex(t *testing.T) {
 	}
 	svc := projects.New(store.NewProjects(db))
 	for i := 0; i < 99; i++ {
-		if _, err := svc.Create(ctx, fmt.Sprintf("N%03d", i), nil); err != nil {
+		if _, err := svc.Create(ctx, fmt.Sprintf("N%03d", i), nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -76,7 +76,7 @@ func TestBD_PRJ_05_MySQLLimitAndUniqueIndex(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			_, errs[i] = svc.Create(ctx, fmt.Sprintf("Race%d", i), nil)
+			_, errs[i] = svc.Create(ctx, fmt.Sprintf("Race%d", i), nil, nil)
 		}(i)
 	}
 	wg.Wait()
@@ -95,7 +95,7 @@ func TestBD_PRJ_05_MySQLLimitAndUniqueIndex(t *testing.T) {
 	if ok != 1 || limit != 1 {
 		t.Fatalf("ok %d limit %d errs %v", ok, limit, errs)
 	}
-	_, err := svc.Create(ctx, "N000", nil)
+	_, err := svc.Create(ctx, "N000", nil, nil)
 	var invalid *projects.Invalid
 	if !errors.As(err, &invalid) {
 		t.Fatalf("limit before taken: %v", err)
@@ -104,7 +104,7 @@ func TestBD_PRJ_05_MySQLLimitAndUniqueIndex(t *testing.T) {
 	if err != nil || len(list) != 100 {
 		t.Fatalf("len %d %v", len(list), err)
 	}
-	if err := store.Steps(testDSN, -5); err != nil {
+	if err := store.Steps(testDSN, -6); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 18 || dirty || schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'board_projects'`) != 0 {
@@ -127,13 +127,13 @@ func TestBD_PRJ_04_MySQLAccentSensitiveNames(t *testing.T) {
 		t.Fatalf("collation %s", collation)
 	}
 	svc := projects.New(store.NewProjects(db))
-	if _, err := svc.Create(ctx, "cafe", nil); err != nil {
+	if _, err := svc.Create(ctx, "cafe", nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Create(ctx, "café", nil); err != nil {
+	if _, err := svc.Create(ctx, "café", nil, nil); err != nil {
 		t.Fatalf("accent %v", err)
 	}
-	_, err := svc.Create(ctx, "Cafe", nil)
+	_, err := svc.Create(ctx, "Cafe", nil, nil)
 	if !errors.Is(err, projects.ErrNameTaken) {
 		t.Fatalf("case %v", err)
 	}
@@ -152,7 +152,7 @@ func TestBD_PRJ_07_MySQLConcurrentPatchKeepsBothFields(t *testing.T) {
 	}
 	svc := projects.New(store.NewProjects(db))
 	old := "old"
-	created, err := svc.Create(ctx, "Keep", &old)
+	created, err := svc.Create(ctx, "Keep", &old, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

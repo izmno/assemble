@@ -570,6 +570,10 @@ type CreateProjectRequest struct {
 	// Description Optional. Null or an empty string means none. At most 500 characters.
 	Description *string `json:"description"`
 
+	// LineId Line this project uses. Omit it, or send null, to store null,
+	// which means the first line. A string must name a stored line.
+	LineId *string `json:"lineId"`
+
 	// Name Project name. Trimmed, 1 to 64 characters, unique ignoring case.
 	Name string `json:"name"`
 }
@@ -853,6 +857,10 @@ type Project struct {
 	// Id Project id (UUID).
 	Id string `json:"id"`
 
+	// LineId Line this project uses. Null means the first line. Always
+	// present.
+	LineId *string `json:"lineId"`
+
 	// Name Trimmed project name, unique ignoring case.
 	Name string `json:"name"`
 }
@@ -969,6 +977,11 @@ type UpdateItemRequest struct {
 type UpdateProjectRequest struct {
 	// Description Replaces the description. Null or an empty string clears it. Omit it to keep the current description.
 	Description *string `json:"description"`
+
+	// LineId Replaces the line. Null stores null, which means the first
+	// line. Omit it to keep the current line. A string must name a
+	// stored line.
+	LineId *string `json:"lineId"`
 
 	// Name Replaces the name. Null is 400. Omit it to keep the current name.
 	Name *string `json:"name,omitempty"`
@@ -1267,7 +1280,7 @@ type ServerInterface interface {
 	// CreateProject Store a project.
 	// (POST /v1/projects)
 	CreateProject(w http.ResponseWriter, r *http.Request)
-	// UpdateProject Change a project's name or description.
+	// UpdateProject Change a project's name, description, or line.
 	// (PATCH /v1/projects/{projectId})
 	UpdateProject(w http.ResponseWriter, r *http.Request, projectId string)
 	// GetProjectRules Read a project's rules.
@@ -1440,7 +1453,7 @@ func (_ Unimplemented) CreateProject(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateProject Change a project's name or description.
+// UpdateProject Change a project's name, description, or line.
 // (PATCH /v1/projects/{projectId})
 func (_ Unimplemented) UpdateProject(w http.ResponseWriter, r *http.Request, projectId string) {
 	w.WriteHeader(http.StatusNotImplemented)

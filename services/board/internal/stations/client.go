@@ -110,6 +110,30 @@ func (c *Client) Config(ctx context.Context, stationID string) (Config, error) {
 	}, nil
 }
 
+// Lines returns the ids of stored lines, first line first.
+func (c *Client) Lines(ctx context.Context) ([]string, error) {
+	payload, status, err := c.get(ctx, c.base+"/v1/lines")
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("stations %d", status)
+	}
+	var out struct {
+		Lines []struct {
+			ID string `json:"id"`
+		} `json:"lines"`
+	}
+	if err := json.Unmarshal(payload, &out); err != nil {
+		return nil, fmt.Errorf("decode stations response: %w", err)
+	}
+	ids := make([]string, len(out.Lines))
+	for i, line := range out.Lines {
+		ids[i] = line.ID
+	}
+	return ids, nil
+}
+
 // Line returns station ids in ascending position order.
 func (c *Client) Line(ctx context.Context) ([]string, error) {
 	payload, status, err := c.get(ctx, c.base+"/v1/stations")

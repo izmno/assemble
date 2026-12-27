@@ -145,9 +145,13 @@ func setup(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, co
 	jobs.SetDocs(docs)
 	feed := changes.New(store.NewChangeFeed(db))
 	edges := links.New(store.NewMySQL(db), users)
+	proj := projects.New(store.NewProjects(db))
+	if src, ok := line.(projects.Lines); ok {
+		proj.SetLines(src)
+	}
 	handler := httpapi.Router(httpapi.New(svc, msgs, arts, revs, db, func() bool {
 		return a.State() == app.StateRunning
-	}, log).WithDecisions(decs).WithWork(jobs).WithClaims(newClaims(db, users, line)).WithChanges(feed).WithLinks(edges).WithFlags(flags.New(store.NewFlags(db), users)).WithProjects(projects.New(store.NewProjects(db))))
+	}, log).WithDecisions(decs).WithWork(jobs).WithClaims(newClaims(db, users, line)).WithChanges(feed).WithLinks(edges).WithFlags(flags.New(store.NewFlags(db), users)).WithProjects(proj))
 	// The pool is registered before HTTP so it stops last, after requests drain.
 	a.Add(app.FromCloser("mysql-board", db))
 	return handler, cfg, nil

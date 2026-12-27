@@ -2,7 +2,8 @@
 // A name is trimmed, 1 to 64 Unicode code points, and unique ignoring case.
 // At most 100 projects are stored. Each project also has free-text rules of
 // 0 to 10,000 Unicode code points, stored verbatim, with a revision that
-// starts at 0 and increments when the text changes.
+// starts at 0 and increments when the text changes. A project may name a
+// stored line. A null line means the first line.
 package projects
 
 import (
@@ -52,16 +53,26 @@ type Project struct {
 	ID          string
 	Name        string
 	Description *string
+	LineID      *string
 	CreatedAt   time.Time
 }
 
-// Patch is a change to a project. HasName and HasDescription report whether
-// the request named that field. A description that is nil or empty clears it.
+// Patch is a change to a project. HasName, HasDescription, and HasLineID
+// report whether the request named that field. A description that is nil or
+// empty clears it. A nil LineID stores null, which means the first line.
 type Patch struct {
 	Name           *string
 	Description    *string
+	LineID         *string
 	HasName        bool
 	HasDescription bool
+	HasLineID      bool
+}
+
+// Lines lists stored line ids. A nil value means the stations service is
+// unavailable. Do not store a typed nil.
+type Lines interface {
+	Lines(ctx context.Context) ([]string, error)
 }
 
 // Store is the persistence used by Service.
@@ -90,6 +101,7 @@ type Store interface {
 // Service creates, lists, and changes projects.
 type Service struct {
 	store Store
+	lines Lines
 	now   func() time.Time
 }
 
@@ -103,8 +115,15 @@ func (s *Service) SetClock(now func() time.Time) {
 	s.now = now
 }
 
-// Create stores a project with a trimmed name and an optional description.
-func (s *Service) Create(ctx context.Context, name string, description *string) (Project, error) {
+// SetLines sets the stations client used when a request names a line.
+// A nil client leaves lines unavailable. Do not pass a typed nil.
+func (s *Service) SetLines(lines Lines) {
+	s.lines = lines
+}
+
+// Create stores a project with a trimmed name, an optional description, and
+// an optional line. A nil lineID stores null and does not call stations.
+func (s *Service) Create(ctx context.Context, name string, description *string, lineID *string) (Project, error) {
 	trimmed, err := normalizeName(name)
 	if err != nil {
 		return Project{}, err
@@ -113,10 +132,15 @@ func (s *Service) Create(ctx context.Context, name string, description *string) 
 	if err != nil {
 		return Project{}, err
 	}
+	line, err := s.resolveLine(ctx, lineID)
+	if err != nil {
+		return Project{}, err
+	}
 	p := Project{
 		ID:          uuid.NewString(),
 		Name:        trimmed,
 		Description: desc,
+		LineID:      line,
 		CreatedAt:   s.now().UTC().Truncate(time.Microsecond),
 	}
 	if err := s.store.Create(ctx, p); err != nil {
@@ -159,18 +183,54 @@ func (s *Service) Update(ctx context.Context, id string, in Patch) (Project, err
 			return Project{}, err
 		}
 	}
+	var line *string
+	if in.HasLineID {
+		line, err = s.resolveLine(ctx, in.LineID)
+		if err != nil {
+			return Project{}, err
+		}
+	}
 	if !canonicalUUID(id) {
 		return Project{}, ErrNotFound
 	}
 	id = strings.ToLower(id)
-	patch := Patch{HasName: in.HasName, HasDescription: in.HasDescription}
+	patch := Patch{HasName: in.HasName, HasDescription: in.HasDescription, HasLineID: in.HasLineID}
 	if in.HasName {
 		patch.Name = &name
 	}
 	if in.HasDescription {
 		patch.Description = desc
 	}
+	if in.HasLineID {
+		patch.LineID = line
+	}
 	return s.store.Update(ctx, id, patch)
+}
+
+// resolveLine returns the stored line id. A nil lineID stores null and does
+// not call stations. An empty string, or a string that names no stored line,
+// is *Invalid. When stations is unavailable the error is returned as-is.
+func (s *Service) resolveLine(ctx context.Context, lineID *string) (*string, error) {
+	if lineID == nil {
+		return nil, nil
+	}
+	if *lineID == "" {
+		return nil, &Invalid{Message: "invalid request"}
+	}
+	if s.lines == nil {
+		return nil, errors.New("stations client is not configured")
+	}
+	ids, err := s.lines.Lines(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		if strings.EqualFold(id, *lineID) {
+			found := id
+			return &found, nil
+		}
+	}
+	return nil, &Invalid{Message: "invalid request"}
 }
 
 func normalizeName(name string) (string, error) {

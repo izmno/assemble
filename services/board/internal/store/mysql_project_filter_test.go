@@ -21,11 +21,11 @@ func TestMySQLListProjectFilter(t *testing.T) {
 	users := &directory{names: map[string]string{"user-ada": "Ada Lovelace"}}
 	svc := items.New(store.NewMySQL(db), users)
 	proj := projects.New(store.NewProjects(db))
-	p1, err := proj.Create(ctx, "Alpha", nil)
+	p1, err := proj.Create(ctx, "Alpha", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p2, err := proj.Create(ctx, "Beta", nil)
+	p2, err := proj.Create(ctx, "Beta", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

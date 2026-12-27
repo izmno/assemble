@@ -90,6 +90,38 @@ func TestSendBack(t *testing.T) {
 	}
 }
 
+func TestLinesListsIDs(t *testing.T) {
+	var mode string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/lines" || r.Method != http.MethodGet {
+			http.NotFound(w, r)
+			return
+		}
+		switch mode {
+		case "bad":
+			_, _ = io.WriteString(w, `{`)
+		case "status":
+			w.WriteHeader(http.StatusBadGateway)
+		default:
+			_, _ = io.WriteString(w, `{"lines":[{"id":"6f1c2a90-4b8e-4d31-9c7a-1e5d8f0a2b46","name":"Main line"},{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Other"}]}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := stations.New(srv.URL + "/")
+	ids, err := c.Lines(context.Background())
+	if err != nil || len(ids) != 2 || ids[0] != "6f1c2a90-4b8e-4d31-9c7a-1e5d8f0a2b46" || ids[1] != "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" {
+		t.Fatalf("%v %v", err, ids)
+	}
+	mode = "status"
+	if _, err = c.Lines(context.Background()); err == nil || !strings.Contains(err.Error(), "502") {
+		t.Fatal(err)
+	}
+	mode = "bad"
+	if _, err = c.Lines(context.Background()); err == nil || !strings.Contains(err.Error(), "decode") {
+		t.Fatal(err)
+	}
+}
+
 func TestStationsAndConfig(t *testing.T) {
 	var mode string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
