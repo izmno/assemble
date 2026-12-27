@@ -94,7 +94,7 @@ func TestMigrationUpDownAndIdempotent(t *testing.T) {
 	if err := db.QueryRow(`SELECT version FROM stations_schema_migrations`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 9 {
+	if version != 10 {
 		t.Fatalf("version %d", version)
 	}
 	if err := Migrate(testDSN); err != nil {
@@ -109,7 +109,8 @@ func TestMigrationUpDownAndIdempotent(t *testing.T) {
 		WHERE table_schema = DATABASE() AND table_name IN (
 			'stations', 'line_lock', 'station_configs',
 			'stations_stations', 'stations_line_lock', 'stations_station_configs',
-			'stations_config_revisions', 'stations_agents', 'stations_agent_lock')`).Scan(&tables); err != nil {
+			'stations_config_revisions', 'stations_agents', 'stations_agent_lock',
+			'stations_lines', 'stations_lines_lock')`).Scan(&tables); err != nil {
 		t.Fatal(err)
 	}
 	if tables != 0 {
@@ -690,7 +691,7 @@ func TestWipLimitMigrationLeavesExistingNull(t *testing.T) {
 	}
 	db.Close()
 
-	steps(t, -5)
+	steps(t, -6)
 	db = mustOpen(t)
 	t.Cleanup(func() { _ = db.Close() })
 	var column, stations int
@@ -942,6 +943,8 @@ func wipe(t *testing.T) {
 		`DROP TABLE IF EXISTS stations_stations`,
 		`DROP TABLE IF EXISTS stations_agents`,
 		`DROP TABLE IF EXISTS stations_agent_lock`,
+		`DROP TABLE IF EXISTS stations_lines`,
+		`DROP TABLE IF EXISTS stations_lines_lock`,
 		`DROP TABLE IF EXISTS stations_line_lock`,
 		// Left by tests that step down below 000004_prefix_tables.
 		`DROP TABLE IF EXISTS station_configs`,

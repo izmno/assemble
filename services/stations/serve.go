@@ -21,6 +21,7 @@ import (
 	"github.com/Izmno/assemble/services/stations/internal/config"  // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/stations/internal/httpapi" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/stations/internal/line"    // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/stations/internal/lines"   // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/stations/internal/store"   // pragma: allowlist secret
 )
 
@@ -81,8 +82,9 @@ func MemoryHandler() http.Handler {
 	store.SetHistory(mem)
 	svc := line.New(mem)
 	named := agents.New(store)
+	namedLines := lines.New(lines.NewMemory())
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return httpapi.Router(httpapi.New(svc, named, nil, func() bool { return true }, log))
+	return httpapi.Router(httpapi.New(svc, named, namedLines, nil, func() bool { return true }, log))
 }
 
 func setup(ctx context.Context, a *app.App) (http.Handler, config.Config, error) {
@@ -105,7 +107,8 @@ func setup(ctx context.Context, a *app.App) (http.Handler, config.Config, error)
 	}
 	svc := line.New(store.NewMySQL(db))
 	named := agents.New(store.NewAgents(db))
-	handler := httpapi.Router(httpapi.New(svc, named, db, func() bool {
+	namedLines := lines.New(store.NewLines(db))
+	handler := httpapi.Router(httpapi.New(svc, named, namedLines, db, func() bool {
 		return a.State() == app.StateRunning
 	}, log))
 	// The pool is registered before HTTP so it stops last, after requests drain.

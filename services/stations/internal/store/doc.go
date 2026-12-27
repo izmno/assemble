@@ -13,4 +13,6 @@
 //
 // builder.instructions is read from and written to the station's worker.
 // Migration 000009 copies existing non-empty builder text onto new agents.
+// Migration 000010 stores the named lines and associates every station
+// with the first line, named Main line.
 package store

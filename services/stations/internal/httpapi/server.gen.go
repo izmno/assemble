@@ -85,6 +85,12 @@ type CreateAgentRequest struct {
 	Name string `json:"name"`
 }
 
+// CreateLineRequest defines model for CreateLineRequest.
+type CreateLineRequest struct {
+	// Name Line name. Trimmed, 1 to 64 characters, unique ignoring case.
+	Name string `json:"name"`
+}
+
 // CreateStationRequest defines model for CreateStationRequest.
 type CreateStationRequest struct {
 	Artifact string `json:"artifact"`
@@ -113,6 +119,24 @@ type InspectorConfig struct {
 	BlocksApproval bool   `json:"blocksApproval"`
 	Enabled        bool   `json:"enabled"`
 	Instructions   string `json:"instructions"`
+}
+
+// Line defines model for Line.
+type Line struct {
+	// CreatedAt RFC 3339 UTC timestamp.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id Line id. Stable for the life of the line.
+	Id string `json:"id"`
+
+	// Name Trimmed line name, unique ignoring case.
+	Name string `json:"name"`
+}
+
+// LineList defines model for LineList.
+type LineList struct {
+	// Lines The first line, then the other lines in the order they were added.
+	Lines []Line `json:"lines"`
 }
 
 // SendBack defines model for SendBack.
@@ -232,6 +256,9 @@ type CreateAgentJSONRequestBody = CreateAgentRequest
 // UpdateAgentJSONRequestBody defines body for UpdateAgent for application/json ContentType.
 type UpdateAgentJSONRequestBody = UpdateAgentRequest
 
+// CreateLineJSONRequestBody defines body for CreateLine for application/json ContentType.
+type CreateLineJSONRequestBody = CreateLineRequest
+
 // CreateStationJSONRequestBody defines body for CreateStation for application/json ContentType.
 type CreateStationJSONRequestBody = CreateStationRequest
 
@@ -258,6 +285,12 @@ type ServerInterface interface {
 	// UpdateAgent Change an agent's name, instructions, or both.
 	// (PATCH /v1/agents/{agentId})
 	UpdateAgent(w http.ResponseWriter, r *http.Request, agentId AgentId, params UpdateAgentParams)
+	// ListLines List lines, first line first.
+	// (GET /v1/lines)
+	ListLines(w http.ResponseWriter, r *http.Request)
+	// CreateLine Store a named line.
+	// (POST /v1/lines)
+	CreateLine(w http.ResponseWriter, r *http.Request)
 	// ListStations List stations ordered by position.
 	// (GET /v1/stations)
 	ListStations(w http.ResponseWriter, r *http.Request)
@@ -314,6 +347,18 @@ func (_ Unimplemented) CreateAgent(w http.ResponseWriter, r *http.Request) {
 // UpdateAgent Change an agent's name, instructions, or both.
 // (PATCH /v1/agents/{agentId})
 func (_ Unimplemented) UpdateAgent(w http.ResponseWriter, r *http.Request, agentId AgentId, params UpdateAgentParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListLines List lines, first line first.
+// (GET /v1/lines)
+func (_ Unimplemented) ListLines(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateLine Store a named line.
+// (POST /v1/lines)
+func (_ Unimplemented) CreateLine(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -471,6 +516,34 @@ func (siw *ServerInterfaceWrapper) UpdateAgent(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateAgent(w, r, agentId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListLines operation middleware
+func (siw *ServerInterfaceWrapper) ListLines(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListLines(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateLine operation middleware
+func (siw *ServerInterfaceWrapper) CreateLine(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateLine(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -840,6 +913,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/readyz", wrapper.Readyz)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/lines", wrapper.ListLines)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/lines", wrapper.CreateLine)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/stations", wrapper.ListStations)

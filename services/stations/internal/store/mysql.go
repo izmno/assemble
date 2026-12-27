@@ -14,6 +14,7 @@ import (
 
 	"github.com/Izmno/assemble/services/stations/internal/agents" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/stations/internal/line"   // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/stations/internal/lines"  // pragma: allowlist secret
 )
 
 // duplicateKey is the MySQL ER_DUP_ENTRY error number.
@@ -294,6 +295,7 @@ func (t *mysqlTx) Insert(ctx context.Context, s line.Station) error {
 		Position:  int32(s.Position),
 		CreatedAt: s.CreatedAt,
 		WipLimit:  nullWip(s.WipLimit),
+		LineID:    lines.FirstID,
 	})
 	if isNameDuplicate(err) {
 		return line.ErrNameTaken
