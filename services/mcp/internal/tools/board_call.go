@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -46,7 +47,8 @@ type Board interface {
 	// An item in the Inbox yields the Inbox conversation.
 	ListMessages(ctx context.Context, itemID string) ([]board.Message, error)
 	// ClaimWork leases itemID to userID for role and returns the claim.
-	ClaimWork(ctx context.Context, itemID, role, userID string) (board.Claim, error)
+	// A nil agent claims with no agent. A non-nil agent is forwarded as that name.
+	ClaimWork(ctx context.Context, itemID, role, userID string, agent *string) (board.Claim, error)
 	// ReleaseWork deletes userID's claim on itemID.
 	// The board answers success when the claim was deleted or there was nothing to delete.
 	ReleaseWork(ctx context.Context, itemID, userID string) error
@@ -114,6 +116,28 @@ func claimFailure(err error) error {
 		return fmt.Errorf("not_found: %s", textOr(api.Message, "item not found"))
 	}
 	return boardFailure(err)
+}
+
+// claimWorkFailure maps claim_work errors. An unknown agent name is named
+// in the invalid_request message when the board omitted it.
+func claimWorkFailure(err error, agent *string) error {
+	mapped := claimFailure(err)
+	if agent == nil {
+		return mapped
+	}
+	name := strings.TrimSpace(*agent)
+	if name == "" {
+		return mapped
+	}
+	var api *board.APIError
+	if !errors.As(err, &api) || api.Status != http.StatusBadRequest {
+		return mapped
+	}
+	msg := textOr(api.Message, "invalid request")
+	if msg != "unknown agent" {
+		return mapped
+	}
+	return fmt.Errorf("invalid_request: unknown agent %q", name)
 }
 
 // submitFailure maps submit_artifact and submit_inspection errors. A 409

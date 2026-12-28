@@ -16,7 +16,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Reserve an item for 30 minutes so nobody else works on it.\n\nYou choose the role: builder or inspector. How the user signed in does not choose the role.\n\nClaiming the same role again renews the 30 minute lease. The result is the claim the board recorded: who holds it, the role, and when it ends.\n\nA builder may claim an Inbox item. The claim is for the first station, and the item stays in the Inbox until its first artifact is submitted. An inspector cannot claim an Inbox item: that is not_claimable. A line with no stations is no_stations, and nothing is claimed.\n\nAnother user's active claim, or your own claim in the other role, is already_claimed. An item with no work for that role is not_claimable.\n\n## Examples\n\nClaim an item as builder:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"role\":\"builder\"}\n```\n\nClaim an item as inspector:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"role\":\"inspector\"}\n```\n\nClaiming the same role again renews the 30 minute lease.",
+      "description": "Reserve an item for 30 minutes so nobody else works on it.\n\nYou choose the role: builder or inspector. How the user signed in does not choose the role.\n\nPass agent to claim as a named agent. Omit agent, or send null, to claim with no agent. An unknown or empty agent name is invalid_request.\n\nClaiming the same role again as the same agent, or again with no agent when the claim has none, renews the 30 minute lease. The result is the claim the board recorded: who holds it, agent as {\"id\",\"name\"} or null, the role, and when it ends.\n\nA builder may claim an Inbox item. The claim is for the first station, and the item stays in the Inbox until its first artifact is submitted. An inspector cannot claim an Inbox item: that is not_claimable. A line with no stations is no_stations, and nothing is claimed.\n\nAnother user's active claim, your own claim in the other role, or a claim held as a different agent, is already_claimed. An item with no work for that role is not_claimable.\n\n## Examples\n\nClaim an item as builder:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"role\":\"builder\"}\n```\n\nClaim an item as inspector:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"role\":\"inspector\"}\n```\n\nClaiming the same role again renews the 30 minute lease.\n\nClaim an item as a named agent:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"role\":\"builder\",\"agent\":\"Proposal writer\"}\n```",
       "inputSchema": {
         "additionalProperties": false,
         "examples": [
@@ -27,9 +27,21 @@
           {
             "itemId": "33333333-3333-4333-8333-333333333333",
             "role": "inspector"
+          },
+          {
+            "agent": "Proposal writer",
+            "itemId": "33333333-3333-4333-8333-333333333333",
+            "role": "builder"
           }
         ],
         "properties": {
+          "agent": {
+            "description": "Optional agent name.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "itemId": {
             "description": "Item to reserve.",
             "minLength": 1,
@@ -56,8 +68,30 @@
         "properties": {
           "claim": {
             "additionalProperties": false,
-            "description": "Lease recorded for this item: who holds it, the role, and when the 30 minutes end.",
+            "description": "Lease recorded for this item: who holds it, the agent or null, the role, and when the 30 minutes end.",
             "properties": {
+              "agent": {
+                "additionalProperties": false,
+                "description": "Agent the claim was made as, or null when the claim has no agent.",
+                "properties": {
+                  "id": {
+                    "description": "Agent id.",
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "The agent's name at claim time.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
               "by": {
                 "description": "Display name of the person who holds the claim, or an empty string when that account is gone.",
                 "type": "string"
@@ -73,6 +107,7 @@
             },
             "required": [
               "by",
+              "agent",
               "role",
               "expiresAt"
             ],
@@ -484,6 +519,28 @@
                 "additionalProperties": false,
                 "description": "Active claim, or null when the item is not claimed.",
                 "properties": {
+                  "agent": {
+                    "additionalProperties": false,
+                    "description": "Agent the claim was made as, or null when the claim has no agent.",
+                    "properties": {
+                      "id": {
+                        "description": "Agent id.",
+                        "type": "string"
+                      },
+                      "name": {
+                        "description": "The agent's name at claim time.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ],
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  },
                   "by": {
                     "description": "Display name of the person who holds the claim, or an empty string when that account is gone.",
                     "type": "string"
@@ -499,6 +556,7 @@
                 },
                 "required": [
                   "by",
+                  "agent",
                   "role",
                   "expiresAt"
                 ],
@@ -674,7 +732,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List board items, newest first, at most 200.\n\nOmit stationId to list every item. Pass inbox to list items that have no station. Pass a station id to list that station. An unknown station id is an empty list.\n\nOmit projectId to list items across all projects. Pass a project id from list_projects to list that project. Pass none to list items with no project. An unknown project id is an empty list. stationId and projectId combine when both are set.\n\nEach item has id, title, stationId, status, statusChangedAt, and project. stationId is null for an Inbox item. This result has no station name; list_work has station names. project is {\"id\",\"name\"} or null when the item has none.\n\nAny signed-in caller can list items. Signing in with OAuth or an API key works the same way.\n\n## Examples\n\nList every item:\n\n```json\n{}\n```\n\nList the Inbox:\n\n```json\n{\"stationId\":\"inbox\"}\n```\n\nPass a station id to list that station. An unknown station id is an empty list.\n\nList one station:\n\n```json\n{\"stationId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n```\n\nList one project:\n\n```json\n{\"projectId\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n```\n\nPass none to list items with no project. Combine with stationId to filter both.",
+      "description": "List board items, newest first, at most 200.\n\nOmit stationId to list every item. Pass inbox to list items that have no station. Pass a station id to list that station. An unknown station id is an empty list.\n\nOmit projectId to list items across all projects. Pass a project id from list_projects to list that project. Pass none to list items with no project. An unknown project id is an empty list. stationId and projectId combine when both are set.\n\nEach item has id, title, stationId, status, statusChangedAt, claim, and project. stationId is null for an Inbox item. This result has no station name; list_work has station names. project is {\"id\",\"name\"} or null when the item has none. claim is the active claim or null. A claim's agent is {\"id\",\"name\"} or null.\n\nAny signed-in caller can list items. Signing in with OAuth or an API key works the same way.\n\n## Examples\n\nList every item:\n\n```json\n{}\n```\n\nList the Inbox:\n\n```json\n{\"stationId\":\"inbox\"}\n```\n\nPass a station id to list that station. An unknown station id is an empty list.\n\nList one station:\n\n```json\n{\"stationId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n```\n\nList one project:\n\n```json\n{\"projectId\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n```\n\nPass none to list items with no project. Combine with stationId to filter both.",
       "inputSchema": {
         "additionalProperties": false,
         "examples": [
@@ -710,6 +768,56 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "claim": {
+                  "additionalProperties": false,
+                  "description": "Active claim, or null when the item is not claimed. claim.agent is {id, name} or null.",
+                  "properties": {
+                    "agent": {
+                      "additionalProperties": false,
+                      "description": "Agent the claim was made as, or null when the claim has no agent.",
+                      "properties": {
+                        "id": {
+                          "description": "Agent id.",
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "The agent's name at claim time.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
+                    "by": {
+                      "description": "Display name of the person who holds the claim, or an empty string when that account is gone.",
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "description": "When the claim ends, as an RFC3339 timestamp.",
+                      "type": "string"
+                    },
+                    "role": {
+                      "description": "builder or inspector.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "by",
+                    "agent",
+                    "role",
+                    "expiresAt"
+                  ],
+                  "type": [
+                    "null",
+                    "object"
+                  ]
+                },
                 "id": {
                   "description": "Item id.",
                   "type": "string"
@@ -762,6 +870,7 @@
                 "stationId",
                 "status",
                 "statusChangedAt",
+                "claim",
                 "project"
               ],
               "type": "object"
@@ -839,7 +948,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List items waiting for a builder or an inspector.\n\nYou choose the role. Pass builder for work a builder can pick up, or inspector for work the signed-in user has not yet inspected. How the user signed in does not choose the role.\n\nPass stationId to limit the list to one station. Omit it to list every station. An unknown station id is an empty list.\n\nOmit projectId to list work across all projects. Pass a project id from list_projects, or none for items with no project. An unknown project id is an empty list.\n\nEach entry has the item, the station, the instructions for the role you asked for, the current artifact at that station or null, open feedback oldest first, the active claim or null, and worker. item.project is {\"id\",\"name\"} or null.\n\n`worker` is the agent this station uses for the work. Act as that worker and follow `instructions.role`, which are its instructions. It is null when the station has no worker or when you ask as inspector.\n\nprojects lists each project of the returned items once, with id, name, and rules. It is [] when none of the items has a project.\n\nFollow the rules of the item's project alongside the station's instructions. Where the two differ, the project's rules win.\n\n```json\n{\"role\":\"builder\",\"projectId\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n{\"work\":[{\"item\":{\"project\":{\"id\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"name\":\"Goblinery\"}},\"worker\":{\"id\":\"...\",\"name\":\"...\"}}],\"projects\":[{\"id\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"name\":\"Goblinery\",\"rules\":\"Keep maps printable.\"}]}\n```\n\n## Examples\n\nList builder work at one station:\n\n```json\n{\"role\":\"builder\",\"stationId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n```\n\nOmit stationId to list every station.\n\nList inspector work across the line:\n\n```json\n{\"role\":\"inspector\"}\n```\n\nList builder work for one project:\n\n```json\n{\"role\":\"builder\",\"projectId\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n```",
+      "description": "List items waiting for a builder or an inspector.\n\nYou choose the role. Pass builder for work a builder can pick up, or inspector for work the signed-in user has not yet inspected. How the user signed in does not choose the role.\n\nPass stationId to limit the list to one station. Omit it to list every station. An unknown station id is an empty list.\n\nOmit projectId to list work across all projects. Pass a project id from list_projects, or none for items with no project. An unknown project id is an empty list.\n\nEach entry has the item, the station, the instructions for the role you asked for, the current artifact at that station or null, open feedback oldest first, the active claim or null, and worker. item.project is {\"id\",\"name\"} or null.\n\n`worker` is the agent this station uses for the work. Act as that worker and follow `instructions.role`, which are its instructions. It is null when the station has no worker or when you ask as inspector. When you act as that worker, pass `worker.name` as `agent` to `claim_work`.\n\nprojects lists each project of the returned items once, with id, name, and rules. It is [] when none of the items has a project.\n\nFollow the rules of the item's project alongside the station's instructions. Where the two differ, the project's rules win.\n\n```json\n{\"role\":\"builder\",\"projectId\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n{\"work\":[{\"item\":{\"project\":{\"id\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"name\":\"Goblinery\"}},\"worker\":{\"id\":\"...\",\"name\":\"...\"}}],\"projects\":[{\"id\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"name\":\"Goblinery\",\"rules\":\"Keep maps printable.\"}]}\n```\n\n## Examples\n\nList builder work at one station:\n\n```json\n{\"role\":\"builder\",\"stationId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n```\n\nOmit stationId to list every station.\n\nList inspector work across the line:\n\n```json\n{\"role\":\"inspector\"}\n```\n\nList builder work for one project:\n\n```json\n{\"role\":\"builder\",\"projectId\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n```",
       "inputSchema": {
         "additionalProperties": false,
         "examples": [
@@ -921,6 +1030,28 @@
                   "additionalProperties": false,
                   "description": "Active claim, or null when the item is not claimed.",
                   "properties": {
+                    "agent": {
+                      "additionalProperties": false,
+                      "description": "Agent the claim was made as, or null when the claim has no agent.",
+                      "properties": {
+                        "id": {
+                          "description": "Agent id.",
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "The agent's name at claim time.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
                     "by": {
                       "description": "Display name of the person who holds the claim, or an empty string when that account is gone.",
                       "type": "string"
@@ -936,6 +1067,7 @@
                   },
                   "required": [
                     "by",
+                    "agent",
                     "role",
                     "expiresAt"
                   ],
@@ -1158,6 +1290,28 @@
                       "additionalProperties": false,
                       "description": "Active claim, or null when the item is not claimed.",
                       "properties": {
+                        "agent": {
+                          "additionalProperties": false,
+                          "description": "Agent the claim was made as, or null when the claim has no agent.",
+                          "properties": {
+                            "id": {
+                              "description": "Agent id.",
+                              "type": "string"
+                            },
+                            "name": {
+                              "description": "The agent's name at claim time.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name"
+                          ],
+                          "type": [
+                            "null",
+                            "object"
+                          ]
+                        },
                         "by": {
                           "description": "Display name of the person who holds the claim, or an empty string when that account is gone.",
                           "type": "string"
@@ -1173,6 +1327,7 @@
                       },
                       "required": [
                         "by",
+                        "agent",
                         "role",
                         "expiresAt"
                       ],
@@ -1486,7 +1641,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Give an item back so someone else can work on it.\n\nThis releases the signed-in user's claim. Releasing an item you do not hold, or that is not claimed, succeeds. Another user's active claim is already_claimed.\n\n## Examples\n\nRelease a claim:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\"}\n```\n\nReleasing an item you do not hold, or that is not claimed, also succeeds.",
+      "description": "Give an item back so someone else can work on it.\n\nThis releases the signed-in user's claim. Releasing also ends a claim held by another agent of the same user account, so release only your own claims. Releasing an item you do not hold, or that is not claimed, succeeds. Another user's active claim is already_claimed.\n\n## Examples\n\nRelease a claim:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\"}\n```\n\nReleasing an item you do not hold, or that is not claimed, also succeeds.",
       "inputSchema": {
         "additionalProperties": false,
         "examples": [
@@ -1597,6 +1752,28 @@
                 "additionalProperties": false,
                 "description": "Active claim, or null when the item is not claimed.",
                 "properties": {
+                  "agent": {
+                    "additionalProperties": false,
+                    "description": "Agent the claim was made as, or null when the claim has no agent.",
+                    "properties": {
+                      "id": {
+                        "description": "Agent id.",
+                        "type": "string"
+                      },
+                      "name": {
+                        "description": "The agent's name at claim time.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ],
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  },
                   "by": {
                     "description": "Display name of the person who holds the claim, or an empty string when that account is gone.",
                     "type": "string"
@@ -1612,6 +1789,7 @@
                 },
                 "required": [
                   "by",
+                  "agent",
                   "role",
                   "expiresAt"
                 ],

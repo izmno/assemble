@@ -65,7 +65,7 @@ func TestClientReads(t *testing.T) {
 	if method != http.MethodGet || path != "/v1/work" || rawQuery != "role=builder&stationId=s+1&userId=user%2Fada" {
 		t.Fatalf("%s %s %s", method, path, rawQuery)
 	}
-	if len(got.Work) != 1 || got.Work[0].Item.CreatedAt != "2026-12-13T12:00:00.123456Z" || got.Work[0].Item.Claim == nil || got.Work[0].Item.Claim.ExpiresAt != "2026-12-13T14:30:00Z" {
+	if len(got.Work) != 1 || got.Work[0].Item.CreatedAt != "2026-12-13T12:00:00.123456Z" || got.Work[0].Item.Claim == nil || got.Work[0].Item.Claim.ExpiresAt != "2026-12-13T14:30:00Z" || got.Work[0].Item.Claim.Agent != nil || got.Work[0].Claim == nil || got.Work[0].Claim.Agent != nil {
 		t.Fatalf("item %+v", got)
 	}
 	if got.Work[0].Item.Project != nil || got.Projects == nil || len(got.Projects) != 0 {
@@ -306,7 +306,7 @@ func TestClientClaimAndRelease(t *testing.T) {
 
 	status = http.StatusOK
 	reply = `{"claim":{"by":"Ada","role":"inspector","expiresAt":"2026-12-13T14:30:00Z"}}`
-	got, err := c.ClaimWork(context.Background(), "a/b", "inspector", "user/ada")
+	got, err := c.ClaimWork(context.Background(), "a/b", "inspector", "user/ada", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +335,7 @@ func TestClientClaimAndRelease(t *testing.T) {
 	}
 	for _, tc := range cases {
 		status, reply = tc.status, tc.body
-		_, err = c.ClaimWork(context.Background(), "item-1", "builder", "11111111-1111-4111-8111-111111111111")
+		_, err = c.ClaimWork(context.Background(), "item-1", "builder", "11111111-1111-4111-8111-111111111111", nil)
 		var api *APIError
 		if !errors.As(err, &api) || api.Status != tc.status || api.Code != tc.code || api.Message != tc.msg {
 			t.Fatalf("claim %d %v", tc.status, err)
@@ -347,12 +347,79 @@ func TestClientClaimAndRelease(t *testing.T) {
 	}
 
 	down := NewWithClient(srv.URL, &http.Client{Transport: errTrip{errors.New("connection refused")}})
-	_, err = down.ClaimWork(context.Background(), "item-1", "builder", "user-ada")
+	_, err = down.ClaimWork(context.Background(), "item-1", "builder", "user-ada", nil)
 	if err == nil || !strings.Contains(err.Error(), "connection refused") || strings.Contains(err.Error(), srv.URL) {
 		t.Fatal(err)
 	}
 	if err = down.ReleaseWork(context.Background(), "item-1", "user-ada"); err == nil || !strings.Contains(err.Error(), "connection refused") || strings.Contains(err.Error(), srv.URL) {
 		t.Fatal(err)
+	}
+}
+
+func TestClientClaimNamedAgent(t *testing.T) {
+	var raw string
+	var status int
+	var reply string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw = ""
+		if r.Body != nil {
+			buf, _ := io.ReadAll(r.Body)
+			raw = string(buf)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, reply)
+	}))
+	defer srv.Close()
+	c := New(srv.URL)
+
+	status = http.StatusOK
+	reply = `{"claim":{"by":"Ada","agent":{"id":"7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Proposal writer"},"role":"builder","expiresAt":"2026-12-13T14:30:00Z"}}`
+	name := "Proposal writer"
+	got, err := c.ClaimWork(context.Background(), "item-1", "builder", "user-ada", &name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent map[string]any
+	if json.Unmarshal([]byte(raw), &sent) != nil || sent["agent"] != "Proposal writer" || got.Agent == nil || got.Agent.ID != "7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" || got.Agent.Name != "Proposal writer" {
+		t.Fatalf("body %s claim %+v err %v", raw, got, err)
+	}
+
+	reply = `{"claim":{"by":"Ada","agent":null,"role":"builder","expiresAt":"2026-12-13T14:30:00Z"}}`
+	got, err = c.ClaimWork(context.Background(), "item-1", "builder", "user-ada", nil)
+	if err != nil || got.Agent != nil {
+		t.Fatalf("%+v %v", got, err)
+	}
+	sent = nil
+	if json.Unmarshal([]byte(raw), &sent) != nil || len(sent) != 2 {
+		t.Fatalf("omitted agent body %s", raw)
+	}
+
+	status, reply = http.StatusBadRequest, `{"error":{"code":"invalid_request","message":"unknown agent"}}`
+	unknown := "Old name"
+	_, err = c.ClaimWork(context.Background(), "item-1", "builder", "user-ada", &unknown)
+	var api *APIError
+	if !errors.As(err, &api) || api.Status != http.StatusBadRequest || api.Code != "invalid_request" || api.Message != "unknown agent" {
+		t.Fatalf("%v", err)
+	}
+
+	status = http.StatusOK
+	reply = `{"work":[{"item":{"id":"9c1eaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","title":"Named","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","status":"in_progress","statusChangedAt":"2026-12-13T12:00:00Z","claim":{"by":"Ada","agent":{"id":"7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Proposal writer"},"role":"builder","expiresAt":"2026-12-13T14:30:00Z"}},"station":{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Spec","artifact":"Spec page"},"instructions":{"guidelines":"Write it.","role":"builder"},"currentArtifact":null,"feedback":[],"claim":{"by":"Ada","agent":{"id":"7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Proposal writer"},"role":"builder","expiresAt":"2026-12-13T14:30:00Z"}}]}`
+	listed, err := c.ListWork(context.Background(), "builder", "", "user-ada", "")
+	if err != nil || len(listed.Work) != 1 || listed.Work[0].Claim == nil || listed.Work[0].Claim.Agent == nil || listed.Work[0].Claim.Agent.Name != "Proposal writer" || listed.Work[0].Item.Claim == nil || listed.Work[0].Item.Claim.Agent == nil || listed.Work[0].Item.Claim.Agent.ID != "7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" {
+		t.Fatalf("list work %+v %v", listed, err)
+	}
+
+	reply = `{"id":"9c1eaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","title":"Named","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","stationId":null,"status":"in_progress","statusChangedAt":"2026-12-13T12:00:00Z","claim":{"by":"Ada","agent":{"id":"7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Proposal writer"},"role":"builder","expiresAt":"2026-12-13T14:30:00Z"}}`
+	item, err := c.GetItem(context.Background(), "item")
+	if err != nil || item.Claim == nil || item.Claim.Agent == nil || item.Claim.Agent.Name != "Proposal writer" {
+		t.Fatalf("get item %+v %v", item, err)
+	}
+
+	reply = `{"items":[{"id":"9c1eaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","title":"Named","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","stationId":null,"status":"in_progress","statusChangedAt":"2026-12-13T12:00:00Z","claim":{"by":"Ada","agent":{"id":"7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Proposal writer"},"role":"builder","expiresAt":"2026-12-13T14:30:00Z"}},{"id":"8b2daaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","title":"Plain","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","stationId":null,"status":"in_progress","statusChangedAt":"2026-12-13T12:00:00Z","claim":{"by":"Ada","agent":null,"role":"builder","expiresAt":"2026-12-13T14:30:00Z"}}]}`
+	items, err := c.ListItems(context.Background(), "", "")
+	if err != nil || len(items) != 2 || items[0].Claim == nil || items[0].Claim.Agent == nil || items[0].Claim.Agent.Name != "Proposal writer" || items[1].Claim == nil || items[1].Claim.Agent != nil {
+		t.Fatalf("list items %+v %v", items, err)
 	}
 }
 

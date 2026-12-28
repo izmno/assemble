@@ -20,11 +20,19 @@ const maxBody = 1 << 20
 // requestTimeout bounds one board call when the client supplies no HTTP client.
 const requestTimeout = 10 * time.Second
 
+// ClaimAgent is the named agent a claim was made as. Name is the name recorded at claim time.
+type ClaimAgent struct {
+	ID   string `json:"id" jsonschema:"Agent id."`
+	Name string `json:"name" jsonschema:"The agent's name at claim time."`
+}
+
 // Claim is an active work lease. By is the claimer's display name, or empty when unknown.
+// Agent is the named agent the claim was made as, or null when the claim has no agent.
 type Claim struct {
-	By        string `json:"by" jsonschema:"Display name of the person who holds the claim, or an empty string when that account is gone."`
-	Role      string `json:"role" jsonschema:"builder or inspector."`
-	ExpiresAt string `json:"expiresAt" jsonschema:"When the claim ends, as an RFC3339 timestamp."`
+	By        string      `json:"by" jsonschema:"Display name of the person who holds the claim, or an empty string when that account is gone."`
+	Agent     *ClaimAgent `json:"agent" jsonschema:"Agent the claim was made as, or null when the claim has no agent."`
+	Role      string      `json:"role" jsonschema:"builder or inspector."`
+	ExpiresAt string      `json:"expiresAt" jsonschema:"When the claim ends, as an RFC3339 timestamp."`
 }
 
 // Item is one board entry.
@@ -432,11 +440,13 @@ func (c *Client) ListMessages(ctx context.Context, itemID string) ([]Message, er
 }
 
 // ClaimWork leases itemID to userID for role and returns the claim.
-func (c *Client) ClaimWork(ctx context.Context, itemID, role, userID string) (Claim, error) {
+// A nil agent claims with no agent. A non-nil agent is sent as that name.
+func (c *Client) ClaimWork(ctx context.Context, itemID, role, userID string, agent *string) (Claim, error) {
 	body := struct {
-		Role   string `json:"role"`
-		UserID string `json:"userId"`
-	}{Role: role, UserID: userID}
+		Role   string  `json:"role"`
+		UserID string  `json:"userId"`
+		Agent  *string `json:"agent,omitempty"`
+	}{Role: role, UserID: userID, Agent: agent}
 	var out struct {
 		Claim Claim `json:"claim"`
 	}

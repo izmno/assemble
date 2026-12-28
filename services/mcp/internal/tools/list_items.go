@@ -32,6 +32,7 @@ type listedItem struct {
 	StationID       *string      `json:"stationId" jsonschema:"Station that holds the item. Null means the Inbox."`
 	Status          string       `json:"status" jsonschema:"Current status, such as in_progress, inspecting, awaiting_review, changes_requested, or done."`
 	StatusChangedAt string       `json:"statusChangedAt" jsonschema:"When the status last changed, as an RFC3339 timestamp."`
+	Claim           *board.Claim `json:"claim" jsonschema:"Active claim, or null when the item is not claimed. claim.agent is {id, name} or null."`
 	Project         *itemProject `json:"project" jsonschema:"Project the item belongs to. Null when the item has none."`
 }
 
@@ -84,6 +85,7 @@ func listItemViews(items []board.ProjectedItem) []listedItem {
 			StationID:       item.StationID,
 			Status:          item.Status,
 			StatusChangedAt: item.StatusChangedAt,
+			Claim:           item.Claim,
 			Project:         projectSummary(item.Project),
 		})
 	}
