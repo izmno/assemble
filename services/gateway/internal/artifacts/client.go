@@ -147,6 +147,19 @@ func (c *Client) CreateArtifact(ctx context.Context, userID string, body []byte)
 	return out, nil
 }
 
+// CreatePDFArtifact stores a PDF artifact. body is the raw PDF bytes
+// forwarded to the artifacts service with Content-Type application/pdf.
+// A non-empty userID is sent as X-User-Id. The header is omitted when
+// userID is empty, and this client never copies an X-User-Id header
+// from the public request.
+func (c *Client) CreatePDFArtifact(ctx context.Context, userID string, body []byte) (Version, error) {
+	var out Version
+	if err := c.doTyped(ctx, http.MethodPost, "/v1/artifacts", body, "application/pdf", userID, http.StatusCreated, &out); err != nil {
+		return Version{}, err
+	}
+	return out, nil
+}
+
 // AddArtifactVersion stores the next version of an artifact. body is the JSON
 // object forwarded to the artifacts service. A non-empty userID is sent as
 // X-User-Id. The header is omitted when userID is empty, and this client never
@@ -155,6 +168,18 @@ func (c *Client) AddArtifactVersion(ctx context.Context, userID, artifactID stri
 	var out Version
 	path := "/v1/artifacts/" + url.PathEscape(artifactID) + "/versions"
 	if err := c.do(ctx, http.MethodPost, path, body, userID, http.StatusCreated, &out); err != nil {
+		return Version{}, err
+	}
+	return out, nil
+}
+
+// AddPDFVersion stores the next PDF version of an artifact. body is the raw
+// PDF bytes forwarded with Content-Type application/pdf. A non-empty userID
+// is sent as X-User-Id.
+func (c *Client) AddPDFVersion(ctx context.Context, userID, artifactID string, body []byte) (Version, error) {
+	var out Version
+	path := "/v1/artifacts/" + url.PathEscape(artifactID) + "/versions"
+	if err := c.doTyped(ctx, http.MethodPost, path, body, "application/pdf", userID, http.StatusCreated, &out); err != nil {
 		return Version{}, err
 	}
 	return out, nil
@@ -245,6 +270,14 @@ func artifactVersionPath(artifactID string, version int) string {
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body []byte, userID string, want int, dst any) error {
+	contentType := ""
+	if body != nil {
+		contentType = "application/json"
+	}
+	return c.doTyped(ctx, method, path, body, contentType, userID, want, dst)
+}
+
+func (c *Client) doTyped(ctx context.Context, method, path string, body []byte, contentType, userID string, want int, dst any) error {
 	var r io.Reader
 	if body != nil {
 		r = bytes.NewReader(body)
@@ -253,8 +286,8 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte, userI
 	if err != nil {
 		return err
 	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	if userID != "" {
 		req.Header.Set("X-User-Id", userID)

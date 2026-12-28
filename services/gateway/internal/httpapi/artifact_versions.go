@@ -17,6 +17,10 @@ func (h *Server) AddArtifactVersion(w http.ResponseWriter, r *http.Request, arti
 		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
 		return
 	}
+	if isPDFUpload(r) {
+		h.addPDFVersion(w, r, user.ID, artifactID)
+		return
+	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, h.artifactBodyLimit()))
 	if err != nil {
 		var maxErr *http.MaxBytesError

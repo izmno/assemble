@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -600,4 +601,603 @@ func assertExactDocError(t *testing.T, resp *http.Response, status int, code, me
 	if body.Error.Code != code || body.Error.Message != message {
 		t.Fatalf("error %+v", body.Error)
 	}
+}
+
+const (
+	pdfTypeID     = "00000000-0000-4000-8000-000000000003"
+	pdfArtifactID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	pdfSampleSize = 48211
+)
+
+func TestGTWPDF01_CreatePDFWithAPIKey(t *testing.T) {
+	fake := newFakePDFDocs(defaultDocLimit)
+	srv := pdfGateway(t, fake, defaultDocLimit)
+	body := pdfBytes(pdfSampleSize, "%PDF-1.7")
+	resp := pdfCall(t, srv, http.MethodPost, "/api/artifacts", body, "application/pdf", bearer(apiKeySecret), "", "")
+	created := readJSON(t, resp, http.StatusCreated)
+	if created["mediaType"] != "application/pdf" || created["sizeBytes"] != float64(pdfSampleSize) {
+		t.Fatalf("created %#v", created)
+	}
+	if created["createdBy"] != apiOwner || created["version"] != 1.0 {
+		t.Fatalf("created %#v", created)
+	}
+	assertNineVersionFields(t, created)
+	if fake.lastType != "application/pdf" || !bytes.Equal(fake.lastBody, body) {
+		t.Fatalf("forwarded type %q len %d", fake.lastType, len(fake.lastBody))
+	}
+	if fake.lastUser != apiOwner {
+		t.Fatalf("user %q", fake.lastUser)
+	}
+	if fake.lastPath != "/v1/artifacts" {
+		t.Fatalf("path %q", fake.lastPath)
+	}
+}
+
+func TestGTWPDF01_CreatePDFWithCookie(t *testing.T) {
+	fake := newFakePDFDocs(defaultDocLimit)
+	srv := pdfGateway(t, fake, defaultDocLimit)
+	body := pdfBytes(pdfSampleSize, "%PDF-1.7")
+	resp := pdfCall(t, srv, http.MethodPost, "/api/artifacts", body, "application/pdf", "", "assemble", "sess")
+	created := readJSON(t, resp, http.StatusCreated)
+	if created["mediaType"] != "application/pdf" || created["sizeBytes"] != float64(pdfSampleSize) || created["createdBy"] != "user-ada" {
+		t.Fatalf("created %#v", created)
+	}
+	if fake.lastUser != "user-ada" || fake.lastType != "application/pdf" || !bytes.Equal(fake.lastBody, body) {
+		t.Fatalf("forwarded user %q type %q", fake.lastUser, fake.lastType)
+	}
+}
+
+func TestGTWPDF01_AddPDFVersion(t *testing.T) {
+	fake := newFakePDFDocs(defaultDocLimit)
+	srv := pdfGateway(t, fake, defaultDocLimit)
+	first := pdfBytes(64, "%PDF-1.7")
+	created := readJSON(t, pdfCall(t, srv, http.MethodPost, "/api/artifacts", first, "application/pdf", bearer(apiKeySecret), "", ""), http.StatusCreated)
+	id := created["id"].(string)
+	second := pdfBytes(80, "%PDF-1.7")
+	next := readJSON(t, pdfCall(t, srv, http.MethodPost, "/api/artifacts/"+id+"/versions", second, "application/pdf", "", "assemble", "sess"), http.StatusCreated)
+	if next["id"] != id || next["version"] != 2.0 || next["mediaType"] != "application/pdf" || next["sizeBytes"] != 80.0 || next["createdBy"] != "user-ada" {
+		t.Fatalf("next %#v", next)
+	}
+	if fake.lastPath != "/v1/artifacts/"+id+"/versions" || fake.lastType != "application/pdf" || !bytes.Equal(fake.lastBody, second) {
+		t.Fatalf("forwarded path %q type %q", fake.lastPath, fake.lastType)
+	}
+}
+
+func TestGTWPDF01_IgnoresContentTypeParameters(t *testing.T) {
+	fake := newFakePDFDocs(defaultDocLimit)
+	srv := pdfGateway(t, fake, defaultDocLimit)
+	body := []byte("%PDF-1.4\ntrailer")
+	created := readJSON(t, pdfCall(t, srv, http.MethodPost, "/api/artifacts", body, "application/pdf; charset=binary", bearer(apiKeySecret), "", ""), http.StatusCreated)
+	if created["mediaType"] != "application/pdf" || created["sizeBytes"] != float64(len(body)) {
+		t.Fatalf("created %#v", created)
+	}
+	if fake.lastType != "application/pdf" {
+		t.Fatalf("forwarded type %q", fake.lastType)
+	}
+}
+
+func TestGTWPDF02_CookiePDFRequiresHeader(t *testing.T) {
+	fake := newFakePDFDocs(defaultDocLimit)
+	srv := pdfGateway(t, fake, defaultDocLimit)
+	body := pdfBytes(32, "%PDF-1.7")
+	resp := pdfCall(t, srv, http.MethodPost, "/api/artifacts", body, "application/pdf", "", "", "sess")
+	assertStatusCode(t, resp, http.StatusForbidden, "forbidden")
+	if fake.hits.Load() != 0 {
+		t.Fatalf("artifacts hits %d", fake.hits.Load())
+	}
+
+	created := readJSON(t, pdfCall(t, srv, http.MethodPost, "/api/artifacts", body, "application/pdf", "", "assemble", "sess"), http.StatusCreated)
+	id := created["id"].(string)
+	hits := fake.hits.Load()
+	missing := pdfCall(t, srv, http.MethodPost, "/api/artifacts/"+id+"/versions", body, "application/pdf", "", "", "sess")
+	assertStatusCode(t, missing, http.StatusForbidden, "forbidden")
+	if fake.hits.Load() != hits {
+		t.Fatalf("artifacts hits %d", fake.hits.Load())
+	}
+}
+
+func TestGTWPDF02_APIKeyPDFWithoutHeader(t *testing.T) {
+	fake := newFakePDFDocs(defaultDocLimit)
+	srv := pdfGateway(t, fake, defaultDocLimit)
+	body := pdfBytes(32, "%PDF-1.7")
+	created := readJSON(t, pdfCall(t, srv, http.MethodPost, "/api/artifacts", body, "application/pdf", bearer(apiKeySecret), "", ""), http.StatusCreated)
+	if created["createdBy"] != apiOwner {
+		t.Fatalf("created %#v", created)
+	}
+	id := created["id"].(string)
+	next := readJSON(t, pdfCall(t, srv, http.MethodPost, "/api/artifacts/"+id+"/versions", body, "application/pdf", bearer(apiKeySecret), "", ""), http.StatusCreated)
+	if next["createdBy"] != apiOwner || next["version"] != 2.0 {
+		t.Fatalf("next %#v", next)
+	}
+}
+
+func TestGTWPDF02_IgnoresClientUserID(t *testing.T) {
+	fake := newFakePDFDocs(defaultDocLimit)
+	srv := pdfGateway(t, fake, defaultDocLimit)
+	body := pdfBytes(32, "%PDF-1.7")
+
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/artifacts", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/pdf")
+	req.Header.Set("X-Requested-With", "assemble")
+	req.Header.Set("X-User-Id", "spoof")
+	req.AddCookie(&http.Cookie{Name: "assemble_session", Value: "sess"})
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := readJSON(t, resp, http.StatusCreated)
+	if created["createdBy"] != "user-ada" || fake.lastUser != "user-ada" {
+		t.Fatalf("cookie created %#v user %q", created, fake.lastUser)
+	}
+
+	keyReq, err := http.NewRequest(http.MethodPost, srv.URL+"/api/artifacts/"+created["id"].(string)+"/versions", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyReq.Header.Set("Content-Type", "application/pdf")
+	keyReq.Header.Set("Authorization", bearer(apiKeySecret))
+	keyReq.Header.Set("X-User-Id", "spoof")
+	keyResp, err := http.DefaultClient.Do(keyReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := readJSON(t, keyResp, http.StatusCreated)
+	if next["createdBy"] != apiOwner || fake.lastUser != apiOwner {
+		t.Fatalf("key next %#v user %q", next, fake.lastUser)
+	}
+}
+
+func TestGTWPDF03_RejectsOversizedPDFWhileReading(t *testing.T) {
+	limit := int64(defaultDocLimit)
+	fake := newFakePDFDocs(limit)
+	handler := pdfHandler(t, fake, limit)
+	over := pdfBytes(11*1024*1024, "%PDF-1.7")
+	counted := &countingBody{r: bytes.NewReader(over)}
+	req := httptest.NewRequest(http.MethodPost, "/api/artifacts", counted)
+	req.Header.Set("Content-Type", "application/pdf")
+	req.Header.Set("Authorization", bearer(apiKeySecret))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+	}
+	var errBody struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &errBody); err != nil {
+		t.Fatal(err)
+	}
+	if errBody.Error.Code != "too_large" {
+		t.Fatalf("code %q", errBody.Error.Code)
+	}
+	if fake.hits.Load() != 0 {
+		t.Fatalf("artifacts hits %d", fake.hits.Load())
+	}
+	if counted.n >= len(over) {
+		t.Fatalf("read %d of %d oversized bytes", counted.n, len(over))
+	}
+	if counted.n > int(limit)+4096 {
+		t.Fatalf("read %d past limit %d", counted.n, limit)
+	}
+
+	ok := pdfBytes(int(limit), "%PDF-1.7")
+	created := readJSON(t, pdfCallHandler(t, handler, http.MethodPost, "/api/artifacts", ok, "application/pdf", bearer(apiKeySecret), "", ""), http.StatusCreated)
+	if created["sizeBytes"] != float64(limit) {
+		t.Fatalf("at limit %#v", created)
+	}
+}
+
+func TestGTWPDF03_RejectsOversizedPDFVersion(t *testing.T) {
+	limit := int64(100)
+	fake := newFakePDFDocs(limit)
+	srv := pdfGateway(t, fake, limit)
+	created := readJSON(t, pdfCall(t, srv, http.MethodPost, "/api/artifacts", pdfBytes(int(limit), "%PDF-1.7"), "application/pdf", bearer(apiKeySecret), "", ""), http.StatusCreated)
+	id := created["id"].(string)
+	hits := fake.hits.Load()
+	resp := pdfCall(t, srv, http.MethodPost, "/api/artifacts/"+id+"/versions", pdfBytes(int(limit)+1, "%PDF-1.7"), "application/pdf", bearer(apiKeySecret), "", "")
+	assertStatusCode(t, resp, http.StatusRequestEntityTooLarge, "too_large")
+	if fake.hits.Load() != hits {
+		t.Fatalf("artifacts hits %d", fake.hits.Load())
+	}
+}
+
+func TestGTWPDF03_ForwardsArtifactsErrors(t *testing.T) {
+	fake := newFakePDFDocs(defaultDocLimit)
+	srv := pdfGateway(t, fake, defaultDocLimit)
+	body := pdfBytes(32, "%PDF-1.7")
+
+	notPDF := pdfCall(t, srv, http.MethodPost, "/api/artifacts", []byte("<html>not pdf"), "application/pdf", bearer(apiKeySecret), "", "")
+	assertExactDocError(t, notPDF, http.StatusBadRequest, "invalid_request", "invalid request")
+
+	created := readJSON(t, pdfCall(t, srv, http.MethodPost, "/api/artifacts", body, "application/pdf", bearer(apiKeySecret), "", ""), http.StatusCreated)
+	id := created["id"].(string)
+
+	md := postDoc(t, srv, `{"content":"# Title"}`, http.StatusCreated)
+	mismatch := pdfCall(t, srv, http.MethodPost, "/api/artifacts/"+md["id"].(string)+"/versions", body, "application/pdf", bearer(apiKeySecret), "", "")
+	assertExactDocError(t, mismatch, http.StatusBadRequest, "unsupported_kind", "unsupported kind")
+
+	missing := pdfCall(t, srv, http.MethodPost, "/api/artifacts/00000000-0000-4000-8000-000000000099/versions", body, "application/pdf", bearer(apiKeySecret), "", "")
+	assertExactDocError(t, missing, http.StatusNotFound, "not_found", "not found")
+
+	fake.nextStatus = http.StatusRequestEntityTooLarge
+	fake.nextCode = "too_large"
+	fake.nextMessage = "limit 50 bytes"
+	tooBig := pdfCall(t, srv, http.MethodPost, "/api/artifacts/"+id+"/versions", body, "application/pdf", bearer(apiKeySecret), "", "")
+	assertExactDocError(t, tooBig, http.StatusRequestEntityTooLarge, "too_large", "limit 50 bytes")
+}
+
+func TestGTWPDF03_CheckOrder(t *testing.T) {
+	limit := int64(100)
+	fake := newFakePDFDocs(limit)
+	srv := pdfGateway(t, fake, limit)
+	huge := pdfBytes(int(limit)+50, "%PDF-1.7")
+
+	unauth := pdfCall(t, srv, http.MethodPost, "/api/artifacts", huge, "application/pdf", "", "", "")
+	assertStatusCode(t, unauth, http.StatusUnauthorized, "unauthenticated")
+
+	noHeader := pdfCall(t, srv, http.MethodPost, "/api/artifacts", huge, "application/pdf", "", "", "sess")
+	assertStatusCode(t, noHeader, http.StatusForbidden, "forbidden")
+
+	tooBig := pdfCall(t, srv, http.MethodPost, "/api/artifacts", huge, "application/pdf", "", "assemble", "sess")
+	assertStatusCode(t, tooBig, http.StatusRequestEntityTooLarge, "too_large")
+	if fake.hits.Load() != 0 {
+		t.Fatalf("artifacts hits %d", fake.hits.Load())
+	}
+}
+
+func TestGTWPDF04_JSONUploadsReadsAndAuthUnchanged(t *testing.T) {
+	fake := newFakePDFDocs(defaultDocLimit)
+	srv := pdfGateway(t, fake, defaultDocLimit)
+
+	created := postDoc(t, srv, `{"content":"# Spec\n"}`, http.StatusCreated)
+	if created["mediaType"] != "text/markdown" || created["sizeBytes"] != 7.0 || created["createdBy"] != "user-ada" {
+		t.Fatalf("json created %#v", created)
+	}
+	id := created["id"].(string)
+	got := getDoc(t, srv, "/api/artifacts/"+id+"/versions/1", http.StatusOK)
+	assertSameVersion(t, got, created)
+	latest := getDoc(t, srv, "/api/artifacts/"+id, http.StatusOK)
+	assertSameVersion(t, latest, created)
+	listed := getDoc(t, srv, "/api/artifacts/"+id+"/versions", http.StatusOK)
+	rows := versionRows(t, listed)
+	if len(rows) != 1 {
+		t.Fatalf("list %#v", listed)
+	}
+	raw := docCall(t, srv, http.MethodGet, "/api/artifacts/"+id+"/versions/1/raw", "", "", "", "sess")
+	rawBody, err := io.ReadAll(raw.Body)
+	raw.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw.StatusCode != http.StatusOK || string(rawBody) != "# Spec\n" {
+		t.Fatalf("raw %d %q", raw.StatusCode, rawBody)
+	}
+
+	next := postVersion(t, srv, id, `{"content":"# Spec v2\n"}`, http.StatusCreated)
+	if next["version"] != 2.0 || next["mediaType"] != "text/markdown" {
+		t.Fatalf("json next %#v", next)
+	}
+
+	html := postDoc(t, srv, `{"typeId":"00000000-0000-4000-8000-000000000002","content":"<p>Hi</p>"}`, http.StatusCreated)
+	if html["mediaType"] != "text/html" {
+		t.Fatalf("html %#v", html)
+	}
+
+	unauth := pdfCall(t, srv, http.MethodPost, "/api/artifacts", pdfBytes(16, "%PDF-1.7"), "application/pdf", "", "assemble", "")
+	assertStatusCode(t, unauth, http.StatusUnauthorized, "unauthenticated")
+	unauthJSON := docCall(t, srv, http.MethodPost, "/api/artifacts", `{"content":"hello"}`, "", "assemble", "")
+	assertStatusCode(t, unauthJSON, http.StatusUnauthorized, "unauthenticated")
+	unauthRead := docCall(t, srv, http.MethodGet, "/api/artifacts/"+id, "", "", "", "")
+	assertStatusCode(t, unauthRead, http.StatusUnauthorized, "unauthenticated")
+}
+
+type countingBody struct {
+	r io.Reader
+	n int
+}
+
+func (c *countingBody) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += n
+	return n, err
+}
+
+func (c *countingBody) Close() error { return nil }
+
+type fakePDFDocs struct {
+	mu          sync.Mutex
+	limit       int64
+	hits        atomic.Int64
+	lastUser    string
+	lastType    string
+	lastPath    string
+	lastBody    []byte
+	docs        map[string][]storedPDF
+	nextStatus  int
+	nextCode    string
+	nextMessage string
+}
+
+type storedPDF struct {
+	facts   map[string]any
+	content []byte
+	media   string
+}
+
+func newFakePDFDocs(limit int64) *fakePDFDocs {
+	return &fakePDFDocs{limit: limit, docs: map[string][]storedPDF{}}
+}
+
+func (f *fakePDFDocs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.hits.Add(1)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastPath = r.URL.Path
+	f.lastUser = r.Header.Get("X-User-Id")
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil {
+		media = r.Header.Get("Content-Type")
+	}
+	f.lastType = media
+	raw, _ := io.ReadAll(r.Body)
+	f.lastBody = raw
+	if f.nextStatus != 0 {
+		status, code, message := f.nextStatus, f.nextCode, f.nextMessage
+		f.nextStatus, f.nextCode, f.nextMessage = 0, "", ""
+		writeJSON(w, status, map[string]any{"error": map[string]string{"code": code, "message": message}})
+		return
+	}
+	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/artifacts":
+		if media == "application/pdf" {
+			f.createPDF(w, raw)
+			return
+		}
+		f.createJSON(w, raw)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/artifacts/") && strings.HasSuffix(r.URL.Path, "/versions"):
+		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/artifacts/"), "/versions")
+		if media == "application/pdf" {
+			f.addPDF(w, id, raw)
+			return
+		}
+		f.addJSON(w, id, raw)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/artifacts/"):
+		f.read(w, r)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (f *fakePDFDocs) createPDF(w http.ResponseWriter, raw []byte) {
+	if int64(len(raw)) > f.limit {
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": map[string]string{"code": "too_large", "message": "limit " + itoa(int(f.limit)) + " bytes"}})
+		return
+	}
+	if !bytes.HasPrefix(raw, []byte("%PDF-")) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "invalid_request", "message": "invalid request"}})
+		return
+	}
+	facts := pdfFacts(pdfArtifactID, 1, "application/pdf", raw, f.lastUser, pdfTypeID)
+	f.docs[pdfArtifactID] = []storedPDF{{facts: facts, content: raw, media: "application/pdf"}}
+	writeJSON(w, http.StatusCreated, facts)
+}
+
+func (f *fakePDFDocs) createJSON(w http.ResponseWriter, raw []byte) {
+	var body struct {
+		Content string `json:"content"`
+		TypeID  string `json:"typeId"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil || body.Content == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "invalid_request", "message": "invalid request"}})
+		return
+	}
+	if int64(len(body.Content)) > f.limit {
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": map[string]string{"code": "too_large", "message": "limit " + itoa(int(f.limit)) + " bytes"}})
+		return
+	}
+	media := "text/markdown"
+	typeID := docTypeID
+	id := docArtifactID
+	if body.TypeID == "00000000-0000-4000-8000-000000000002" {
+		media = "text/html"
+		typeID = body.TypeID
+		id = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+	}
+	facts := pdfFacts(id, 1, media, []byte(body.Content), f.lastUser, typeID)
+	f.docs[id] = []storedPDF{{facts: facts, content: []byte(body.Content), media: media}}
+	writeJSON(w, http.StatusCreated, facts)
+}
+
+func (f *fakePDFDocs) addPDF(w http.ResponseWriter, id string, raw []byte) {
+	rows, ok := f.docs[id]
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "not found"}})
+		return
+	}
+	if rows[len(rows)-1].media != "application/pdf" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "unsupported_kind", "message": "unsupported kind"}})
+		return
+	}
+	if int64(len(raw)) > f.limit {
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": map[string]string{"code": "too_large", "message": "limit " + itoa(int(f.limit)) + " bytes"}})
+		return
+	}
+	if !bytes.HasPrefix(raw, []byte("%PDF-")) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "invalid_request", "message": "invalid request"}})
+		return
+	}
+	facts := pdfFacts(id, len(rows)+1, "application/pdf", raw, f.lastUser, pdfTypeID)
+	f.docs[id] = append(rows, storedPDF{facts: facts, content: raw, media: "application/pdf"})
+	writeJSON(w, http.StatusCreated, facts)
+}
+
+func (f *fakePDFDocs) addJSON(w http.ResponseWriter, id string, raw []byte) {
+	rows, ok := f.docs[id]
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "not found"}})
+		return
+	}
+	if rows[len(rows)-1].media == "application/pdf" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "unsupported_kind", "message": "unsupported kind"}})
+		return
+	}
+	var body struct {
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil || body.Content == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "invalid_request", "message": "invalid request"}})
+		return
+	}
+	media := rows[0].media
+	typeID := rows[0].facts["typeId"].(string)
+	facts := pdfFacts(id, len(rows)+1, media, []byte(body.Content), f.lastUser, typeID)
+	f.docs[id] = append(rows, storedPDF{facts: facts, content: []byte(body.Content), media: media})
+	writeJSON(w, http.StatusCreated, facts)
+}
+
+func (f *fakePDFDocs) read(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/v1/artifacts/")
+	if !strings.Contains(rest, "/") {
+		rows, ok := f.docs[rest]
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "not found"}})
+			return
+		}
+		writeJSON(w, http.StatusOK, rows[len(rows)-1].facts)
+		return
+	}
+	id, tail, ok := strings.Cut(rest, "/versions")
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	rows, found := f.docs[id]
+	if !found {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "not found"}})
+		return
+	}
+	if tail == "" {
+		out := make([]map[string]any, 0, len(rows))
+		for i := len(rows) - 1; i >= 0; i-- {
+			out = append(out, rows[i].facts)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"versions": out})
+		return
+	}
+	tail = strings.TrimPrefix(tail, "/")
+	raw := strings.HasSuffix(tail, "/raw")
+	version := strings.TrimSuffix(tail, "/raw")
+	idx := 0
+	if version != "1" {
+		if version == "2" && len(rows) >= 2 {
+			idx = 1
+		} else {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "not found"}})
+			return
+		}
+	}
+	if raw {
+		ct := "text/markdown; charset=utf-8"
+		if rows[idx].media == "text/html" {
+			ct = "text/html; charset=utf-8"
+		}
+		if rows[idx].media == "application/pdf" {
+			ct = "application/pdf"
+		}
+		w.Header().Set("Content-Type", ct)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(rows[idx].content)
+		return
+	}
+	writeJSON(w, http.StatusOK, rows[idx].facts)
+}
+
+func pdfFacts(id string, version int, media string, content []byte, user, typeID string) map[string]any {
+	sum := sha256.Sum256(content)
+	return map[string]any{
+		"id":          id,
+		"version":     version,
+		"typeId":      typeID,
+		"typeVersion": 1,
+		"mediaType":   media,
+		"sizeBytes":   len(content),
+		"sha256":      hex.EncodeToString(sum[:]),
+		"createdBy":   user,
+		"createdAt":   "2026-12-08T12:00:00Z",
+	}
+}
+
+func pdfBytes(n int, prefix string) []byte {
+	body := bytes.Repeat([]byte("a"), n)
+	copy(body, prefix)
+	return body
+}
+
+func pdfGateway(t *testing.T, fake *fakePDFDocs, limit int64) *httptest.Server {
+	t.Helper()
+	up := httptest.NewServer(fake)
+	t.Cleanup(up.Close)
+	return docGatewayClient(t, artifacts.New(up.URL), limit, nil)
+}
+
+func pdfHandler(t *testing.T, fake *fakePDFDocs, limit int64) http.Handler {
+	t.Helper()
+	up := httptest.NewServer(fake)
+	t.Cleanup(up.Close)
+	users := keyAccounts()
+	users.user = accounts.User{ID: "user-ada", Email: "ada@example.com", DisplayName: "Ada", CreatedAt: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)}
+	users.bySession = map[string]accounts.User{"sess": users.user}
+	h := httpapi.New(&fakeOIDC{}, users, &fakeStations{}, &fakeBoard{}, auth.Cookies{
+		SessionName: "assemble_session",
+		TxnName:     "assemble_oidc",
+		Secret:      []byte("0123456789abcdef0123456789abcdef"),
+		Secure:      false,
+	}, nil, slog.Default()).WithArtifacts(artifacts.New(up.URL)).WithArtifactLimit(limit)
+	return httpapi.Router(h)
+}
+
+func pdfCall(t *testing.T, srv *httptest.Server, method, path string, body []byte, contentType, auth, csrf, cookie string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(method, srv.URL+path, bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", contentType)
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
+	if csrf != "" {
+		req.Header.Set("X-Requested-With", csrf)
+	}
+	if cookie != "" {
+		req.AddCookie(&http.Cookie{Name: "assemble_session", Value: cookie})
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func pdfCallHandler(t *testing.T, handler http.Handler, method, path string, body []byte, contentType, auth, csrf, cookie string) *http.Response {
+	t.Helper()
+	req := httptest.NewRequest(method, path, bytes.NewReader(body))
+	req.Header.Set("Content-Type", contentType)
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
+	if csrf != "" {
+		req.Header.Set("X-Requested-With", csrf)
+	}
+	if cookie != "" {
+		req.AddCookie(&http.Cookie{Name: "assemble_session", Value: cookie})
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec.Result()
 }

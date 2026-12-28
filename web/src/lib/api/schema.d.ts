@@ -594,16 +594,20 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Add a Markdown artifact.
+         * Add a Markdown, HTML, or PDF artifact.
          * @description Cookie session or API key. Cookie callers send
-         *     `X-Requested-With: assemble`. content is required. typeId and
-         *     typeVersion are optional. The stored version is 1. A body larger
-         *     than twice the global artifact limit plus 4096 bytes, or content
+         *     `X-Requested-With: assemble`. application/json stores Markdown
+         *     or HTML: content is required, typeId and typeVersion are
+         *     optional, and the stored version is 1. A JSON body larger than
+         *     twice the global artifact limit plus 4096 bytes, or content
          *     larger than the global limit, is 413 too_large. Invalid JSON,
          *     invalid UTF-8, an unpaired surrogate escape, and any field other
          *     than content, typeId, and typeVersion are 400 invalid_request.
-         *     An unknown type is 404 not_found. A type that is not markdown is
-         *     400 unsupported_kind.
+         *     An unknown type is 404 not_found. A type that is not markdown or
+         *     html is 400 unsupported_kind. application/pdf stores the raw
+         *     PDF bytes. A PDF body larger than the global artifact limit is
+         *     413 too_large, refused while the body is read. A body that is
+         *     not a PDF is 400 invalid_request.
          */
         post: operations["createArtifact"];
         delete?: never;
@@ -658,14 +662,19 @@ export interface paths {
         /**
          * Add the next version of an artifact.
          * @description Cookie session or API key. Cookie callers send
-         *     `X-Requested-With: assemble`. content is required. The stored
-         *     version keeps the type and type version pinned on version 1. A
-         *     body larger than twice the global artifact limit plus 4096 bytes,
-         *     or content larger than the global limit, is 413 too_large.
-         *     Invalid JSON, invalid UTF-8, an unpaired surrogate escape, and
-         *     any field other than content are 400 invalid_request. An unknown
-         *     artifact is 404 not_found. Content larger than the pinned type
-         *     maxBytes is 413 too_large.
+         *     `X-Requested-With: assemble`. application/json stores Markdown
+         *     or HTML: content is required. The stored version keeps the type
+         *     and type version pinned on version 1. A JSON body larger than
+         *     twice the global artifact limit plus 4096 bytes, or content
+         *     larger than the global limit, is 413 too_large. Invalid JSON,
+         *     invalid UTF-8, an unpaired surrogate escape, and any field other
+         *     than content are 400 invalid_request. An unknown artifact is
+         *     404 not_found. Content larger than the pinned type maxBytes is
+         *     413 too_large. application/pdf stores the raw PDF bytes as the
+         *     next version of a PDF artifact. A PDF body larger than the
+         *     global artifact limit is 413 too_large, refused while the body
+         *     is read. A body that is not a PDF is 400 invalid_request. A
+         *     kind mismatch is 400 unsupported_kind.
          */
         post: operations["addArtifactVersion"];
         delete?: never;
@@ -3394,6 +3403,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CreateArtifact"];
+                "application/pdf": string;
             };
         };
         responses: {
@@ -3482,6 +3492,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AddArtifactVersion"];
+                "application/pdf": string;
             };
         };
         responses: {
