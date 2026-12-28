@@ -26,6 +26,10 @@ func (h *Server) GetArtifactVersionRendered(w http.ResponseWriter, r *http.Reque
 		h.writeDocError(w, err)
 		return
 	}
+	if facts.MediaType == docs.MediaPDF {
+		writeError(w, http.StatusBadRequest, "unsupported_kind", "unsupported kind")
+		return
+	}
 	key := cache.Key{ArtifactID: facts.ID, Version: facts.Version, TypeVersion: facts.TypeVersion}
 	if h.pages != nil {
 		if page, ok := h.pages.Get(key); ok {
@@ -61,6 +65,10 @@ func (h *Server) GetArtifactVersionText(w http.ResponseWriter, r *http.Request, 
 	facts, err := h.docs.Get(r.Context(), artifactID, version)
 	if err != nil {
 		h.writeDocError(w, err)
+		return
+	}
+	if facts.MediaType == docs.MediaPDF {
+		writeError(w, http.StatusBadRequest, "unsupported_kind", "unsupported kind")
 		return
 	}
 	body, _, err := h.docs.Raw(r.Context(), artifactID, version)

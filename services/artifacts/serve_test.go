@@ -260,7 +260,7 @@ func TestARTRUN11_MigrateTwice(t *testing.T) {
 	if err := db.QueryRow(`SELECT COUNT(*) FROM artifacts_types`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n != 2 {
+	if n != 3 {
 		t.Fatalf("built-in types %d", n)
 	}
 	typeRows, err := db.Query(`SELECT id, name, kind, media_type, version, max_bytes FROM artifacts_types ORDER BY id`)
@@ -284,7 +284,7 @@ func TestARTRUN11_MigrateTwice(t *testing.T) {
 	if err := typeRows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 {
+	if len(got) != 3 {
 		t.Fatalf("built-in rows %#v", got)
 	}
 	if got[0].id != "00000000-0000-4000-8000-000000000001" || got[0].name != "markdown" || got[0].kind != "markdown" || got[0].media != "text/markdown" || got[0].version != 1 || got[0].maxBytes.Valid {
@@ -292,6 +292,9 @@ func TestARTRUN11_MigrateTwice(t *testing.T) {
 	}
 	if got[1].id != "00000000-0000-4000-8000-000000000002" || got[1].name != "html" || got[1].kind != "html" || got[1].media != "text/html" || got[1].version != 1 || got[1].maxBytes.Valid {
 		t.Fatalf("built-in html %#v", got[1])
+	}
+	if got[2].id != "00000000-0000-4000-8000-000000000003" || got[2].name != "pdf" || got[2].kind != "pdf" || got[2].media != "application/pdf" || got[2].version != 1 || got[2].maxBytes.Valid {
+		t.Fatalf("built-in pdf %#v", got[2])
 	}
 }
 

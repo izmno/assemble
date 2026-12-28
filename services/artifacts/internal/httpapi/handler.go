@@ -137,6 +137,10 @@ func (h *Server) CreateArtifactType(w http.ResponseWriter, r *http.Request, para
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
+	if in.Kind == types.KindPDF {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
 	if in.Kind != types.KindMarkdown {
 		writeError(w, http.StatusBadRequest, "unsupported_kind", "unsupported kind")
 		return

@@ -123,10 +123,10 @@ func TestARTTYPE05_NamesUnique(t *testing.T) {
 
 func TestARTTYPE06_KindCheck(t *testing.T) {
 	h := newTypesHandler(t, httpapi.Limits{})
-	assertError(t, do(t, h, http.MethodPost, "/v1/types", `{"name":"pdf-type","kind":"pdf"}`, "5b1e"), http.StatusBadRequest, "unsupported_kind")
+	assertError(t, do(t, h, http.MethodPost, "/v1/types", `{"name":"pdf-type","kind":"pdf"}`, "5b1e"), http.StatusBadRequest, "invalid_request")
 	assertError(t, do(t, h, http.MethodPost, "/v1/types", `{"name":"no-kind"}`, "5b1e"), http.StatusBadRequest, "invalid_request")
 	assertError(t, do(t, h, http.MethodPost, "/v1/types", `{"name":"`+strings.Repeat("n", 65)+`","kind":"pdf"}`, "5b1e"), http.StatusBadRequest, "invalid_request")
-	assertError(t, do(t, h, http.MethodPost, "/v1/types", `{"name":"pdf-limit","kind":"pdf","maxBytes":0}`, "5b1e"), http.StatusBadRequest, "unsupported_kind")
+	assertError(t, do(t, h, http.MethodPost, "/v1/types", `{"name":"pdf-limit","kind":"pdf","maxBytes":0}`, "5b1e"), http.StatusBadRequest, "invalid_request")
 }
 
 func TestARTTYPE07_LimitOfAType(t *testing.T) {
@@ -181,7 +181,7 @@ func TestARTTYPE10_ListTypes(t *testing.T) {
 		names = append(names, row["name"].(string))
 		assertEightFields(t, row)
 	}
-	want := []string{"html", "markdown", "Notes", "spec-markdown"}
+	want := []string{"html", "markdown", "Notes", "pdf", "spec-markdown"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Fatalf("names %v", names)
 	}
@@ -219,7 +219,7 @@ func TestARTTYPE13_BuiltinType(t *testing.T) {
 	db := openMigrated(t, dsn)
 	h := httpapi.Router(httpapi.New(db, stubBucket{}, store.NewTypes(db), store.NewVersions(db), httpapi.Limits{}, func() bool { return true }, nil))
 	got := listTypes(t, h)
-	if len(got) != 2 {
+	if len(got) != 3 {
 		t.Fatalf("list %#v", got)
 	}
 	byID := map[string]map[string]any{}
@@ -233,6 +233,10 @@ func TestARTTYPE13_BuiltinType(t *testing.T) {
 	html := byID[types.BuiltinHTMLID]
 	if html["name"] != "html" || html["kind"] != "html" || html["mediaType"] != "text/html" || html["version"] != 1.0 || html["maxBytes"] != nil || html["createdBy"] != nil {
 		t.Fatalf("built-in html %#v", html)
+	}
+	pdf := byID[types.BuiltinPDFID]
+	if pdf["name"] != "pdf" || pdf["kind"] != "pdf" || pdf["mediaType"] != "application/pdf" || pdf["version"] != 1.0 || pdf["maxBytes"] != nil || pdf["createdBy"] != nil {
+		t.Fatalf("built-in pdf %#v", pdf)
 	}
 }
 
@@ -267,14 +271,14 @@ func TestARTTYPE_LoweredGlobalLimitReturnsStored(t *testing.T) {
 func TestARTTYPE_ListOnlyBuiltin(t *testing.T) {
 	h := newTypesHandler(t, httpapi.Limits{})
 	got := listTypes(t, h)
-	if len(got) != 2 {
+	if len(got) != 3 {
 		t.Fatalf("%#v", got)
 	}
 	ids := map[string]bool{}
 	for _, row := range got {
 		ids[row["id"].(string)] = true
 	}
-	if !ids[types.BuiltinID] || !ids[types.BuiltinHTMLID] {
+	if !ids[types.BuiltinID] || !ids[types.BuiltinHTMLID] || !ids[types.BuiltinPDFID] {
 		t.Fatalf("%#v", got)
 	}
 }
@@ -340,6 +344,16 @@ func resetTypesSchema(t *testing.T, dsn string) {
 		'html',
 		1,
 		'text/html',
+		NULL,
+		NULL,
+		'2026-12-25 00:00:00.000000'
+	),
+	(
+		'00000000-0000-4000-8000-000000000003',
+		'pdf',
+		'pdf',
+		1,
+		'application/pdf',
 		NULL,
 		NULL,
 		'2026-12-25 00:00:00.000000'

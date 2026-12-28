@@ -2,7 +2,7 @@
 //
 // A name is trimmed, 1 to 64 Unicode code points, and unique ignoring case.
 // cafe and café are different names. User-created types use kind markdown.
-// Built-in types are markdown and html. A type is stored at version 1. A
+// Built-in types are markdown, html, and pdf. A type is stored at version 1. A
 // later version keeps the name and kind. Each stored version stays as it
 // was written.
 package types
@@ -27,10 +27,14 @@ const (
 	KindMarkdown = "markdown"
 	// KindHTML is the html kind.
 	KindHTML = "html"
+	// KindPDF is the pdf kind.
+	KindPDF = "pdf"
 	// MediaMarkdown is the media type of a markdown type.
 	MediaMarkdown = "text/markdown"
 	// MediaHTML is the media type of an html type.
 	MediaHTML = "text/html"
+	// MediaPDF is the media type of a pdf type.
+	MediaPDF = "application/pdf"
 	// BuiltinID is the id of the built-in markdown type.
 	BuiltinID = "00000000-0000-4000-8000-000000000001"
 	// BuiltinName is the name of the built-in markdown type.
@@ -41,11 +45,17 @@ const (
 	BuiltinHTMLName = "html"
 	// BuiltinHTMLFallbackName is used when a type named html already exists.
 	BuiltinHTMLFallbackName = "html (built-in)"
+	// BuiltinPDFID is the id of the built-in pdf type.
+	BuiltinPDFID = "00000000-0000-4000-8000-000000000003"
+	// BuiltinPDFName is the name of the built-in pdf type when pdf is free.
+	BuiltinPDFName = "pdf"
+	// BuiltinPDFFallbackName is used when a type named pdf already exists.
+	BuiltinPDFFallbackName = "pdf (built-in)"
 )
 
 // IsBuiltin reports whether id is a built-in type that cannot gain a version.
 func IsBuiltin(id string) bool {
-	return id == BuiltinID || id == BuiltinHTMLID
+	return id == BuiltinID || id == BuiltinHTMLID || id == BuiltinPDFID
 }
 
 var (

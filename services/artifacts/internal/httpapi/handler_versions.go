@@ -23,6 +23,10 @@ func (h *Server) AddArtifactVersion(w http.ResponseWriter, r *http.Request, arti
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
+	if isPDFRequest(r) {
+		h.addPDFVersion(w, r, artifactID, caller)
+		return
+	}
 	limit := h.bodyLimit()
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {

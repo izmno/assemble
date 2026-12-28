@@ -8,11 +8,12 @@ info:
 
     Artifact type names are stored trimmed. Names are unique under
     case-insensitive comparison. cafe and café are different names.
-    The built-in types markdown and html are present after migrate.
+    The built-in types markdown, html, and pdf are present after migrate.
     If a type named html already exists, the built-in HTML type is
-    named html (built-in). Each stored type version is immutable.
-    POST /v1/types/{typeId}/versions adds the next version of a
-    user-created type. POST /v1/types accepts only kind markdown.
+    named html (built-in). If a type named pdf already exists, the
+    built-in PDF type is named pdf (built-in). Each stored type version
+    is immutable. POST /v1/types/{typeId}/versions adds the next version
+    of a user-created type. POST /v1/types accepts only kind markdown.
 
     POST /v1/types and POST /v1/types/{typeId}/versions require X-User-Id.
     GET requests do not.
@@ -21,11 +22,14 @@ info:
     require X-User-Id. Artifact reads do not.
     An artifact is stored as version 1. Later versions keep the pinned
     type and type version. Omitting typeId stores Markdown. The built-in
-    HTML type stores HTML.
+    HTML type stores HTML. Content-Type application/pdf stores the raw
+    bytes as a PDF document under the built-in PDF type. Any other
+    Content-Type is parsed as JSON.
     GET /v1/artifacts/{artifactId} returns the latest version.
     GET /v1/artifacts/{artifactId}/versions lists versions newest first.
-    GET .../raw returns the stored bytes as text/markdown or text/html.
-    GET .../rendered returns an HTML page. GET .../text returns plain text.
+    GET .../raw returns the stored bytes as text/markdown, text/html, or
+    application/pdf. GET .../rendered returns an HTML page. GET .../text
+    returns plain text. PDF documents reject /rendered and /text.
 
     Errors use `{ "error": { "code": string, "message": string } }`.
 servers:
@@ -152,6 +156,10 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/CreateArtifact"
+          application/pdf:
+            schema:
+              type: string
+              format: binary
       responses:
         "201":
           description: The stored version.
@@ -198,6 +206,10 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/AddArtifactVersion"
+          application/pdf:
+            schema:
+              type: string
+              format: binary
       responses:
         "201":
           description: The stored version.
@@ -254,7 +266,7 @@ paths:
       summary: Read the raw bytes of one version.
       responses:
         "200":
-          description: The stored Markdown or HTML bytes.
+          description: The stored Markdown, HTML, or PDF bytes.
           content:
             text/markdown:
               schema:
@@ -262,6 +274,10 @@ paths:
             text/html:
               schema:
                 type: string
+            application/pdf:
+              schema:
+                type: string
+                format: binary
         "400":
           $ref: "#/components/responses/Error"
         "404":
@@ -408,6 +424,7 @@ components:
           enum:
             - markdown
             - html
+            - pdf
         version:
           type: integer
         mediaType:
@@ -415,6 +432,7 @@ components:
           enum:
             - text/markdown
             - text/html
+            - application/pdf
         maxBytes:
           type:
             - integer
@@ -475,6 +493,7 @@ components:
           enum:
             - text/markdown
             - text/html
+            - application/pdf
         sizeBytes:
           type: integer
         sha256:
