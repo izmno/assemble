@@ -41,8 +41,10 @@ func TestLRUKeysStayApart(t *testing.T) {
 	c := NewLRU(100)
 	a := Key{ArtifactID: "a", Version: 1, TypeVersion: 1}
 	b := Key{ArtifactID: "a", Version: 1, TypeVersion: 2}
+	text := Key{ArtifactID: "a", Version: 1, TypeVersion: 1, View: ViewText}
 	c.Put(a, []byte("one"))
 	c.Put(b, []byte("two"))
+	c.Put(text, []byte("plain"))
 	got, ok := c.Get(a)
 	if !ok || string(got) != "one" {
 		t.Fatalf("a %q %v", got, ok)
@@ -50,5 +52,9 @@ func TestLRUKeysStayApart(t *testing.T) {
 	got, ok = c.Get(b)
 	if !ok || string(got) != "two" {
 		t.Fatalf("b %q %v", got, ok)
+	}
+	got, ok = c.Get(text)
+	if !ok || string(got) != "plain" {
+		t.Fatalf("text %q %v", got, ok)
 	}
 }

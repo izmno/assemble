@@ -29,7 +29,8 @@ info:
     GET /v1/artifacts/{artifactId}/versions lists versions newest first.
     GET .../raw returns the stored bytes as text/markdown, text/html, or
     application/pdf. GET .../rendered returns an HTML page. GET .../text
-    returns plain text. PDF documents reject /rendered and /text.
+    returns plain text. PDF documents reject /rendered. PDF /text returns
+    extracted text, or 422 unreadable when the text cannot be read.
 
     Errors use `{ "error": { "code": string, "message": string } }`.
 servers:
@@ -320,6 +321,9 @@ paths:
           description: |
             The plain text form of the stored document. Markdown is
             converted to plain text. HTML documents still include tags.
+            PDF documents return extracted page text in page order, with
+            an empty line between pages that contain text. A PDF with no
+            embedded text returns an empty body.
           content:
             text/plain:
               schema:
@@ -328,6 +332,12 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+        "422":
+          description: The text of this PDF cannot be read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "503":
           $ref: "#/components/responses/Error"
 components:

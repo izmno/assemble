@@ -3,15 +3,20 @@ package httpapi
 import (
 	"net/http"
 
-	"github.com/Izmno/assemble/services/artifacts/internal/cache"  // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/artifacts/internal/docs"   // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/artifacts/internal/render" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/artifacts/internal/cache"   // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/artifacts/internal/docs"    // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/artifacts/internal/pdftext" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/artifacts/internal/render"  // pragma: allowlist secret
 )
 
 const (
-	renderedHTMLType = "text/html; charset=utf-8"
-	plainTextType    = "text/plain; charset=utf-8"
-	renderedCSP      = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
+	renderedHTMLType   = "text/html; charset=utf-8"
+	plainTextType      = "text/plain; charset=utf-8"
+	renderedCSP        = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
+	unreadablePDFCode  = "unreadable"
+	unreadablePDFText  = "the text of this PDF cannot be read"
+	cachedPDFTextMark  = 'T'
+	cachedPDFErrorMark = 'U'
 )
 
 // GetArtifactVersionRendered implements ServerInterface.
@@ -68,7 +73,7 @@ func (h *Server) GetArtifactVersionText(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if facts.MediaType == docs.MediaPDF {
-		writeError(w, http.StatusBadRequest, "unsupported_kind", "unsupported kind")
+		h.writePDFText(w, r, facts)
 		return
 	}
 	body, _, err := h.docs.Raw(r.Context(), artifactID, version)
@@ -83,6 +88,55 @@ func (h *Server) GetArtifactVersionText(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
+	writePlainText(w, text)
+}
+
+func (h *Server) writePDFText(w http.ResponseWriter, r *http.Request, facts docs.VersionFacts) {
+	key := cache.Key{ArtifactID: facts.ID, Version: facts.Version, TypeVersion: facts.TypeVersion, View: cache.ViewText}
+	if h.pages != nil {
+		if kept, ok := h.pages.Get(key); ok {
+			writeCachedPDFText(w, kept)
+			return
+		}
+	}
+	body, _, err := h.docs.Raw(r.Context(), facts.ID, facts.Version)
+	if err != nil {
+		h.log.Error("render", "artifact", facts.ID, "version", facts.Version, "err", err)
+		h.writeDocError(w, err)
+		return
+	}
+	text, err := pdftext.Text(body, h.limits.PDFTextTimeout, h.limits.PDFMaxUnpackedBytes)
+	if err != nil {
+		kept := []byte{cachedPDFErrorMark}
+		if h.pages != nil {
+			h.pages.Put(key, kept)
+		}
+		writeError(w, http.StatusUnprocessableEntity, unreadablePDFCode, unreadablePDFText)
+		return
+	}
+	kept := encodePDFText(text)
+	if h.pages != nil {
+		h.pages.Put(key, kept)
+	}
+	writePlainText(w, text)
+}
+
+func encodePDFText(text []byte) []byte {
+	kept := make([]byte, 1+len(text))
+	kept[0] = cachedPDFTextMark
+	copy(kept[1:], text)
+	return kept
+}
+
+func writeCachedPDFText(w http.ResponseWriter, kept []byte) {
+	if len(kept) == 0 || kept[0] == cachedPDFErrorMark {
+		writeError(w, http.StatusUnprocessableEntity, unreadablePDFCode, unreadablePDFText)
+		return
+	}
+	writePlainText(w, kept[1:])
+}
+
+func writePlainText(w http.ResponseWriter, text []byte) {
 	w.Header().Set("Content-Type", plainTextType)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(text)

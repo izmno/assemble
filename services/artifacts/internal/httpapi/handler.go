@@ -16,9 +16,10 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/Izmno/assemble/services/artifacts/internal/cache" // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/artifacts/internal/docs"  // pragma: allowlist secret
-	"github.com/Izmno/assemble/services/artifacts/internal/types" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/artifacts/internal/cache"   // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/artifacts/internal/docs"    // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/artifacts/internal/pdftext" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/artifacts/internal/types"   // pragma: allowlist secret
 )
 
 // Bucket is the object store checked by /readyz and used for artifact bytes.
@@ -31,9 +32,11 @@ type Bucket interface {
 
 // Limits are the byte caps used when a type is added and when pages are kept.
 type Limits struct {
-	MaxArtifactBytes int64
-	MaxTypeBytes     int64
-	RenderCacheBytes int64
+	MaxArtifactBytes    int64
+	MaxTypeBytes        int64
+	RenderCacheBytes    int64
+	PDFTextTimeout      time.Duration
+	PDFMaxUnpackedBytes int64
 }
 
 // Server serves the artifacts API.
@@ -60,6 +63,12 @@ func New(db *sql.DB, bucket Bucket, typeStore types.Store, versions docs.Store, 
 	}
 	if limits.MaxTypeBytes < 1 {
 		limits.MaxTypeBytes = 1048576
+	}
+	if limits.PDFTextTimeout <= 0 {
+		limits.PDFTextTimeout = pdftext.DefaultTimeout
+	}
+	if limits.PDFMaxUnpackedBytes <= 0 {
+		limits.PDFMaxUnpackedBytes = pdftext.DefaultMaxUnpacked
 	}
 	var svc *types.Service
 	if typeStore != nil {

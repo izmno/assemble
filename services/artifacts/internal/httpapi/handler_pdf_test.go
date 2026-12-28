@@ -159,7 +159,7 @@ func TestARTPDF06_RawAndRejectedViews(t *testing.T) {
 		t.Fatalf("raw bytes changed")
 	}
 	assertError(t, do(t, h, http.MethodGet, "/v1/artifacts/"+id+"/versions/1/rendered", "", ""), http.StatusBadRequest, "unsupported_kind")
-	assertError(t, do(t, h, http.MethodGet, "/v1/artifacts/"+id+"/versions/1/text", "", ""), http.StatusBadRequest, "unsupported_kind")
+	assertError(t, do(t, h, http.MethodGet, "/v1/artifacts/"+id+"/versions/1/text", "", ""), http.StatusUnprocessableEntity, "unreadable")
 }
 
 func TestARTPDF07_JSONAndHTMLUnchanged(t *testing.T) {
