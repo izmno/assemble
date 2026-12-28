@@ -87,7 +87,31 @@ func Migrate() error {
 	if err := store.Wait(context.Background(), db, 60*time.Second); err != nil {
 		return err
 	}
-	return store.Migrate(cfg.DB.DSN)
+	docs, err := migrateDocs(cfg)
+	if err != nil {
+		return err
+	}
+	log := runtime.Logger(runtime.Board, cfg.Log.Level)
+	deferred, err := migrateBoard(context.Background(), cfg.DB.DSN, db, docs, runtime.Deps{}, log)
+	if err != nil {
+		return err
+	}
+	if deferred {
+		return finishLegacyMigration(context.Background(), cfg.DB.DSN, db, docs, log)
+	}
+	return nil
+}
+
+// migrateDocs returns an artifacts client when BOARD_ARTIFACTS_BASE_URL is
+// set. A missing URL is allowed until a legacy inline text has to move.
+func migrateDocs(cfg config.Config) (artifacts.Docs, error) {
+	if cfg.Artifacts.BaseURL == "" {
+		return nil, nil
+	}
+	if err := artifactsBaseURL(cfg.Artifacts.BaseURL); err != nil {
+		return nil, err
+	}
+	return artifactstore.New(cfg.Artifacts.BaseURL, runtime.Logger(runtime.Board, cfg.Log.Level)), nil
 }
 
 // Healthcheck exits successfully when this process's /readyz returns 200.
@@ -121,7 +145,8 @@ func setup(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, co
 		_ = db.Close()
 		return nil, config.Config{}, err
 	}
-	if err := store.Migrate(cfg.DB.DSN); err != nil {
+	deferred, err := migrateBoard(ctx, cfg.DB.DSN, db, docs, deps, log)
+	if err != nil {
 		_ = db.Close()
 		return nil, config.Config{}, err
 	}
@@ -152,6 +177,9 @@ func setup(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, co
 	handler := httpapi.Router(httpapi.New(svc, msgs, arts, revs, db, func() bool {
 		return a.State() == app.StateRunning
 	}, log).WithDecisions(decs).WithWork(jobs).WithClaims(newClaims(db, users, line)).WithChanges(feed).WithLinks(edges).WithFlags(flags.New(store.NewFlags(db), users)).WithProjects(proj))
+	if deferred {
+		handler = deferLegacyMigration(a, cfg.DB.DSN, db, docs, log, handler)
+	}
 	// The pool is registered before HTTP so it stops last, after requests drain.
 	a.Add(app.FromCloser("mysql-board", db))
 	return handler, cfg, nil
