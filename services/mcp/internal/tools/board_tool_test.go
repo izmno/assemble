@@ -459,7 +459,7 @@ func TestClaimWork(t *testing.T) {
 	for _, role := range []string{"builder", "inspector"} {
 		body := structured(t, callTool(t, cs, "claim_work", map[string]any{"itemId": itemAtStation, "role": role}))
 		claim, _ := body["claim"].(map[string]any)
-		if len(body) != 1 || len(claim) != 3 || claim["by"] != "Ada" || claim["role"] != role || claim["expiresAt"] != "2026-12-13T14:30:00Z" {
+		if len(body) != 1 || len(claim) != 4 || claim["by"] != "Ada" || claim["agent"] != nil || claim["role"] != role || claim["expiresAt"] != "2026-12-13T14:30:00Z" {
 			t.Fatalf("%s", mustJSON(body))
 		}
 	}
@@ -1388,10 +1388,13 @@ func TestListItems(t *testing.T) {
 		t.Fatalf("%s", mustJSON(body))
 	}
 	raw := mustJSON(body)
-	for _, absent := range []string{`"createdAt"`, `"createdBy"`, `"stationName"`, `"claim"`, `"description"`} {
+	for _, absent := range []string{`"createdAt"`, `"createdBy"`, `"stationName"`, `"description"`} {
 		if strings.Contains(raw, absent) {
 			t.Fatalf("unexpected %s in %s", absent, raw)
 		}
+	}
+	if first["claim"] != nil || second["claim"] != nil {
+		t.Fatalf("unclaimed items should have claim null: %s", raw)
 	}
 	if len(fake.lists) != 1 || fake.lists[0].stationID != "" || fake.lists[0].projectID != "" {
 		t.Fatalf("%+v", fake.lists)
@@ -1676,6 +1679,7 @@ type workCall struct {
 
 type claimCall struct {
 	itemID, role, userID string
+	agent                *string
 }
 
 type releaseCall struct {
@@ -1917,12 +1921,16 @@ func (f *fakeBoard) ListMessages(_ context.Context, itemID string) ([]board.Mess
 	return f.messages[itemID], nil
 }
 
-func (f *fakeBoard) ClaimWork(_ context.Context, itemID, role, userID string) (board.Claim, error) {
-	f.claims = append(f.claims, claimCall{itemID: itemID, role: role, userID: userID})
+func (f *fakeBoard) ClaimWork(_ context.Context, itemID, role, userID string, agent *string) (board.Claim, error) {
+	f.claims = append(f.claims, claimCall{itemID: itemID, role: role, userID: userID, agent: agent})
 	if f.err != nil && (f.errOn == "" || f.errOn == "claim") {
 		return board.Claim{}, f.err
 	}
-	return board.Claim{By: "Ada", Role: role, ExpiresAt: "2026-12-13T14:30:00Z"}, nil
+	claim := board.Claim{By: "Ada", Role: role, ExpiresAt: "2026-12-13T14:30:00Z"}
+	if agent != nil && strings.TrimSpace(*agent) != "" {
+		claim.Agent = &board.ClaimAgent{ID: "7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", Name: strings.TrimSpace(*agent)}
+	}
+	return claim, nil
 }
 
 func (f *fakeBoard) ReleaseWork(_ context.Context, itemID, userID string) error {

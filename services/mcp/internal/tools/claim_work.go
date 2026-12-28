@@ -19,12 +19,13 @@ var claimWorkDoc string
 var claimWorkExamples []byte
 
 type claimWorkInput struct {
-	ItemID string `json:"itemId" jsonschema:"Item to reserve."`
-	Role   string `json:"role" jsonschema:"builder or inspector. The caller chooses this; how they signed in does not."`
+	ItemID string  `json:"itemId" jsonschema:"Item to reserve."`
+	Role   string  `json:"role" jsonschema:"builder or inspector. The caller chooses this; how they signed in does not."`
+	Agent  *string `json:"agent,omitempty" jsonschema:"Optional agent name."`
 }
 
 type claimWorkOutput struct {
-	Claim board.Claim `json:"claim" jsonschema:"Lease recorded for this item: who holds it, the role, and when the 30 minutes end."`
+	Claim board.Claim `json:"claim" jsonschema:"Lease recorded for this item: who holds it, the agent or null, the role, and when the 30 minutes end."`
 }
 
 func claimWork(d Deps) Tool {
@@ -60,9 +61,9 @@ func claimWorkHandler(d Deps) mcp.ToolHandlerFor[claimWorkInput, claimWorkOutput
 		if d.Board == nil {
 			return nil, claimWorkOutput{}, errBoardUnconfigured
 		}
-		claim, err := d.Board.ClaimWork(ctx, in.ItemID, in.Role, user.ID)
+		claim, err := d.Board.ClaimWork(ctx, in.ItemID, in.Role, user.ID, in.Agent)
 		if err != nil {
-			return nil, claimWorkOutput{}, claimFailure(err)
+			return nil, claimWorkOutput{}, claimWorkFailure(err, in.Agent)
 		}
 		return nil, claimWorkOutput{Claim: claim}, nil
 	}

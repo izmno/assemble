@@ -8,7 +8,7 @@ Omit projectId to list work across all projects. Pass a project id from list_pro
 
 Each entry has the item, the station, the instructions for the role you asked for, the current artifact at that station or null, open feedback oldest first, the active claim or null, and worker. item.project is {"id","name"} or null.
 
-`worker` is the agent this station uses for the work. Act as that worker and follow `instructions.role`, which are its instructions. It is null when the station has no worker or when you ask as inspector.
+`worker` is the agent this station uses for the work. Act as that worker and follow `instructions.role`, which are its instructions. It is null when the station has no worker or when you ask as inspector. When you act as that worker, pass `worker.name` as `agent` to `claim_work`.
 
 projects lists each project of the returned items once, with id, name, and rules. It is [] when none of the items has a project.
 
