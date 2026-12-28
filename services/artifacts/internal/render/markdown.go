@@ -1,8 +1,10 @@
-// Package render turns stored Markdown into an HTML page and plain text.
+// Package render turns stored Markdown into an HTML page and plain text,
+// and extracts visible plain text from stored HTML.
 //
 // Markdown is CommonMark with tables, strikethrough, and task lists.
 // Raw HTML stays escaped text. Only http, https, and mailto addresses
-// become links. Images are not loaded.
+// become links. Images are not loaded. HTML extraction follows HTML5
+// parsing and does not execute scripts or fetch referenced resources.
 package render
 
 import (

@@ -151,7 +151,7 @@ func renderedPage(mediaType string, body []byte) ([]byte, error) {
 
 func plainText(mediaType string, body []byte) ([]byte, error) {
 	if mediaType == docs.MediaHTML {
-		return body, nil
+		return render.HTMLText(body)
 	}
 	return render.Text(body)
 }

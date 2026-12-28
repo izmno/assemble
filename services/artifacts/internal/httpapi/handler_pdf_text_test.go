@@ -189,7 +189,7 @@ func TestARTPTX05_RawRenderedMarkdownHTMLUnchanged(t *testing.T) {
 
 	html := postArtifact(t, h, "5b1e", `{"typeId":"`+types.BuiltinHTMLID+`","content":"<h1>Pan</h1>"}`, http.StatusCreated)
 	htmlText := do(t, h, http.MethodGet, "/v1/artifacts/"+html["id"].(string)+"/versions/1/text", "", "")
-	if htmlText.Code != http.StatusOK || htmlText.Header().Get("Content-Type") != "text/plain; charset=utf-8" || htmlText.Body.String() != "<h1>Pan</h1>" {
+	if htmlText.Code != http.StatusOK || htmlText.Header().Get("Content-Type") != "text/plain; charset=utf-8" || htmlText.Body.String() != "Pan" {
 		t.Fatalf("html text %d %q %q", htmlText.Code, htmlText.Header().Get("Content-Type"), htmlText.Body.String())
 	}
 
