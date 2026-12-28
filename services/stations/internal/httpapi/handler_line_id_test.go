@@ -72,17 +72,11 @@ func TestCreateStationUsesFirstLineWhenAnotherLineExists(t *testing.T) {
 	}
 }
 
-func TestCreateStationRejectsLineID(t *testing.T) {
+func TestCreateStationAcceptsFirstLineID(t *testing.T) {
 	srv := newStations(t)
-	resp := postRaw(t, srv, `{"name":"QA","artifact":"Report","lineId":"`+lines.FirstID+`"}`)
-	if resp.StatusCode != http.StatusBadRequest {
-		raw, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		t.Fatalf("status %d %s", resp.StatusCode, raw)
-	}
-	assertCode(t, resp, "invalid_request")
-	if got := listStations(t, srv); len(got) != 0 {
-		t.Fatalf("created %#v", got)
+	created := postStation(t, srv, `{"name":"QA","artifact":"Report","lineId":"`+lines.FirstID+`"}`, http.StatusCreated)
+	if created["lineId"] != lines.FirstID || created["name"] != "QA" || created["position"] != 1.0 {
+		t.Fatalf("created %#v", created)
 	}
 }
 

@@ -4,22 +4,24 @@ info:
   version: 0.1.0
   description: |
     Internal API of the stations service. The gateway is the only caller.
-    This service owns the single shared assembly line. The browser does not
-    call it.
+    This service owns the assembly lines. The browser does not call it.
 
     Station names and artifacts are stored trimmed. Names are unique under
-    case-insensitive comparison among stations on the line. Positions of
-    those stations are the consecutive integers 1..N, and N is at most 20.
+    case-insensitive comparison among stations on the same line. Positions
+    of those stations are the consecutive integers 1..N on that line, and N
+    is at most 20.
     wipLimit is an optional soft cap of 1 to 99. Null means no limit. The
     service stores and returns it and never refuses a request because of it.
 
     PATCH changes the name, artifact, position, wipLimit, or worker of one
     station. An omitted wipLimit is left unchanged, and null clears it. An
     omitted workerId is left unchanged, a string assigns that agent, and
-    null clears the worker. DELETE
-    removes a station from the line. The station row and its configuration
-    stay stored, later positions close up, and the name and position can be
-    reused. A new station with a reused name starts with wipLimit null.
+    null clears the worker. A position is within the station's own line.
+    lineId in a PATCH body is 400. DELETE
+    removes a station from its line. The station row and its configuration
+    stay stored, later positions on that line close up, and the name and
+    position can be reused. DELETE works for a station of any line. A new
+    station with a reused name starts with wipLimit null.
     A removed station is left out of the list. PATCH, DELETE, /config,
     and config history return 404 for an unknown or removed station.
 
@@ -165,16 +167,36 @@ paths:
     get:
       operationId: listStations
       summary: List stations ordered by position.
+      description: |
+        lineId is optional. Omitted: the stations of the first line.
+        A stored line id: the stations of that line, by position, or []
+        when that line has no stations. The value all: the stations of
+        every line, in the order of GET /v1/lines, then by position.
+        An unknown line is 404 not_found.
+      parameters:
+        - name: lineId
+          in: query
+          required: false
+          description: A line id, or all. Omitted means the first line.
+          schema:
+            type: string
       responses:
         "200":
-          description: The stations of the line.
+          description: The stations of that line, or of every line when lineId is all.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/StationList"
+        "404":
+          $ref: "#/components/responses/Error"
     post:
       operationId: createStation
       summary: Add a station, shifting later positions up by one.
+      description: |
+        lineId is optional. Omitted or null: the first line. A stored
+        line id: that line. Names are unique within that line. A line
+        holds at most 20 stations. Position is counted on that line.
+        An unknown line is 400 invalid_request.
       requestBody:
         required: true
         content:
@@ -198,6 +220,9 @@ paths:
     patch:
       operationId: updateStation
       summary: Change a station's name, artifact, position, work-in-progress limit, or worker.
+      description: |
+        Works for a station of any line. A position is within the
+        station's own line. lineId in the body is 400 invalid_request.
       parameters:
         - name: X-User-Id
           in: header
@@ -228,6 +253,9 @@ paths:
     delete:
       operationId: deleteStation
       summary: Remove a station from the line.
+      description: |
+        Works for a station of any line. Later positions on that line
+        close up. Positions on other lines stay unchanged.
       responses:
         "204":
           description: The station was removed. The response has no body.
@@ -515,6 +543,11 @@ components:
             - "null"
           minimum: 1
           maximum: 99
+        lineId:
+          description: Line of the new station. Omitted or null means the first line.
+          type:
+            - string
+            - "null"
     UpdateStationRequest:
       type: object
       additionalProperties: false
@@ -527,7 +560,7 @@ components:
         position:
           type: integer
           minimum: 1
-          description: 1-based index among stations on the line.
+          description: 1-based index among stations on the station's own line.
         wipLimit:
           description: Soft cap of 1 to 99. Omitted means unchanged. Null clears the limit.
           type:

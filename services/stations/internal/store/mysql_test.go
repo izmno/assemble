@@ -94,7 +94,7 @@ func TestMigrationUpDownAndIdempotent(t *testing.T) {
 	if err := db.QueryRow(`SELECT version FROM stations_schema_migrations`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 10 {
+	if version != 11 {
 		t.Fatalf("version %d", version)
 	}
 	if err := Migrate(testDSN); err != nil {
@@ -691,7 +691,7 @@ func TestWipLimitMigrationLeavesExistingNull(t *testing.T) {
 	}
 	db.Close()
 
-	steps(t, -6)
+	steps(t, -7)
 	db = mustOpen(t)
 	t.Cleanup(func() { _ = db.Close() })
 	var column, stations int
@@ -1068,7 +1068,7 @@ func TestStationWorkerMigrationUpDown(t *testing.T) {
 	}
 	db.Close()
 
-	steps(t, -3)
+	steps(t, -4)
 	db = mustOpen(t)
 	t.Cleanup(func() { _ = db.Close() })
 	var column, stations int

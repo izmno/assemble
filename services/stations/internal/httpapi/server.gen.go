@@ -4,6 +4,7 @@
 package httpapi
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -94,7 +95,10 @@ type CreateLineRequest struct {
 // CreateStationRequest defines model for CreateStationRequest.
 type CreateStationRequest struct {
 	Artifact string `json:"artifact"`
-	Name     string `json:"name"`
+
+	// LineId Line of the new station. Omitted or null means the first line.
+	LineId *string `json:"lineId"`
+	Name   string  `json:"name"`
 
 	// Position 1-based. Omitted means the end of the line.
 	Position *int `json:"position,omitempty"`
@@ -210,7 +214,7 @@ type UpdateStationRequest struct {
 	Artifact *string `json:"artifact,omitempty"`
 	Name     *string `json:"name,omitempty"`
 
-	// Position 1-based index among stations on the line.
+	// Position 1-based index among stations on the station's own line.
 	Position *int `json:"position,omitempty"`
 
 	// WipLimit Soft cap of 1 to 99. Omitted means unchanged. Null clears the limit.
@@ -248,6 +252,12 @@ type Error = ErrorResponse
 type UpdateAgentParams struct {
 	// XUserId User id of the caller. Omitted or blank when unknown.
 	XUserId *string `json:"X-User-Id,omitempty"`
+}
+
+// ListStationsParams defines parameters for ListStations.
+type ListStationsParams struct {
+	// LineId A line id, or all. Omitted means the first line.
+	LineId *string `form:"lineId,omitempty" json:"lineId,omitempty"`
 }
 
 // UpdateStationParams defines parameters for UpdateStation.
@@ -311,7 +321,7 @@ type ServerInterface interface {
 	UpdateLine(w http.ResponseWriter, r *http.Request, lineId LineId)
 	// ListStations List stations ordered by position.
 	// (GET /v1/stations)
-	ListStations(w http.ResponseWriter, r *http.Request)
+	ListStations(w http.ResponseWriter, r *http.Request, params ListStationsParams)
 	// CreateStation Add a station, shifting later positions up by one.
 	// (POST /v1/stations)
 	CreateStation(w http.ResponseWriter, r *http.Request)
@@ -388,7 +398,7 @@ func (_ Unimplemented) UpdateLine(w http.ResponseWriter, r *http.Request, lineId
 
 // ListStations List stations ordered by position.
 // (GET /v1/stations)
-func (_ Unimplemented) ListStations(w http.ResponseWriter, r *http.Request) {
+func (_ Unimplemented) ListStations(w http.ResponseWriter, r *http.Request, params ListStationsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -606,8 +616,27 @@ func (siw *ServerInterfaceWrapper) UpdateLine(w http.ResponseWriter, r *http.Req
 // ListStations operation middleware
 func (siw *ServerInterfaceWrapper) ListStations(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListStationsParams
+
+	// ------------- Optional query parameter "lineId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "lineId", r.URL.Query(), &params.LineId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "lineId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lineId", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListStations(w, r)
+		siw.Handler.ListStations(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {

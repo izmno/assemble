@@ -131,14 +131,14 @@ func (t *mysqlTx) Stations(ctx context.Context) ([]line.Station, error) {
 	return out, nil
 }
 
-func (t *mysqlTx) ShiftFrom(ctx context.Context, position int) error {
+func (t *mysqlTx) ShiftFrom(ctx context.Context, lineID string, position int) error {
 	// Increment from the highest position down so the unique position index
 	// never sees two active rows with the same value mid-update.
 	_, err := t.q.db.ExecContext(ctx, `
 		UPDATE stations_stations
 		SET position = position + 1
-		WHERE deleted_at IS NULL AND position >= ?
-		ORDER BY position DESC`, position)
+		WHERE deleted_at IS NULL AND line_id = ? AND position >= ?
+		ORDER BY position DESC`, lineID, position)
 	return err
 }
 
@@ -216,7 +216,7 @@ func (t *mysqlTx) Update(ctx context.Context, id string, in line.UpdateStation) 
 	if in.Position == nil || *in.Position == cur.Position {
 		return nil
 	}
-	return t.moveStation(ctx, id, cur.Position, *in.Position)
+	return t.moveStation(ctx, id, cur.LineID, cur.Position, *in.Position)
 }
 
 func (t *mysqlTx) Remove(ctx context.Context, id string, deletedAt time.Time) error {
@@ -240,8 +240,8 @@ func (t *mysqlTx) Remove(ctx context.Context, id string, deletedAt time.Time) er
 	_, err = t.q.db.ExecContext(ctx, `
 		UPDATE stations_stations
 		SET position = position - 1
-		WHERE deleted_at IS NULL AND position > ?
-		ORDER BY position ASC`, cur.Position)
+		WHERE deleted_at IS NULL AND line_id = ? AND position > ?
+		ORDER BY position ASC`, cur.LineID, cur.Position)
 	return err
 }
 
@@ -258,7 +258,7 @@ func (t *mysqlTx) station(ctx context.Context, id string) (line.Station, bool, e
 	return line.Station{}, false, nil
 }
 
-func (t *mysqlTx) moveStation(ctx context.Context, id string, from, to int) error {
+func (t *mysqlTx) moveStation(ctx context.Context, id, lineID string, from, to int) error {
 	if err := t.setPosition(ctx, id, 0); err != nil {
 		return err
 	}
@@ -267,14 +267,14 @@ func (t *mysqlTx) moveStation(ctx context.Context, id string, from, to int) erro
 		_, err = t.q.db.ExecContext(ctx, `
 			UPDATE stations_stations
 			SET position = position - 1
-			WHERE deleted_at IS NULL AND id <> ? AND position > ? AND position <= ?
-			ORDER BY position ASC`, id, from, to)
+			WHERE deleted_at IS NULL AND line_id = ? AND id <> ? AND position > ? AND position <= ?
+			ORDER BY position ASC`, lineID, id, from, to)
 	} else {
 		_, err = t.q.db.ExecContext(ctx, `
 			UPDATE stations_stations
 			SET position = position + 1
-			WHERE deleted_at IS NULL AND id <> ? AND position >= ? AND position < ?
-			ORDER BY position DESC`, id, to, from)
+			WHERE deleted_at IS NULL AND line_id = ? AND id <> ? AND position >= ? AND position < ?
+			ORDER BY position DESC`, lineID, id, to, from)
 	}
 	if err != nil {
 		return err
