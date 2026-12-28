@@ -47,12 +47,17 @@ func (h *Server) RecordInspection(w http.ResponseWriter, r *http.Request, itemID
 		writeError(w, http.StatusBadRequest, "invalid_request", message)
 		return
 	}
+	if !keyed && body.Agent != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "agent is not allowed for a browser session")
+		return
+	}
 	recorded, err := h.items.RecordInspection(r.Context(), itemID, version, board.NewInspection{
 		UserID:   user.ID,
 		Kind:     kind,
 		Verdict:  body.Verdict,
 		Findings: findingInputs(body.Findings),
 		Summary:  body.Summary,
+		Agent:    body.Agent,
 	})
 	if err != nil {
 		h.writeInspectionError(w, err)

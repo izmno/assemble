@@ -14,7 +14,7 @@ func (h *Server) ListWork(w http.ResponseWriter, r *http.Request, _ ListWorkPara
 		return
 	}
 	q := r.URL.Query()
-	if len(q["role"]) > 1 || len(q["stationId"]) > 1 || len(q["projectId"]) > 1 {
+	if len(q["role"]) > 1 || len(q["stationId"]) > 1 || len(q["projectId"]) > 1 || len(q["agent"]) > 1 {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
@@ -23,7 +23,11 @@ func (h *Server) ListWork(w http.ResponseWriter, r *http.Request, _ ListWorkPara
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
-	list, err := h.items.ListWork(r.Context(), firstQuery(q["role"]), firstQuery(q["stationId"]), user.ID, projectID)
+	var agent *string
+	if vals := q["agent"]; len(vals) == 1 {
+		agent = &vals[0]
+	}
+	list, err := h.items.ListWork(r.Context(), firstQuery(q["role"]), firstQuery(q["stationId"]), user.ID, projectID, agent)
 	if err != nil {
 		h.writeWorkError(w, "list work", err)
 		return
@@ -107,7 +111,7 @@ func (h *Server) writeWorkError(w http.ResponseWriter, op string, err error) {
 }
 
 // workQueryRejected reports that the generated binder refused role, stationId,
-// or projectId on GET /api/work before the handler. ListWork still authenticates first.
+// projectId, or agent on GET /api/work before the handler. ListWork still authenticates first.
 func workQueryRejected(r *http.Request, err error) bool {
 	if r == nil || r.Method != http.MethodGet || r.URL.Path != "/api/work" {
 		return false
@@ -116,7 +120,7 @@ func workQueryRejected(r *http.Request, err error) bool {
 	if !errors.As(err, &invalid) {
 		return false
 	}
-	return invalid.ParamName == "role" || invalid.ParamName == "stationId" || invalid.ParamName == "projectId"
+	return invalid.ParamName == "role" || invalid.ParamName == "stationId" || invalid.ParamName == "projectId" || invalid.ParamName == "agent"
 }
 
 func firstQuery(v []string) string {

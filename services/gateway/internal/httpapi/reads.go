@@ -99,6 +99,7 @@ func toArtifactSummaries(list []board.ArtifactSummary) ArtifactSummaryList {
 			Note:      art.Note,
 			CreatedBy: art.CreatedBy,
 			CreatedAt: art.CreatedAt,
+			Agent:     toAgentRef(art.Agent),
 		})
 	}
 	return ArtifactSummaryList{Artifacts: out}

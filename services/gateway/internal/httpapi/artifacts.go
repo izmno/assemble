@@ -28,6 +28,7 @@ func (h *Server) SubmitArtifact(w http.ResponseWriter, r *http.Request, itemID s
 		Content: body.Content,
 		Type:    body.Type,
 		Note:    body.Note,
+		Agent:   body.Agent,
 	})
 	if err != nil {
 		h.writeArtifactError(w, err)
@@ -66,6 +67,9 @@ func (h *Server) writeArtifactError(w http.ResponseWriter, err error) {
 				}
 				writeError(w, http.StatusConflict, "no_stations", message)
 				return
+			case "already_claimed":
+				writeError(w, http.StatusConflict, "already_claimed", api.Message)
+				return
 			}
 		}
 	}
@@ -84,7 +88,15 @@ func toArtifact(art board.Artifact) Artifact {
 		CreatedBy:   art.CreatedBy,
 		CreatedAt:   art.CreatedAt,
 		Inspections: toInspections(art.Inspections),
+		Agent:       toAgentRef(art.Agent),
 	}
+}
+
+func toAgentRef(in *board.AgentRef) *AgentRef {
+	if in == nil {
+		return nil
+	}
+	return &AgentRef{Id: in.ID, Name: in.Name}
 }
 
 func toInspections(in []board.Inspection) []Inspection {
@@ -102,6 +114,7 @@ func toInspections(in []board.Inspection) []Inspection {
 			Findings: findings,
 			Summary:  row.Summary,
 			At:       row.At,
+			Agent:    toAgentRef(row.Agent),
 		})
 	}
 	return out

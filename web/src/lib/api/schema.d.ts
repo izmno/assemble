@@ -957,6 +957,10 @@ export interface paths {
          *     items with no project. An unknown project id is an empty list.
          *     Anything else is 400 invalid_request. projects lists each distinct
          *     project on the returned work once, with its current rules.
+         *     agent is optional and names an inspector agent. When it is given
+         *     with role inspector, the list keeps items whose current version has
+         *     no active inspection from that caller as that agent. An empty or
+         *     unknown agent, or agent with role builder, is 400 invalid_request.
          */
         get: operations["listWork"];
         put?: never;
@@ -1388,10 +1392,13 @@ export interface paths {
          * @description Stores the next version on the item's current station. An Inbox item
          *     in progress is stored as version 1 at the first station and the item
          *     moves there. Cookie callers send `X-Requested-With: assemble`. API
-         *     key callers do not. An unknown item is 404. An item whose status is
+         *     key callers do not. agent is optional: a name, or null. Omitted or
+         *     null means no agent. An unknown or empty agent is 400
+         *     invalid_request. An unknown item is 404. An item whose status is
          *     not in_progress or changes_requested, or an Inbox item that is not
          *     in_progress, is 409 not_accepting_artifact. An empty line is 409
-         *     no_stations.
+         *     no_stations. While another person or agent holds the builder claim,
+         *     the response is 409 already_claimed.
          */
         post: operations["submitArtifact"];
         delete?: never;
@@ -1445,13 +1452,19 @@ export interface paths {
          * Record an inspection of the current artifact version.
          * @description Cookie callers send `X-Requested-With: assemble`. API key callers do
          *     not. A browser session records kind human. An API key records kind
-         *     agent unless the body sets kind to human or agent. Recording again
-         *     supersedes that inspector's earlier inspection of this version. The
+         *     agent unless the body sets kind to human or agent. agent is optional
+         *     for an API key: a name, or null. Omitted or null means no agent. A
+         *     browser session that supplies a non-null agent is 400
+         *     invalid_request. An unknown or empty agent, or agent with kind
+         *     human, is 400 invalid_request. Recording again supersedes that
+         *     inspector's earlier inspection of this version as that agent. The
          *     first inspection moves the item from inspecting to awaiting_review.
          *     An unknown item is 404 item not found. An unknown version is 404
          *     artifact not found. An item that is not open for inspection, or a
          *     version that is not current, is 409 not_inspectable. Another user's
-         *     active claim is 409 already_claimed.
+         *     active claim is 409 already_claimed. The same user is 409
+         *     already_claimed only when the claim names an agent and the
+         *     inspection names a different agent.
          */
         post: operations["recordInspection"];
         delete?: never;
@@ -2225,6 +2238,8 @@ export interface components {
             type?: string;
             /** @description Optional note, at most 2000 characters. Null and whitespace are stored as absent. */
             note?: string | null;
+            /** @description Optional agent name. Omitted or null means no agent. */
+            agent?: string | null;
         };
         Artifact: {
             /** @description Version number at this station, starting at 1. */
@@ -2254,6 +2269,8 @@ export interface components {
             createdAt: string;
             /** @description Active inspections of this version, oldest first. Empty when there are none. */
             inspections: components["schemas"]["Inspection"][];
+            /** @description Agent the version was submitted as, or null when the version has no agent. Always present in responses; a client should treat a missing value as null. */
+            agent?: components["schemas"]["AgentRef"] | null;
         };
         ArtifactSummary: {
             /** @description Version number at this station, starting at 1. */
@@ -2280,6 +2297,8 @@ export interface components {
              * @description RFC3339 timestamp.
              */
             createdAt: string;
+            /** @description Agent the version was submitted as, or null when the version has no agent. Always present in responses; a client should treat a missing value as null. */
+            agent?: components["schemas"]["AgentRef"] | null;
         };
         ArtifactSummaryList: {
             artifacts: components["schemas"]["ArtifactSummary"][];
@@ -2301,12 +2320,16 @@ export interface components {
             summary: string | null;
             /** Format: date-time */
             at: string;
+            /** @description Agent the inspection was recorded as, or null when the inspection has no agent. Always present in responses; a client should treat a missing value as null. */
+            agent?: components["schemas"]["AgentRef"] | null;
         };
         RecordInspectionRequest: {
             verdict: string;
             kind?: string | null;
             findings?: components["schemas"]["Finding"][] | null;
             summary?: string | null;
+            /** @description Optional agent name. Omitted or null means no agent. A browser session that supplies a non-null agent is 400 invalid_request. */
+            agent?: string | null;
         };
         LineSummary: {
             inbox: components["schemas"]["LineInboxSummary"];
@@ -3839,6 +3862,12 @@ export interface operations {
                  *     parameter to list waiting work across all projects.
                  */
                 projectId?: string;
+                /**
+                 * @description Optional agent name for role inspector. Trimmed and matched
+                 *     ignoring case. Empty, unknown, or used with role builder is
+                 *     400 invalid_request.
+                 */
+                agent?: string;
             };
             header?: never;
             path?: never;
