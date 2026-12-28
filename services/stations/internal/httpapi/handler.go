@@ -311,6 +311,7 @@ func readBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 func toStation(s line.Station) Station {
 	out := Station{
 		Id:        s.ID,
+		LineId:    s.LineID,
 		Name:      s.Name,
 		Artifact:  s.Artifact,
 		Position:  s.Position,

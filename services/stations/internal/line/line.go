@@ -8,6 +8,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"github.com/Izmno/assemble/services/stations/internal/lines" // pragma: allowlist secret
 )
 
 const (
@@ -43,9 +45,10 @@ type WorkerRef struct {
 }
 
 // Station is one step on the line. WipLimit is nil when the station has no limit.
-// Worker is nil when no agent is assigned.
+// Worker is nil when no agent is assigned. LineID is the line the station belongs to.
 type Station struct {
 	ID        string
+	LineID    string
 	Name      string
 	Artifact  string
 	Position  int
@@ -179,6 +182,7 @@ func (s *Service) Add(ctx context.Context, in Create) (Station, error) {
 		}
 		created = Station{
 			ID:        s.ids(),
+			LineID:    lines.FirstID,
 			Name:      name,
 			Artifact:  artifact,
 			Position:  k,

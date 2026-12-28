@@ -147,8 +147,11 @@ type Station struct {
 	Artifact  string    `json:"artifact"`
 	CreatedAt time.Time `json:"createdAt"`
 	Id        string    `json:"id"`
-	Name      string    `json:"name"`
-	Position  int       `json:"position"`
+
+	// LineId Id of the line this station belongs to.
+	LineId   string `json:"lineId"`
+	Name     string `json:"name"`
+	Position int    `json:"position"`
 
 	// WipLimit Soft cap of 1 to 99. Null means no limit.
 	WipLimit *int `json:"wipLimit"`
