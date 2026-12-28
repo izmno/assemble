@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -162,4 +163,12 @@ func (d *workListDocs) Raw(_ context.Context, artifactID string, _ int) (string,
 		return "", d.err
 	}
 	return d.body[artifactID], nil
+}
+
+func (d *workListDocs) Version(context.Context, string, int) (string, error) {
+	return "text/markdown", nil
+}
+
+func (d *workListDocs) OpenPlain(_ context.Context, artifactID string, _ int, _ string) (io.ReadCloser, error) {
+	return io.NopCloser(strings.NewReader(d.body[artifactID])), nil
 }

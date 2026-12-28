@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -311,6 +312,14 @@ func (d *workDocs) Raw(_ context.Context, artifactID string, _ int) (string, err
 		return "", d.err
 	}
 	return d.body[artifactID], nil
+}
+
+func (d *workDocs) Version(context.Context, string, int) (string, error) {
+	return "text/markdown", nil
+}
+
+func (d *workDocs) OpenPlain(_ context.Context, artifactID string, _ int, _ string) (io.ReadCloser, error) {
+	return io.NopCloser(strings.NewReader(d.body[artifactID])), nil
 }
 
 func pin(docs *workDocs, rec artifacts.Record) artifacts.Record {

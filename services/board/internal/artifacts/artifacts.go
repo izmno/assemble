@@ -12,6 +12,7 @@ package artifacts
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -40,8 +41,14 @@ const (
 	MaxNote = 2000
 	// MaxList is the most versions a list returns.
 	MaxList = 500
-	// MediaTypeMarkdown is the media type of every Markdown version the board stores.
+	// MediaTypeMarkdown is the media type of a stored Markdown document.
 	MediaTypeMarkdown = "text/markdown"
+	// MediaTypeHTML is the media type of a stored HTML document.
+	MediaTypeHTML = "text/html"
+	// MediaTypePDF is the media type of a stored PDF document.
+	MediaTypePDF = "application/pdf"
+	// ShortenedMark is appended when stored-document text exceeds MaxContent.
+	ShortenedMark = "[Shortened to 100,000 characters.]"
 )
 
 // maxVersion is the largest version number the board stores.
@@ -78,6 +85,9 @@ var ErrNoStations = errors.New("the line has no stations")
 // ErrStorageUnavailable means the artifacts service could not store or return content.
 var ErrStorageUnavailable = errors.New("artifact storage is unavailable")
 
+// ErrDocumentMissing means the artifacts service has no such document version.
+var ErrDocumentMissing = errors.New("stored document not found")
+
 // Agent is the named agent a version was submitted as. Name is the name at submit time.
 type Agent struct {
 	ID, Name string
@@ -107,12 +117,17 @@ type Artifact struct {
 // Input is a create request after JSON decoding. A nil Type means the field
 // was omitted and defaults to text. A non-nil Type must be exactly text.
 // Agent is the optional agent name. Nil means no agent.
+// ContentSet is true when the request included content. ArtifactID and
+// ArtifactVersion name a stored document when content is omitted.
 type Input struct {
-	UserID  string
-	Content string
-	Type    *string
-	Note    *string
-	Agent   *string
+	UserID          string
+	Content         string
+	ContentSet      bool
+	ArtifactID      *string
+	ArtifactVersion *int
+	Type            *string
+	Note            *string
+	Agent           *string
 }
 
 // ItemState is an item row seen under the submit lock. StationID is nil in the Inbox.
@@ -192,10 +207,14 @@ type agents interface {
 
 // Docs stores Markdown in the artifacts service and reads a pinned version.
 // StoreMarkdown returns the new artifact id. Raw returns the exact stored
-// bytes. Neither method logs content.
+// bytes. Version returns the media type of one stored version. OpenPlain
+// streams the plain text of a Markdown or HTML version: stored Markdown
+// bytes, or the HTML /text extraction. None of these methods log content.
 type Docs interface {
 	StoreMarkdown(ctx context.Context, userID, content string) (id string, version int, err error)
 	Raw(ctx context.Context, artifactID string, artifactVersion int) (string, error)
+	Version(ctx context.Context, artifactID string, artifactVersion int) (mediaType string, err error)
+	OpenPlain(ctx context.Context, artifactID string, artifactVersion int, mediaType string) (io.ReadCloser, error)
 }
 
 // Service submits artifact versions and reads them back.
@@ -280,7 +299,7 @@ func (s *Service) Create(ctx context.Context, itemID string, in Input) (Artifact
 	if err != nil {
 		return Artifact{}, err
 	}
-	artifactID, artifactVersion, err := s.storeMarkdown(ctx, norm.userID, norm.content)
+	artifactID, artifactVersion, err := s.pinDocument(ctx, &norm)
 	if err != nil {
 		return Artifact{}, err
 	}
@@ -445,6 +464,58 @@ func (s *Service) storeMarkdown(ctx context.Context, userID, content string) (st
 	return id, 1, nil
 }
 
+func (s *Service) pinDocument(ctx context.Context, norm *normalized) (string, int, error) {
+	if !norm.byRef {
+		id, version, err := s.storeMarkdown(ctx, norm.userID, norm.content)
+		if err != nil {
+			return "", 0, err
+		}
+		norm.mediaType = MediaTypeMarkdown
+		return id, version, nil
+	}
+	text, media, err := s.referenceText(ctx, norm.artifactID, norm.artifactVersion)
+	if err != nil {
+		return "", 0, err
+	}
+	norm.content = text
+	norm.mediaType = media
+	return norm.artifactID, norm.artifactVersion, nil
+}
+
+func (s *Service) referenceText(ctx context.Context, artifactID string, artifactVersion int) (string, string, error) {
+	if s.docs == nil {
+		return "", "", ErrStorageUnavailable
+	}
+	media, err := s.docs.Version(ctx, artifactID, artifactVersion)
+	if err != nil {
+		return "", "", documentError(err)
+	}
+	switch media {
+	case MediaTypeMarkdown, MediaTypeHTML:
+	case MediaTypePDF:
+		return "", "", &item.Invalid{Message: "pdf documents cannot be submitted"}
+	default:
+		return "", "", &item.Invalid{Message: "stored document must be Markdown or HTML"}
+	}
+	body, err := s.docs.OpenPlain(ctx, artifactID, artifactVersion, media)
+	if err != nil {
+		return "", "", documentError(err)
+	}
+	defer body.Close()
+	text, err := readPreview(body)
+	if err != nil {
+		return "", "", ErrStorageUnavailable
+	}
+	return text, media, nil
+}
+
+func documentError(err error) error {
+	if errors.Is(err, ErrDocumentMissing) {
+		return &item.Invalid{Message: "stored document not found"}
+	}
+	return ErrStorageUnavailable
+}
+
 func referenced(rec Record) bool {
 	return rec.ArtifactID != "" && rec.ArtifactVersion > 0
 }
@@ -483,7 +554,10 @@ func (s *Service) version(state ItemState, stationID string, version int, norm n
 		CreatedAt:       s.now().UTC().Truncate(time.Microsecond),
 		ArtifactID:      artifactID,
 		ArtifactVersion: artifactVersion,
-		MediaType:       MediaTypeMarkdown,
+		MediaType:       norm.mediaType,
+	}
+	if rec.MediaType == "" {
+		rec.MediaType = MediaTypeMarkdown
 	}
 	if norm.agent != nil {
 		id, name := norm.agent.ID, norm.agent.Name
@@ -505,16 +579,50 @@ func accepting(state ItemState) bool {
 }
 
 type normalized struct {
-	userID  string
-	content string
-	typ     string
-	note    *string
-	agent   *Agent
+	userID          string
+	content         string
+	typ             string
+	note            *string
+	agent           *Agent
+	byRef           bool
+	artifactID      string
+	artifactVersion int
+	mediaType       string
 }
 
 func normalize(in Input) (normalized, error) {
 	if in.UserID == "" {
 		return normalized{}, &item.Invalid{Message: "user is required"}
+	}
+	hasContent := in.ContentSet || in.Content != ""
+	hasID := in.ArtifactID != nil
+	hasVer := in.ArtifactVersion != nil
+	if hasContent && (hasID || hasVer) {
+		return normalized{}, &item.Invalid{Message: "submit either content or artifactId with artifactVersion"}
+	}
+	if hasID || hasVer {
+		if !hasID || !hasVer || strings.TrimSpace(*in.ArtifactID) == "" {
+			return normalized{}, &item.Invalid{Message: "artifactId and artifactVersion are required"}
+		}
+		if *in.ArtifactVersion < 1 {
+			return normalized{}, &item.Invalid{Message: "artifactVersion must be a positive integer"}
+		}
+		note, err := noteOf(in.Note)
+		if err != nil {
+			return normalized{}, err
+		}
+		typ, err := typeOf(in.Type)
+		if err != nil {
+			return normalized{}, err
+		}
+		return normalized{
+			userID:          in.UserID,
+			typ:             typ,
+			note:            note,
+			byRef:           true,
+			artifactID:      strings.TrimSpace(*in.ArtifactID),
+			artifactVersion: *in.ArtifactVersion,
+		}, nil
 	}
 	if strings.TrimSpace(in.Content) == "" {
 		return normalized{}, &item.Invalid{Message: "content is required"}
@@ -609,4 +717,50 @@ func (s *Service) resolveAgent(ctx context.Context, name *string) (*Agent, error
 		}
 	}
 	return nil, &item.Invalid{Message: "unknown agent"}
+}
+
+func readPreview(r io.Reader) (string, error) {
+	var b strings.Builder
+	buf := make([]byte, 4096)
+	var pending []byte
+	runes := 0
+	for {
+		n, err := r.Read(buf)
+		pending = append(pending, buf[:n]...)
+		for len(pending) > 0 {
+			if !utf8.FullRune(pending) && err == nil {
+				break
+			}
+			ru, size := utf8.DecodeRune(pending)
+			pending = pending[size:]
+			b.WriteRune(ru)
+			runes++
+			if runes > MaxContent {
+				return shortenPreview(b.String()), nil
+			}
+		}
+		if err == io.EOF {
+			if len(pending) > 0 {
+				b.Write(pending)
+			}
+			return b.String(), nil
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+}
+
+func shortenPreview(text string) string {
+	suffix := "\n" + ShortenedMark
+	keep := MaxContent - utf8.RuneCountInString(suffix)
+	runes := []rune(text)
+	if len(runes) > keep {
+		runes = runes[:keep]
+	}
+	out := string(runes) + suffix
+	if utf8.RuneCountInString(out) > MaxContent {
+		return string([]rune(out)[:MaxContent])
+	}
+	return out
 }

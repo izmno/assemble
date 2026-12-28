@@ -26,7 +26,7 @@ func TestListArtifactsIncludesStoredDocument(t *testing.T) {
 	h := httpapi.Router(httpapi.New(nil, nil, svc, nil, nil, nil, nil))
 
 	status, raw := postArt(t, h, artItem, `{"userId":"user-ada","content":"# Draft"}`)
-	if status != http.StatusCreated || strings.Contains(raw, "artifactId") || strings.Contains(raw, "mediaType") || !strings.Contains(raw, `"type":"text"`) || !strings.Contains(raw, `"content":"# Draft"`) {
+	if status != http.StatusCreated || !strings.Contains(raw, `"artifactId"`) || !strings.Contains(raw, `"mediaType":"text/markdown"`) || !strings.Contains(raw, `"type":"text"`) || !strings.Contains(raw, `"content":"# Draft"`) {
 		t.Fatalf("submit %d %s", status, raw)
 	}
 

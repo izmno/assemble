@@ -385,8 +385,14 @@ func (e ReviewRequestDecision) Valid() bool {
 // Artifact defines model for Artifact.
 type Artifact struct {
 	// Agent Agent the version was submitted as, with the name recorded at submit time, or null when the version has no agent.
-	Agent   *ClaimAgent `json:"agent"`
-	Content string      `json:"content"`
+	Agent *ClaimAgent `json:"agent"`
+
+	// ArtifactId Id of the stored document in the artifacts service.
+	ArtifactId *string `json:"artifactId,omitempty"`
+
+	// ArtifactVersion Version number in the artifacts service.
+	ArtifactVersion *int   `json:"artifactVersion,omitempty"`
+	Content         string `json:"content"`
 
 	// CreatedAt RFC3339 timestamp.
 	CreatedAt time.Time `json:"createdAt"`
@@ -397,6 +403,9 @@ type Artifact struct {
 
 	// Inspections Active inspections of this version, oldest first. Empty when there are none.
 	Inspections []Inspection `json:"inspections"`
+
+	// MediaType Media type of the stored document, such as text/markdown or text/html.
+	MediaType *string `json:"mediaType,omitempty"`
 
 	// Note Optional note. Always present; null when the version has none.
 	Note *string `json:"note"`
@@ -521,8 +530,19 @@ type ClaimResponse struct {
 // CreateArtifactRequest defines model for CreateArtifactRequest.
 type CreateArtifactRequest struct {
 	// Agent Optional agent name. Trimmed and matched ignoring case. Omitted or null means no agent. Empty or unknown is 400 invalid_request.
-	Agent   *string `json:"agent"`
-	Content string  `json:"content"`
+	Agent *string `json:"agent"`
+
+	// ArtifactId Id of a stored document in the artifacts service. Required
+	// with artifactVersion when content is omitted.
+	ArtifactId *string `json:"artifactId,omitempty"`
+
+	// ArtifactVersion Version of the stored document. Required with artifactId when
+	// content is omitted. A value below 1 is 400 invalid_request.
+	ArtifactVersion *int `json:"artifactVersion,omitempty"`
+
+	// Content Inline Markdown. Supply either content or artifactId with
+	// artifactVersion. Both or neither is 400 invalid_request.
+	Content *string `json:"content,omitempty"`
 
 	// Note Optional note. Null and whitespace are stored as absent.
 	Note *string `json:"note"`
