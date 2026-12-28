@@ -722,23 +722,37 @@ func (h *Server) CreateMessage(w http.ResponseWriter, r *http.Request, itemID st
 
 // CreateArtifact implements ServerInterface.
 func (h *Server) CreateArtifact(w http.ResponseWriter, r *http.Request, itemID string) {
-	var body CreateArtifactRequest
+	var body struct {
+		UserID          string  `json:"userId"`
+		Content         *string `json:"content"`
+		ArtifactID      *string `json:"artifactId"`
+		ArtifactVersion *int    `json:"artifactVersion"`
+		Type            *string `json:"type"`
+		Note            *string `json:"note"`
+		Agent           *string `json:"agent"`
+	}
 	if err := decodeJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
 		return
 	}
-	created, err := h.artifacts.Create(r.Context(), itemID, artifacts.Input{
-		UserID:  body.UserId,
-		Content: body.Content,
-		Type:    body.Type,
-		Note:    body.Note,
-		Agent:   body.Agent,
-	})
+	in := artifacts.Input{
+		UserID:          body.UserID,
+		ArtifactID:      body.ArtifactID,
+		ArtifactVersion: body.ArtifactVersion,
+		Type:            body.Type,
+		Note:            body.Note,
+		Agent:           body.Agent,
+	}
+	if body.Content != nil {
+		in.Content = *body.Content
+		in.ContentSet = true
+	}
+	created, err := h.artifacts.Create(r.Context(), itemID, in)
 	if err != nil {
 		h.writeArtifactError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, toArtifact(created))
+	writeJSON(w, http.StatusCreated, toCreatedArtifact(created))
 }
 
 // ListArtifacts implements ServerInterface.
@@ -969,6 +983,21 @@ func toArtifact(art artifacts.Artifact) Artifact {
 		Inspections: toInspections(art.Inspections),
 		Agent:       toClaimAgent(art.Agent),
 	}
+}
+
+func toCreatedArtifact(art artifacts.Artifact) Artifact {
+	out := toArtifact(art)
+	if art.ArtifactID != "" && art.ArtifactVersion > 0 {
+		id := art.ArtifactID
+		version := art.ArtifactVersion
+		out.ArtifactId = &id
+		out.ArtifactVersion = &version
+		if art.MediaType != "" {
+			media := art.MediaType
+			out.MediaType = &media
+		}
+	}
+	return out
 }
 
 func toClaimAgent(agent *artifacts.Agent) *ClaimAgent {

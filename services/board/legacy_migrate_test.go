@@ -263,7 +263,7 @@ func TestUpgradeThenSubmitStoresNewText(t *testing.T) {
 		t.Fatal(err)
 	}
 	status, raw := postJSON(t, h, "/v1/items/"+legacyItem+"/artifacts", `{"userId":"user-ada","content":"  after upgrade  "}`)
-	if status != http.StatusCreated || strings.Contains(raw, "artifactId") {
+	if status != http.StatusCreated || !strings.Contains(raw, `"artifactId"`) {
 		t.Fatalf("submit %d %s", status, raw)
 	}
 	status, raw = getJSON(t, h, "/v1/items/"+legacyItem+"/artifacts/2?stationId="+legacyStation)

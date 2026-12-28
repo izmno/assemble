@@ -3,6 +3,8 @@ package artifacts
 import (
 	"context"
 	"fmt"
+	"io"
+	"strings"
 	"sync"
 
 	"github.com/Izmno/assemble/services/board/internal/items" // pragma: allowlist secret
@@ -17,7 +19,11 @@ type stubDocs struct {
 	rawErr  error
 	id      string
 	bodies  map[string]string
+	media   map[string]string
+	plain   map[string]string
 	raws    int
+	missing bool
+	down    bool
 }
 
 func (d *stubDocs) StoreMarkdown(_ context.Context, userID, content string) (string, int, error) {
@@ -60,6 +66,50 @@ func (d *stubDocs) Raw(_ context.Context, artifactID string, artifactVersion int
 	return "", fmt.Errorf("missing %s/%d", artifactID, artifactVersion)
 }
 
+func (d *stubDocs) Version(_ context.Context, artifactID string, artifactVersion int) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.down || d.err != nil {
+		return "", ErrStorageUnavailable
+	}
+	key := fmt.Sprintf("%s/%d", artifactID, artifactVersion)
+	if d.missing {
+		return "", ErrDocumentMissing
+	}
+	if media, ok := d.media[key]; ok {
+		return media, nil
+	}
+	if _, ok := d.bodies[key]; ok {
+		return MediaTypeMarkdown, nil
+	}
+	if _, ok := d.plain[key]; ok {
+		return MediaTypeHTML, nil
+	}
+	return "", ErrDocumentMissing
+}
+
+func (d *stubDocs) OpenPlain(_ context.Context, artifactID string, artifactVersion int, mediaType string) (io.ReadCloser, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.raws++
+	if d.down || d.err != nil || d.rawErr != nil {
+		return nil, ErrStorageUnavailable
+	}
+	key := fmt.Sprintf("%s/%d", artifactID, artifactVersion)
+	if d.missing {
+		return nil, ErrDocumentMissing
+	}
+	if mediaType == MediaTypeHTML {
+		if body, ok := d.plain[key]; ok {
+			return io.NopCloser(strings.NewReader(body)), nil
+		}
+	}
+	if body, ok := d.bodies[key]; ok {
+		return io.NopCloser(strings.NewReader(body)), nil
+	}
+	return nil, ErrDocumentMissing
+}
+
 func (d *stubDocs) put(id string, version int, content string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -67,6 +117,26 @@ func (d *stubDocs) put(id string, version int, content string) {
 		d.bodies = map[string]string{}
 	}
 	d.bodies[fmt.Sprintf("%s/%d", id, version)] = content
+}
+
+func (d *stubDocs) putDoc(id string, version int, media, stored, plain string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	key := fmt.Sprintf("%s/%d", id, version)
+	if d.bodies == nil {
+		d.bodies = map[string]string{}
+	}
+	if d.media == nil {
+		d.media = map[string]string{}
+	}
+	if d.plain == nil {
+		d.plain = map[string]string{}
+	}
+	d.media[key] = media
+	d.bodies[key] = stored
+	if plain != "" {
+		d.plain[key] = plain
+	}
 }
 
 func ready(store Store, users items.Users) *Service {

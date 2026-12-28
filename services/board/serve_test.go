@@ -147,7 +147,7 @@ func TestAllInOneSubmitWithoutArtifactsURL(t *testing.T) {
 	})
 
 	status, raw := postJSON(t, h, "/v1/items/"+itemID+"/artifacts", `{"userId":"user-ada","content":"  all-in-one  "}`)
-	if status != http.StatusCreated || stored != "  all-in-one  " || user != "user-ada" || strings.Contains(raw, "artifactId") {
+	if status != http.StatusCreated || stored != "  all-in-one  " || user != "user-ada" || !strings.Contains(raw, `"artifactId"`) {
 		t.Fatalf("%d stored %q user %q %s", status, stored, user, raw)
 	}
 

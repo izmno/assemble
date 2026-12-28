@@ -36,14 +36,27 @@ info:
 
     The board also stores artifact versions per item and station.
     POST /v1/items/{itemId}/artifacts submits the next version for the
-    item's current station. When the item is in the Inbox, that submit
-    stores version 1 at the first station on the line and moves the item
-    there. Messages that had no station move with it. The previous current
-    version at a station becomes superseded. When that station's inspector
-    is enabled the item status becomes inspecting; otherwise it becomes
-    awaiting_review. The item accepts an artifact while it is at a station
-    and its status is in_progress or changes_requested, or while it is in
-    the Inbox with status in_progress. An empty line is 409 no_stations.
+    item's current station. The request supplies either inline content or
+    a stored document reference (artifactId and artifactVersion), not both
+    and not neither. Inline content is stored as a new Markdown document.
+    A reference pins that exact stored Markdown or HTML version; content
+    in the response is the document's plain text, at most 100,000
+    characters. HTML uses the artifacts service /text extraction. Text
+    longer than 100,000 characters is shortened and ends with
+    [Shortened to 100,000 characters.]. A missing document, a missing
+    version, a PDF, both content and a reference, neither, or only one of
+    artifactId and artifactVersion is 400 invalid_request. When the
+    artifacts service is unreachable the response is 503
+    storage_unavailable and the item is unchanged. The same stored
+    version may be submitted on more than one item. When the item is in
+    the Inbox, that submit stores version 1 at the first station on the
+    line and moves the item there. Messages that had no station move with
+    it. The previous current version at a station becomes superseded.
+    When that station's inspector is enabled the item status becomes
+    inspecting; otherwise it becomes awaiting_review. The item accepts an
+    artifact while it is at a station and its status is in_progress or
+    changes_requested, or while it is in the Inbox with status
+    in_progress. An empty line is 409 no_stations.
     An optional agent name, trimmed and matched ignoring case against
     agents stored by the stations service, is snapshotted on the version
     as {"id","name"} with the name at submit time. Omitted or null means
@@ -774,7 +787,10 @@ paths:
         that claim names an agent, the same user submitting as a different
         named agent is also 409 already_claimed. The same user submitting
         with no agent is accepted, and a claim with no agent accepts any
-        named agent of that user.
+        named agent of that user. Supply either content or artifactId with
+        artifactVersion. Both, neither, only one of artifactId and
+        artifactVersion, artifactVersion below 1, a missing stored
+        document or version, or a PDF document is 400 invalid_request.
       requestBody:
         required: true
         content:
@@ -783,7 +799,7 @@ paths:
               $ref: "#/components/schemas/CreateArtifactRequest"
       responses:
         "201":
-          description: The stored version. inspections is [].
+          description: The stored version. inspections is []. artifactId, artifactVersion, and mediaType name the stored document. content is text of at most 100,000 characters.
           content:
             application/json:
               schema:
@@ -795,7 +811,7 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
         "503":
-          description: The artifacts service could not store content (storage_unavailable), or a named agent was given and the stations service did not answer (unavailable). Nothing is stored in board.
+          description: The artifacts service could not store or read content (storage_unavailable), or a named agent was given and the stations service did not answer (unavailable). Nothing is stored in board.
           $ref: "#/components/responses/Error"
   /v1/items/{itemId}/artifacts/{version}:
     parameters:
@@ -817,9 +833,13 @@ paths:
       summary: Read one artifact version, including its content.
       description: |
         stationId is required and names the station whose version this is.
-        Any status is returned, including superseded and outdated. An unknown
-        item is 404. A missing version at that station is 404. A legacy item
-        version without a reference is 404.
+        Any status is returned, including superseded and outdated. content
+        is the document's plain text, at most 100,000 characters. HTML uses
+        the artifacts service /text extraction. Markdown uses the stored
+        text. Text longer than 100,000 characters ends with
+        [Shortened to 100,000 characters.]. An unknown item is 404. A
+        missing version at that station is 404. A legacy item version
+        without a reference is 404.
       parameters:
         - name: stationId
           in: query
@@ -1811,7 +1831,6 @@ components:
       additionalProperties: false
       required:
         - userId
-        - content
       properties:
         userId:
           type: string
@@ -1820,6 +1839,20 @@ components:
             that the user exists; an unknown user is a 400.
         content:
           type: string
+          description: |
+            Inline Markdown. Supply either content or artifactId with
+            artifactVersion. Both or neither is 400 invalid_request.
+        artifactId:
+          type: string
+          description: |
+            Id of a stored document in the artifacts service. Required
+            with artifactVersion when content is omitted.
+        artifactVersion:
+          type: integer
+          minimum: 1
+          description: |
+            Version of the stored document. Required with artifactId when
+            content is omitted. A value below 1 is 400 invalid_request.
         type:
           type: string
           description: |
@@ -1890,6 +1923,16 @@ components:
           oneOf:
             - $ref: "#/components/schemas/ClaimAgent"
             - type: "null"
+        artifactId:
+          type: string
+          description: Id of the stored document in the artifacts service.
+        artifactVersion:
+          type: integer
+          minimum: 1
+          description: Version number in the artifacts service.
+        mediaType:
+          type: string
+          description: Media type of the stored document, such as text/markdown or text/html.
     Finding:
       type: object
       additionalProperties: false

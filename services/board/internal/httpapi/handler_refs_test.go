@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,6 +21,14 @@ func (failDocs) StoreMarkdown(context.Context, string, string) (string, int, err
 
 func (failDocs) Raw(context.Context, string, int) (string, error) {
 	return "", errors.New("down")
+}
+
+func (failDocs) Version(context.Context, string, int) (string, error) {
+	return "", errors.New("down")
+}
+
+func (failDocs) OpenPlain(context.Context, string, int, string) (io.ReadCloser, error) {
+	return nil, errors.New("down")
 }
 
 func TestCreateArtifactStorageUnavailable(t *testing.T) {
@@ -62,4 +71,14 @@ func (d *countingDocs) StoreMarkdown(context.Context, string, string) (string, i
 func (d *countingDocs) Raw(context.Context, string, int) (string, error) {
 	d.calls++
 	return "", nil
+}
+
+func (d *countingDocs) Version(context.Context, string, int) (string, error) {
+	d.calls++
+	return "text/markdown", nil
+}
+
+func (d *countingDocs) OpenPlain(context.Context, string, int, string) (io.ReadCloser, error) {
+	d.calls++
+	return io.NopCloser(strings.NewReader("")), nil
 }

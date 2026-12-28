@@ -74,7 +74,7 @@ func (a *Artifacts) Get(ctx context.Context, itemID, stationID string, version i
 	if err != nil {
 		return artifacts.Record{}, err
 	}
-	return artifactRecord(row.Version, row.StationID, row.Type, row.Status, row.Note, row.CreatedBy, row.CreatedAt, row.ArtifactID, row.ArtifactVersion, sql.NullString{}, row.AgentID, row.AgentName), nil
+	return artifactRecord(row.Version, row.StationID, row.Type, row.Status, row.Note, row.CreatedBy, row.CreatedAt, row.ArtifactID, row.ArtifactVersion, row.MediaType, row.AgentID, row.AgentName), nil
 }
 
 // ListInspections implements artifacts.Store. Rows are oldest first.
@@ -318,7 +318,7 @@ func lockedArtifact(ctx context.Context, q *Queries, itemID string, version int)
 	if err != nil {
 		return artifacts.Locked{}, err
 	}
-	rec := artifactRecord(art.Version, art.StationID, art.Type, art.Status, art.Note, art.CreatedBy, art.CreatedAt, art.ArtifactID, art.ArtifactVersion, sql.NullString{}, art.AgentID, art.AgentName)
+	rec := artifactRecord(art.Version, art.StationID, art.Type, art.Status, art.Note, art.CreatedBy, art.CreatedAt, art.ArtifactID, art.ArtifactVersion, art.MediaType, art.AgentID, art.AgentName)
 	rec.ItemID = itemID
 	locked.Artifact = &rec
 	return locked, nil
