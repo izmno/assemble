@@ -107,6 +107,20 @@ probes:
     timeoutSeconds: 3
     failureThreshold: 3
 
+# Optional pre-upgrade dump of MySQL onto a volume you already provide.
+# Off by default. First install does not run a backup. Each helm upgrade
+# writes before-<chartVersion>-<UTC timestamp>.sql.gz when this is on.
+# host, databases, existingSecret, and existingClaim are required when enabled.
+backup:
+  enabled: false
+  host: ""
+  port: 3306
+  databases: []
+  existingSecret: ""
+  existingClaim: ""
+  keepDays: 30
+  image: "mysql:8.4"
+
 # Bring your own MySQL. This chart does not install a database.
 # existingSecret, when set, is used instead of stringData. Its keys are
 # environment variable names (the same names as stringData below).

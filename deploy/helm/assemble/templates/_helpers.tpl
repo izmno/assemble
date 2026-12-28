@@ -171,3 +171,24 @@ mode all is the all-in-one container. In split mode that is services.artifacts.
 true
 {{- end -}}
 {{- end -}}
+
+{{/*
+Fail rendering when backup is on and a required setting is missing.
+Each message names the values key so the operator can fill it in.
+*/}}
+{{- define "assemble.backupValidate" -}}
+{{- if .Values.backup.enabled -}}
+{{- if not .Values.backup.host -}}
+{{- fail "backup.host is required when backup.enabled is true" -}}
+{{- end -}}
+{{- if not .Values.backup.databases -}}
+{{- fail "backup.databases is required when backup.enabled is true" -}}
+{{- end -}}
+{{- if not .Values.backup.existingSecret -}}
+{{- fail "backup.existingSecret is required when backup.enabled is true" -}}
+{{- end -}}
+{{- if not .Values.backup.existingClaim -}}
+{{- fail "backup.existingClaim is required when backup.enabled is true" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}

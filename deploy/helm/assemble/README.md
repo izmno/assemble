@@ -8,6 +8,57 @@ Object storage is not included. Set `artifacts.s3.endpoint` to an S3-compatible 
 
 `helm upgrade` needs no new value when the image comes from the same release. An operator who pins `image.tag` should move it to a release whose gateway accepts `GATEWAY_ARTIFACTS_MAX_ARTIFACT_BYTES` first. An older gateway refuses that variable.
 
+## Database backup before upgrade
+
+Backups are off by default (`backup.enabled: false`). Leave them off and the chart renders the same workloads as before. Turn them on when you already have a MySQL host, a Secret with the dump user, and a PersistentVolumeClaim for the files.
+
+| Value | Default | Role |
+| --- | --- | --- |
+| `backup.enabled` | `false` | Run a dump Job before each upgrade |
+| `backup.host` | empty | MySQL host. Required when backups are on. Example: `mysql.example.com` |
+| `backup.port` | `3306` | MySQL port |
+| `backup.databases` | `[]` | Database names to dump. Required and non-empty when backups are on |
+| `backup.existingSecret` | empty | Secret with keys `username` and `password`. Required when backups are on |
+| `backup.existingClaim` | empty | PersistentVolumeClaim that stores the dump files. Required when backups are on |
+| `backup.keepDays` | `30` | Delete matching dump files older than this many days |
+| `backup.image` | `mysql:8.4` | Image that provides `mysqldump` |
+
+When backups are on, `helm upgrade` (including a config-only upgrade) runs a `pre-upgrade` Job before any workload is changed. Helm and Helm-based controllers such as Flux wait for that Job. The first `helm install` does not run it. The Job reads the username and password from `backup.existingSecret`, dumps `backup.databases` from `backup.host`:`backup.port`, and writes `before-<chartVersion>-<YYYYMMDDTHHMMSSZ>.sql.gz` on the claim named by `backup.existingClaim`. Each attempt, including a retry, gets its own UTC timestamp, so a later file does not replace an earlier one. The dump is written to a temporary name and renamed only after gzip succeeds.
+
+If the Job fails, for example because MySQL is unreachable, the credentials are wrong, or the volume cannot be written, Helm stops the upgrade. The running release stays in place and the database is not migrated by this chart as part of that failed upgrade.
+
+After a successful dump the Job deletes files named `before-*.sql.gz` that are older than `backup.keepDays` days. The three newest matching files are always kept, even when they are older than `keepDays`.
+
+The claim must be writable by the user in `backup.image`. This chart does not create the Secret or the claim.
+
+Example values:
+
+```yaml
+backup:
+  enabled: true
+  host: mysql.example.com
+  port: 3306
+  databases:
+    - assemble
+  existingSecret: assemble-backup
+  existingClaim: assemble-backups
+  keepDays: 30
+  image: mysql:8.4
+```
+
+### Restore a backup
+
+Restore by hand. Anything written to MySQL after the backup timestamp is lost when you restore that file.
+
+1. Copy the chosen `before-*.sql.gz` file off the claim, or mount the claim where you can read it.
+2. Unpack and load it into MySQL. Replace the host, user, and filename:
+
+```bash
+gunzip -c before-0.1.0-20260101T000000Z.sql.gz | mysql --host=mysql.example.com --port=3306 --user=backup --password
+```
+
+3. Confirm the databases you dumped are present, then start the application version that matches that dump if you also rolled the release back.
+
 The gateway listens on 8080. With `mcp.enabled` (the default), `mode: all` also listens on `mcp.port` (8084). Liveness and startup probes call `/healthz` on the gateway port. Readiness calls `/readyz` on that same port. The mcp port is not probed: if the mcp listener fails to start, the process exits, and the gateway readiness check fails with it. In `mode: split` the mcp Deployment's probes call those paths on its own port. The process runs as uid 65532 with a read-only root filesystem.
 
 On a published chart, `appVersion` and the default image tag are the release version without the `v` prefix (`1.2.3` for git tag `v1.2.3`). Cut a release with the **release** workflow on `main`.
