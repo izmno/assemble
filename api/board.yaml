@@ -80,13 +80,18 @@ info:
     changes_requested at a station, plus Inbox items in progress reported
     at the first station, after that station's own items) or one inspector
     (inspecting or awaiting_review, inspector enabled, current artifact
-    not yet inspected by that user; a new version lists it again). A
-    builder list for any other station omits Inbox items. An empty line
-    lists none of them. Entries include the station, role instructions,
-    current artifact, open feedback, and worker. A builder entry names
-    the station's worker, or the first station's worker for an Inbox
-    item, or null when that station has none. An inspector entry always
-    has worker null. Oldest first, at most 200;
+    not yet inspected by that user; a new version lists it again). When
+    role is inspector and agent is given, the name is trimmed and matched
+    ignoring case, and the list keeps items whose current version has no
+    active inspection from that user as that agent. An inspection with no
+    agent does not count for a named agent. An empty or unknown agent
+    name is 400 invalid_request. agent with role builder is 400
+    invalid_request. A builder list for any other station omits Inbox
+    items. An empty line lists none of them. Entries include the station,
+    role instructions, current artifact, open feedback, and worker. A
+    builder entry names the station's worker, or the first station's
+    worker for an Inbox item, or null when that station has none. An
+    inspector entry always has worker null. Oldest first, at most 200;
     feedback keeps the newest 50. The response also includes projects:
     one {id, name, rules} entry for each distinct project on the returned
     work, with that project's current rules. Items with no project do
@@ -984,7 +989,7 @@ paths:
     get:
       operationId: listWork
       summary: List items waiting for a builder or one inspector.
-      description: role is builder or inspector. stationId is optional. userId is required for an inspector and ignored for a builder. An unknown station id is an empty list. A builder list with no station, or with the first station, includes Inbox items in progress, reported at the first station after that station's items. A builder list for any other station, the inspector list, and an empty line do not include them. Each builder entry includes worker, the assigned worker of that station (the first station for an Inbox item), or null when none is assigned. Each inspector entry has worker null. Worker id and name are read from stations on every call. projects lists each distinct project on the returned work once, with its current rules, sorted by name ignoring case.
+      description: role is builder or inspector. stationId is optional. userId is required for an inspector and ignored for a builder. agent is an optional agent name for role inspector, trimmed and matched ignoring case. Omitted means the inspector list for that user. An empty or unknown name is 400 invalid_request. agent with role builder is 400 invalid_request. When agent is given, the list keeps items in inspecting or awaiting_review whose current version has no active inspection from that user as that agent, even if another agent of the same user or another user has already inspected it. An inspection with no agent does not exclude a named agent. An unknown station id is an empty list. A builder list with no station, or with the first station, includes Inbox items in progress, reported at the first station after that station's items. A builder list for any other station, the inspector list, and an empty line do not include them. Each builder entry includes worker, the assigned worker of that station (the first station for an Inbox item), or null when none is assigned. Each inspector entry has worker null. Worker id and name are read from stations on every call. projects lists each distinct project on the returned work once, with its current rules, sorted by name ignoring case.
       parameters:
         - name: role
           in: query
@@ -1011,6 +1016,11 @@ paths:
             invalid_request.
           schema:
             type: string
+        - name: agent
+          in: query
+          required: false
+          description: Optional agent name for role=inspector. Trimmed, case-insensitive. 400 invalid_request if empty, unknown, or used with role=builder.
+          schema: {type: string}
       responses:
         "200":
           description: Waiting items, oldest status change first.
@@ -1020,7 +1030,7 @@ paths:
         "400":
           $ref: "#/components/responses/Error"
         "503":
-          description: The artifacts service could not return the content. Code storage_unavailable.
+          description: The artifacts service could not return the content (storage_unavailable), or a named agent was given and the stations service did not answer (unavailable).
           $ref: "#/components/responses/Error"
   /v1/work/{itemId}/claim:
     parameters:

@@ -348,6 +348,9 @@ func (itemProjectLine) Stations(context.Context) ([]stations.Station, error) {
 func (itemProjectLine) Config(context.Context, string) (stations.Config, error) {
 	return stations.Config{Guidelines: "g", BuilderInstructions: "b", InspectorInstructions: "i"}, nil
 }
+func (itemProjectLine) Agents(context.Context) ([]stations.Agent, error) {
+	return nil, nil
+}
 
 func itemProjectMySQL(t *testing.T, db *sql.DB) http.Handler {
 	t.Helper()

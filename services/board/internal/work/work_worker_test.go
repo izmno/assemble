@@ -24,7 +24,7 @@ func TestWorkBuilderNamesStationWorker(t *testing.T) {
 	at := time.Date(2026, 12, 13, 8, 0, 0, 0, time.UTC)
 	b.add(items.Record{ID: "held", Title: "held", UserID: ada, CreatedAt: at, StationID: p(s1), Status: "in_progress", StatusChangedAt: at})
 	b.add(items.Record{ID: "later", Title: "later", UserID: ada, CreatedAt: at.Add(time.Minute), StationID: p(s2), Status: "in_progress", StatusChangedAt: at.Add(time.Minute)})
-	got, err := work.New(b, b, b).List(context.Background(), work.RoleBuilder, "", "", nil)
+	got, err := work.New(b, b, b).List(context.Background(), work.RoleBuilder, "", "", nil, nil)
 	if err != nil || join(got) != "held,later" || b.stations != 1 {
 		t.Fatalf("list %v %s stations %d", err, join(got), b.stations)
 	}
@@ -46,7 +46,7 @@ func TestWorkBuilderInboxUsesFirstStationWorker(t *testing.T) {
 	b.line[0].Worker = &stations.WorkerRef{ID: writer, Name: "Proposal writer"}
 	at := time.Date(2026, 12, 13, 8, 0, 0, 0, time.UTC)
 	b.add(items.Record{ID: "inbox", Title: "inbox", UserID: ada, CreatedAt: at, Status: "in_progress", StatusChangedAt: at})
-	got, err := work.New(b, b, b).List(context.Background(), work.RoleBuilder, "", "", nil)
+	got, err := work.New(b, b, b).List(context.Background(), work.RoleBuilder, "", "", nil, nil)
 	if err != nil || join(got) != "inbox" {
 		t.Fatalf("inbox %v %s", err, join(got))
 	}
@@ -56,7 +56,7 @@ func TestWorkBuilderInboxUsesFirstStationWorker(t *testing.T) {
 	}
 
 	b.line[0].Worker = nil
-	got, err = work.New(b, b, b).List(context.Background(), work.RoleBuilder, "", "", nil)
+	got, err = work.New(b, b, b).List(context.Background(), work.RoleBuilder, "", "", nil, nil)
 	if err != nil || find(got, "inbox").Worker != nil {
 		t.Fatalf("inbox none %v %+v", err, find(got, "inbox").Worker)
 	}
@@ -68,7 +68,7 @@ func TestWorkInspectorAlwaysNullWorker(t *testing.T) {
 	at := time.Date(2026, 12, 13, 8, 0, 0, 0, time.UTC)
 	b.add(items.Record{ID: "open", Title: "open", UserID: ada, CreatedAt: at, StationID: p(s1), Status: "inspecting", StatusChangedAt: at})
 	b.art["open/"+s1] = artifacts.Record{ItemID: "open", StationID: s1, Version: 1, Type: "text", Status: "current", Content: "v1", UserID: ada, CreatedAt: at}
-	got, err := work.New(b, b, b).List(context.Background(), work.RoleInspector, "", uma, nil)
+	got, err := work.New(b, b, b).List(context.Background(), work.RoleInspector, "", uma, nil, nil)
 	if err != nil || join(got) != "open" {
 		t.Fatalf("inspector %v %s", err, join(got))
 	}
@@ -83,18 +83,18 @@ func TestWorkWorkerLiveOnNextCall(t *testing.T) {
 	at := time.Date(2026, 12, 13, 8, 0, 0, 0, time.UTC)
 	b.add(items.Record{ID: "held", Title: "held", UserID: ada, CreatedAt: at, StationID: p(s1), Status: "in_progress", StatusChangedAt: at})
 	svc := work.New(b, b, b)
-	got, err := svc.List(context.Background(), work.RoleBuilder, "", "", nil)
+	got, err := svc.List(context.Background(), work.RoleBuilder, "", "", nil, nil)
 	if err != nil || find(got, "held").Worker == nil || find(got, "held").Worker.Name != "Proposal writer" {
 		t.Fatalf("first %v %+v", err, find(got, "held").Worker)
 	}
 	b.line[0].Worker = &stations.WorkerRef{ID: writer, Name: "Spec writer"}
-	got, err = svc.List(context.Background(), work.RoleBuilder, "", "", nil)
+	got, err = svc.List(context.Background(), work.RoleBuilder, "", "", nil, nil)
 	if err != nil || find(got, "held").Worker == nil || find(got, "held").Worker.Name != "Spec writer" || b.stations != 2 {
 		t.Fatalf("rename %v %+v stations %d", err, find(got, "held").Worker, b.stations)
 	}
 	other := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2"
 	b.line[0].Worker = &stations.WorkerRef{ID: other, Name: "Other writer"}
-	got, err = svc.List(context.Background(), work.RoleBuilder, "", "", nil)
+	got, err = svc.List(context.Background(), work.RoleBuilder, "", "", nil, nil)
 	if err != nil || find(got, "held").Worker == nil || find(got, "held").Worker.ID != other || find(got, "held").Worker.Name != "Other writer" {
 		t.Fatalf("reassign %v %+v", err, find(got, "held").Worker)
 	}

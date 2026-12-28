@@ -1175,6 +1175,9 @@ type ListWorkParams struct {
 	// project id returns an empty list. Anything else is 400
 	// invalid_request.
 	ProjectId *string `form:"projectId,omitempty" json:"projectId,omitempty"`
+
+	// Agent Optional agent name for role=inspector. Trimmed, case-insensitive. 400 invalid_request if empty, unknown, or used with role=builder.
+	Agent *string `form:"agent,omitempty" json:"agent,omitempty"`
 }
 
 // ReleaseWorkParams defines parameters for ReleaseWork.
@@ -2508,6 +2511,19 @@ func (siw *ServerInterfaceWrapper) ListWork(w http.ResponseWriter, r *http.Reque
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "projectId"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "agent" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "agent", r.URL.Query(), &params.Agent, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "agent"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "agent", Err: err})
 		}
 		return
 	}

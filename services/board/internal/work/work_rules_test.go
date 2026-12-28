@@ -26,7 +26,7 @@ func TestWorkProjectsDedupedAndSorted(t *testing.T) {
 	b.add(namedProject("b1", p2, "Alpha", p(s2), "changes_requested", at.Add(7*time.Minute)))
 	b.rules = map[string]string{p1: "keep beta", p2: "keep alpha"}
 	svc := work.New(b, b, b)
-	got, err := svc.List(context.Background(), work.RoleBuilder, "", "", nil)
+	got, err := svc.List(context.Background(), work.RoleBuilder, "", "", nil, nil)
 	if err != nil || join(got) != "a0,a1,a2,a3,a4,b0,b1" {
 		t.Fatalf("work %v %s", err, join(got))
 	}
@@ -52,7 +52,7 @@ func TestWorkProjectsEmptyRulesAndProjectlessItems(t *testing.T) {
 	b.add(namedProject("held", p1, "Alpha", p(s1), "in_progress", at))
 	b.add(items.Record{ID: "free", Title: "free", UserID: ada, CreatedAt: at.Add(time.Minute), StationID: p(s1), Status: "in_progress", StatusChangedAt: at.Add(time.Minute)})
 	svc := work.New(b, b, b)
-	got, err := svc.List(context.Background(), work.RoleBuilder, "", "", nil)
+	got, err := svc.List(context.Background(), work.RoleBuilder, "", "", nil, nil)
 	if err != nil || join(got) != "held,free" || len(got.Projects) != 1 || got.Projects[0].ID != p1 || got.Projects[0].Rules != "" {
 		t.Fatalf("mix %v %s %+v", err, join(got), got.Projects)
 	}
@@ -64,7 +64,7 @@ func TestWorkProjectsEmptyRulesAndProjectlessItems(t *testing.T) {
 
 	onlyFree := rulesBox()
 	onlyFree.add(items.Record{ID: "free", Title: "free", UserID: ada, CreatedAt: at, StationID: p(s1), Status: "in_progress", StatusChangedAt: at})
-	got, err = work.New(onlyFree, onlyFree, onlyFree).List(context.Background(), work.RoleBuilder, "", "", nil)
+	got, err = work.New(onlyFree, onlyFree, onlyFree).List(context.Background(), work.RoleBuilder, "", "", nil, nil)
 	if err != nil || join(got) != "free" || len(got.Projects) != 0 || got.Projects == nil || onlyFree.rulesCalls != 0 {
 		t.Fatalf("projectless %v %s %+v calls %d", err, join(got), got.Projects, onlyFree.rulesCalls)
 	}
@@ -74,7 +74,7 @@ func TestWorkProjectsEmptyRulesAndProjectlessItems(t *testing.T) {
 	}
 
 	empty := rulesBox()
-	got, err = work.New(empty, empty, empty).List(context.Background(), work.RoleBuilder, "", "", nil)
+	got, err = work.New(empty, empty, empty).List(context.Background(), work.RoleBuilder, "", "", nil, nil)
 	if err != nil || len(got.Work) != 0 || got.Work == nil || len(got.Projects) != 0 || got.Projects == nil {
 		t.Fatalf("empty %v %+v", err, got)
 	}
@@ -97,25 +97,25 @@ func TestWorkProjectsFiltersAndInspector(t *testing.T) {
 	b.rules = map[string]string{p1: "alpha rules", p2: "beta rules"}
 	svc := work.New(b, b, b)
 
-	station, err := svc.List(context.Background(), work.RoleBuilder, s1, "", nil)
+	station, err := svc.List(context.Background(), work.RoleBuilder, s1, "", nil, nil)
 	if err != nil || join(station) != "a-s1" || len(station.Projects) != 1 || station.Projects[0].ID != p1 || station.Projects[0].Rules != "alpha rules" {
 		t.Fatalf("station %v %s %+v", err, join(station), station.Projects)
 	}
-	filtered, err := svc.List(context.Background(), work.RoleBuilder, "", "", strPtr(p2))
+	filtered, err := svc.List(context.Background(), work.RoleBuilder, "", "", strPtr(p2), nil)
 	if err != nil || join(filtered) != "b-s2" || len(filtered.Projects) != 1 || filtered.Projects[0].ID != p2 {
 		t.Fatalf("project %v %s %+v", err, join(filtered), filtered.Projects)
 	}
 	none := "none"
-	projectless, err := svc.List(context.Background(), work.RoleBuilder, "", "", &none)
+	projectless, err := svc.List(context.Background(), work.RoleBuilder, "", "", &none, nil)
 	if err != nil || len(projectless.Work) != 0 || len(projectless.Projects) != 0 || projectless.Projects == nil {
 		t.Fatalf("none %v %+v", err, projectless)
 	}
 
-	insp, err := svc.List(context.Background(), work.RoleInspector, "", uma, nil)
+	insp, err := svc.List(context.Background(), work.RoleInspector, "", uma, nil, nil)
 	if err != nil || join(insp) != "a-insp,b-insp" || len(insp.Projects) != 2 || insp.Projects[0].ID != p1 || insp.Projects[1].ID != p2 {
 		t.Fatalf("inspector %v %s %+v", err, join(insp), insp.Projects)
 	}
-	inspFiltered, err := svc.List(context.Background(), work.RoleInspector, "", uma, strPtr(p1))
+	inspFiltered, err := svc.List(context.Background(), work.RoleInspector, "", uma, strPtr(p1), nil)
 	if err != nil || join(inspFiltered) != "a-insp" || len(inspFiltered.Projects) != 1 || inspFiltered.Projects[0].Rules != "alpha rules" {
 		t.Fatalf("inspector project %v %s %+v", err, join(inspFiltered), inspFiltered.Projects)
 	}
@@ -145,7 +145,7 @@ func TestWorkProjectsSortTieBreakAndClearedRules(t *testing.T) {
 	b.add(namedProject("z", later, "same", p(s1), "in_progress", at))
 	b.add(namedProject("a", p1, "Same", p(s1), "in_progress", at.Add(time.Minute)))
 	b.rules = map[string]string{p1: ""}
-	got, err := work.New(b, b, b).List(context.Background(), work.RoleBuilder, "", "", nil)
+	got, err := work.New(b, b, b).List(context.Background(), work.RoleBuilder, "", "", nil, nil)
 	if err != nil || len(got.Projects) != 2 || got.Projects[0].ID != p1 || got.Projects[1].ID != later || got.Projects[0].Rules != "" || got.Projects[1].Rules != "" {
 		t.Fatalf("tie %v %+v", err, got.Projects)
 	}
@@ -156,7 +156,7 @@ func TestWorkProjectsRulesLookupFailure(t *testing.T) {
 	at := time.Date(2026, 12, 13, 8, 0, 0, 0, time.UTC)
 	b.add(namedProject("held", p1, "Alpha", p(s1), "in_progress", at))
 	b.rulesErr = errors.New("rules down")
-	_, err := work.New(b, b, b).List(context.Background(), work.RoleBuilder, "", "", nil)
+	_, err := work.New(b, b, b).List(context.Background(), work.RoleBuilder, "", "", nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "rules down") {
 		t.Fatalf("err %v", err)
 	}
