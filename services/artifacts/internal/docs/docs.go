@@ -1,4 +1,4 @@
-// Package docs stores immutable Markdown artifacts.
+// Package docs stores immutable Markdown and HTML artifacts.
 //
 // Each artifact has an id. Version 1 is stored when the artifact is added.
 // Later versions keep the pinned type and type version. Bytes are written
@@ -25,12 +25,14 @@ const (
 	Version = 1
 	// MediaMarkdown is the media type of a stored Markdown artifact.
 	MediaMarkdown = "text/markdown"
+	// MediaHTML is the media type of a stored HTML artifact.
+	MediaHTML = "text/html"
 )
 
 var (
 	// ErrNotFound means the artifact, version, type, or type version is not stored.
 	ErrNotFound = errors.New("not found")
-	// ErrUnsupportedKind means the chosen type is not markdown.
+	// ErrUnsupportedKind means the chosen type is not markdown or html.
 	ErrUnsupportedKind = errors.New("unsupported kind")
 	// ErrTooLarge means the content is larger than the effective limit.
 	ErrTooLarge = errors.New("too large")
@@ -122,7 +124,7 @@ func (s *Service) Create(ctx context.Context, in Create) (VersionFacts, error) {
 	if err != nil {
 		return VersionFacts{}, err
 	}
-	if typ.Kind != types.KindMarkdown {
+	if typ.Kind != types.KindMarkdown && typ.Kind != types.KindHTML {
 		return VersionFacts{}, ErrUnsupportedKind
 	}
 	limit := s.effectiveLimit(typ)
@@ -140,7 +142,7 @@ func (s *Service) Create(ctx context.Context, in Create) (VersionFacts, error) {
 		Version:     Version,
 		TypeID:      typ.ID,
 		TypeVersion: typeVersion,
-		MediaType:   MediaMarkdown,
+		MediaType:   typ.MediaType,
 		SizeBytes:   int64(len(in.Content)),
 		SHA256:      hex.EncodeToString(sum[:]),
 		ObjectKey:   key,

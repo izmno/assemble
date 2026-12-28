@@ -181,7 +181,7 @@ func TestARTTYPE10_ListTypes(t *testing.T) {
 		names = append(names, row["name"].(string))
 		assertEightFields(t, row)
 	}
-	want := []string{"markdown", "Notes", "spec-markdown"}
+	want := []string{"html", "markdown", "Notes", "spec-markdown"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Fatalf("names %v", names)
 	}
@@ -219,12 +219,20 @@ func TestARTTYPE13_BuiltinType(t *testing.T) {
 	db := openMigrated(t, dsn)
 	h := httpapi.Router(httpapi.New(db, stubBucket{}, store.NewTypes(db), store.NewVersions(db), httpapi.Limits{}, func() bool { return true }, nil))
 	got := listTypes(t, h)
-	if len(got) != 1 {
+	if len(got) != 2 {
 		t.Fatalf("list %#v", got)
 	}
-	row := got[0]
-	if row["id"] != types.BuiltinID || row["name"] != "markdown" || row["version"] != 1.0 || row["maxBytes"] != nil || row["createdBy"] != nil {
-		t.Fatalf("built-in %#v", row)
+	byID := map[string]map[string]any{}
+	for _, row := range got {
+		byID[row["id"].(string)] = row
+	}
+	md := byID[types.BuiltinID]
+	if md["name"] != "markdown" || md["version"] != 1.0 || md["maxBytes"] != nil || md["createdBy"] != nil {
+		t.Fatalf("built-in markdown %#v", md)
+	}
+	html := byID[types.BuiltinHTMLID]
+	if html["name"] != "html" || html["kind"] != "html" || html["mediaType"] != "text/html" || html["version"] != 1.0 || html["maxBytes"] != nil || html["createdBy"] != nil {
+		t.Fatalf("built-in html %#v", html)
 	}
 }
 
@@ -259,7 +267,14 @@ func TestARTTYPE_LoweredGlobalLimitReturnsStored(t *testing.T) {
 func TestARTTYPE_ListOnlyBuiltin(t *testing.T) {
 	h := newTypesHandler(t, httpapi.Limits{})
 	got := listTypes(t, h)
-	if len(got) != 1 || got[0]["id"] != types.BuiltinID {
+	if len(got) != 2 {
+		t.Fatalf("%#v", got)
+	}
+	ids := map[string]bool{}
+	for _, row := range got {
+		ids[row["id"].(string)] = true
+	}
+	if !ids[types.BuiltinID] || !ids[types.BuiltinHTMLID] {
 		t.Fatalf("%#v", got)
 	}
 }
@@ -308,12 +323,23 @@ func resetTypesSchema(t *testing.T, dsn string) {
 	}
 	if _, err := db.Exec(`INSERT INTO artifacts_types (
 		id, name, kind, version, media_type, max_bytes, created_by, created_at
-	) VALUES (
+	) VALUES
+	(
 		'00000000-0000-4000-8000-000000000001',
 		'markdown',
 		'markdown',
 		1,
 		'text/markdown',
+		NULL,
+		NULL,
+		'2026-12-25 00:00:00.000000'
+	),
+	(
+		'00000000-0000-4000-8000-000000000002',
+		'html',
+		'html',
+		1,
+		'text/html',
 		NULL,
 		NULL,
 		'2026-12-25 00:00:00.000000'

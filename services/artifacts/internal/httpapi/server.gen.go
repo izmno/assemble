@@ -15,13 +15,16 @@ import (
 
 // Defines values for ArtifactTypeKind.
 const (
-	Markdown ArtifactTypeKind = "markdown"
+	ArtifactTypeKindHtml     ArtifactTypeKind = "html"
+	ArtifactTypeKindMarkdown ArtifactTypeKind = "markdown"
 )
 
 // Valid indicates whether the value is a known member of the ArtifactTypeKind enum.
 func (e ArtifactTypeKind) Valid() bool {
 	switch e {
-	case Markdown:
+	case ArtifactTypeKindHtml:
+		return true
+	case ArtifactTypeKindMarkdown:
 		return true
 	default:
 		return false
@@ -30,12 +33,15 @@ func (e ArtifactTypeKind) Valid() bool {
 
 // Defines values for ArtifactTypeMediaType.
 const (
+	ArtifactTypeMediaTypeTexthtml     ArtifactTypeMediaType = "text/html"
 	ArtifactTypeMediaTypeTextmarkdown ArtifactTypeMediaType = "text/markdown"
 )
 
 // Valid indicates whether the value is a known member of the ArtifactTypeMediaType enum.
 func (e ArtifactTypeMediaType) Valid() bool {
 	switch e {
+	case ArtifactTypeMediaTypeTexthtml:
+		return true
 	case ArtifactTypeMediaTypeTextmarkdown:
 		return true
 	default:
@@ -45,13 +51,31 @@ func (e ArtifactTypeMediaType) Valid() bool {
 
 // Defines values for ArtifactVersionMediaType.
 const (
+	ArtifactVersionMediaTypeTexthtml     ArtifactVersionMediaType = "text/html"
 	ArtifactVersionMediaTypeTextmarkdown ArtifactVersionMediaType = "text/markdown"
 )
 
 // Valid indicates whether the value is a known member of the ArtifactVersionMediaType enum.
 func (e ArtifactVersionMediaType) Valid() bool {
 	switch e {
+	case ArtifactVersionMediaTypeTexthtml:
+		return true
 	case ArtifactVersionMediaTypeTextmarkdown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateArtifactTypeKind.
+const (
+	CreateArtifactTypeKindMarkdown CreateArtifactTypeKind = "markdown"
+)
+
+// Valid indicates whether the value is a known member of the CreateArtifactTypeKind enum.
+func (e CreateArtifactTypeKind) Valid() bool {
+	switch e {
+	case CreateArtifactTypeKindMarkdown:
 		return true
 	default:
 		return false
@@ -122,10 +146,13 @@ type CreateArtifact struct {
 
 // CreateArtifactType defines model for CreateArtifactType.
 type CreateArtifactType struct {
-	Kind     string `json:"kind"`
-	MaxBytes *int   `json:"maxBytes"`
-	Name     string `json:"name"`
+	Kind     CreateArtifactTypeKind `json:"kind"`
+	MaxBytes *int                   `json:"maxBytes"`
+	Name     string                 `json:"name"`
 }
+
+// CreateArtifactTypeKind defines model for CreateArtifactType.Kind.
+type CreateArtifactTypeKind string
 
 // ErrorBody defines model for ErrorBody.
 type ErrorBody struct {

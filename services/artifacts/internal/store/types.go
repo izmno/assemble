@@ -106,7 +106,7 @@ func (t *Types) AddVersion(ctx context.Context, in types.AddVersion, createdAt t
 			latest = toType(row)
 		}
 	}
-	if latest.ID == types.BuiltinID {
+	if types.IsBuiltin(latest.ID) {
 		return types.Type{}, types.ErrReadOnly
 	}
 	if in.BaseVersion != nil && *in.BaseVersion != latest.Version {

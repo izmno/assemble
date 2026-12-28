@@ -260,17 +260,38 @@ func TestARTRUN11_MigrateTwice(t *testing.T) {
 	if err := db.QueryRow(`SELECT COUNT(*) FROM artifacts_types`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n != 1 {
+	if n != 2 {
 		t.Fatalf("built-in types %d", n)
 	}
-	var id, name string
-	var version int
-	var maxBytes sql.NullInt64
-	if err := db.QueryRow(`SELECT id, name, version, max_bytes FROM artifacts_types`).Scan(&id, &name, &version, &maxBytes); err != nil {
+	typeRows, err := db.Query(`SELECT id, name, kind, media_type, version, max_bytes FROM artifacts_types ORDER BY id`)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if id != "00000000-0000-4000-8000-000000000001" || name != "markdown" || version != 1 || maxBytes.Valid {
-		t.Fatalf("built-in %s %s %d %+v", id, name, version, maxBytes)
+	defer typeRows.Close()
+	type builtin struct {
+		id, name, kind, media string
+		version               int
+		maxBytes              sql.NullInt64
+	}
+	var got []builtin
+	for typeRows.Next() {
+		var row builtin
+		if err := typeRows.Scan(&row.id, &row.name, &row.kind, &row.media, &row.version, &row.maxBytes); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, row)
+	}
+	if err := typeRows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("built-in rows %#v", got)
+	}
+	if got[0].id != "00000000-0000-4000-8000-000000000001" || got[0].name != "markdown" || got[0].kind != "markdown" || got[0].media != "text/markdown" || got[0].version != 1 || got[0].maxBytes.Valid {
+		t.Fatalf("built-in markdown %#v", got[0])
+	}
+	if got[1].id != "00000000-0000-4000-8000-000000000002" || got[1].name != "html" || got[1].kind != "html" || got[1].media != "text/html" || got[1].version != 1 || got[1].maxBytes.Valid {
+		t.Fatalf("built-in html %#v", got[1])
 	}
 }
 

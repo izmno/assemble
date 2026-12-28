@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/Izmno/assemble/services/artifacts/internal/cache"  // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/artifacts/internal/docs"   // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/artifacts/internal/render" // pragma: allowlist secret
 )
 
@@ -38,7 +39,7 @@ func (h *Server) GetArtifactVersionRendered(w http.ResponseWriter, r *http.Reque
 		h.writeDocError(w, err)
 		return
 	}
-	page, err := render.Page(body)
+	page, err := renderedPage(facts.MediaType, body)
 	if err != nil {
 		h.log.Error("render", "artifact", facts.ID, "version", facts.Version, "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
@@ -68,7 +69,7 @@ func (h *Server) GetArtifactVersionText(w http.ResponseWriter, r *http.Request, 
 		h.writeDocError(w, err)
 		return
 	}
-	text, err := render.Text(body)
+	text, err := plainText(facts.MediaType, body)
 	if err != nil {
 		h.log.Error("render", "artifact", facts.ID, "version", facts.Version, "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
@@ -77,6 +78,20 @@ func (h *Server) GetArtifactVersionText(w http.ResponseWriter, r *http.Request, 
 	w.Header().Set("Content-Type", plainTextType)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(text)
+}
+
+func renderedPage(mediaType string, body []byte) ([]byte, error) {
+	if mediaType == docs.MediaHTML {
+		return body, nil
+	}
+	return render.Page(body)
+}
+
+func plainText(mediaType string, body []byte) ([]byte, error) {
+	if mediaType == docs.MediaHTML {
+		return body, nil
+	}
+	return render.Text(body)
 }
 
 func writeRendered(w http.ResponseWriter, page []byte) {
