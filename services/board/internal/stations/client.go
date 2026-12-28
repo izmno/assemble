@@ -51,6 +51,12 @@ type WorkerRef struct {
 	Name string `json:"name"`
 }
 
+// Agent is a named agent stored by the stations service.
+type Agent struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // Station is one station on the line.
 type Station struct {
 	ID       string
@@ -132,6 +138,27 @@ func (c *Client) Lines(ctx context.Context) ([]string, error) {
 		ids[i] = line.ID
 	}
 	return ids, nil
+}
+
+// Agents returns the stored agents. The list may be empty.
+func (c *Client) Agents(ctx context.Context) ([]Agent, error) {
+	payload, status, err := c.get(ctx, c.base+"/v1/agents")
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("stations %d", status)
+	}
+	var out struct {
+		Agents []Agent `json:"agents"`
+	}
+	if err := json.Unmarshal(payload, &out); err != nil {
+		return nil, fmt.Errorf("decode stations response: %w", err)
+	}
+	if out.Agents == nil {
+		return []Agent{}, nil
+	}
+	return out.Agents, nil
 }
 
 // Line returns station ids in ascending position order.

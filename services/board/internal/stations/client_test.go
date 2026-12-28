@@ -90,6 +90,45 @@ func TestSendBack(t *testing.T) {
 	}
 }
 
+func TestAgentsListsAndRejects(t *testing.T) {
+	var mode string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/agents" || r.Method != http.MethodGet {
+			http.NotFound(w, r)
+			return
+		}
+		switch mode {
+		case "bad":
+			_, _ = io.WriteString(w, `{`)
+		case "status":
+			w.WriteHeader(http.StatusBadGateway)
+		case "empty":
+			_, _ = io.WriteString(w, `{"agents":[]}`)
+		default:
+			_, _ = io.WriteString(w, `{"agents":[{"id":"7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Proposal writer"}]}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := stations.New(srv.URL + "/")
+	got, err := c.Agents(context.Background())
+	if err != nil || len(got) != 1 || got[0].ID != "7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" || got[0].Name != "Proposal writer" {
+		t.Fatalf("%v %+v", err, got)
+	}
+	mode = "empty"
+	got, err = c.Agents(context.Background())
+	if err != nil || len(got) != 0 {
+		t.Fatalf("empty %v %+v", err, got)
+	}
+	mode = "status"
+	if _, err = c.Agents(context.Background()); err == nil || !strings.Contains(err.Error(), "502") {
+		t.Fatal(err)
+	}
+	mode = "bad"
+	if _, err = c.Agents(context.Background()); err == nil || !strings.Contains(err.Error(), "decode") {
+		t.Fatal(err)
+	}
+}
+
 func TestLinesListsIDs(t *testing.T) {
 	var mode string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

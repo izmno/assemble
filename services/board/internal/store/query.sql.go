@@ -196,7 +196,7 @@ func (q *Queries) GetArtifactAt(ctx context.Context, arg GetArtifactAtParams) (G
 }
 
 const getClaim = `-- name: GetClaim :one
-SELECT item_id, station_id, role, claimed_by, claimed_at, expires_at
+SELECT item_id, station_id, role, claimed_by, claimed_at, expires_at, agent_id, agent_name
 FROM board_claims
 WHERE item_id = ?
 `
@@ -211,6 +211,8 @@ func (q *Queries) GetClaim(ctx context.Context, itemID string) (BoardClaim, erro
 		&i.ClaimedBy,
 		&i.ClaimedAt,
 		&i.ExpiresAt,
+		&i.AgentID,
+		&i.AgentName,
 	)
 	return i, err
 }
@@ -963,7 +965,7 @@ func (q *Queries) ListChangesAfter(ctx context.Context, arg ListChangesAfterPara
 }
 
 const listClaims = `-- name: ListClaims :many
-SELECT item_id, station_id, role, claimed_by, claimed_at, expires_at
+SELECT item_id, station_id, role, claimed_by, claimed_at, expires_at, agent_id, agent_name
 FROM board_claims
 WHERE item_id IN (/*SLICE:item_ids*/?)
 `
@@ -994,6 +996,8 @@ func (q *Queries) ListClaims(ctx context.Context, itemIds []string) ([]BoardClai
 			&i.ClaimedBy,
 			&i.ClaimedAt,
 			&i.ExpiresAt,
+			&i.AgentID,
+			&i.AgentName,
 		); err != nil {
 			return nil, err
 		}
@@ -2135,14 +2139,16 @@ func (q *Queries) UpdateItemText(ctx context.Context, arg UpdateItemTextParams) 
 
 const upsertClaim = `-- name: UpsertClaim :exec
 INSERT INTO board_claims (
-    item_id, station_id, role, claimed_by, claimed_at, expires_at
+    item_id, station_id, role, claimed_by, agent_id, agent_name, claimed_at, expires_at
 ) VALUES (
-    ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?
 )
 ON DUPLICATE KEY UPDATE
     station_id = VALUES(station_id),
     role = VALUES(role),
     claimed_by = VALUES(claimed_by),
+    agent_id = VALUES(agent_id),
+    agent_name = VALUES(agent_name),
     claimed_at = VALUES(claimed_at),
     expires_at = VALUES(expires_at)
 `
@@ -2152,6 +2158,8 @@ type UpsertClaimParams struct {
 	StationID string
 	Role      string
 	ClaimedBy string
+	AgentID   sql.NullString
+	AgentName sql.NullString
 	ClaimedAt time.Time
 	ExpiresAt time.Time
 }
@@ -2162,6 +2170,8 @@ func (q *Queries) UpsertClaim(ctx context.Context, arg UpsertClaimParams) error 
 		arg.StationID,
 		arg.Role,
 		arg.ClaimedBy,
+		arg.AgentID,
+		arg.AgentName,
 		arg.ClaimedAt,
 		arg.ExpiresAt,
 	)

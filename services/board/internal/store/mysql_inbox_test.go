@@ -53,7 +53,7 @@ func TestMySQLInboxTake(t *testing.T) {
 		t.Fatal(err)
 	}
 	jobs := claims.New(store.NewClaims(db), users, line)
-	if _, err := jobs.Claim(ctx, created.ID, claims.RoleBuilder, grace); err != nil {
+	if _, err := jobs.Claim(ctx, created.ID, claims.RoleBuilder, grace, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := arts.Create(ctx, created.ID, artifacts.Input{UserID: ada, Content: "draft"}); !errors.Is(err, artifacts.ErrAlreadyClaimed) || artifactCount(ctx, t, db, created.ID) != 0 || itemStation(ctx, t, db, created.ID) != "" {

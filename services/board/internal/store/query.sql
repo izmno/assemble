@@ -330,25 +330,27 @@ FROM board_artifacts
 WHERE item_id = ? AND station_id = ? AND status = 'current';
 
 -- name: GetClaim :one
-SELECT item_id, station_id, role, claimed_by, claimed_at, expires_at
+SELECT item_id, station_id, role, claimed_by, claimed_at, expires_at, agent_id, agent_name
 FROM board_claims
 WHERE item_id = ?;
 
 -- name: ListClaims :many
-SELECT item_id, station_id, role, claimed_by, claimed_at, expires_at
+SELECT item_id, station_id, role, claimed_by, claimed_at, expires_at, agent_id, agent_name
 FROM board_claims
 WHERE item_id IN (sqlc.slice('item_ids'));
 
 -- name: UpsertClaim :exec
 INSERT INTO board_claims (
-    item_id, station_id, role, claimed_by, claimed_at, expires_at
+    item_id, station_id, role, claimed_by, agent_id, agent_name, claimed_at, expires_at
 ) VALUES (
-    ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?
 )
 ON DUPLICATE KEY UPDATE
     station_id = VALUES(station_id),
     role = VALUES(role),
     claimed_by = VALUES(claimed_by),
+    agent_id = VALUES(agent_id),
+    agent_name = VALUES(agent_name),
     claimed_at = VALUES(claimed_at),
     expires_at = VALUES(expires_at);
 

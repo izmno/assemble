@@ -56,7 +56,7 @@ func TestClaimOutcomes(t *testing.T) {
 			if tc.row != nil {
 				r.m.rows[item] = *tc.row
 			}
-			got, err := r.s.Claim(context.Background(), tc.id, tc.role, tc.user)
+			got, err := r.s.Claim(context.Background(), tc.id, tc.role, tc.user, nil)
 			if tc.msg != "" {
 				var inv *Invalid
 				if !errors.As(err, &inv) || inv.Message != tc.msg {
@@ -77,7 +77,7 @@ func TestClaimOutcomes(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || got.By != "Ada" || got.Role != tc.role || !got.ExpiresAt.Equal(r.c.t.Add(Lease)) {
+			if err != nil || got.By != "Ada" || got.Role != tc.role || got.Agent != nil || !got.ExpiresAt.Equal(r.c.t.Add(Lease)) {
 				t.Fatalf("%v %+v", err, got)
 			}
 		})
@@ -89,21 +89,21 @@ func TestRenewExpiryReleaseAndReads(t *testing.T) {
 	other := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 	r := newRig("in_progress", &st, true, false, nil, false)
 	ctx := context.Background()
-	first, err := r.s.Claim(ctx, item, RoleBuilder, ada)
+	first, err := r.s.Claim(ctx, item, RoleBuilder, ada, nil)
 	if err != nil || !first.ExpiresAt.Equal(r.c.t.Add(Lease)) {
 		t.Fatal(err)
 	}
 	r.c.t = r.c.t.Add(10 * time.Minute)
-	second, err := r.s.Claim(ctx, item, RoleBuilder, ada)
+	second, err := r.s.Claim(ctx, item, RoleBuilder, ada, nil)
 	if err != nil || !second.ExpiresAt.Equal(first.ExpiresAt.Add(10*time.Minute)) {
 		t.Fatalf("%v %s", err, second.ExpiresAt)
 	}
 	r.c.t = second.ExpiresAt.Add(-time.Microsecond)
-	if _, err := r.s.Claim(ctx, item, RoleBuilder, grace); !errors.Is(err, ErrAlreadyClaimed) {
+	if _, err := r.s.Claim(ctx, item, RoleBuilder, grace, nil); !errors.Is(err, ErrAlreadyClaimed) {
 		t.Fatal(err)
 	}
 	r.c.t = second.ExpiresAt
-	third, err := r.s.Claim(ctx, item, RoleBuilder, grace)
+	third, err := r.s.Claim(ctx, item, RoleBuilder, grace, nil)
 	if err != nil || third.By != "Grace" || r.m.rows[item].UserID != grace {
 		t.Fatalf("%v %+v", err, third)
 	}
@@ -148,7 +148,7 @@ func TestRenewExpiryReleaseAndReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.m.err = errors.New("db down")
-	if _, err := r.s.Claim(ctx, item, RoleBuilder, ada); err == nil || err.Error() != "db down" {
+	if _, err := r.s.Claim(ctx, item, RoleBuilder, ada, nil); err == nil || err.Error() != "db down" {
 		t.Fatal(err)
 	}
 	r.m.err = nil
@@ -236,11 +236,13 @@ func (n *names) DisplayNames(_ context.Context, ids []string) (map[string]string
 }
 
 type line struct {
-	on      map[string]bool
-	ids     []string
-	miss    bool
-	err     error
-	lineErr error
+	on        map[string]bool
+	ids       []string
+	miss      bool
+	err       error
+	lineErr   error
+	agents    []stations.Agent
+	agentsErr error
 }
 
 func (l *line) Line(context.Context) ([]string, error) {
@@ -248,6 +250,13 @@ func (l *line) Line(context.Context) ([]string, error) {
 		return nil, l.lineErr
 	}
 	return append([]string(nil), l.ids...), nil
+}
+
+func (l *line) Agents(context.Context) ([]stations.Agent, error) {
+	if l.agentsErr != nil {
+		return nil, l.agentsErr
+	}
+	return append([]stations.Agent(nil), l.agents...), nil
 }
 
 func (l *line) Inspector(_ context.Context, id string) (stations.Inspector, error) {
@@ -296,29 +305,29 @@ func TestInboxClaim(t *testing.T) {
 	r := newRig("in_progress", nil, false, false, nil, false)
 	r.l.ids = []string{s1, s2}
 	ctx := context.Background()
-	got, err := r.s.Claim(ctx, item, RoleBuilder, ada)
-	if err != nil || got.By != "Ada" || got.Role != RoleBuilder || !got.ExpiresAt.Equal(r.c.t.Add(Lease)) {
+	got, err := r.s.Claim(ctx, item, RoleBuilder, ada, nil)
+	if err != nil || got.By != "Ada" || got.Role != RoleBuilder || got.Agent != nil || !got.ExpiresAt.Equal(r.c.t.Add(Lease)) {
 		t.Fatalf("%v %+v", err, got)
 	}
 	if r.m.rows[item].StationID != s1 || r.m.rows[item].UserID != ada || r.m.items[item].StationID != nil {
 		t.Fatalf("stored %+v item %+v", r.m.rows[item], r.m.items[item])
 	}
-	if _, err := r.s.Claim(ctx, item, RoleInspector, ada); !errors.Is(err, ErrNotClaimable) || r.m.rows[item].Role != RoleBuilder {
+	if _, err := r.s.Claim(ctx, item, RoleInspector, ada, nil); !errors.Is(err, ErrNotClaimable) || r.m.rows[item].Role != RoleBuilder {
 		t.Fatal(err)
 	}
-	if _, err := r.s.Claim(ctx, item, RoleBuilder, grace); !errors.Is(err, ErrAlreadyClaimed) {
+	if _, err := r.s.Claim(ctx, item, RoleBuilder, grace, nil); !errors.Is(err, ErrAlreadyClaimed) {
 		t.Fatal(err)
 	}
 	if err := r.s.Release(ctx, item, grace); !errors.Is(err, ErrAlreadyClaimed) {
 		t.Fatal(err)
 	}
 	r.l.ids = []string{s2, s1}
-	second, err := r.s.Claim(ctx, item, RoleBuilder, grace)
+	second, err := r.s.Claim(ctx, item, RoleBuilder, grace, nil)
 	if err != nil || second.By != "Grace" || r.m.rows[item].StationID != s2 || r.m.items[item].StationID != nil {
 		t.Fatalf("%v %+v station %s", err, second, r.m.rows[item].StationID)
 	}
 	r.l.ids = nil
-	if _, err := r.s.Claim(ctx, item, RoleBuilder, ada); !errors.Is(err, ErrNoStations) || err.Error() != "the line has no stations" || r.m.rows[item].StationID != s2 {
+	if _, err := r.s.Claim(ctx, item, RoleBuilder, ada, nil); !errors.Is(err, ErrNoStations) || err.Error() != "the line has no stations" || r.m.rows[item].StationID != s2 {
 		t.Fatal(err)
 	}
 }

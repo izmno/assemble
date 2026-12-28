@@ -138,7 +138,7 @@ func TestStationItemBaseline(t *testing.T) {
 	jobs.SetClock(func() time.Time { return when })
 	at := otherStation
 	box.st.StationID = &at
-	got, err := jobs.Claim(context.Background(), itemID, claims.RoleBuilder, userAda)
+	got, err := jobs.Claim(context.Background(), itemID, claims.RoleBuilder, userAda, nil)
 	if err != nil || got.By != "Ada" || got.Role != claims.RoleBuilder || !got.ExpiresAt.Equal(when.Add(claims.Lease)) || box.row == nil || box.row.StationID != otherStation || box.st.StationID == nil || *box.st.StationID != otherStation {
 		t.Fatalf("%v %+v %+v", err, got, box.row)
 	}
