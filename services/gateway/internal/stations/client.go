@@ -40,6 +40,13 @@ type Agent struct {
 	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
+// Line is one named assembly line.
+type Line struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
 const (
 	defaultBodyLimit = 1 << 20
 	agentListLimit   = 8 << 20
@@ -199,8 +206,45 @@ func (c *Client) UpdateAgent(ctx context.Context, id, userID string, body []byte
 	return out, nil
 }
 
+// ListLines returns the lines: the first line, then the others in the
+// order they were added.
+func (c *Client) ListLines(ctx context.Context) ([]Line, error) {
+	var out struct {
+		Lines []Line `json:"lines"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/lines", nil, http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	if out.Lines == nil {
+		out.Lines = []Line{}
+	}
+	return out.Lines, nil
+}
+
+// CreateLine stores a named line. body is the raw JSON object from the public request.
+func (c *Client) CreateLine(ctx context.Context, body []byte) (Line, error) {
+	var out Line
+	if err := c.do(ctx, http.MethodPost, "/v1/lines", body, http.StatusCreated, &out); err != nil {
+		return Line{}, err
+	}
+	return out, nil
+}
+
+// UpdateLine changes a line. body is the raw JSON object from the public request.
+func (c *Client) UpdateLine(ctx context.Context, id string, body []byte) (Line, error) {
+	var out Line
+	if err := c.do(ctx, http.MethodPatch, linePath(id), body, http.StatusOK, &out); err != nil {
+		return Line{}, err
+	}
+	return out, nil
+}
+
 func stationPath(id string) string {
 	return "/v1/stations/" + url.PathEscape(id)
+}
+
+func linePath(id string) string {
+	return "/v1/lines/" + url.PathEscape(id)
 }
 
 func agentPath(id string) string {

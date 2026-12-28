@@ -695,6 +695,36 @@ func (e ReviewItemParamsXRequestedWith) Valid() bool {
 	}
 }
 
+// Defines values for CreateLineParamsXRequestedWith.
+const (
+	CreateLineParamsXRequestedWithAssemble CreateLineParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the CreateLineParamsXRequestedWith enum.
+func (e CreateLineParamsXRequestedWith) Valid() bool {
+	switch e {
+	case CreateLineParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpdateLineParamsXRequestedWith.
+const (
+	UpdateLineParamsXRequestedWithAssemble UpdateLineParamsXRequestedWith = "assemble"
+)
+
+// Valid indicates whether the value is a known member of the UpdateLineParamsXRequestedWith enum.
+func (e UpdateLineParamsXRequestedWith) Valid() bool {
+	switch e {
+	case UpdateLineParamsXRequestedWithAssemble:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UpdateMeParamsXRequestedWith.
 const (
 	UpdateMeParamsXRequestedWithAssemble UpdateMeParamsXRequestedWith = "assemble"
@@ -1189,6 +1219,12 @@ type CreateItemRequest struct {
 	Title     string  `json:"title"`
 }
 
+// CreateLineRequest defines model for CreateLineRequest.
+type CreateLineRequest struct {
+	// Name Line name. Trimmed, 1 to 64 characters, unique ignoring case.
+	Name string `json:"name"`
+}
+
 // CreateMessageRequest defines model for CreateMessageRequest.
 type CreateMessageRequest struct {
 	Body string `json:"body"`
@@ -1538,6 +1574,18 @@ type ItemSendBackList struct {
 // when a person has rejected the item.
 type ItemStatus string
 
+// Line defines model for Line.
+type Line struct {
+	// CreatedAt RFC 3339 UTC timestamp.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id Line id. Stable for the life of the line.
+	Id string `json:"id"`
+
+	// Name Trimmed line name, unique ignoring case.
+	Name string `json:"name"`
+}
+
 // LineCounts defines model for LineCounts.
 type LineCounts struct {
 	AwaitingReview   int `json:"awaiting_review"`
@@ -1550,6 +1598,12 @@ type LineCounts struct {
 // LineInboxSummary defines model for LineInboxSummary.
 type LineInboxSummary struct {
 	Waiting int `json:"waiting"`
+}
+
+// LineList defines model for LineList.
+type LineList struct {
+	// Lines The first line, then the other lines in the order they were added.
+	Lines []Line `json:"lines"`
 }
 
 // LineStationSummary defines model for LineStationSummary.
@@ -1871,6 +1925,12 @@ type UpdateItemRequest struct {
 	Title *string `json:"title,omitempty"`
 }
 
+// UpdateLineRequest An empty object changes nothing. Null name is invalid.
+type UpdateLineRequest struct {
+	// Name Optional. Trimmed, 1 to 64 characters, unique ignoring case. Null is invalid.
+	Name *string `json:"name,omitempty"`
+}
+
 // UpdateMeRequest defines model for UpdateMeRequest.
 type UpdateMeRequest struct {
 	DisplayName string `json:"displayName"`
@@ -2024,6 +2084,9 @@ type ItemId = string
 
 // KeyId defines model for KeyId.
 type KeyId = string
+
+// LineId defines model for LineId.
+type LineId = string
 
 // ProjectId defines model for ProjectId.
 type ProjectId = string
@@ -2281,6 +2344,24 @@ type GetLineSummaryParams struct {
 	Days *string `form:"days,omitempty" json:"days,omitempty"`
 }
 
+// CreateLineParams defines parameters for CreateLine.
+type CreateLineParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *CreateLineParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// CreateLineParamsXRequestedWith defines parameters for CreateLine.
+type CreateLineParamsXRequestedWith string
+
+// UpdateLineParams defines parameters for UpdateLine.
+type UpdateLineParams struct {
+	// XRequestedWith Required for cookie callers. Ignored for API key callers.
+	XRequestedWith *UpdateLineParamsXRequestedWith `json:"X-Requested-With,omitempty"`
+}
+
+// UpdateLineParamsXRequestedWith defines parameters for UpdateLine.
+type UpdateLineParamsXRequestedWith string
+
 // UpdateMeParams defines parameters for UpdateMe.
 type UpdateMeParams struct {
 	// XRequestedWith Required for cookie callers. Ignored for API key callers.
@@ -2479,6 +2560,12 @@ type RejectItemJSONRequestBody = RejectItemRequest
 // ReviewItemJSONRequestBody defines body for ReviewItem for application/json ContentType.
 type ReviewItemJSONRequestBody = ReviewRequest
 
+// CreateLineJSONRequestBody defines body for CreateLine for application/json ContentType.
+type CreateLineJSONRequestBody = CreateLineRequest
+
+// UpdateLineJSONRequestBody defines body for UpdateLine for application/json ContentType.
+type UpdateLineJSONRequestBody = UpdateLineRequest
+
 // UpdateMeJSONRequestBody defines body for UpdateMe for application/json ContentType.
 type UpdateMeJSONRequestBody = UpdateMeRequest
 
@@ -2628,6 +2715,15 @@ type ServerInterface interface {
 	// GetLineSummary Summarize items per station and recent send-backs.
 	// (GET /api/line/summary)
 	GetLineSummary(w http.ResponseWriter, r *http.Request, params GetLineSummaryParams)
+	// ListLines List lines, first line first.
+	// (GET /api/lines)
+	ListLines(w http.ResponseWriter, r *http.Request)
+	// CreateLine Add a line.
+	// (POST /api/lines)
+	CreateLine(w http.ResponseWriter, r *http.Request, params CreateLineParams)
+	// UpdateLine Change a line's name.
+	// (PATCH /api/lines/{lineId})
+	UpdateLine(w http.ResponseWriter, r *http.Request, lineId LineId, params UpdateLineParams)
 	// GetMe Return the signed-in user.
 	// (GET /api/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
@@ -2951,6 +3047,24 @@ func (_ Unimplemented) ListLineSendBacks(w http.ResponseWriter, r *http.Request,
 // GetLineSummary Summarize items per station and recent send-backs.
 // (GET /api/line/summary)
 func (_ Unimplemented) GetLineSummary(w http.ResponseWriter, r *http.Request, params GetLineSummaryParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListLines List lines, first line first.
+// (GET /api/lines)
+func (_ Unimplemented) ListLines(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateLine Add a line.
+// (POST /api/lines)
+func (_ Unimplemented) CreateLine(w http.ResponseWriter, r *http.Request, params CreateLineParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateLine Change a line's name.
+// (PATCH /api/lines/{lineId})
+func (_ Unimplemented) UpdateLine(w http.ResponseWriter, r *http.Request, lineId LineId, params UpdateLineParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -4799,6 +4913,111 @@ func (siw *ServerInterfaceWrapper) GetLineSummary(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// ListLines operation middleware
+func (siw *ServerInterfaceWrapper) ListLines(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListLines(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateLine operation middleware
+func (siw *ServerInterfaceWrapper) CreateLine(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateLineParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith CreateLineParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateLine(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateLine operation middleware
+func (siw *ServerInterfaceWrapper) UpdateLine(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "lineId" -------------
+	var lineId LineId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "lineId", chi.URLParam(r, "lineId"), &lineId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lineId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateLineParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Requested-With" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Requested-With")]; found {
+		var XRequestedWith UpdateLineParamsXRequestedWith
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Requested-With", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Requested-With", valueList[0], &XRequestedWith, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Requested-With", Err: err})
+			return
+		}
+
+		params.XRequestedWith = &XRequestedWith
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateLine(w, r, lineId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMe operation middleware
 func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request) {
 
@@ -5955,6 +6174,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/events", wrapper.StreamEvents)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/lines", wrapper.ListLines)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/lines", wrapper.CreateLine)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/api/lines/{lineId}", wrapper.UpdateLine)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/stations", wrapper.ListStations)

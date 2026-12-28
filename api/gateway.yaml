@@ -16,7 +16,8 @@ info:
     Cookie callers send `X-Requested-With: assemble` on state-changing requests
     (POST /auth/logout, PATCH /api/me, POST /api/me/api-keys,
     DELETE /api/me/api-keys/{keyId},
-    DELETE /api/me/mcp-sessions/{sessionId}, POST /api/stations,
+    DELETE /api/me/mcp-sessions/{sessionId}, POST /api/lines,
+    PATCH /api/lines/{lineId}, POST /api/stations,
     PATCH /api/stations/{stationId}, DELETE /api/stations/{stationId},
     PUT /api/stations/{stationId}/config, POST /api/agents,
     PATCH /api/agents/{agentId}, POST /api/artifact-types,
@@ -342,6 +343,86 @@ paths:
         "401":
           $ref: "#/components/responses/Error"
         "500":
+          $ref: "#/components/responses/Error"
+  /api/lines:
+    get:
+      operationId: listLines
+      summary: List lines, first line first.
+      description: |
+        Cookie session or API key. lines is the first line, then the other
+        lines in the order they were added.
+      responses:
+        "200":
+          description: The lines.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LineList"
+        "401":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createLine
+      summary: Add a line.
+      description: |
+        Cookie callers send `X-Requested-With: assemble`. API key callers do
+        not. name is required. A name that matches another line ignoring case
+        is 409 name_taken. Unknown fields and invalid JSON are 400.
+      parameters:
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateLineRequest"
+      responses:
+        "201":
+          description: The created line.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Line"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/lines/{lineId}:
+    patch:
+      operationId: updateLine
+      summary: Change a line's name.
+      description: |
+        Cookie callers send `X-Requested-With: assemble`. API key callers do
+        not. name is optional. An empty object changes nothing. An unknown
+        lineId is 404. A name taken by another line is 409 name_taken.
+      parameters:
+        - $ref: "#/components/parameters/LineId"
+        - $ref: "#/components/parameters/SessionCSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateLineRequest"
+      responses:
+        "200":
+          description: The line after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Line"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
           $ref: "#/components/responses/Error"
   /api/stations:
     get:
@@ -2170,6 +2251,13 @@ components:
         type: string
         enum:
           - assemble
+    LineId:
+      name: lineId
+      in: path
+      required: true
+      description: Line id from the lines list.
+      schema:
+        type: string
     StationId:
       name: stationId
       in: path
@@ -2504,6 +2592,53 @@ components:
           description: Trimmed. 1 to 64 characters.
           examples:
             - ci-bot
+    Line:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - createdAt
+      properties:
+        id:
+          type: string
+          description: Line id. Stable for the life of the line.
+        name:
+          type: string
+          description: Trimmed line name, unique ignoring case.
+        createdAt:
+          type: string
+          format: date-time
+          description: RFC 3339 UTC timestamp.
+    LineList:
+      type: object
+      additionalProperties: false
+      required:
+        - lines
+      properties:
+        lines:
+          type: array
+          maxItems: 20
+          description: The first line, then the other lines in the order they were added.
+          items:
+            $ref: "#/components/schemas/Line"
+    CreateLineRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          description: Line name. Trimmed, 1 to 64 characters, unique ignoring case.
+    UpdateLineRequest:
+      type: object
+      additionalProperties: false
+      description: An empty object changes nothing. Null name is invalid.
+      properties:
+        name:
+          type: string
+          description: Optional. Trimmed, 1 to 64 characters, unique ignoring case. Null is invalid.
     Station:
       type: object
       additionalProperties: false
