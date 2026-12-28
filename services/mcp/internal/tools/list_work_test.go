@@ -277,6 +277,7 @@ func waitingInspection() board.WorkEntry {
 	entry := inspectorEntry()
 	entry.Item.ID = itemFortyTwo
 	entry.Item.Title = "Item 42"
+	entry.Item.Project = &board.ProjectRef{ID: projectGoblinery, Name: "Goblinery"}
 	entry.CurrentArtifact = &board.Artifact{
 		Version: 2, StationID: stationID, Type: "text", Status: "current",
 		Content: "# Item 42", CreatedBy: "Ada", CreatedAt: when,
@@ -311,6 +312,10 @@ func TestListWorkNamedAgent(t *testing.T) {
 	body = structured(t, callTool(t, cs, "list_work", map[string]any{
 		"role": "inspector", "agent": agentFactChecker, "stationId": stationID, "projectId": projectGoblinery,
 	}))
+	work, _ = body["work"].([]any)
+	if len(work) != 1 || work[0].(map[string]any)["item"].(map[string]any)["id"] != itemFortyTwo {
+		t.Fatalf("%s", mustJSON(body))
+	}
 	if fake.work[len(fake.work)-1].stationID != stationID || fake.work[len(fake.work)-1].projectID != projectGoblinery || fake.work[len(fake.work)-1].agent == nil || *fake.work[len(fake.work)-1].agent != agentFactChecker {
 		t.Fatalf("%+v", fake.work[len(fake.work)-1])
 	}
