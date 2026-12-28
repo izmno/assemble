@@ -17,6 +17,7 @@ afterEach(() => {
   resetPhoneTabScroll();
   resetReviewSession();
   window.scrollTo(0, 0);
+  document.documentElement.style.overflow = "";
   try {
     localStorage.removeItem("assemble.projectFilter");
   } catch {

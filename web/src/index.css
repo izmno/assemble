@@ -130,3 +130,99 @@
     @apply font-sans;
   }
 }
+
+.board-column-list {
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+[data-board-layout="fill"] .board-column {
+  height: 100%;
+  min-height: 0;
+}
+
+[data-board-layout="min"] .board-column {
+  height: 320px;
+  min-height: 320px;
+}
+
+[data-board-layout="narrow"] .board-column {
+  max-height: 100svh;
+}
+
+[data-board-layout="fill"] .board-column-list,
+[data-board-layout="min"] .board-column-list {
+  max-height: none;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+[data-board-layout="narrow"] .board-column-region {
+  max-height: 100svh;
+}
+
+.board-column-list::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.board-column-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.board-column-list::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .board-column:hover .board-column-list,
+  .board-column:focus-within .board-column-list {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(
+        in oklch,
+        var(--muted-foreground) 55%,
+        transparent
+      )
+      transparent;
+  }
+
+  .board-column:hover .board-column-list::-webkit-scrollbar-thumb,
+  .board-column:focus-within .board-column-list::-webkit-scrollbar-thumb {
+    background: color-mix(in oklch, var(--muted-foreground) 55%, transparent);
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .board-column-list {
+    scrollbar-width: auto;
+  }
+
+  .board-column-list::-webkit-scrollbar-thumb {
+    background: color-mix(in oklch, var(--muted-foreground) 55%, transparent);
+  }
+}
+
+.board-column-fade {
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 1;
+  height: 2rem;
+  opacity: 0;
+}
+
+.board-column-fade[data-visible="true"] {
+  opacity: 1;
+}
+
+.board-column-fade-top {
+  top: 0;
+  background: linear-gradient(to bottom, var(--background), transparent);
+}
+
+.board-column-fade-bottom {
+  bottom: 0;
+  background: linear-gradient(to top, var(--background), transparent);
+}

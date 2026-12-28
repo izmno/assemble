@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { useLayoutEffect, useRef, useState } from "react";
 import { ClaimBadge } from "@/components/claim-badge";
 import { FlagBadge } from "@/components/item-flags";
 import { ItemNumber } from "@/components/item-number";
@@ -9,6 +10,7 @@ import { WipMarker } from "@/components/wip-marker";
 import { useItemSendBacks } from "@/lib/api/send-backs";
 import { useStations } from "@/lib/api/stations";
 import type { Item } from "@/lib/api/types";
+import { columnFades } from "@/lib/board-column-fades";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { columnReviewLabel, columnReviewName } from "@/lib/review-queue";
 import { wipCount, wipState } from "@/lib/wip";
@@ -44,7 +46,7 @@ export function BoardColumn({
   return (
     <section
       aria-labelledby={headingId}
-      className="flex w-72 shrink-0 flex-col"
+      className="board-column flex w-[304px] shrink-0 flex-col"
     >
       <div className="flex items-center gap-1.5">
         <h2 id={headingId} className="text-sm font-medium">
@@ -78,39 +80,117 @@ export function BoardColumn({
       {items.length === 0 ? (
         <p className="text-sm text-muted-foreground">{emptyText}</p>
       ) : (
-        <ul className="mt-3 flex max-h-[calc(100svh-12rem)] flex-col gap-3 overflow-y-auto p-1">
-          {items.map((item) => (
-            <li key={item.id}>
-              <Link
-                to="/items/$itemId"
-                params={{ itemId: item.id }}
-                className="flex w-full min-w-0 flex-col gap-1 rounded-xl bg-card px-4 py-3 text-left ring-1 ring-foreground/10 hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              >
-                <BoardProjectLabel item={item} />
-                <span className="font-medium break-words">
-                  <ItemNumber number={item.number} />
-                  {item.title}
-                </span>
-                {inbox && item.status !== "rejected" ? (
-                  <InboxChip />
-                ) : (
-                  <StatusChip status={item.status} />
-                )}
-                {item.status === "changes_requested" ? (
-                  <SentBackLine item={item} />
-                ) : null}
-                <ClaimBadge claim={item.claim} />
-                <FlagBadge flags={item.flags} />
-                <span className="text-sm text-muted-foreground">
-                  {item.createdBy} -{" "}
-                  {formatRelativeTime(item.statusChangedAt ?? item.createdAt)}
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <ColumnCardList headingId={headingId} items={items} inbox={inbox} />
       )}
     </section>
+  );
+}
+
+function ColumnCardList({
+  headingId,
+  items,
+  inbox,
+}: {
+  headingId: string;
+  items: Item[];
+  inbox: boolean;
+}) {
+  const listRef = useRef<HTMLUListElement>(null);
+  const [fades, setFades] = useState({ top: false, bottom: false });
+
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const next = columnFades(
+        list.scrollTop,
+        list.clientHeight,
+        list.scrollHeight,
+      );
+      setFades((current) =>
+        current.top === next.top && current.bottom === next.bottom
+          ? current
+          : next,
+      );
+    };
+    const onScroll = () => {
+      if (frame !== 0) return;
+      frame = window.requestAnimationFrame(update);
+    };
+
+    update();
+    list.addEventListener("scroll", onScroll, { passive: true });
+    const observer =
+      typeof ResizeObserver === "function" ? new ResizeObserver(update) : null;
+    observer?.observe(list);
+    for (const child of list.children) observer?.observe(child);
+    return () => {
+      list.removeEventListener("scroll", onScroll);
+      observer?.disconnect();
+      if (frame !== 0) window.cancelAnimationFrame(frame);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list || items.length === 0) return;
+    setFades(columnFades(list.scrollTop, list.clientHeight, list.scrollHeight));
+  }, [items]);
+
+  return (
+    <div className="relative mt-3 min-h-0 flex-1">
+      <div
+        aria-hidden="true"
+        data-slot="column-fade-top"
+        data-visible={fades.top ? "true" : "false"}
+        className="board-column-fade board-column-fade-top"
+      />
+      <ul
+        ref={listRef}
+        data-slot="board-column-list"
+        aria-labelledby={headingId}
+        className="board-column-list flex h-full max-h-[calc(100svh-12rem)] flex-col gap-3 overflow-y-auto p-1"
+      >
+        {items.map((item) => (
+          <li key={item.id}>
+            <Link
+              to="/items/$itemId"
+              params={{ itemId: item.id }}
+              className="flex w-[280px] min-w-0 flex-col gap-1 rounded-xl bg-card px-4 py-3 text-left ring-1 ring-foreground/10 hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <BoardProjectLabel item={item} />
+              <span className="font-medium break-words">
+                <ItemNumber number={item.number} />
+                {item.title}
+              </span>
+              {inbox && item.status !== "rejected" ? (
+                <InboxChip />
+              ) : (
+                <StatusChip status={item.status} />
+              )}
+              {item.status === "changes_requested" ? (
+                <SentBackLine item={item} />
+              ) : null}
+              <ClaimBadge claim={item.claim} />
+              <FlagBadge flags={item.flags} />
+              <span className="text-sm text-muted-foreground">
+                {item.createdBy} -{" "}
+                {formatRelativeTime(item.statusChangedAt ?? item.createdAt)}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <div
+        aria-hidden="true"
+        data-slot="column-fade-bottom"
+        data-visible={fades.bottom ? "true" : "false"}
+        className="board-column-fade board-column-fade-bottom"
+      />
+    </div>
   );
 }
 
