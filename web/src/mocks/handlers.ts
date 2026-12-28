@@ -1769,6 +1769,7 @@ function lineSummary(days: number) {
       itemId: item.id,
       itemNumber: item.number ?? 1,
       by: claim.by,
+      agent: claim.agent ?? null,
       role: claim.role,
       expiresAt: claim.expiresAt,
     });
