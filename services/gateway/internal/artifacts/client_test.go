@@ -253,3 +253,56 @@ func TestClientPassesErrorBody(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+func TestClientCreateAndAddPDF(t *testing.T) {
+	body := []byte("%PDF-1.7\nhello")
+	var gotUser, gotType, gotPath string
+	var gotBody []byte
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUser = r.Header.Get("X-User-Id")
+		gotType = r.Header.Get("Content-Type")
+		gotPath = r.URL.Path
+		gotBody, _ = io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		if r.URL.Path == "/v1/artifacts" {
+			_, _ = io.WriteString(w, `{"id":"dddddddd-dddd-4ddd-8ddd-dddddddddddd","version":1,"typeId":"00000000-0000-4000-8000-000000000003","typeVersion":1,"mediaType":"application/pdf","sizeBytes":14,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","createdBy":"user-ada","createdAt":"2026-12-08T12:00:00Z"}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"id":"dddddddd-dddd-4ddd-8ddd-dddddddddddd","version":2,"typeId":"00000000-0000-4000-8000-000000000003","typeVersion":1,"mediaType":"application/pdf","sizeBytes":14,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","createdBy":"user-ada","createdAt":"2026-12-08T12:00:00Z"}`)
+	})
+	c := artifacts.NewWithClient(inproc.BaseURL, inproc.Client(h))
+	created, err := c.CreatePDFArtifact(context.Background(), "user-ada", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.MediaType != "application/pdf" || created.CreatedBy != "user-ada" || gotUser != "user-ada" || gotType != "application/pdf" || gotPath != "/v1/artifacts" || string(gotBody) != string(body) {
+		t.Fatalf("created %+v user %q type %q path %q body %q", created, gotUser, gotType, gotPath, gotBody)
+	}
+	next, err := c.AddPDFVersion(context.Background(), "user-ada", created.ID, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.Version != 2 || gotType != "application/pdf" || gotPath != "/v1/artifacts/dddddddd-dddd-4ddd-8ddd-dddddddddddd/versions" || string(gotBody) != string(body) {
+		t.Fatalf("next %+v type %q path %q", next, gotType, gotPath)
+	}
+}
+
+func TestClientPDFPassesErrorBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Content-Type") != "application/pdf" {
+			t.Errorf("content-type %q", r.Header.Get("Content-Type"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"error": map[string]string{"code": "invalid_request", "message": "invalid request"},
+		})
+	}))
+	t.Cleanup(srv.Close)
+	c := artifacts.New(srv.URL)
+	_, err := c.CreatePDFArtifact(context.Background(), "user-ada", []byte("not-a-pdf"))
+	if !artifacts.IsStatus(err, http.StatusBadRequest) {
+		t.Fatalf("err %v", err)
+	}
+}

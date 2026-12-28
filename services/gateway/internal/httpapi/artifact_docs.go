@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"strings"
 
@@ -32,6 +33,10 @@ func (h *Server) CreateArtifact(w http.ResponseWriter, r *http.Request, _ Create
 		writeError(w, http.StatusForbidden, "forbidden", "missing X-Requested-With header")
 		return
 	}
+	if isPDFUpload(r) {
+		h.createPDFArtifact(w, r, user.ID)
+		return
+	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, h.artifactBodyLimit()))
 	if err != nil {
 		var maxErr *http.MaxBytesError
@@ -56,6 +61,74 @@ func (h *Server) CreateArtifact(w http.ResponseWriter, r *http.Request, _ Create
 		return
 	}
 	created, err := h.artifacts.CreateArtifact(r.Context(), user.ID, forwarded)
+	if err != nil {
+		h.writeArtifactDocError(w, err)
+		return
+	}
+	converted, convErr := toArtifactVersion(created)
+	if convErr != nil {
+		h.writeArtifactDocError(w, convErr)
+		return
+	}
+	writeJSON(w, http.StatusCreated, converted)
+}
+
+func isPDFUpload(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	return err == nil && media == rawPDFType
+}
+
+// readPDFUpload reads a raw PDF body and enforces the deployment size
+// limit while reading so an oversized body cannot fill memory.
+func (h *Server) readPDFUpload(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, h.maxArtifactBytes()))
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "too_large", tooLargeMessage(h.maxArtifactBytes()))
+			return nil, false
+		}
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return nil, false
+	}
+	return body, true
+}
+
+func (h *Server) createPDFArtifact(w http.ResponseWriter, r *http.Request, userID string) {
+	body, ok := h.readPDFUpload(w, r)
+	if !ok {
+		return
+	}
+	if h.artifacts == nil {
+		h.writeArtifactDocError(w, errors.New("artifacts client is not configured"))
+		return
+	}
+	created, err := h.artifacts.CreatePDFArtifact(r.Context(), userID, body)
+	if err != nil {
+		h.writeArtifactDocError(w, err)
+		return
+	}
+	converted, convErr := toArtifactVersion(created)
+	if convErr != nil {
+		h.writeArtifactDocError(w, convErr)
+		return
+	}
+	writeJSON(w, http.StatusCreated, converted)
+}
+
+func (h *Server) addPDFVersion(w http.ResponseWriter, r *http.Request, userID, artifactID string) {
+	body, ok := h.readPDFUpload(w, r)
+	if !ok {
+		return
+	}
+	if h.artifacts == nil {
+		h.writeArtifactDocError(w, errors.New("artifacts client is not configured"))
+		return
+	}
+	created, err := h.artifacts.AddPDFVersion(r.Context(), userID, artifactID, body)
 	if err != nil {
 		h.writeArtifactDocError(w, err)
 		return

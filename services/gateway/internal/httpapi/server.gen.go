@@ -2680,7 +2680,7 @@ type ServerInterface interface {
 	// GetArtifactTypeVersion Read one exact version of an artifact type.
 	// (GET /api/artifact-types/{typeId}/versions/{version})
 	GetArtifactTypeVersion(w http.ResponseWriter, r *http.Request, typeId TypeId, version ArtifactTypeVersion)
-	// CreateArtifact Add a Markdown artifact.
+	// CreateArtifact Add a Markdown, HTML, or PDF artifact.
 	// (POST /api/artifacts)
 	CreateArtifact(w http.ResponseWriter, r *http.Request, params CreateArtifactParams)
 	// GetLatestArtifact Read the latest version of an artifact.
@@ -2919,7 +2919,7 @@ func (_ Unimplemented) GetArtifactTypeVersion(w http.ResponseWriter, r *http.Req
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateArtifact Add a Markdown artifact.
+// CreateArtifact Add a Markdown, HTML, or PDF artifact.
 // (POST /api/artifacts)
 func (_ Unimplemented) CreateArtifact(w http.ResponseWriter, r *http.Request, params CreateArtifactParams) {
 	w.WriteHeader(http.StatusNotImplemented)
