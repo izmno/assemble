@@ -109,6 +109,10 @@ func toLine(rec lines.Line) Line {
 }
 
 type rawLineFields struct {
+	Name json.RawMessage `json:"name"`
+}
+
+type rawCreateLineFields struct {
 	Name     json.RawMessage `json:"name"`
 	CopyFrom json.RawMessage `json:"copyFrom"`
 }
@@ -116,7 +120,7 @@ type rawLineFields struct {
 func decodeCreateLine(body []byte) (string, *string, error) {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
-	var raw rawLineFields
+	var raw rawCreateLineFields
 	if err := dec.Decode(&raw); err != nil {
 		return "", nil, err
 	}

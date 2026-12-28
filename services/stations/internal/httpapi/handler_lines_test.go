@@ -435,6 +435,29 @@ func TestLinesAPIRenameRejectsInvalidAndTaken(t *testing.T) {
 	}
 }
 
+func TestLinesAPIRenameRejectsCopyFrom(t *testing.T) {
+	srv := newStations(t)
+	created := postLine(t, srv, `{"name":"Discovery"}`, http.StatusCreated)
+	id := created["id"].(string)
+	for _, body := range []string{
+		`{"copyFrom":"` + lines.FirstID + `"}`,
+		`{"name":"Renamed","copyFrom":"` + lines.FirstID + `"}`,
+		`{"name":"Renamed","copyFrom":null}`,
+	} {
+		resp := patchLineRaw(t, srv, id, body)
+		if resp.StatusCode != http.StatusBadRequest {
+			raw, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			t.Fatalf("body %s status %d %s", body, resp.StatusCode, raw)
+		}
+		assertCode(t, resp, "invalid_request")
+	}
+	rows := listLines(t, srv)
+	if len(rows) != 2 || rows[1]["id"] != id || rows[1]["name"] != "Discovery" {
+		t.Fatalf("changed %#v", rows)
+	}
+}
+
 func TestLinesAPIConcurrentRenames(t *testing.T) {
 	srv := newStations(t)
 	created := postLine(t, srv, `{"name":"Discovery"}`, http.StatusCreated)
