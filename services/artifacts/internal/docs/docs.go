@@ -1,4 +1,4 @@
-// Package docs stores immutable Markdown and HTML artifacts.
+// Package docs stores immutable Markdown, HTML, and PDF artifacts.
 //
 // Each artifact has an id. Version 1 is stored when the artifact is added.
 // Later versions keep the pinned type and type version. Bytes are written
@@ -7,6 +7,7 @@
 package docs
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -27,13 +28,18 @@ const (
 	MediaMarkdown = "text/markdown"
 	// MediaHTML is the media type of a stored HTML artifact.
 	MediaHTML = "text/html"
+	// MediaPDF is the media type of a stored PDF artifact.
+	MediaPDF  = "application/pdf"
+	pdfPrefix = "%PDF-"
 )
 
 var (
 	// ErrNotFound means the artifact, version, type, or type version is not stored.
 	ErrNotFound = errors.New("not found")
-	// ErrUnsupportedKind means the chosen type is not markdown or html.
+	// ErrUnsupportedKind means the chosen type cannot be stored or shown that way.
 	ErrUnsupportedKind = errors.New("unsupported kind")
+	// ErrInvalid means the content failed a format check.
+	ErrInvalid = errors.New("invalid")
 	// ErrTooLarge means the content is larger than the effective limit.
 	ErrTooLarge = errors.New("too large")
 	// ErrStorage means the bucket failed or did not answer in time.
@@ -175,6 +181,104 @@ func (s *Service) Append(ctx context.Context, artifactID string, content []byte,
 			return VersionFacts{}, fmt.Errorf("pinned type version is missing")
 		}
 		return VersionFacts{}, err
+	}
+	if typ.Kind == types.KindPDF || latest.MediaType == MediaPDF {
+		return VersionFacts{}, ErrUnsupportedKind
+	}
+	limit := s.effectiveLimit(typ)
+	if int64(len(content)) > limit {
+		return VersionFacts{}, TooLargeError{Limit: limit}
+	}
+	sum := sha256.Sum256(content)
+	key := objectKey(id, latest.Version+1, s.newID())
+	if err := s.objects.Put(ctx, key, content); err != nil {
+		return VersionFacts{}, fmt.Errorf("%w: %w", ErrStorage, err)
+	}
+	facts := VersionFacts{
+		ID:          id,
+		TypeID:      latest.TypeID,
+		TypeVersion: latest.TypeVersion,
+		MediaType:   latest.MediaType,
+		SizeBytes:   int64(len(content)),
+		SHA256:      hex.EncodeToString(sum[:]),
+		ObjectKey:   key,
+		CreatedBy:   caller,
+		CreatedAt:   s.now().UTC().Truncate(time.Microsecond),
+	}
+	stored, err := s.store.Append(ctx, facts)
+	if err != nil {
+		s.deleteObject(ctx, key)
+		return VersionFacts{}, err
+	}
+	return stored, nil
+}
+
+// CreatePDF stores raw PDF bytes as version 1 of a new artifact under the
+// built-in PDF type. The body must start with %PDF-.
+func (s *Service) CreatePDF(ctx context.Context, content []byte, caller string) (VersionFacts, error) {
+	if !bytes.HasPrefix(content, []byte(pdfPrefix)) {
+		return VersionFacts{}, ErrInvalid
+	}
+	id := types.BuiltinPDFID
+	typ, typeVersion, err := s.resolveType(ctx, &id, nil)
+	if err != nil {
+		return VersionFacts{}, err
+	}
+	if typ.Kind != types.KindPDF {
+		return VersionFacts{}, ErrUnsupportedKind
+	}
+	limit := s.effectiveLimit(typ)
+	if int64(len(content)) > limit {
+		return VersionFacts{}, TooLargeError{Limit: limit}
+	}
+	sum := sha256.Sum256(content)
+	artifactID := s.newID()
+	key := objectKey(artifactID, Version, s.newID())
+	if err := s.objects.Put(ctx, key, content); err != nil {
+		return VersionFacts{}, fmt.Errorf("%w: %w", ErrStorage, err)
+	}
+	facts := VersionFacts{
+		ID:          artifactID,
+		Version:     Version,
+		TypeID:      typ.ID,
+		TypeVersion: typeVersion,
+		MediaType:   typ.MediaType,
+		SizeBytes:   int64(len(content)),
+		SHA256:      hex.EncodeToString(sum[:]),
+		ObjectKey:   key,
+		CreatedBy:   caller,
+		CreatedAt:   s.now().UTC().Truncate(time.Microsecond),
+	}
+	if err := s.store.Insert(ctx, facts); err != nil {
+		s.deleteObject(ctx, key)
+		return VersionFacts{}, err
+	}
+	return facts, nil
+}
+
+// AppendPDF stores raw PDF bytes as the next version of a PDF artifact.
+func (s *Service) AppendPDF(ctx context.Context, artifactID string, content []byte, caller string) (VersionFacts, error) {
+	if !bytes.HasPrefix(content, []byte(pdfPrefix)) {
+		return VersionFacts{}, ErrInvalid
+	}
+	parsed, err := uuid.Parse(artifactID)
+	if err != nil {
+		return VersionFacts{}, ErrNotFound
+	}
+	id := parsed.String()
+	latest, err := s.store.Latest(ctx, id)
+	if err != nil {
+		return VersionFacts{}, err
+	}
+	typ, err := s.types.GetVersion(ctx, latest.TypeID, latest.TypeVersion)
+	if err != nil {
+		if errors.Is(err, types.ErrNotFound) {
+			return VersionFacts{}, fmt.Errorf("pinned type version is missing")
+		}
+		return VersionFacts{}, err
+	}
+	if typ.Kind != types.KindPDF {
+		return VersionFacts{}, ErrUnsupportedKind
 	}
 	limit := s.effectiveLimit(typ)
 	if int64(len(content)) > limit {

@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/google/uuid"
+
 	"github.com/Izmno/assemble/services/artifacts/internal/types" // pragma: allowlist secret
 )
 
@@ -36,6 +38,10 @@ func (h *Server) AddArtifactTypeVersion(w http.ResponseWriter, r *http.Request, 
 	}
 	if maxBytes != nil && *maxBytes > h.limits.MaxArtifactBytes {
 		writeError(w, http.StatusBadRequest, "limit_above_global", "limit above global")
+		return
+	}
+	if parsed, err := uuid.Parse(typeID); err == nil && parsed.String() == types.BuiltinPDFID {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
 	created, err := h.types.AddVersion(r.Context(), types.AddVersion{

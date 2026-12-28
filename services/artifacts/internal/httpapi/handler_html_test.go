@@ -87,7 +87,7 @@ func TestARTHTM04_UserTypesStayMarkdown(t *testing.T) {
 	h := newTypesHandler(t, httpapi.Limits{})
 	before := listTypes(t, h)
 	assertError(t, do(t, h, http.MethodPost, "/v1/types", `{"name":"custom-html","kind":"html"}`, "5b1e"), http.StatusBadRequest, "unsupported_kind")
-	assertError(t, do(t, h, http.MethodPost, "/v1/types", `{"name":"custom-pdf","kind":"pdf"}`, "5b1e"), http.StatusBadRequest, "unsupported_kind")
+	assertError(t, do(t, h, http.MethodPost, "/v1/types", `{"name":"custom-pdf","kind":"pdf"}`, "5b1e"), http.StatusBadRequest, "invalid_request")
 	if got := listTypes(t, h); len(got) != len(before) {
 		t.Fatalf("stored a type: %#v", got)
 	}

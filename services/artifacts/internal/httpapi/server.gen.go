@@ -17,6 +17,7 @@ import (
 const (
 	ArtifactTypeKindHtml     ArtifactTypeKind = "html"
 	ArtifactTypeKindMarkdown ArtifactTypeKind = "markdown"
+	ArtifactTypeKindPdf      ArtifactTypeKind = "pdf"
 )
 
 // Valid indicates whether the value is a known member of the ArtifactTypeKind enum.
@@ -26,6 +27,8 @@ func (e ArtifactTypeKind) Valid() bool {
 		return true
 	case ArtifactTypeKindMarkdown:
 		return true
+	case ArtifactTypeKindPdf:
+		return true
 	default:
 		return false
 	}
@@ -33,13 +36,16 @@ func (e ArtifactTypeKind) Valid() bool {
 
 // Defines values for ArtifactTypeMediaType.
 const (
-	ArtifactTypeMediaTypeTexthtml     ArtifactTypeMediaType = "text/html"
-	ArtifactTypeMediaTypeTextmarkdown ArtifactTypeMediaType = "text/markdown"
+	ArtifactTypeMediaTypeApplicationpdf ArtifactTypeMediaType = "application/pdf"
+	ArtifactTypeMediaTypeTexthtml       ArtifactTypeMediaType = "text/html"
+	ArtifactTypeMediaTypeTextmarkdown   ArtifactTypeMediaType = "text/markdown"
 )
 
 // Valid indicates whether the value is a known member of the ArtifactTypeMediaType enum.
 func (e ArtifactTypeMediaType) Valid() bool {
 	switch e {
+	case ArtifactTypeMediaTypeApplicationpdf:
+		return true
 	case ArtifactTypeMediaTypeTexthtml:
 		return true
 	case ArtifactTypeMediaTypeTextmarkdown:
@@ -51,13 +57,16 @@ func (e ArtifactTypeMediaType) Valid() bool {
 
 // Defines values for ArtifactVersionMediaType.
 const (
-	ArtifactVersionMediaTypeTexthtml     ArtifactVersionMediaType = "text/html"
-	ArtifactVersionMediaTypeTextmarkdown ArtifactVersionMediaType = "text/markdown"
+	ArtifactVersionMediaTypeApplicationpdf ArtifactVersionMediaType = "application/pdf"
+	ArtifactVersionMediaTypeTexthtml       ArtifactVersionMediaType = "text/html"
+	ArtifactVersionMediaTypeTextmarkdown   ArtifactVersionMediaType = "text/markdown"
 )
 
 // Valid indicates whether the value is a known member of the ArtifactVersionMediaType enum.
 func (e ArtifactVersionMediaType) Valid() bool {
 	switch e {
+	case ArtifactVersionMediaTypeApplicationpdf:
+		return true
 	case ArtifactVersionMediaTypeTexthtml:
 		return true
 	case ArtifactVersionMediaTypeTextmarkdown:

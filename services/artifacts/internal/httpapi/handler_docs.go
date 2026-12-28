@@ -21,6 +21,8 @@ import (
 const (
 	rawMarkdownType = "text/markdown; charset=utf-8"
 	rawHTMLType     = "text/html; charset=utf-8"
+	rawPDFType      = "application/pdf"
+	pdfPrefix       = "%PDF-"
 )
 
 // CreateArtifact implements ServerInterface.
@@ -33,6 +35,10 @@ func (h *Server) CreateArtifact(w http.ResponseWriter, r *http.Request, params C
 	if h.docs == nil {
 		h.log.Error("create artifact", "err", "artifacts are not configured")
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	if isPDFRequest(r) {
+		h.createPDFArtifact(w, r, caller)
 		return
 	}
 	limit := h.bodyLimit()
@@ -91,6 +97,9 @@ func (h *Server) GetArtifactVersionRaw(w http.ResponseWriter, r *http.Request, a
 	if facts.MediaType == docs.MediaHTML {
 		contentType = rawHTMLType
 	}
+	if facts.MediaType == docs.MediaPDF {
+		contentType = rawPDFType
+	}
 	w.Header().Set("Content-Type", contentType)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(body)
@@ -109,6 +118,8 @@ func (h *Server) writeDocError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "not_found", "not found")
 	case errors.Is(err, docs.ErrUnsupportedKind):
 		writeError(w, http.StatusBadRequest, "unsupported_kind", "unsupported kind")
+	case errors.Is(err, docs.ErrInvalid):
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 	case errors.Is(err, docs.ErrStorage):
 		h.log.Error("storage", "err", err)
 		writeError(w, http.StatusServiceUnavailable, "storage_unavailable", "storage unavailable")
