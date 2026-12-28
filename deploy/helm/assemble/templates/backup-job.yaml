@@ -1,0 +1,71 @@
+{{- if .Values.backup.enabled }}
+{{- include "assemble.backupValidate" . }}
+{{- $databases := join " " .Values.backup.databases }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "assemble.fullname" . }}-db-backup
+  labels:
+    {{- include "assemble.labels" . | nindent 4 }}
+    app.kubernetes.io/component: db-backup
+  annotations:
+    helm.sh/hook: pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        {{- include "assemble.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: db-backup
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: backup
+          image: {{ .Values.backup.image | quote }}
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -c
+            - |
+{{ .Files.Get "files/backup.sh" | indent 14 }}
+          env:
+            - name: BACKUP_DIR
+              value: /backups
+            - name: CHART_VERSION
+              value: {{ .Chart.Version | quote }}
+            - name: KEEP_DAYS
+              value: {{ .Values.backup.keepDays | quote }}
+            - name: MYSQL_HOST
+              value: {{ .Values.backup.host | quote }}
+            - name: MYSQL_PORT
+              value: {{ .Values.backup.port | quote }}
+            - name: BACKUP_DATABASES
+              value: {{ $databases | quote }}
+            - name: MYSQL_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.backup.existingSecret | quote }}
+                  key: username
+            - name: MYSQL_PWD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.backup.existingSecret | quote }}
+                  key: password
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: backups
+              mountPath: /backups
+      volumes:
+        - name: backups
+          persistentVolumeClaim:
+            claimName: {{ .Values.backup.existingClaim | quote }}
+{{- end }}

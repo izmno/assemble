@@ -76,6 +76,24 @@ services:
   artifacts: null
 YAML
 render split-no-artifacts -f "$out/values/split-no-artifacts.yaml"
+render backup-off --set backup.enabled=false
+render backup-on \
+  --set backup.enabled=true \
+  --set backup.host=mysql.example.com \
+  --set backup.databases[0]=assemble \
+  --set backup.databases[1]=assemble_board \
+  --set backup.existingSecret=assemble-backup \
+  --set backup.existingClaim=assemble-backups
+helm template assemble "$chart" --namespace assemble --is-upgrade \
+  --set backup.enabled=true \
+  --set backup.host=mysql.example.com \
+  --set backup.databases[0]=assemble \
+  --set backup.existingSecret=assemble-backup \
+  --set backup.existingClaim=assemble-backups > "$out/backup-upgrade.yaml"
+cat > "$out/values/no-backup-block.yaml" <<'YAML'
+mode: all
+YAML
+render no-backup-block -f "$out/values/no-backup-block.yaml"
 
 python3 -c 'import yaml' 2>/dev/null || pip3 install --user pyyaml
 
@@ -507,6 +525,63 @@ for container_env in (all_env, endpoint_env, ex_env):
     dumped = str(container_env)
     assert "assemble-dev-secret" not in dumped
 
+def backup_jobs(items):
+    jobs = []
+    for d in items:
+        if d.get("kind") != "Job":
+            continue
+        annotations = (d.get("metadata") or {}).get("annotations") or {}
+        hook = annotations.get("helm.sh/hook", "")
+        if "pre-upgrade" in hook or "pre-install" in hook or (d.get("metadata") or {}).get("labels", {}).get("app.kubernetes.io/component") == "db-backup":
+            jobs.append(d)
+    return jobs
+
+for name in (
+    "all.yaml", "split.yaml", "ingress.yaml", "existing.yaml", "disabled.yaml",
+    "backup-off.yaml", "no-backup-block.yaml",
+):
+    items = docs(name)
+    assert backup_jobs(items) == [], name
+    assert "Job" not in kinds(items), name
+    text = (out / name).read_text()
+    assert "db-backup" not in text, name
+    assert "before-" not in text, name
+
+for name in ("backup-on.yaml", "backup-upgrade.yaml"):
+    items = docs(name)
+    jobs = backup_jobs(items)
+    assert len(jobs) == 1, (name, len(jobs))
+    job = jobs[0]
+    annotations = job["metadata"]["annotations"]
+    assert annotations["helm.sh/hook"] == "pre-upgrade", annotations
+    assert "pre-install" not in annotations["helm.sh/hook"]
+    assert job["spec"]["backoffLimit"] == 0
+    pod = job["spec"]["template"]["spec"]
+    container = pod["containers"][0]
+    assert container["image"] == "mysql:8.4"
+    env = {e["name"]: e for e in container["env"]}
+    assert env["MYSQL_HOST"]["value"] == "mysql.example.com"
+    assert env["MYSQL_PORT"]["value"] == "3306"
+    assert env["BACKUP_DIR"]["value"] == "/backups"
+    assert env["KEEP_DAYS"]["value"] == "30"
+    assert env["CHART_VERSION"]["value"]
+    if name == "backup-on.yaml":
+        assert env["BACKUP_DATABASES"]["value"] == "assemble assemble_board"
+    user_ref = env["MYSQL_USER"]["valueFrom"]["secretKeyRef"]
+    pwd_ref = env["MYSQL_PWD"]["valueFrom"]["secretKeyRef"]
+    assert user_ref == {"name": "assemble-backup", "key": "username"}
+    assert pwd_ref == {"name": "assemble-backup", "key": "password"}
+    assert "value" not in env["MYSQL_USER"]
+    assert "value" not in env["MYSQL_PWD"]
+    dumped = yaml.safe_dump(job)
+    assert "MYSQL_PWD" in dumped
+    assert "secret-password" not in dumped
+    assert pod["volumes"][0]["persistentVolumeClaim"]["claimName"] == "assemble-backups"
+    command_text = yaml.safe_dump(container["command"])
+    assert "before-${CHART_VERSION}-${stamp}.sql.gz" in command_text
+    assert "mysqldump" in command_text
+    assert "pre-install" not in dumped
+
 print("helm render checks passed")
 PY
 
@@ -552,6 +627,163 @@ fail_render maxTypeBytes-text maxTypeBytes --set-string artifacts.limits.maxType
 fail_render unknown-artifacts-key unknown --set artifacts.unknown=1
 fail_render unknown-s3-key endpointTypo --set artifacts.s3.endpointTypo=http://s3.example.com
 fail_render pathStyle-text pathStyle --set-string artifacts.s3.pathStyle=true
+fail_render backup-missing-host backup.host \
+  --set backup.enabled=true \
+  --set backup.databases[0]=assemble \
+  --set backup.existingSecret=assemble-backup \
+  --set backup.existingClaim=assemble-backups
+fail_render backup-missing-databases backup.databases \
+  --set backup.enabled=true \
+  --set backup.host=mysql.example.com \
+  --set backup.existingSecret=assemble-backup \
+  --set backup.existingClaim=assemble-backups
+fail_render backup-missing-secret backup.existingSecret \
+  --set backup.enabled=true \
+  --set backup.host=mysql.example.com \
+  --set backup.databases[0]=assemble \
+  --set backup.existingClaim=assemble-backups
+fail_render backup-missing-claim backup.existingClaim \
+  --set backup.enabled=true \
+  --set backup.host=mysql.example.com \
+  --set backup.databases[0]=assemble \
+  --set backup.existingSecret=assemble-backup
+
+# Chart README documents backup values and manual restore.
+python3 - "$chart/README.md" <<'PY'
+import sys
+from pathlib import Path
+text = Path(sys.argv[1]).read_text()
+for needle in (
+    "backup.enabled",
+    "backup.host",
+    "backup.port",
+    "backup.databases",
+    "backup.existingSecret",
+    "backup.existingClaim",
+    "backup.keepDays",
+    "backup.image",
+    "gunzip -c",
+    "mysql --host=mysql.example.com",
+    "lost",
+):
+    assert needle in text, needle
+print("backup README checks passed")
+PY
+
+# Exercise the dump script with a stub mysqldump so CI does not need a MySQL server.
+backup_script="$chart/files/backup.sh"
+stubdir="$out/stub"
+mkdir -p "$stubdir"
+cat > "$stubdir/mysqldump" <<'EOF'
+#!/bin/sh
+host=""
+for arg in "$@"; do
+  case "$arg" in
+    --host=*) host="${arg#--host=}" ;;
+  esac
+done
+printf '%s\n' "$*" >> "${STUB_LOG}"
+if [ "$host" = "unreachable.example.com" ]; then
+  echo "cannot connect" >&2
+  exit 2
+fi
+if [ -z "${MYSQL_PWD:-}" ]; then
+  echo "missing password env" >&2
+  exit 2
+fi
+echo "-- dump for ${host}"
+echo "CREATE DATABASE assemble;"
+EOF
+chmod +x "$stubdir/mysqldump"
+
+run_backup() {
+  BACKUP_DIR="$1" \
+  CHART_VERSION="${CHART_VERSION:-0.1.8}" \
+  KEEP_DAYS="${KEEP_DAYS:-30}" \
+  MYSQL_HOST="${MYSQL_HOST:-mysql.example.com}" \
+  MYSQL_PORT=3306 \
+  BACKUP_DATABASES="${BACKUP_DATABASES:-assemble}" \
+  MYSQL_USER=backup \
+  MYSQL_PWD=secret-password \
+  STUB_LOG="$out/mysqldump.log" \
+  PATH="$stubdir:$PATH" \
+  sh "$backup_script"
+}
+
+# Successful dump writes a unique gzipped file named for the chart version.
+dumpdir="$out/dumps"
+mkdir -p "$dumpdir"
+: > "$out/mysqldump.log"
+run_backup "$dumpdir" > "$out/backup-first.log"
+first="$(find "$dumpdir" -maxdepth 1 -name 'before-0.1.8-*.sql.gz' | head -n 1)"
+test -n "$first"
+gzip -t "$first"
+printf '%s\n' "$first" | grep -E -q 'before-0\.1\.8-[0-9]{8}T[0-9]{6}Z\.sql\.gz$'
+grep -F -q -- '--host=mysql.example.com' "$out/mysqldump.log"
+grep -F -q -- '--databases assemble' "$out/mysqldump.log"
+# Credentials must not appear in the dump command log or script output.
+if grep -F -q 'secret-password' "$out/mysqldump.log" "$out/backup-first.log"; then
+  echo "backup log leaked the database password" >&2
+  exit 1
+fi
+# A second attempt writes a new file and leaves the first untouched.
+run_backup "$dumpdir" > "$out/backup-second.log"
+count="$(find "$dumpdir" -maxdepth 1 -name 'before-0.1.8-*.sql.gz' | wc -l | tr -d ' ')"
+test "$count" = "2"
+test -f "$first"
+
+# Failed dump exits non-zero and does not replace an earlier good backup.
+before_fail="$(find "$dumpdir" -maxdepth 1 -name 'before-*.sql.gz' | sort)"
+if MYSQL_HOST=unreachable.example.com run_backup "$dumpdir" > "$out/backup-fail.log" 2>&1; then
+  echo "backup succeeded against unreachable host" >&2
+  exit 1
+fi
+after_fail="$(find "$dumpdir" -maxdepth 1 -name 'before-*.sql.gz' | sort)"
+test "$before_fail" = "$after_fail"
+if find "$dumpdir" -maxdepth 1 -name '*.partial' | grep -q .; then
+  echo "failed backup left a partial file" >&2
+  exit 1
+fi
+
+# Five files older than keepDays plus a new dump: keep the newest three.
+prunedir="$out/prune"
+mkdir -p "$prunedir"
+for i in 1 2 3 4 5; do
+  printf 'old\n' | gzip -c > "$prunedir/before-0.1.8-2020010${i}T000000Z.sql.gz"
+done
+KEEP_DAYS=30 run_backup "$prunedir" > "$out/backup-prune.log"
+remaining="$(find "$prunedir" -maxdepth 1 -name 'before-*.sql.gz' | wc -l | tr -d ' ')"
+test "$remaining" = "3"
+test -f "$prunedir/before-0.1.8-20200104T000000Z.sql.gz"
+test -f "$prunedir/before-0.1.8-20200105T000000Z.sql.gz"
+test ! -f "$prunedir/before-0.1.8-20200101T000000Z.sql.gz"
+test ! -f "$prunedir/before-0.1.8-20200102T000000Z.sql.gz"
+test ! -f "$prunedir/before-0.1.8-20200103T000000Z.sql.gz"
+
+# Two files older than keepDays plus a new dump leaves three files, including the old ones.
+keepdir="$out/keep-three"
+mkdir -p "$keepdir"
+for i in 1 2; do
+  printf 'old\n' | gzip -c > "$keepdir/before-0.1.8-2020010${i}T000000Z.sql.gz"
+done
+KEEP_DAYS=30 run_backup "$keepdir" > "$out/backup-keep.log"
+test -f "$keepdir/before-0.1.8-20200101T000000Z.sql.gz"
+test -f "$keepdir/before-0.1.8-20200102T000000Z.sql.gz"
+keep_count="$(find "$keepdir" -maxdepth 1 -name 'before-*.sql.gz' | wc -l | tr -d ' ')"
+test "$keep_count" = "3"
+
+# Files newer than keepDays stay even when more than three exist.
+recentdir="$out/recent"
+mkdir -p "$recentdir"
+day="$(date -u -d '2 days ago' +%Y%m%d)"
+for stamp in 010000 020000 030000 040000; do
+  printf 'recent\n' | gzip -c > "$recentdir/before-0.1.8-${day}T${stamp}Z.sql.gz"
+done
+KEEP_DAYS=30 run_backup "$recentdir" > "$out/backup-recent.log"
+recent_count="$(find "$recentdir" -maxdepth 1 -name 'before-*.sql.gz' | wc -l | tr -d ' ')"
+test "$recent_count" = "5"
+
+echo "backup script checks passed"
 
 if command -v kubeconform >/dev/null 2>&1; then
   for f in "$out"/*.yaml; do

@@ -67,6 +67,40 @@
     "podLabels": { "type": "object" },
     "probes": { "type": "object" },
     "secrets": { "type": "object" },
+    "backup": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "host": { "type": "string" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "databases": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "existingSecret": { "type": "string" },
+        "existingClaim": { "type": "string" },
+        "keepDays": { "type": "integer", "minimum": 0 },
+        "image": { "type": "string", "minLength": 1 }
+      },
+      "required": ["enabled", "host", "port", "databases", "existingSecret", "existingClaim", "keepDays", "image"],
+      "if": {
+        "properties": { "enabled": { "const": true } },
+        "required": ["enabled"]
+      },
+      "then": {
+        "properties": {
+          "host": { "type": "string", "minLength": 1 },
+          "databases": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "existingSecret": { "type": "string", "minLength": 1 },
+          "existingClaim": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "all": { "$ref": "#/$defs/workload" },
     "services": {
       "type": "object",
