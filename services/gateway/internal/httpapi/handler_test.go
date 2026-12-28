@@ -479,7 +479,11 @@ type fakeStations struct {
 	updateAgentBody []byte
 }
 
-func (f *fakeStations) List(context.Context) ([]gwstations.Station, error) {
+func (f *fakeStations) List(ctx context.Context) ([]gwstations.Station, error) {
+	return f.ListLine(ctx, "")
+}
+
+func (f *fakeStations) ListLine(context.Context, string) ([]gwstations.Station, error) {
 	f.listN++
 	if f.listErr != nil {
 		return nil, f.listErr

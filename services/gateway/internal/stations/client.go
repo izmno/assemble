@@ -20,9 +20,10 @@ type WorkerRef struct {
 	Name string `json:"name"`
 }
 
-// Station is one step on the shared line.
+// Station is one step on a line.
 type Station struct {
 	ID        string     `json:"id"`
+	LineID    string     `json:"lineId"`
 	Name      string     `json:"name"`
 	Artifact  string     `json:"artifact"`
 	Position  int        `json:"position"`
@@ -89,12 +90,22 @@ func NewWithClient(baseURL string, c *http.Client) *Client {
 	}
 }
 
-// List returns the stations of the line, ordered by position.
+// List returns the stations of the first line, ordered by position.
 func (c *Client) List(ctx context.Context) ([]Station, error) {
+	return c.ListLine(ctx, "")
+}
+
+// ListLine returns stations for lineID. An empty lineID is the first line.
+// The value "all" is the stations of every line, in line order then position.
+func (c *Client) ListLine(ctx context.Context, lineID string) ([]Station, error) {
+	path := "/v1/stations"
+	if lineID != "" {
+		path += "?lineId=" + url.QueryEscape(lineID)
+	}
 	var out struct {
 		Stations []Station `json:"stations"`
 	}
-	if err := c.do(ctx, http.MethodGet, "/v1/stations", nil, http.StatusOK, &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
 		return nil, err
 	}
 	if out.Stations == nil {

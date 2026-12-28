@@ -61,6 +61,7 @@ type accountAPI interface {
 
 type stationAPI interface {
 	List(ctx context.Context) ([]stations.Station, error)
+	ListLine(ctx context.Context, lineID string) ([]stations.Station, error)
 	Create(ctx context.Context, body []byte) (stations.Station, error)
 	Update(ctx context.Context, id, userID string, body []byte) (stations.Station, error)
 	Delete(ctx context.Context, id string) error
@@ -316,12 +317,16 @@ func (h *Server) UpdateMe(w http.ResponseWriter, r *http.Request, _ UpdateMePara
 }
 
 // ListStations implements ServerInterface.
-func (h *Server) ListStations(w http.ResponseWriter, r *http.Request) {
+func (h *Server) ListStations(w http.ResponseWriter, r *http.Request, params ListStationsParams) {
 	if _, ok := userFrom(r.Context()); !ok {
 		writeError(w, http.StatusUnauthorized, "unauthenticated", "authentication required")
 		return
 	}
-	rows, err := h.stations.List(r.Context())
+	lineID := ""
+	if params.LineId != nil {
+		lineID = *params.LineId
+	}
+	rows, err := h.stations.ListLine(r.Context(), lineID)
 	if err != nil {
 		h.writeStationError(w, err)
 		return
@@ -545,8 +550,10 @@ func stationMessage(message, fallback string) string {
 }
 
 func toStation(s stations.Station) Station {
+	lineID := s.LineID
 	out := Station{
 		Id:        s.ID,
+		LineId:    &lineID,
 		Name:      s.Name,
 		Artifact:  s.Artifact,
 		Position:  s.Position,
