@@ -774,6 +774,7 @@ func (h *Server) RecordInspection(w http.ResponseWriter, r *http.Request, itemID
 		Verdict:  string(body.Verdict),
 		Findings: requestFindings(body.Findings),
 		Summary:  body.Summary,
+		Agent:    body.Agent,
 	})
 	if err != nil {
 		h.writeArtifactError(w, err)
@@ -972,6 +973,7 @@ func toInspections(in []artifacts.Inspection) []Inspection {
 		out = append(out, Inspection{
 			By: row.By, UserId: row.UserID, Kind: InspectionKind(row.Kind),
 			Verdict: InspectionVerdict(row.Verdict), Findings: findings, Summary: row.Summary, At: row.At,
+			Agent: toClaimAgent(row.Agent),
 		})
 	}
 	return out

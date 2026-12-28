@@ -63,31 +63,38 @@ type Finding struct {
 
 // Inspection is one active inspection with the inspector's display name.
 // By is empty when the name is unknown. Findings is empty when there are none.
+// Agent is nil when the inspection was recorded without an agent.
 type Inspection struct {
 	By, UserID, Kind, Verdict string
 	Findings                  []Finding
 	Summary                   *string
 	At                        time.Time
+	Agent                     *Agent
 }
 
 // InspectionRecord is a stored inspection. UserID is the accounts user id.
+// AgentID and AgentName are nil when the inspection has no agent.
 type InspectionRecord struct {
-	UserID   string
-	Kind     string
-	Verdict  string
-	Findings []Finding
-	Summary  *string
-	At       time.Time
+	UserID    string
+	Kind      string
+	Verdict   string
+	Findings  []Finding
+	Summary   *string
+	At        time.Time
+	AgentID   *string
+	AgentName *string
 }
 
 // InspectionInput is a record request after JSON decoding.
 // A nil Findings slice means the field was omitted or null.
+// Agent is the optional agent name. Nil means no agent.
 type InspectionInput struct {
 	UserID   string
 	Kind     string
 	Verdict  string
 	Findings []Finding
 	Summary  *string
+	Agent    *string
 }
 
 // Locked is the item row under the inspection lock.
@@ -100,6 +107,7 @@ type Locked struct {
 
 // Plan is one inspection and the conversation line stored with it.
 // NextStatus is empty when the item status should stay as it is.
+// AgentID and AgentName are nil when the inspection has no agent.
 type Plan struct {
 	ID, ItemID, StationID, UserID, Kind, Verdict, MessageID, Body, NextStatus string
 	Version                                                                   int
@@ -107,6 +115,7 @@ type Plan struct {
 	Major                                                                     int
 	Summary                                                                   *string
 	At                                                                        time.Time
+	AgentID, AgentName                                                        *string
 }
 
 // Inspect records one inspection of the version at the item's current station.
@@ -131,6 +140,11 @@ func (s *Service) Inspect(ctx context.Context, itemID string, version int, in In
 	if _, err := s.knownUser(ctx, norm.userID); err != nil {
 		return Artifact{}, err
 	}
+	resolved, err := s.resolveAgent(ctx, in.Agent)
+	if err != nil {
+		return Artifact{}, err
+	}
+	norm.agent = resolved
 	rec, rows, err := s.store.Inspect(ctx, itemID, version, func(locked Locked) (Plan, error) {
 		return s.inspectionPlan(locked, norm)
 	})
@@ -191,6 +205,10 @@ func (s *Service) inspectionPlan(locked Locked, norm inspectionNorm) (Plan, erro
 		MessageID: uuid.NewString(),
 		Body:      inspectionBody(locked.Artifact.Version, norm.kind, norm.verdict, norm.summary, norm.findings),
 	}
+	if norm.agent != nil {
+		id, name := norm.agent.ID, norm.agent.Name
+		plan.AgentID, plan.AgentName = &id, &name
+	}
 	if locked.Status == StatusInspecting {
 		plan.NextStatus = statusAwaitingReview
 	}
@@ -203,6 +221,7 @@ type inspectionNorm struct {
 	verdict  string
 	findings []Finding
 	summary  *string
+	agent    *Agent
 }
 
 func normalizeInspection(in InspectionInput) (inspectionNorm, error) {
@@ -211,6 +230,9 @@ func normalizeInspection(in InspectionInput) (inspectionNorm, error) {
 	}
 	if in.Kind != KindHuman && in.Kind != KindAgent {
 		return inspectionNorm{}, &item.Invalid{Message: "kind must be human or agent"}
+	}
+	if in.Kind == KindHuman && in.Agent != nil {
+		return inspectionNorm{}, &item.Invalid{Message: "agent is only allowed when kind is agent"}
 	}
 	if in.Verdict != VerdictPass && in.Verdict != VerdictFindings {
 		return inspectionNorm{}, &item.Invalid{Message: "verdict must be pass or findings"}
@@ -299,6 +321,13 @@ func inspectionBody(version int, kind, verdict string, summary *string, findings
 	return cutBody(b.String())
 }
 
+func inspectionAgent(row InspectionRecord) *Agent {
+	if row.AgentID == nil || *row.AgentID == "" || row.AgentName == nil {
+		return nil
+	}
+	return &Agent{ID: *row.AgentID, Name: *row.AgentName}
+}
+
 func cutBody(body string) string {
 	if utf8.RuneCountInString(body) <= maxBodyRunes {
 		return body
@@ -348,7 +377,7 @@ func inspectionsOf(rows []InspectionRecord, names map[string]string) []Inspectio
 		}
 		out = append(out, Inspection{
 			By: names[row.UserID], UserID: row.UserID, Kind: row.Kind, Verdict: row.Verdict,
-			Findings: findings, Summary: row.Summary, At: row.At,
+			Findings: findings, Summary: row.Summary, At: row.At, Agent: inspectionAgent(row),
 		})
 	}
 	return out

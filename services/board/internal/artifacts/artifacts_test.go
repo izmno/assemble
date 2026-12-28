@@ -468,7 +468,11 @@ func (m *mem) Inspect(_ context.Context, itemID string, version int, build func(
 	if locked.Artifact.ArtifactID == "" || locked.Artifact.ArtifactVersion < 1 {
 		return Record{}, nil, ErrNotFound
 	}
+	if claims.BlocksInspect(m.claim, claims.State{ID: st.ID, Status: st.Status, StationID: st.StationID}, plan.UserID, plan.AgentID, time.Now()) {
+		return Record{}, nil, ErrAlreadyClaimed
+	}
 	m.keep(plan)
+	m.claim = nil
 	if plan.NextStatus != "" {
 		st.Status = plan.NextStatus
 		m.statusAt = plan.At
@@ -479,15 +483,22 @@ func (m *mem) Inspect(_ context.Context, itemID string, version int, build func(
 
 func (m *mem) keep(plan Plan) {
 	for i := range m.kept {
-		if m.kept[i].active && m.kept[i].item == plan.ItemID && m.kept[i].station == plan.StationID && m.kept[i].version == plan.Version && m.kept[i].user == plan.UserID {
+		if m.kept[i].active && m.kept[i].item == plan.ItemID && m.kept[i].station == plan.StationID && m.kept[i].version == plan.Version && m.kept[i].user == plan.UserID && sameAgentID(m.kept[i].rec.AgentID, plan.AgentID) {
 			m.kept[i].active = false
 		}
 	}
 	m.kept = append(m.kept, keptInspection{
 		item: plan.ItemID, station: plan.StationID, user: plan.UserID, version: plan.Version, active: true,
-		rec: InspectionRecord{UserID: plan.UserID, Kind: plan.Kind, Verdict: plan.Verdict, Findings: append([]Finding{}, plan.Findings...), Summary: plan.Summary, At: plan.At},
+		rec: InspectionRecord{UserID: plan.UserID, Kind: plan.Kind, Verdict: plan.Verdict, Findings: append([]Finding{}, plan.Findings...), Summary: plan.Summary, At: plan.At, AgentID: plan.AgentID, AgentName: plan.AgentName},
 	})
 	m.bodies = append(m.bodies, plan.Body)
+}
+
+func sameAgentID(a, b *string) bool {
+	if a == nil || *a == "" {
+		return b == nil || *b == ""
+	}
+	return b != nil && *a == *b
 }
 
 func (m *mem) active(itemID, stationID string, version int) []InspectionRecord {

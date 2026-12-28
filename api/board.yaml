@@ -60,7 +60,7 @@ info:
     versions. The version number is per item and station, so stationId is
     required.
 
-    One inspection is active per inspector and version; recording again supersedes that row. Every inspection is copied into the station conversation. inspecting ends at the first inspection, which sets awaiting_review. When the inspector is enabled and blocks approval, a major finding on the current version rejects approve.
+    One inspection is active per inspector, agent, and version; recording again supersedes that slot. An omitted or null agent is its own slot and does not replace a named agent's inspection. Every inspection is copied into the station conversation. inspecting ends at the first inspection, which sets awaiting_review. When the inspector is enabled and blocks approval, a major finding on any active inspection of the current version rejects approve.
 
     POST /v1/items/{itemId}/review records an approve, request_changes, or
     send_back decision on the current artifact version. approve moves the item
@@ -855,7 +855,7 @@ paths:
     post:
       operationId: recordInspection
       summary: Record an inspection of the current artifact version.
-      description: Records an inspection of the current version and copies it into the station conversation. Re-recording supersedes that inspector's row. The first one moves inspecting to awaiting_review. Unknown item or version is 404. A legacy current version without a reference is 404. Unknown user is 400. not_inspectable is 409. While an inspector claim is active, a different user is 409 already_claimed.
+      description: Records an inspection of the current version and copies it into the station conversation. An optional agent name, trimmed and matched ignoring case, is snapshotted on the inspection as {"id","name"}. Omitted or null means no agent. agent with kind human, or an empty or unknown name, is 400 invalid_request and stores nothing. Re-recording as the same user and agent supersedes only that slot, including after a rename. The first inspection moves inspecting to awaiting_review. Unknown item or version is 404. A legacy current version without a reference is 404. Unknown user is 400. not_inspectable is 409. While an inspector claim is active, a different user is 409 already_claimed. The same user is 409 already_claimed only when the claim names an agent and the inspection names a different agent.
       requestBody:
         required: true
         content:
@@ -1893,7 +1893,7 @@ components:
     Inspection:
       type: object
       additionalProperties: false
-      required: [by, userId, kind, verdict, findings, summary, at]
+      required: [by, userId, kind, verdict, findings, summary, at, agent]
       properties:
         by:
           type: string
@@ -1915,6 +1915,11 @@ components:
         at:
           type: string
           format: date-time
+        agent:
+          description: Agent the inspection was recorded as, with the name recorded at inspect time, or null when the inspection has no agent.
+          oneOf:
+            - $ref: "#/components/schemas/ClaimAgent"
+            - type: "null"
     RecordInspectionRequest:
       type: object
       additionalProperties: false
@@ -1936,6 +1941,9 @@ components:
             $ref: "#/components/schemas/Finding"
         summary:
           type: [string, "null"]
+        agent:
+          type: [string, "null"]
+          description: Optional agent name. Trimmed and matched ignoring case. Omitted or null means no agent. Rejected with 400 when kind is human or the name is empty or unknown.
     ArtifactSummary:
       type: object
       additionalProperties: false

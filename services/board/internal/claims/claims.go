@@ -235,6 +235,15 @@ func BlocksSubmit(row *Row, st State, role, userID string, agentID *string, now 
 	return *row.AgentID != *agentID
 }
 
+// BlocksInspect reports an active inspector claim that stops this inspection.
+// A different user is blocked. The same user is blocked only when the claim
+// names an agent and the inspection names a different agent. An agent-less
+// inspection from the same user is allowed, and an agent-less claim accepts
+// any named agent of that user.
+func BlocksInspect(row *Row, st State, userID string, agentID *string, now time.Time) bool {
+	return BlocksSubmit(row, st, RoleInspector, userID, agentID, now)
+}
+
 func (s *Service) decide(ctx context.Context, st State, cur *Row, role, userID string, agent *Agent) (*Row, error) {
 	if st.StationID == nil {
 		return s.decideInbox(ctx, st, cur, role, userID, agent)
