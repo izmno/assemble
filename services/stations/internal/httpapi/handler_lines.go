@@ -22,12 +22,17 @@ func (h *Server) CreateLine(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
-	name, err := decodeCreateLine(body)
+	name, copyFrom, err := decodeCreateLine(body)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
-	created, err := h.lines.Create(r.Context(), name)
+	var created lines.Line
+	if copyFrom != nil {
+		created, err = h.lines.CreateFrom(r.Context(), name, *copyFrom)
+	} else {
+		created, err = h.lines.Create(r.Context(), name)
+	}
 	if err != nil {
 		h.writeLinesError(w, err)
 		return
@@ -107,17 +112,44 @@ type rawLineFields struct {
 	Name json.RawMessage `json:"name"`
 }
 
-func decodeCreateLine(body []byte) (string, error) {
+type rawCreateLineFields struct {
+	Name     json.RawMessage `json:"name"`
+	CopyFrom json.RawMessage `json:"copyFrom"`
+}
+
+func decodeCreateLine(body []byte) (string, *string, error) {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
-	var raw rawLineFields
+	var raw rawCreateLineFields
 	if err := dec.Decode(&raw); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if dec.More() {
-		return "", errors.New("trailing json")
+		return "", nil, errors.New("trailing json")
 	}
-	return jsonString(raw.Name)
+	name, err := jsonString(raw.Name)
+	if err != nil {
+		return "", nil, err
+	}
+	copyFrom, err := jsonCopyFrom(raw.CopyFrom)
+	if err != nil {
+		return "", nil, err
+	}
+	return name, copyFrom, nil
+}
+
+// jsonCopyFrom parses copyFrom. Omitted or null means the new line is empty.
+// Any other non-string token is rejected.
+func jsonCopyFrom(raw json.RawMessage) (*string, error) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+		return nil, nil
+	}
+	id, err := jsonString(raw)
+	if err != nil {
+		return nil, err
+	}
+	return &id, nil
 }
 
 func decodeUpdateLine(body []byte) (lines.Patch, error) {

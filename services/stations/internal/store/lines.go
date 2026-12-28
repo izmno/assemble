@@ -14,7 +14,8 @@ import (
 // Lines is the line store. stations_lines is queried here rather than
 // through sqlc, matching stations_agents.
 type Lines struct {
-	db *sql.DB
+	db        *sql.DB
+	failAfter int
 }
 
 // NewLines wraps a pool opened with Open.

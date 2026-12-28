@@ -82,7 +82,7 @@ func MemoryHandler() http.Handler {
 	store.SetHistory(mem)
 	svc := line.New(mem)
 	named := agents.New(store)
-	namedLines := lines.New(lines.NewMemory())
+	namedLines := lines.New(line.NewMemoryLines(lines.NewMemory(), mem))
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	return httpapi.Router(httpapi.New(svc, named, namedLines, nil, func() bool { return true }, log))
 }

@@ -74,15 +74,33 @@ type Store interface {
 	Update(ctx context.Context, id string, in Patch) (Line, error)
 }
 
-// Service lists, adds, and renames lines.
+// Copier stores a new line and copies the stations of sourceID onto it.
+// The 20-line limit and a taken name match Create. An unknown source is
+// *Invalid. A failure stores neither the new line nor any copied station.
+type Copier interface {
+	CopyLine(ctx context.Context, rec Line, sourceID string) error
+}
+
+// Service lists, adds, copies, and renames lines.
 type Service struct {
 	store Store
+	copy  Copier
 	now   func() time.Time
 }
 
-// New returns a service that reads the current time.
+// New returns a service that reads the current time. When store also
+// copies stations, CreateFrom uses that copier.
 func New(store Store) *Service {
-	return &Service{store: store, now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }}
+	s := &Service{store: store, now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }}
+	if c, ok := store.(Copier); ok {
+		s.copy = c
+	}
+	return s
+}
+
+// SetCopier sets the store used when a line is added as a copy.
+func (s *Service) SetCopier(copier Copier) {
+	s.copy = copier
 }
 
 // SetClock replaces the clock. Tests use it to fix createdAt.
@@ -102,6 +120,30 @@ func (s *Service) Create(ctx context.Context, name string) (Line, error) {
 		CreatedAt: s.now().UTC().Truncate(time.Microsecond),
 	}
 	if err := s.store.Create(ctx, rec); err != nil {
+		return Line{}, err
+	}
+	return rec, nil
+}
+
+// CreateFrom stores a line as a copy of sourceID. Name rules match Create.
+// An unknown source is *Invalid, and nothing is stored.
+func (s *Service) CreateFrom(ctx context.Context, name, sourceID string) (Line, error) {
+	trimmed, err := normalizeName(name)
+	if err != nil {
+		return Line{}, err
+	}
+	if sourceID == "" {
+		return Line{}, &Invalid{Message: "invalid request"}
+	}
+	if s.copy == nil {
+		return Line{}, errors.New("copy is not configured")
+	}
+	rec := Line{
+		ID:        uuid.NewString(),
+		Name:      trimmed,
+		CreatedAt: s.now().UTC().Truncate(time.Microsecond),
+	}
+	if err := s.copy.CopyLine(ctx, rec, sourceID); err != nil {
 		return Line{}, err
 	}
 	return rec, nil

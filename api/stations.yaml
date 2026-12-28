@@ -49,13 +49,24 @@ info:
     Lines are stored with a trimmed name of 1 to 64 characters, unique
     ignoring case. At most 20 lines are stored. GET /v1/lines lists the
     first line first, then the other lines in the order they were added.
-    The first line is Main line. POST /v1/lines stores a new line with no
-    stations. A name that matches another line ignoring case is 409
-    name_taken. While 20 lines are stored the answer is 400
-    invalid_request, including when the name is also taken. Unknown
-    fields and invalid JSON are 400. PATCH /v1/lines/{lineId} changes a
-    line's name. An omitted name leaves the line unchanged. A malformed
-    lineId is 400. An unknown line is 404 when the body is valid.
+    The first line is Main line. POST /v1/lines stores a new line. Without
+    copyFrom, or with copyFrom null, the new line has no stations. A
+    copyFrom that names a stored line copies that line's stations onto
+    the new line. Each copied station has its own id and the same name,
+    artifact, position, work-in-progress limit, worker, guidelines,
+    review, and send-back rule. The two lines are separate afterwards.
+    Copied stations keep the same workers. The settings history of a
+    copied station starts again, and its first entry is the copy. Items
+    are not copied. A copyFrom that names no stored line, or that is not
+    a string and not null, is 400 invalid_request and no line is added.
+    A copy is stored completely or not at all. A name that matches
+    another line ignoring case is 409 name_taken. While 20 lines are
+    stored the answer is 400 invalid_request, including when the name is
+    also taken. Those name and limit rules apply to a copy as well, and
+    a refused request copies nothing. Unknown fields and invalid JSON
+    are 400. PATCH /v1/lines/{lineId} changes a line's name. An omitted
+    name leaves the line unchanged. A malformed lineId is 400. An
+    unknown line is 404 when the body is valid.
 
     Errors use `{ "error": { "code": string, "message": string } }`.
 servers:
@@ -95,11 +106,18 @@ paths:
       operationId: createLine
       summary: Store a named line.
       description: |
-        name is required, trimmed, and 1 to 64 characters. A name that
-        matches another line ignoring case is 409 name_taken. While 20
-        lines are stored the answer is 400 invalid_request, including
-        when the name is also taken. Unknown fields and invalid JSON
-        are 400. A new line has no stations.
+        name is required, trimmed, and 1 to 64 characters. copyFrom is
+        optional. Omitted or null: the new line has no stations. A
+        stored line id: the new line starts with a copy of that line's
+        stations. Each copied station has its own id and the same
+        settings, and keeps the same worker. History of a copied
+        station starts again. A copyFrom that names no stored line, or
+        that is not a string and not null, is 400 invalid_request and
+        no line is added. A name that matches another line ignoring
+        case is 409 name_taken. While 20 lines are stored the answer is
+        400 invalid_request, including when the name is also taken.
+        Those rules apply to a copy as well. Unknown fields and invalid
+        JSON are 400.
       requestBody:
         required: true
         content:
@@ -814,6 +832,11 @@ components:
         name:
           type: string
           description: Line name. Trimmed, 1 to 64 characters, unique ignoring case.
+        copyFrom:
+          description: Line to copy. Omitted or null stores an empty line. A stored line id copies that line's stations.
+          type:
+            - string
+            - "null"
     UpdateLineRequest:
       type: object
       additionalProperties: false
