@@ -19,6 +19,7 @@ require (
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/mysql v0.45.0
 	github.com/yuin/goldmark v1.8.8
+	golang.org/x/net v0.60.0
 	golang.org/x/oauth2 v0.38.0
 )
 

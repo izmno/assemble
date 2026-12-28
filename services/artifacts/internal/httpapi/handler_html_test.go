@@ -153,7 +153,7 @@ func TestARTHTM07_RawHTML(t *testing.T) {
 	}
 }
 
-func TestARTHTM08_TextKeepsHTMLTags(t *testing.T) {
+func TestARTHTM08_TextExtractsVisibleHTML(t *testing.T) {
 	h, _, _ := newDocsHandler(t, httpapi.Limits{}, nil, nil)
 	created := postArtifact(t, h, "5b1e", `{"typeId":"`+types.BuiltinHTMLID+`","content":"<h1>Pan</h1>"}`, http.StatusCreated)
 	id := created["id"].(string)
@@ -164,7 +164,7 @@ func TestARTHTM08_TextKeepsHTMLTags(t *testing.T) {
 	if rec.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
 		t.Fatalf("content-type %q", rec.Header().Get("Content-Type"))
 	}
-	if !strings.Contains(rec.Body.String(), "<h1>Pan</h1>") {
+	if rec.Body.String() != "Pan" {
 		t.Fatalf("body %q", rec.Body.String())
 	}
 }
