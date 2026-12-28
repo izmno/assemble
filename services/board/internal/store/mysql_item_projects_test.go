@@ -32,7 +32,7 @@ func TestBD_ITEM_04_MySQLExistingItemsHaveNoProject(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -6); err != nil {
+	if err := store.Steps(testDSN, -7); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 19 || dirty {
@@ -47,7 +47,7 @@ func TestBD_ITEM_04_MySQLExistingItemsHaveNoProject(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 25 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 26 || dirty {
 		t.Fatalf("up %d dirty %v", version, dirty)
 	}
 	got, err := store.NewMySQL(db).Get(ctx, id)

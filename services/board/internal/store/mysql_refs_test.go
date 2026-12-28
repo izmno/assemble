@@ -19,7 +19,7 @@ func TestMigrateAddsNullableArtifactRefs(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -4); err != nil {
+	if err := store.Steps(testDSN, -5); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 21 || dirty {
@@ -68,7 +68,7 @@ func TestMigrateDropsArtifactContent(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -3); err != nil {
+	if err := store.Steps(testDSN, -4); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 22 || dirty || artifactContentColumn(ctx, t, db) != 1 {
@@ -94,7 +94,7 @@ func TestMigrateDropsArtifactContent(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 25 || dirty || artifactContentColumn(ctx, t, db) != 0 || artifactRefColumns(ctx, t, db) != 2 {
+	if version, dirty := migrationVersion(ctx, t, db); version != 26 || dirty || artifactContentColumn(ctx, t, db) != 0 || artifactRefColumns(ctx, t, db) != 2 {
 		t.Fatalf("up %d dirty %v content %d refs %d", version, dirty, artifactContentColumn(ctx, t, db), artifactRefColumns(ctx, t, db))
 	}
 	var status, createdBy string
@@ -123,7 +123,7 @@ func TestMigrateDropsArtifactContent(t *testing.T) {
 	if err != nil || got.Content != "" || got.ArtifactID != "99999999-9999-4999-8999-999999999999" || got.ArtifactVersion != 1 || got.Status != "current" {
 		t.Fatalf("read %v %+v", err, got)
 	}
-	if err := store.Steps(testDSN, -3); err != nil {
+	if err := store.Steps(testDSN, -4); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 22 || dirty || artifactContentColumn(ctx, t, db) != 1 {

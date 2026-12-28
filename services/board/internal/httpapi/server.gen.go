@@ -384,7 +384,9 @@ func (e ReviewRequestDecision) Valid() bool {
 
 // Artifact defines model for Artifact.
 type Artifact struct {
-	Content string `json:"content"`
+	// Agent Agent the version was submitted as, with the name recorded at submit time, or null when the version has no agent.
+	Agent   *ClaimAgent `json:"agent"`
+	Content string      `json:"content"`
 
 	// CreatedAt RFC3339 timestamp.
 	CreatedAt time.Time `json:"createdAt"`
@@ -416,6 +418,9 @@ type Artifact struct {
 
 // ArtifactSummary defines model for ArtifactSummary.
 type ArtifactSummary struct {
+	// Agent Agent the version was submitted as, with the name recorded at submit time, or null when the version has no agent.
+	Agent *ClaimAgent `json:"agent"`
+
 	// CreatedAt RFC3339 timestamp.
 	CreatedAt time.Time `json:"createdAt"`
 
@@ -506,7 +511,9 @@ type ClaimResponse struct {
 
 // CreateArtifactRequest defines model for CreateArtifactRequest.
 type CreateArtifactRequest struct {
-	Content string `json:"content"`
+	// Agent Optional agent name. Trimmed and matched ignoring case. Omitted or null means no agent. Empty or unknown is 400 invalid_request.
+	Agent   *string `json:"agent"`
+	Content string  `json:"content"`
 
 	// Note Optional note. Null and whitespace are stored as absent.
 	Note *string `json:"note"`

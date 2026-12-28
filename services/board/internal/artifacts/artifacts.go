@@ -63,8 +63,12 @@ var ErrUnknownUser = errors.New("unknown user")
 // ErrNotAccepting means the item is not in a status that takes an artifact.
 var ErrNotAccepting = errors.New("item is not accepting an artifact")
 
-// ErrAlreadyClaimed means another user holds the active claim for this role.
+// ErrAlreadyClaimed means another user, or another named agent of the same
+// user, holds the active claim for this role.
 var ErrAlreadyClaimed = errors.New("item is claimed by someone else")
+
+// ErrUnavailable means the stations service could not be reached.
+var ErrUnavailable = errors.New("stations service is unavailable")
 
 // ErrNoStations means the assembly line has no stations.
 var ErrNoStations = errors.New("the line has no stations")
@@ -72,8 +76,14 @@ var ErrNoStations = errors.New("the line has no stations")
 // ErrStorageUnavailable means the artifacts service could not store or return content.
 var ErrStorageUnavailable = errors.New("artifact storage is unavailable")
 
+// Agent is the named agent a version was submitted as. Name is the name at submit time.
+type Agent struct {
+	ID, Name string
+}
+
 // Artifact is a stored version with the submitter's display name.
 // CreatedBy is that name at submit time. Note is nil when the version has none.
+// Agent is nil when the version was submitted without an agent.
 type Artifact struct {
 	Version     int
 	StationID   string
@@ -84,15 +94,18 @@ type Artifact struct {
 	CreatedBy   string
 	CreatedAt   time.Time
 	Inspections []Inspection
+	Agent       *Agent
 }
 
 // Input is a create request after JSON decoding. A nil Type means the field
 // was omitted and defaults to text. A non-nil Type must be exactly text.
+// Agent is the optional agent name. Nil means no agent.
 type Input struct {
 	UserID  string
 	Content string
 	Type    *string
 	Note    *string
+	Agent   *string
 }
 
 // ItemState is an item row seen under the submit lock. StationID is nil in the Inbox.
@@ -116,6 +129,8 @@ type Record struct {
 	CreatedAt       time.Time
 	ArtifactID      string
 	ArtifactVersion int
+	AgentID         *string
+	AgentName       *string
 }
 
 // Submission is the station read before the submit lock and the status to store.
@@ -162,6 +177,11 @@ type inspectors interface {
 	Line(ctx context.Context) ([]string, error)
 }
 
+// agents lists named agents stored by the stations service.
+type agents interface {
+	Agents(ctx context.Context) ([]stations.Agent, error)
+}
+
 // Docs stores Markdown in the artifacts service and reads a pinned version.
 // StoreMarkdown returns the new artifact id. Raw returns the exact stored
 // bytes. Neither method logs content.
@@ -175,6 +195,7 @@ type Service struct {
 	store    Store
 	users    items.Users
 	stations inspectors
+	agents   agents
 	docs     Docs
 	now      func() time.Time
 }
@@ -197,8 +218,12 @@ func (s *Service) SetClock(now func() time.Time) {
 
 // SetStations sets the stations client used to choose the status on submit.
 // A nil client leaves the inspector off. Do not pass a typed nil.
+// When line can list agents, named submissions resolve against that list.
 func (s *Service) SetStations(line inspectors) {
 	s.stations = line
+	if named, ok := line.(agents); ok {
+		s.agents = named
+	}
 }
 
 // SetDocs sets the artifacts service client used on submit. A nil client
@@ -228,6 +253,11 @@ func (s *Service) Create(ctx context.Context, itemID string, in Input) (Artifact
 	if err != nil {
 		return Artifact{}, err
 	}
+	resolved, err := s.resolveAgent(ctx, in.Agent)
+	if err != nil {
+		return Artifact{}, err
+	}
+	norm.agent = resolved
 	place := stationID
 	var take *string
 	if stationID == nil {
@@ -432,7 +462,7 @@ func (s *Service) raw(ctx context.Context, rec Record) (string, error) {
 }
 
 func (s *Service) version(state ItemState, stationID string, version int, norm normalized, artifactID string, artifactVersion int) Record {
-	return Record{
+	rec := Record{
 		ID:              uuid.NewString(),
 		ItemID:          state.ID,
 		StationID:       stationID,
@@ -446,6 +476,11 @@ func (s *Service) version(state ItemState, stationID string, version int, norm n
 		ArtifactID:      artifactID,
 		ArtifactVersion: artifactVersion,
 	}
+	if norm.agent != nil {
+		id, name := norm.agent.ID, norm.agent.Name
+		rec.AgentID, rec.AgentName = &id, &name
+	}
+	return rec
 }
 
 func accepting(state ItemState) bool {
@@ -465,6 +500,7 @@ type normalized struct {
 	content string
 	typ     string
 	note    *string
+	agent   *Agent
 }
 
 func normalize(in Input) (normalized, error) {
@@ -523,5 +559,36 @@ func toArtifact(rec Record, name string) Artifact {
 		CreatedBy:   name,
 		CreatedAt:   rec.CreatedAt,
 		Inspections: []Inspection{},
+		Agent:       agentOf(rec),
 	}
+}
+
+func agentOf(rec Record) *Agent {
+	if rec.AgentID == nil || *rec.AgentID == "" || rec.AgentName == nil {
+		return nil
+	}
+	return &Agent{ID: *rec.AgentID, Name: *rec.AgentName}
+}
+
+func (s *Service) resolveAgent(ctx context.Context, name *string) (*Agent, error) {
+	if name == nil {
+		return nil, nil
+	}
+	trimmed := strings.TrimSpace(*name)
+	if trimmed == "" {
+		return nil, &item.Invalid{Message: "agent name is empty"}
+	}
+	if s.agents == nil {
+		return nil, ErrUnavailable
+	}
+	list, err := s.agents.Agents(ctx)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	for _, agent := range list {
+		if strings.EqualFold(agent.Name, trimmed) {
+			return &Agent{ID: agent.ID, Name: agent.Name}, nil
+		}
+	}
+	return nil, &item.Invalid{Message: "unknown agent"}
 }

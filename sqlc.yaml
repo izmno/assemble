@@ -86,6 +86,7 @@ sql:
       - services/board/internal/store/migrations/000022_artifact_refs.up.sql
       - services/board/internal/store/migrations/000023_drop_artifact_content.up.sql
       - services/board/internal/store/migrations/000025_claim_agent.up.sql
+      - services/board/internal/store/migrations/000026_artifact_agent.up.sql
     queries: services/board/internal/store/query.sql
     gen:
       go:

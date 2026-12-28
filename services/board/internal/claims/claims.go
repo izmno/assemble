@@ -214,6 +214,27 @@ func HeldByOther(row *Row, st State, role, userID string, now time.Time) bool {
 	return active(row, st, now)
 }
 
+// BlocksSubmit reports an active builder claim that stops this submission.
+// A different user is blocked. The same user is blocked only when the claim
+// names an agent and the submission names a different agent. An agent-less
+// submission from the same user is allowed, and an agent-less claim accepts
+// any named agent of that user.
+func BlocksSubmit(row *Row, st State, role, userID string, agentID *string, now time.Time) bool {
+	if row == nil || row.Role != role || !active(row, st, now) {
+		return false
+	}
+	if row.UserID != userID {
+		return true
+	}
+	if agentID == nil || *agentID == "" {
+		return false
+	}
+	if row.AgentID == nil || *row.AgentID == "" {
+		return false
+	}
+	return *row.AgentID != *agentID
+}
+
 func (s *Service) decide(ctx context.Context, st State, cur *Row, role, userID string, agent *Agent) (*Row, error) {
 	if st.StationID == nil {
 		return s.decideInbox(ctx, st, cur, role, userID, agent)
