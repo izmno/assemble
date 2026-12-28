@@ -484,10 +484,11 @@ INSERT INTO board_artifacts (
     created_at,
     artifact_id,
     artifact_version,
+    media_type,
     agent_id,
     agent_name
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 )
 `
 
@@ -503,6 +504,7 @@ type InsertArtifactParams struct {
 	CreatedAt       time.Time
 	ArtifactID      sql.NullString
 	ArtifactVersion sql.NullInt32
+	MediaType       sql.NullString
 	AgentID         sql.NullString
 	AgentName       sql.NullString
 }
@@ -520,6 +522,7 @@ func (q *Queries) InsertArtifact(ctx context.Context, arg InsertArtifactParams) 
 		arg.CreatedAt,
 		arg.ArtifactID,
 		arg.ArtifactVersion,
+		arg.MediaType,
 		arg.AgentID,
 		arg.AgentName,
 	)
@@ -1428,7 +1431,7 @@ func (q *Queries) ListInspectorWork(ctx context.Context) ([]ListInspectorWorkRow
 }
 
 const listItemArtifacts = `-- name: ListItemArtifacts :many
-SELECT version, station_id, type, status, note, created_by, created_at, agent_id, agent_name
+SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version, media_type, agent_id, agent_name
 FROM board_artifacts
 WHERE item_id = ?
 ORDER BY created_at DESC, seq DESC
@@ -1436,15 +1439,18 @@ LIMIT 500
 `
 
 type ListItemArtifactsRow struct {
-	Version   uint32
-	StationID string
-	Type      string
-	Status    string
-	Note      sql.NullString
-	CreatedBy string
-	CreatedAt time.Time
-	AgentID   sql.NullString
-	AgentName sql.NullString
+	Version         uint32
+	StationID       string
+	Type            string
+	Status          string
+	Note            sql.NullString
+	CreatedBy       string
+	CreatedAt       time.Time
+	ArtifactID      sql.NullString
+	ArtifactVersion sql.NullInt32
+	MediaType       sql.NullString
+	AgentID         sql.NullString
+	AgentName       sql.NullString
 }
 
 func (q *Queries) ListItemArtifacts(ctx context.Context, itemID string) ([]ListItemArtifactsRow, error) {
@@ -1464,6 +1470,9 @@ func (q *Queries) ListItemArtifacts(ctx context.Context, itemID string) ([]ListI
 			&i.Note,
 			&i.CreatedBy,
 			&i.CreatedAt,
+			&i.ArtifactID,
+			&i.ArtifactVersion,
+			&i.MediaType,
 			&i.AgentID,
 			&i.AgentName,
 		); err != nil {

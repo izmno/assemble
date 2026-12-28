@@ -60,6 +60,9 @@ func seedRef(docs *stubDocs, rec artifacts.Record) artifacts.Record {
 	if rec.ArtifactVersion < 1 {
 		rec.ArtifactVersion = 1
 	}
+	if rec.MediaType == "" {
+		rec.MediaType = "text/markdown"
+	}
 	docs.put(rec.ArtifactID, rec.ArtifactVersion, rec.Content)
 	return rec
 }

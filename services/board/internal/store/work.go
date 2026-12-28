@@ -82,7 +82,7 @@ func (w *Work) Current(ctx context.Context, itemID, stationID string) (artifacts
 	if err != nil {
 		return artifacts.Record{}, false, err
 	}
-	rec := artifactRecord(row.Version, row.StationID, row.Type, row.Status, row.Note, row.CreatedBy, row.CreatedAt, row.ArtifactID, row.ArtifactVersion, row.AgentID, row.AgentName)
+	rec := artifactRecord(row.Version, row.StationID, row.Type, row.Status, row.Note, row.CreatedBy, row.CreatedAt, row.ArtifactID, row.ArtifactVersion, sql.NullString{}, row.AgentID, row.AgentName)
 	rec.ItemID = itemID
 	return rec, true, nil
 }

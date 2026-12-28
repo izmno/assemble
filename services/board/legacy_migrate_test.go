@@ -48,8 +48,12 @@ func TestUpgradeFrom015MovesInlineTexts(t *testing.T) {
 		t.Fatalf("stores %d", arts.stores())
 	}
 	assertContentGone(t, dsn)
-	status, raw := getJSON(t, h, "/v1/items/"+legacyItem+"/artifacts/1?stationId="+legacyStation)
-	if status != http.StatusOK || !strings.Contains(raw, `"content":"text-1"`) {
+	status, raw := getJSON(t, h, "/v1/items/"+legacyItem+"/artifacts")
+	if status != http.StatusOK || !strings.Contains(raw, `"mediaType":"text/markdown"`) || !strings.Contains(raw, `"artifactVersion":1`) || strings.Contains(raw, `"artifactId":null`) {
+		t.Fatalf("list %d %s", status, raw)
+	}
+	status, raw = getJSON(t, h, "/v1/items/"+legacyItem+"/artifacts/1?stationId="+legacyStation)
+	if status != http.StatusOK || !strings.Contains(raw, `"content":"text-1"`) || strings.Contains(raw, "artifactId") {
 		t.Fatalf("get %d %s", status, raw)
 	}
 	for v := 2; v <= 5; v++ {

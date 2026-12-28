@@ -1966,6 +1966,9 @@ components:
         - createdBy
         - createdAt
         - agent
+        - artifactId
+        - artifactVersion
+        - mediaType
       properties:
         version:
           type: integer
@@ -2002,6 +2005,16 @@ components:
           oneOf:
             - $ref: "#/components/schemas/ClaimAgent"
             - type: "null"
+        artifactId:
+          type: [string, "null"]
+          description: Id of the stored document in the artifacts service, or null for a legacy version.
+        artifactVersion:
+          type: [integer, "null"]
+          minimum: 1
+          description: Version number in the artifacts service, or null for a legacy version.
+        mediaType:
+          type: [string, "null"]
+          description: Media type of the stored document (e.g. text/markdown), or null for a legacy version.
     ArtifactSummaryList:
       type: object
       additionalProperties: false
