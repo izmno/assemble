@@ -18,7 +18,10 @@ import (
 	"github.com/Izmno/assemble/services/artifacts/internal/types" // pragma: allowlist secret
 )
 
-const rawMarkdownType = "text/markdown; charset=utf-8"
+const (
+	rawMarkdownType = "text/markdown; charset=utf-8"
+	rawHTMLType     = "text/html; charset=utf-8"
+)
 
 // CreateArtifact implements ServerInterface.
 func (h *Server) CreateArtifact(w http.ResponseWriter, r *http.Request, params CreateArtifactParams) {
@@ -79,12 +82,16 @@ func (h *Server) GetArtifactVersionRaw(w http.ResponseWriter, r *http.Request, a
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
-	body, _, err := h.docs.Raw(r.Context(), artifactID, version)
+	body, facts, err := h.docs.Raw(r.Context(), artifactID, version)
 	if err != nil {
 		h.writeDocError(w, err)
 		return
 	}
-	w.Header().Set("Content-Type", rawMarkdownType)
+	contentType := rawMarkdownType
+	if facts.MediaType == docs.MediaHTML {
+		contentType = rawHTMLType
+	}
+	w.Header().Set("Content-Type", contentType)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(body)
 }

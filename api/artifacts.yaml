@@ -8,9 +8,11 @@ info:
 
     Artifact type names are stored trimmed. Names are unique under
     case-insensitive comparison. cafe and café are different names.
-    The built-in type markdown is present after migrate. Each stored
-    type version is immutable. POST /v1/types/{typeId}/versions adds the
-    next version of a user-created type.
+    The built-in types markdown and html are present after migrate.
+    If a type named html already exists, the built-in HTML type is
+    named html (built-in). Each stored type version is immutable.
+    POST /v1/types/{typeId}/versions adds the next version of a
+    user-created type. POST /v1/types accepts only kind markdown.
 
     POST /v1/types and POST /v1/types/{typeId}/versions require X-User-Id.
     GET requests do not.
@@ -18,9 +20,11 @@ info:
     POST /v1/artifacts and POST /v1/artifacts/{artifactId}/versions
     require X-User-Id. Artifact reads do not.
     An artifact is stored as version 1. Later versions keep the pinned
-    type and type version. Content is Markdown.
+    type and type version. Omitting typeId stores Markdown. The built-in
+    HTML type stores HTML.
     GET /v1/artifacts/{artifactId} returns the latest version.
     GET /v1/artifacts/{artifactId}/versions lists versions newest first.
+    GET .../raw returns the stored bytes as text/markdown or text/html.
     GET .../rendered returns an HTML page. GET .../text returns plain text.
 
     Errors use `{ "error": { "code": string, "message": string } }`.
@@ -250,9 +254,12 @@ paths:
       summary: Read the raw bytes of one version.
       responses:
         "200":
-          description: The stored Markdown bytes.
+          description: The stored Markdown or HTML bytes.
           content:
             text/markdown:
+              schema:
+                type: string
+            text/html:
               schema:
                 type: string
         "400":
@@ -270,7 +277,11 @@ paths:
       summary: Read one version as an HTML page.
       responses:
         "200":
-          description: The rendered HTML page.
+          description: |
+            The rendered HTML page. Markdown is converted to HTML.
+            HTML documents are returned as stored. Responses include
+            Content-Security-Policy, X-Content-Type-Options, and
+            Referrer-Policy.
           content:
             text/html:
               schema:
@@ -290,7 +301,9 @@ paths:
       summary: Read one version as plain text.
       responses:
         "200":
-          description: The plain text form of the stored Markdown.
+          description: |
+            The plain text form of the stored document. Markdown is
+            converted to plain text. HTML documents still include tags.
           content:
             text/plain:
               schema:
@@ -354,6 +367,8 @@ components:
           type: string
         kind:
           type: string
+          enum:
+            - markdown
         maxBytes:
           type:
             - integer
@@ -392,12 +407,14 @@ components:
           type: string
           enum:
             - markdown
+            - html
         version:
           type: integer
         mediaType:
           type: string
           enum:
             - text/markdown
+            - text/html
         maxBytes:
           type:
             - integer
@@ -457,6 +474,7 @@ components:
           type: string
           enum:
             - text/markdown
+            - text/html
         sizeBytes:
           type: integer
         sha256:

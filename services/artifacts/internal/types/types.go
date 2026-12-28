@@ -1,9 +1,10 @@
 // Package types stores versioned artifact types.
 //
 // A name is trimmed, 1 to 64 Unicode code points, and unique ignoring case.
-// cafe and café are different names. The only kind is markdown. A type is
-// stored at version 1. A later version keeps the name and kind. Each stored
-// version stays as it was written.
+// cafe and café are different names. User-created types use kind markdown.
+// Built-in types are markdown and html. A type is stored at version 1. A
+// later version keeps the name and kind. Each stored version stays as it
+// was written.
 package types
 
 import (
@@ -22,15 +23,30 @@ const (
 	MaxName = 64
 	// MaxCaller is the longest caller id, counted after trimming.
 	MaxCaller = 64
-	// KindMarkdown is the only supported kind.
+	// KindMarkdown is the markdown kind.
 	KindMarkdown = "markdown"
+	// KindHTML is the html kind.
+	KindHTML = "html"
 	// MediaMarkdown is the media type of a markdown type.
 	MediaMarkdown = "text/markdown"
+	// MediaHTML is the media type of an html type.
+	MediaHTML = "text/html"
 	// BuiltinID is the id of the built-in markdown type.
 	BuiltinID = "00000000-0000-4000-8000-000000000001"
 	// BuiltinName is the name of the built-in markdown type.
 	BuiltinName = "markdown"
+	// BuiltinHTMLID is the id of the built-in html type.
+	BuiltinHTMLID = "00000000-0000-4000-8000-000000000002"
+	// BuiltinHTMLName is the name of the built-in html type when html is free.
+	BuiltinHTMLName = "html"
+	// BuiltinHTMLFallbackName is used when a type named html already exists.
+	BuiltinHTMLFallbackName = "html (built-in)"
 )
+
+// IsBuiltin reports whether id is a built-in type that cannot gain a version.
+func IsBuiltin(id string) bool {
+	return id == BuiltinID || id == BuiltinHTMLID
+}
 
 var (
 	// ErrNameTaken means another type already has that name, ignoring case.

@@ -66,9 +66,16 @@ func TestGWTYPE11_AllServesTypesWithoutArtifactsAddress(t *testing.T) {
 	if len(types) < 1 {
 		t.Fatalf("list %#v", listed)
 	}
-	first, _ := types[0].(map[string]any)
-	if first["name"] != "markdown" {
-		t.Fatalf("builtin %#v", first)
+	foundMarkdown := false
+	for _, row := range types {
+		item, _ := row.(map[string]any)
+		if item["name"] == "markdown" {
+			foundMarkdown = true
+			break
+		}
+	}
+	if !foundMarkdown {
+		t.Fatalf("builtin markdown missing from %#v", listed)
 	}
 
 	created := processJSON(t, addr, http.MethodPost, "/api/artifact-types", `{"name":"notes","kind":"markdown"}`, http.StatusCreated)
