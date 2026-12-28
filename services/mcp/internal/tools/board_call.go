@@ -20,8 +20,12 @@ type Board interface {
 	// An empty projectID lists every project. "none" lists items with no project.
 	// A project id lists that project. An unknown project id is an empty list.
 	ListWork(ctx context.Context, role, stationID, userID, projectID string) (board.ListedWork, error)
-	// GetItem returns one item.
-	GetItem(ctx context.Context, itemID string) (board.Item, error)
+	// GetItem returns one item and the project it belongs to.
+	// Project is null when the item has none.
+	GetItem(ctx context.Context, itemID string) (board.ProjectedItem, error)
+	// GetProjectRules returns the project's current rules text.
+	// A project with no saved rules returns "".
+	GetProjectRules(ctx context.Context, projectID string) (string, error)
 	// CreateItem stores an item for in.UserID.
 	// A nil StationID leaves the item in the Inbox.
 	// A nil ProjectID stores no project.
@@ -70,6 +74,20 @@ func boardFailure(err error) error {
 		default:
 			return fmt.Errorf("unavailable: %s", textOr(api.Message, "board request failed"))
 		}
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return errors.New("unavailable: board request timed out")
+	}
+	return fmt.Errorf("unavailable: %w", err)
+}
+
+// rulesFailure maps a project-rules read to unavailable. A missing item is
+// not_found; a rules read that fails for any reason is unavailable, so the
+// caller never receives an item without the rules that belong with it.
+func rulesFailure(err error) error {
+	var api *board.APIError
+	if errors.As(err, &api) {
+		return fmt.Errorf("unavailable: %s", textOr(api.Message, "board request failed"))
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return errors.New("unavailable: board request timed out")

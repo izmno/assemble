@@ -116,9 +116,31 @@ func TestClientReads(t *testing.T) {
 
 	reply = `{"id":"33333333-3333-4333-8333-333333333333","title":"Rate limit","description":"Limit requests.","source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00.123456Z","stationId":null,"status":"in_progress","statusChangedAt":"2026-12-13T12:00:00Z","claim":null}`
 	item, err := c.GetItem(context.Background(), "a/b")
-	if err != nil || method != http.MethodGet || path != "/v1/items/a%2Fb" || rawQuery != "" || item.StationID != nil || item.CreatedAt != "2026-12-13T12:00:00.123456Z" || item.Description == nil || *item.Description != "Limit requests." {
+	if err != nil || method != http.MethodGet || path != "/v1/items/a%2Fb" || rawQuery != "" || item.StationID != nil || item.CreatedAt != "2026-12-13T12:00:00.123456Z" || item.Description == nil || *item.Description != "Limit requests." || item.Project != nil {
 		t.Fatalf("%s %s %q %+v %v", method, path, rawQuery, item, err)
 	}
+	reply = `{"id":"33333333-3333-4333-8333-333333333333","title":"Rate limit","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00.123456Z","stationId":null,"status":"in_progress","statusChangedAt":"2026-12-13T12:00:00Z","claim":null,"project":{"id":"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Goblinery"}}`
+	item, err = c.GetItem(context.Background(), "item")
+	if err != nil || item.Project == nil || item.Project.ID != "7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" || item.Project.Name != "Goblinery" {
+		t.Fatalf("%+v %v", item, err)
+	}
+	reply = `{"rules":"Keep maps printable.","revision":1}`
+	rules, err := c.GetProjectRules(context.Background(), "7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+	if err != nil || method != http.MethodGet || path != "/v1/projects/7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/rules" || rawQuery != "" || rules != "Keep maps printable." {
+		t.Fatalf("%s %s %q %q %v", method, path, rawQuery, rules, err)
+	}
+	reply = `{"rules":"","revision":0}`
+	rules, err = c.GetProjectRules(context.Background(), "p/q")
+	if err != nil || path != "/v1/projects/p%2Fq/rules" || rules != "" {
+		t.Fatalf("%s %q %v", path, rules, err)
+	}
+	status, reply = http.StatusServiceUnavailable, `{"error":{"code":"unavailable","message":"board request failed"}}`
+	_, err = c.GetProjectRules(context.Background(), "7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+	var api *APIError
+	if !errors.As(err, &api) || api.Status != http.StatusServiceUnavailable {
+		t.Fatalf("%v", err)
+	}
+	status = http.StatusOK
 
 	note := "keep"
 	reply = `{"artifacts":[

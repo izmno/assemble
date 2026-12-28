@@ -402,7 +402,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Read one item together with its artifact summaries and the current conversation.\n\nThe item is read first. Artifacts are summaries from every station, newest first, and do not include the artifact content. Messages are the conversation at the item's current station, oldest first. An item in the Inbox has the Inbox conversation. Both lists are empty when there is nothing to return.\n\n## Examples\n\nRead an item:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\"}\n```",
+      "description": "Read one item together with its artifact summaries, the current conversation, and the item's project rules.\n\nThe item is read first. item.project is {\"id\",\"name\"} or null. rules is the project's current rules text, or \"\" when the project has none or the item has no project. Artifacts are summaries from every station, newest first, and do not include the artifact content. Messages are the conversation at the item's current station, oldest first. An item in the Inbox has the Inbox conversation. Both lists are empty when there is nothing to return.\n\nFollow the returned project rules alongside the station's guidelines. Where the two differ, the project's rules win.\n\n## Examples\n\nRead an item:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\"}\n```",
       "inputSchema": {
         "additionalProperties": false,
         "examples": [
@@ -478,7 +478,7 @@
           },
           "item": {
             "additionalProperties": false,
-            "description": "The item.",
+            "description": "The item, including the project it belongs to or null.",
             "properties": {
               "claim": {
                 "additionalProperties": false,
@@ -526,6 +526,28 @@
                 "description": "Item id.",
                 "type": "string"
               },
+              "project": {
+                "additionalProperties": false,
+                "description": "Project the item belongs to. Null when the item has none.",
+                "properties": {
+                  "id": {
+                    "description": "Project id.",
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "Project name.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
               "source": {
                 "description": "Source link. Null when the item has none.",
                 "type": [
@@ -563,7 +585,8 @@
               "stationId",
               "status",
               "statusChangedAt",
-              "claim"
+              "claim",
+              "project"
             ],
             "type": "object"
           },
@@ -629,10 +652,15 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "rules": {
+            "description": "Current rules of the item's project, at most 10000 characters. Empty when the project has none or the item has no project.",
+            "type": "string"
           }
         },
         "required": [
           "item",
+          "rules",
           "artifacts",
           "messages"
         ],

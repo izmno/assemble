@@ -245,15 +245,21 @@ func TestGetItem(t *testing.T) {
 			t.Fatalf("missing %s in %s", want, raw)
 		}
 	}
-	if strings.Contains(raw, `"itemId"`) || strings.Contains(raw, `"artifacts":null`) || strings.Contains(raw, `"messages":null`) || strings.Contains(raw, `"project"`) {
+	if strings.Contains(raw, `"itemId"`) || strings.Contains(raw, `"artifacts":null`) || strings.Contains(raw, `"messages":null`) {
+		t.Fatal(raw)
+	}
+	if !strings.Contains(raw, `"project":null`) || !strings.Contains(raw, `"rules":""`) {
 		t.Fatal(raw)
 	}
 	if fake.order[0] != "item" || fake.order[1] != "artifacts" || fake.order[2] != "messages" {
 		t.Fatal(fake.order)
 	}
+	if len(fake.rulesGets) != 0 {
+		t.Fatalf("rulesGets %v", fake.rulesGets)
+	}
 
 	raw = mustJSON(structured(t, callTool(t, cs, "get_item", map[string]any{"itemId": itemInbox})))
-	if !strings.Contains(raw, `"stationId":null`) || !strings.Contains(raw, `"title":"Question"`) || !strings.Contains(raw, `"artifacts":[]`) || !strings.Contains(raw, `"where does this go?"`) {
+	if !strings.Contains(raw, `"stationId":null`) || !strings.Contains(raw, `"title":"Question"`) || !strings.Contains(raw, `"artifacts":[]`) || !strings.Contains(raw, `"where does this go?"`) || !strings.Contains(raw, `"project":null`) || !strings.Contains(raw, `"rules":""`) {
 		t.Fatal(raw)
 	}
 
@@ -1713,32 +1719,35 @@ type listCall struct {
 }
 
 type fakeBoard struct {
-	entries     map[string][]board.WorkEntry
-	items       map[string]board.Item
-	artifacts   map[string][]board.ArtifactSummary
-	messages    map[string][]board.Message
-	err         error
-	errOn       string
-	work        []workCall
-	order       []string
-	claims      []claimCall
-	releases    []releaseCall
-	submits     []submitCall
-	inspections []inspectCall
-	posts       []messageCall
-	reviews     []reviewCall
-	reviewed    board.Item
-	reply       board.Artifact
-	versions    map[string][]board.Artifact
-	reads       []artifactCall
-	creates     []createCall
-	lists       []listCall
-	created     board.ProjectedItem
-	listed      []board.ProjectedItem
-	listedBy    map[string][]board.ProjectedItem
-	projects    []board.Project
-	projectGets int
-	workRules   map[string]string
+	entries      map[string][]board.WorkEntry
+	items        map[string]board.Item
+	itemProjects map[string]*board.ProjectRef
+	projectRules map[string]string
+	rulesGets    []string
+	artifacts    map[string][]board.ArtifactSummary
+	messages     map[string][]board.Message
+	err          error
+	errOn        string
+	work         []workCall
+	order        []string
+	claims       []claimCall
+	releases     []releaseCall
+	submits      []submitCall
+	inspections  []inspectCall
+	posts        []messageCall
+	reviews      []reviewCall
+	reviewed     board.Item
+	reply        board.Artifact
+	versions     map[string][]board.Artifact
+	reads        []artifactCall
+	creates      []createCall
+	lists        []listCall
+	created      board.ProjectedItem
+	listed       []board.ProjectedItem
+	listedBy     map[string][]board.ProjectedItem
+	projects     []board.Project
+	projectGets  int
+	workRules    map[string]string
 }
 
 func (f *fakeBoard) ListWork(_ context.Context, role, stationID, userID, projectID string) (board.ListedWork, error) {
@@ -1854,16 +1863,28 @@ func (f *fakeBoard) ListProjects(_ context.Context) ([]board.Project, error) {
 	return f.projects, nil
 }
 
-func (f *fakeBoard) GetItem(_ context.Context, itemID string) (board.Item, error) {
+func (f *fakeBoard) GetItem(_ context.Context, itemID string) (board.ProjectedItem, error) {
 	f.order = append(f.order, "item")
 	if f.err != nil && f.errOn == "item" {
-		return board.Item{}, f.err
+		return board.ProjectedItem{}, f.err
 	}
 	item, ok := f.items[itemID]
 	if !ok {
-		return board.Item{}, &board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "item not found"}
+		return board.ProjectedItem{}, &board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "item not found"}
 	}
-	return item, nil
+	return board.ProjectedItem{Item: item, Project: f.itemProjects[itemID]}, nil
+}
+
+func (f *fakeBoard) GetProjectRules(_ context.Context, projectID string) (string, error) {
+	f.order = append(f.order, "rules")
+	f.rulesGets = append(f.rulesGets, projectID)
+	if f.err != nil && f.errOn == "rules" {
+		return "", f.err
+	}
+	if f.projectRules == nil {
+		return "", nil
+	}
+	return f.projectRules[projectID], nil
 }
 
 func (f *fakeBoard) GetArtifact(_ context.Context, itemID string, version int, stationID string) (board.Artifact, error) {

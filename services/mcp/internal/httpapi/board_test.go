@@ -361,6 +361,8 @@ func TestListProjectsSameForTokenAndKey(t *testing.T) {
 			_, _ = io.WriteString(w, `{"artifacts":[]}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/items/"+itemID+"/messages":
 			_, _ = io.WriteString(w, `{"messages":[]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/projects/7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/rules":
+			_, _ = io.WriteString(w, `{"rules":"Keep maps printable.","revision":1}`)
 		default:
 			http.Error(w, "bad item request", http.StatusBadRequest)
 		}
@@ -379,7 +381,7 @@ func TestListProjectsSameForTokenAndKey(t *testing.T) {
 	itemHdr["Mcp-Method"] = "tools/call"
 	itemHdr["Mcp-Name"] = "get_item"
 	got := call(h, http.MethodPost, "/mcp", itemHdr, itemBody)
-	if got.Code != http.StatusOK || strings.Contains(got.Body.String(), `"isError":true`) || !strings.Contains(got.Body.String(), `"title":"Rate limit"`) || strings.Contains(got.Body.String(), `"project"`) {
+	if got.Code != http.StatusOK || strings.Contains(got.Body.String(), `"isError":true`) || !strings.Contains(got.Body.String(), `"title":"Rate limit"`) || !strings.Contains(got.Body.String(), `"project":{"id":"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Goblinery"}`) || !strings.Contains(got.Body.String(), `"rules":"Keep maps printable."`) {
 		t.Fatal(got.Body.String())
 	}
 }
