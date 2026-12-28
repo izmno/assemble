@@ -14,9 +14,11 @@ import (
 
 const (
 	rawMarkdownType  = "text/markdown; charset=utf-8"
+	rawPDFType       = "application/pdf"
 	renderedHTMLType = "text/html; charset=utf-8"
 	plainTextType    = "text/plain; charset=utf-8"
 	renderedCSP      = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
+	pdfRawCSP        = "frame-ancestors 'self'"
 )
 
 // CreateArtifact implements ServerInterface.
@@ -89,25 +91,80 @@ func (h *Server) GetArtifactVersion(w http.ResponseWriter, r *http.Request, arti
 }
 
 // GetArtifactVersionRaw implements ServerInterface.
-func (h *Server) GetArtifactVersionRaw(w http.ResponseWriter, r *http.Request, artifactID string, version int) {
+func (h *Server) GetArtifactVersionRaw(w http.ResponseWriter, r *http.Request, artifactID string, version int, _ GetArtifactVersionRawParams) {
 	if _, ok := h.currentUser(w, r); !ok {
+		return
+	}
+	download, ok := rawDownload(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
 	if h.artifacts == nil {
 		h.writeArtifactDocError(w, errors.New("artifacts client is not configured"))
 		return
 	}
-	raw, err := h.artifacts.GetArtifactVersionRaw(r.Context(), artifactID, version)
+	raw, upstreamType, err := h.artifacts.GetArtifactVersionRawDocument(r.Context(), artifactID, version)
 	if err != nil {
 		h.writeArtifactDocError(w, err)
 		return
 	}
-	w.Header().Set("Content-Type", rawMarkdownType)
+	contentType, ext, pdf, known := rawKind(upstreamType)
+	if !known {
+		h.writeArtifactDocError(w, errors.New("artifacts raw content type is not a stored document kind"))
+		return
+	}
+	disposition := "inline"
+	if download {
+		disposition = fmt.Sprintf(`attachment; filename="artifact-%s-v%d.%s"`, artifactID, version, ext)
+	}
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Disposition", "inline")
+	w.Header().Set("Content-Disposition", disposition)
+	if pdf {
+		w.Header().Set("Content-Security-Policy", pdfRawCSP)
+	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(raw)
+}
+
+func rawDownload(r *http.Request) (bool, bool) {
+	if r == nil {
+		return false, true
+	}
+	values, present := r.URL.Query()["download"]
+	if !present {
+		return false, true
+	}
+	if len(values) != 1 {
+		return false, false
+	}
+	switch values[0] {
+	case "true":
+		return true, true
+	case "false":
+		return false, true
+	default:
+		return false, false
+	}
+}
+
+func rawKind(contentType string) (served, ext string, pdf bool, ok bool) {
+	media := strings.ToLower(strings.TrimSpace(contentType))
+	if i := strings.IndexByte(media, ';'); i >= 0 {
+		media = strings.TrimSpace(media[:i])
+	}
+	switch media {
+	case "", "text/markdown":
+		return rawMarkdownType, "md", false, true
+	case "text/html":
+		return plainTextType, "html", false, true
+	case "application/pdf":
+		return rawPDFType, "pdf", true, true
+	default:
+		return "", "", false, false
+	}
 }
 
 // GetArtifactVersionRendered implements ServerInterface.
@@ -190,7 +247,7 @@ func (h *Server) writeArtifactDocError(w http.ResponseWriter, err error) {
 	var api *artifacts.APIError
 	if errors.As(err, &api) {
 		switch api.Status {
-		case http.StatusBadRequest, http.StatusNotFound, http.StatusRequestEntityTooLarge:
+		case http.StatusBadRequest, http.StatusNotFound, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
 			writePassedArtifactError(w, api)
 			return
 		case http.StatusServiceUnavailable:

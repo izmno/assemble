@@ -26,6 +26,7 @@ type artifactTypeAPI interface {
 	ListArtifactVersions(ctx context.Context, artifactID string) ([]artifacts.Version, error)
 	GetArtifactVersion(ctx context.Context, artifactID string, version int) (artifacts.Version, error)
 	GetArtifactVersionRaw(ctx context.Context, artifactID string, version int) ([]byte, error)
+	GetArtifactVersionRawDocument(ctx context.Context, artifactID string, version int) ([]byte, string, error)
 	GetArtifactVersionRendered(ctx context.Context, artifactID string, version int) ([]byte, error)
 	GetArtifactVersionText(ctx context.Context, artifactID string, version int) ([]byte, error)
 }

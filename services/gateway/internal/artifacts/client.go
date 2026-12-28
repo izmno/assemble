@@ -193,9 +193,16 @@ func (c *Client) GetArtifactVersion(ctx context.Context, artifactID string, vers
 	return out, nil
 }
 
-// GetArtifactVersionRaw returns the stored Markdown bytes of one version.
+// GetArtifactVersionRaw returns the stored bytes of one version.
 func (c *Client) GetArtifactVersionRaw(ctx context.Context, artifactID string, version int) ([]byte, error) {
-	return c.getArtifactBytes(ctx, artifactVersionPath(artifactID, version)+"/raw")
+	body, _, err := c.GetArtifactVersionRawDocument(ctx, artifactID, version)
+	return body, err
+}
+
+// GetArtifactVersionRawDocument returns the stored bytes of one version and
+// the Content-Type the artifacts service set on that response.
+func (c *Client) GetArtifactVersionRawDocument(ctx context.Context, artifactID string, version int) ([]byte, string, error) {
+	return c.getArtifactBytesWithType(ctx, artifactVersionPath(artifactID, version)+"/raw")
 }
 
 // GetArtifactVersionRendered returns the rendered HTML bytes of one version.
@@ -209,23 +216,28 @@ func (c *Client) GetArtifactVersionText(ctx context.Context, artifactID string, 
 }
 
 func (c *Client) getArtifactBytes(ctx context.Context, path string) ([]byte, error) {
+	payload, _, err := c.getArtifactBytesWithType(ctx, path)
+	return payload, err
+}
+
+func (c *Client) getArtifactBytesWithType(ctx context.Context, path string) ([]byte, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer resp.Body.Close()
 	payload, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, apiError(resp.StatusCode, payload)
+		return nil, "", apiError(resp.StatusCode, payload)
 	}
-	return payload, nil
+	return payload, resp.Header.Get("Content-Type"), nil
 }
 
 func artifactVersionPath(artifactID string, version int) string {

@@ -714,9 +714,12 @@ export interface paths {
         };
         /**
          * Read the raw bytes of one artifact version.
-         * @description Cookie session or API key. The stored Markdown bytes are returned
-         *     unchanged, including a full-size document. An unknown artifact or
-         *     version is 404 not_found.
+         * @description Cookie session or API key. The stored Markdown, HTML, or PDF bytes
+         *     are returned unchanged, including a full-size document. HTML is
+         *     served as text/plain so a browser does not run it under this
+         *     origin. Optional query download is true or false and defaults to
+         *     false. Any other download value is 400 invalid_request. An unknown
+         *     artifact or version is 404 not_found.
          */
         get: operations["getArtifactVersionRaw"];
         put?: never;
@@ -744,8 +747,9 @@ export interface paths {
          * @description Cookie session or API key. Cookie GET callers do not send
          *     X-Requested-With. The rendered HTML bytes are returned unchanged.
          *     Every 200 sets Content-Type, Content-Security-Policy,
-         *     X-Content-Type-Options, and Referrer-Policy. An unknown artifact
-         *     or version is 404 not_found.
+         *     X-Content-Type-Options, and Referrer-Policy. A PDF document is
+         *     400 unsupported_kind. An unknown artifact or version is 404
+         *     not_found.
          */
         get: operations["getArtifactVersionRendered"];
         put?: never;
@@ -773,7 +777,8 @@ export interface paths {
          * @description Cookie session or API key. Cookie GET callers do not send
          *     X-Requested-With. The plain-text bytes are returned unchanged.
          *     Every 200 sets Content-Type, X-Content-Type-Options, and
-         *     Referrer-Policy. An unknown artifact or version is 404 not_found.
+         *     Referrer-Policy. An unreadable PDF is 422 unreadable. An unknown
+         *     artifact or version is 404 not_found.
          */
         get: operations["getArtifactVersionText"];
         put?: never;
@@ -1696,10 +1701,13 @@ export interface components {
             id: string;
             name: string;
             /** @enum {string} */
-            kind: "markdown";
+            kind: "markdown" | "html" | "pdf";
             version: number;
-            /** @enum {string} */
-            mediaType: "text/markdown";
+            /**
+             * @description text/markdown, text/html, or application/pdf.
+             * @enum {string}
+             */
+            mediaType: "text/markdown" | "text/html" | "application/pdf";
             maxBytes: number | null;
             createdBy: string | null;
             /** Format: date-time */
@@ -1723,8 +1731,11 @@ export interface components {
             /** Format: uuid */
             typeId: string;
             typeVersion: number;
-            /** @enum {string} */
-            mediaType: "text/markdown";
+            /**
+             * @description text/markdown, text/html, or application/pdf.
+             * @enum {string}
+             */
+            mediaType: "text/markdown" | "text/html" | "application/pdf";
             sizeBytes: number;
             sha256: string;
             createdBy: string;
@@ -3499,7 +3510,16 @@ export interface operations {
     };
     getArtifactVersionRaw: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description When true, Content-Disposition is attachment with filename
+                 *     artifact-{artifactId}-v{version} and the kind extension .md,
+                 *     .html, or .pdf. Omitted or false keeps Content-Disposition
+                 *     inline. Any value other than true or false is 400
+                 *     invalid_request.
+                 */
+                download?: boolean;
+            };
             header?: never;
             path: {
                 /** @description Artifact id from a stored Markdown artifact. */
@@ -3511,17 +3531,26 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The stored Markdown bytes. */
+            /** @description The stored Markdown, HTML, or PDF bytes. */
             200: {
                 headers: {
-                    "Content-Type": "text/markdown; charset=utf-8";
+                    "Content-Type": "text/markdown; charset=utf-8" | "text/plain; charset=utf-8" | "application/pdf";
                     "X-Content-Type-Options": "nosniff";
                     "Referrer-Policy": "no-referrer";
-                    "Content-Disposition": "inline";
+                    /**
+                     * @description inline when download is omitted or false. attachment;
+                     *     filename="artifact-{artifactId}-v{version}.{md|html|pdf}"
+                     *     when download is true.
+                     */
+                    "Content-Disposition": string;
+                    /** @description Set to frame-ancestors 'self' on PDF responses. */
+                    "Content-Security-Policy"?: "frame-ancestors 'self'";
                     [name: string]: unknown;
                 };
                 content: {
                     "text/markdown": string;
+                    "text/plain": string;
+                    "application/pdf": string;
                 };
             };
             400: components["responses"]["Error"];
@@ -3577,7 +3606,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The plain-text form of the stored Markdown. */
+            /** @description The plain-text form of the stored document. */
             200: {
                 headers: {
                     "Content-Type": "text/plain; charset=utf-8";
@@ -3592,6 +3621,7 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };
