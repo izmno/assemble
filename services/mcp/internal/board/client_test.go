@@ -58,7 +58,7 @@ func TestClientReads(t *testing.T) {
 		}]
 	}`
 	c := New(srv.URL + "/")
-	got, err := c.ListWork(context.Background(), "builder", "s 1", "user/ada", "")
+	got, err := c.ListWork(context.Background(), "builder", "s 1", "user/ada", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestClientReads(t *testing.T) {
 	}
 
 	reply = `{"work":[{"item":{"id":"44444444-4444-4444-8444-444444444444","title":"Check","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","status":"inspecting","statusChangedAt":"2026-12-13T12:00:00Z","claim":null,"project":{"id":"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Goblinery"}},"station":{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Spec","artifact":"Spec page"},"instructions":{"guidelines":"Check it.","role":"inspector"},"currentArtifact":null,"feedback":[],"claim":null}],"projects":[{"id":"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Goblinery","rules":"Keep maps printable."}]}`
-	got, err = c.ListWork(context.Background(), "inspector", "", "11111111-1111-4111-8111-111111111111", "7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+	got, err = c.ListWork(context.Background(), "inspector", "", "11111111-1111-4111-8111-111111111111", "7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", nil)
 	if err != nil || rawQuery != "projectId=7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa&role=inspector&userId=11111111-1111-4111-8111-111111111111" || len(got.Work) != 1 || got.Work[0].CurrentArtifact != nil || got.Work[0].Claim != nil || got.Work[0].Feedback == nil {
 		t.Fatalf("%v %s %+v", err, rawQuery, got)
 	}
@@ -102,13 +102,13 @@ func TestClientReads(t *testing.T) {
 	if got.Work[0].Worker != nil {
 		t.Fatalf("inspector worker %+v", got.Work[0].Worker)
 	}
-	_, err = c.ListWork(context.Background(), "builder", "", "11111111-1111-4111-8111-111111111111", "none")
+	_, err = c.ListWork(context.Background(), "builder", "", "11111111-1111-4111-8111-111111111111", "none", nil)
 	if err != nil || rawQuery != "projectId=none&role=builder&userId=11111111-1111-4111-8111-111111111111" {
 		t.Fatalf("%v %s", err, rawQuery)
 	}
 	for _, body := range []string{`{"work":null}`, `{"work":null,"projects":null}`, `{}`, ``} {
 		reply = body
-		got, err = c.ListWork(context.Background(), "builder", "", "11111111-1111-4111-8111-111111111111", "")
+		got, err = c.ListWork(context.Background(), "builder", "", "11111111-1111-4111-8111-111111111111", "", nil)
 		if err != nil || got.Work == nil || len(got.Work) != 0 || got.Projects == nil || len(got.Projects) != 0 {
 			t.Fatalf("%q %#v %v", body, got, err)
 		}
@@ -222,27 +222,61 @@ func TestClientListWorkWorker(t *testing.T) {
 	}
 
 	reply = entry(`,"worker":{"id":"` + writer + `","name":"Proposal writer"}`)
-	got, err := c.ListWork(context.Background(), "builder", "", "11111111-1111-4111-8111-111111111111", "")
+	got, err := c.ListWork(context.Background(), "builder", "", "11111111-1111-4111-8111-111111111111", "", nil)
 	if err != nil || len(got.Work) != 1 || got.Work[0].Worker == nil || got.Work[0].Worker.ID != writer || got.Work[0].Worker.Name != "Proposal writer" {
 		t.Fatalf("assigned %+v %v", got, err)
 	}
 
 	reply = entry(`,"worker":null`)
-	got, err = c.ListWork(context.Background(), "builder", "", "11111111-1111-4111-8111-111111111111", "")
+	got, err = c.ListWork(context.Background(), "builder", "", "11111111-1111-4111-8111-111111111111", "", nil)
 	if err != nil || len(got.Work) != 1 || got.Work[0].Worker != nil {
 		t.Fatalf("none %+v %v", got, err)
 	}
 
 	reply = `{"work":[{"item":{"id":"33333333-3333-4333-8333-333333333333","title":"Check","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","status":"inspecting","statusChangedAt":"2026-12-13T12:00:00Z","claim":null},"station":{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Spec","artifact":"Spec page"},"instructions":{"guidelines":"Check it.","role":"inspector"},"currentArtifact":null,"feedback":[],"claim":null,"worker":null}]}`
-	got, err = c.ListWork(context.Background(), "inspector", "", "11111111-1111-4111-8111-111111111111", "")
+	got, err = c.ListWork(context.Background(), "inspector", "", "11111111-1111-4111-8111-111111111111", "", nil)
 	if err != nil || len(got.Work) != 1 || got.Work[0].Worker != nil {
 		t.Fatalf("inspector %+v %v", got, err)
 	}
 
 	reply = entry(``)
-	got, err = c.ListWork(context.Background(), "builder", "", "11111111-1111-4111-8111-111111111111", "")
+	got, err = c.ListWork(context.Background(), "builder", "", "11111111-1111-4111-8111-111111111111", "", nil)
 	if err != nil || len(got.Work) != 1 || got.Work[0].Worker != nil {
 		t.Fatalf("omitted %+v %v", got, err)
+	}
+}
+
+func TestClientListWorkAgent(t *testing.T) {
+	var rawQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rawQuery = r.URL.RawQuery
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"work":[],"projects":[]}`)
+	}))
+	defer srv.Close()
+	c := New(srv.URL)
+
+	if _, err := c.ListWork(context.Background(), "inspector", "", "11111111-1111-4111-8111-111111111111", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if rawQuery != "role=inspector&userId=11111111-1111-4111-8111-111111111111" {
+		t.Fatalf("omitted %s", rawQuery)
+	}
+
+	name := "Fact checker"
+	if _, err := c.ListWork(context.Background(), "inspector", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "11111111-1111-4111-8111-111111111111", "7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", &name); err != nil {
+		t.Fatal(err)
+	}
+	if rawQuery != "agent=Fact+checker&projectId=7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa&role=inspector&stationId=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa&userId=11111111-1111-4111-8111-111111111111" {
+		t.Fatalf("named %s", rawQuery)
+	}
+
+	empty := ""
+	if _, err := c.ListWork(context.Background(), "inspector", "", "11111111-1111-4111-8111-111111111111", "", &empty); err != nil {
+		t.Fatal(err)
+	}
+	if rawQuery != "agent=&role=inspector&userId=11111111-1111-4111-8111-111111111111" {
+		t.Fatalf("empty %s", rawQuery)
 	}
 }
 
@@ -418,7 +452,7 @@ func TestClientClaimNamedAgent(t *testing.T) {
 
 	status = http.StatusOK
 	reply = `{"work":[{"item":{"id":"9c1eaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","title":"Named","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","status":"in_progress","statusChangedAt":"2026-12-13T12:00:00Z","claim":{"by":"Ada","agent":{"id":"7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Proposal writer"},"role":"builder","expiresAt":"2026-12-13T14:30:00Z"}},"station":{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Spec","artifact":"Spec page"},"instructions":{"guidelines":"Write it.","role":"builder"},"currentArtifact":null,"feedback":[],"claim":{"by":"Ada","agent":{"id":"7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Proposal writer"},"role":"builder","expiresAt":"2026-12-13T14:30:00Z"}}]}`
-	listed, err := c.ListWork(context.Background(), "builder", "", "user-ada", "")
+	listed, err := c.ListWork(context.Background(), "builder", "", "user-ada", "", nil)
 	if err != nil || len(listed.Work) != 1 || listed.Work[0].Claim == nil || listed.Work[0].Claim.Agent == nil || listed.Work[0].Claim.Agent.Name != "Proposal writer" || listed.Work[0].Item.Claim == nil || listed.Work[0].Item.Claim.Agent == nil || listed.Work[0].Item.Claim.Agent.ID != "7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" {
 		t.Fatalf("list work %+v %v", listed, err)
 	}
@@ -891,7 +925,7 @@ func TestClientCreateItemProjectAndListProjects(t *testing.T) {
 }
 
 func work(c *Client) error {
-	_, err := c.ListWork(context.Background(), "builder", "", "11111111-1111-4111-8111-111111111111", "")
+	_, err := c.ListWork(context.Background(), "builder", "", "11111111-1111-4111-8111-111111111111", "", nil)
 	return err
 }
 

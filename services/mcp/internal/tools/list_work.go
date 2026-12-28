@@ -21,6 +21,7 @@ type listWorkInput struct {
 	Role      string  `json:"role" jsonschema:"builder or inspector. The caller chooses this; how they signed in does not."`
 	StationID string  `json:"stationId,omitempty" jsonschema:"Station to list. Omit it to list every station. An unknown station id is an empty list."`
 	ProjectID *string `json:"projectId,omitempty" jsonschema:"Project id from list_projects, or none for items with no project. Omit it to list work across all projects."`
+	Agent     *string `json:"agent,omitempty" jsonschema:"Optional agent name for role=inspector."`
 }
 
 type listWorkOutput struct {
@@ -63,7 +64,7 @@ func listWorkHandler(d Deps) mcp.ToolHandlerFor[listWorkInput, listWorkOutput] {
 		if d.Board == nil {
 			return nil, listWorkOutput{}, errors.New("unavailable: board is not configured")
 		}
-		listed, err := d.Board.ListWork(ctx, in.Role, in.StationID, user.ID, projectID)
+		listed, err := d.Board.ListWork(ctx, in.Role, in.StationID, user.ID, projectID, in.Agent)
 		if err != nil {
 			return nil, listWorkOutput{}, boardFailure(err)
 		}

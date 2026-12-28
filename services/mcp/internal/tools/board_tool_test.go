@@ -1675,6 +1675,7 @@ func TestListItemsProject(t *testing.T) {
 
 type workCall struct {
 	role, stationID, userID, projectID string
+	agent                              *string
 }
 
 type claimCall struct {
@@ -1754,8 +1755,8 @@ type fakeBoard struct {
 	workRules    map[string]string
 }
 
-func (f *fakeBoard) ListWork(_ context.Context, role, stationID, userID, projectID string) (board.ListedWork, error) {
-	f.work = append(f.work, workCall{role: role, stationID: stationID, userID: userID, projectID: projectID})
+func (f *fakeBoard) ListWork(_ context.Context, role, stationID, userID, projectID string, agent *string) (board.ListedWork, error) {
+	f.work = append(f.work, workCall{role: role, stationID: stationID, userID: userID, projectID: projectID, agent: agent})
 	if f.err != nil && (f.errOn == "" || f.errOn == "work") {
 		return board.ListedWork{}, f.err
 	}
