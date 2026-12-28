@@ -1235,7 +1235,8 @@ paths:
         many items sit at that station in each status, over the newest 200
         items. A station with no items is included with every count 0.
         working lists active claims on items at that station, ordered by
-        item number. A claimed Inbox item appears in the first station's
+        item number. Each working entry includes agent as {id, name} or
+        null. A claimed Inbox item appears in the first station's
         working list and is not added to that station's counts. Items at
         stations that are not on the line are omitted from counts and
         working. Rejected items are omitted from counts. Any other status
@@ -1367,12 +1368,14 @@ paths:
       summary: Lease an item for one role.
       description: |
         Cookie callers send `X-Requested-With: assemble`. role is builder or
-        inspector. The lease is 30 minutes. Claiming the same role again
-        renews it. A builder may claim an Inbox item. That claim is for the
-        first station and the item stays in the Inbox. An inspector claim
-        on an Inbox item is not_claimable. An unknown item is 404.
+        inspector. agent is optional: a name, or null. Omitted or null
+        means no agent. The lease is 30 minutes. Claiming the same role
+        again renews it. A builder may claim an Inbox item. That claim is
+        for the first station and the item stays in the Inbox. An inspector
+        claim on an Inbox item is not_claimable. An unknown item is 404.
         already_claimed, not_claimable, and no_stations are 409. no_stations
-        means the line has no stations.
+        means the line has no stations. An unknown or empty agent is 400
+        invalid_request.
       parameters:
         - $ref: "#/components/parameters/SessionCSRF"
       requestBody:
@@ -3396,6 +3399,17 @@ components:
           maxItems: 100
           items:
             $ref: "#/components/schemas/ItemRevision"
+    AgentRef:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+        name:
+          type: string
     Claim:
       type: object
       additionalProperties: false
@@ -3407,6 +3421,12 @@ components:
         by:
           type: string
           description: Display name of the claimer, or an empty string when accounts no longer knows that user.
+        agent:
+          description: Agent the claim was made as, or null when the claim has no agent. Always present in responses; a client should treat a missing value as null.
+          oneOf:
+            - $ref: "#/components/schemas/AgentRef"
+            - type: "null"
+          x-omitempty: false
         role:
           type: string
           enum:
@@ -3427,6 +3447,11 @@ components:
           enum:
             - builder
             - inspector
+        agent:
+          type:
+            - string
+            - "null"
+          description: Optional agent name. Omitted or null means no agent.
     ClaimResponse:
       type: object
       additionalProperties: false
@@ -3951,6 +3976,12 @@ components:
         by:
           type: string
           description: Display name of the claimer, or an empty string when accounts no longer knows that user.
+        agent:
+          description: Agent the claim was made as, or null when the claim has no agent. Always present in responses; a client should treat a missing value as null.
+          oneOf:
+            - $ref: "#/components/schemas/AgentRef"
+            - type: "null"
+          x-omitempty: false
         role:
           type: string
           enum:

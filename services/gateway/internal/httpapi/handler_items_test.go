@@ -593,6 +593,7 @@ type fakeBoard struct {
 	claimItem    string
 	claimRole    string
 	claimUser    string
+	claimAgent   *string
 	claimReply   board.Claim
 	claimErr     error
 	releaseN     int
@@ -1148,11 +1149,11 @@ func (f *fakeBoard) ListWork(_ context.Context, role, stationID, userID, project
 	return board.WorkList{Work: work, Projects: projects}, nil
 }
 
-func (f *fakeBoard) ClaimWork(_ context.Context, itemID, role, userID string) (board.Claim, error) {
+func (f *fakeBoard) ClaimWork(_ context.Context, itemID, role, userID string, agent *string) (board.Claim, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.claimN++
-	f.claimItem, f.claimRole, f.claimUser = itemID, role, userID
+	f.claimItem, f.claimRole, f.claimUser, f.claimAgent = itemID, role, userID, agent
 	if f.line != nil && role == "builder" {
 		if i, ok := f.itemIndex(itemID); ok && f.items[i].StationID == nil {
 			if len(*f.line) == 0 {

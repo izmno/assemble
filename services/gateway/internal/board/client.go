@@ -14,11 +14,19 @@ import (
 	"time"
 )
 
+// ClaimAgent is the named agent a claim was made as.
+type ClaimAgent struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // Claim is an active work lease. By is the claimer's display name, or empty when unknown.
+// Agent is nil when the claim has no agent.
 type Claim struct {
-	By        string    `json:"by"`
-	Role      string    `json:"role"`
-	ExpiresAt time.Time `json:"expiresAt"`
+	By        string      `json:"by"`
+	Agent     *ClaimAgent `json:"agent"`
+	Role      string      `json:"role"`
+	ExpiresAt time.Time   `json:"expiresAt"`
 }
 
 // Item is a board entry returned by the board service.
@@ -729,11 +737,13 @@ func (c *Client) ListWork(ctx context.Context, role, stationID, userID, projectI
 }
 
 // ClaimWork leases itemID to userID for role and returns the claim.
-func (c *Client) ClaimWork(ctx context.Context, itemID, role, userID string) (Claim, error) {
+// A nil agent is omitted from the board body, which records no agent.
+func (c *Client) ClaimWork(ctx context.Context, itemID, role, userID string, agent *string) (Claim, error) {
 	body := struct {
-		Role   string `json:"role"`
-		UserID string `json:"userId"`
-	}{Role: role, UserID: userID}
+		Role   string  `json:"role"`
+		UserID string  `json:"userId"`
+		Agent  *string `json:"agent,omitempty"`
+	}{Role: role, UserID: userID, Agent: agent}
 	var out struct {
 		Claim Claim `json:"claim"`
 	}

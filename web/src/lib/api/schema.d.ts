@@ -826,7 +826,8 @@ export interface paths {
          *     many items sit at that station in each status, over the newest 200
          *     items. A station with no items is included with every count 0.
          *     working lists active claims on items at that station, ordered by
-         *     item number. A claimed Inbox item appears in the first station's
+         *     item number. Each working entry includes agent as {id, name} or
+         *     null. A claimed Inbox item appears in the first station's
          *     working list and is not added to that station's counts. Items at
          *     stations that are not on the line are omitted from counts and
          *     working. Rejected items are omitted from counts. Any other status
@@ -917,12 +918,14 @@ export interface paths {
         /**
          * Lease an item for one role.
          * @description Cookie callers send `X-Requested-With: assemble`. role is builder or
-         *     inspector. The lease is 30 minutes. Claiming the same role again
-         *     renews it. A builder may claim an Inbox item. That claim is for the
-         *     first station and the item stays in the Inbox. An inspector claim
-         *     on an Inbox item is not_claimable. An unknown item is 404.
+         *     inspector. agent is optional: a name, or null. Omitted or null
+         *     means no agent. The lease is 30 minutes. Claiming the same role
+         *     again renews it. A builder may claim an Inbox item. That claim is
+         *     for the first station and the item stays in the Inbox. An inspector
+         *     claim on an Inbox item is not_claimable. An unknown item is 404.
          *     already_claimed, not_claimable, and no_stations are 409. no_stations
-         *     means the line has no stations.
+         *     means the line has no stations. An unknown or empty agent is 400
+         *     invalid_request.
          */
         post: operations["claimWork"];
         /**
@@ -1962,9 +1965,15 @@ export interface components {
         ItemRevisionList: {
             revisions: components["schemas"]["ItemRevision"][];
         };
+        AgentRef: {
+            id: string;
+            name: string;
+        };
         Claim: {
             /** @description Display name of the claimer, or an empty string when accounts no longer knows that user. */
             by: string;
+            /** @description Agent the claim was made as, or null when the claim has no agent. Always present in responses; a client should treat a missing value as null. */
+            agent?: components["schemas"]["AgentRef"] | null;
             /** @enum {string} */
             role: "builder" | "inspector";
             /**
@@ -1976,6 +1985,8 @@ export interface components {
         WorkClaimRequest: {
             /** @enum {string} */
             role: "builder" | "inspector";
+            /** @description Optional agent name. Omitted or null means no agent. */
+            agent?: string | null;
         };
         ClaimResponse: {
             claim: components["schemas"]["Claim"];
@@ -2218,6 +2229,8 @@ export interface components {
             itemNumber: number;
             /** @description Display name of the claimer, or an empty string when accounts no longer knows that user. */
             by: string;
+            /** @description Agent the claim was made as, or null when the claim has no agent. Always present in responses; a client should treat a missing value as null. */
+            agent?: components["schemas"]["AgentRef"] | null;
             /** @enum {string} */
             role: "builder" | "inspector";
             /** Format: date-time */

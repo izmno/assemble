@@ -158,13 +158,17 @@ func addWorking(stations []LineStationSummary, index map[string]int, rows []stat
 		if !ok {
 			continue
 		}
-		stations[i].Working = append(stations[i].Working, LineWorker{
+		worker := LineWorker{
 			ItemId:     it.ID,
 			ItemNumber: it.Number,
 			By:         it.Claim.By,
 			Role:       LineWorkerRole(it.Claim.Role),
 			ExpiresAt:  it.Claim.ExpiresAt.UTC(),
-		})
+		}
+		if it.Claim.Agent != nil {
+			worker.Agent = &AgentRef{Id: it.Claim.Agent.ID, Name: it.Claim.Agent.Name}
+		}
+		stations[i].Working = append(stations[i].Working, worker)
 	}
 	for i := range stations {
 		sort.Slice(stations[i].Working, func(a, b int) bool {

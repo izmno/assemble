@@ -940,6 +940,12 @@ type AgentList struct {
 	Agents []Agent `json:"agents"`
 }
 
+// AgentRef defines model for AgentRef.
+type AgentRef struct {
+	Id   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // ApiKey defines model for ApiKey.
 type ApiKey struct {
 	// CreatedAt RFC3339 timestamp.
@@ -1092,6 +1098,9 @@ type BuilderConfig struct {
 
 // Claim defines model for Claim.
 type Claim struct {
+	// Agent Agent the claim was made as, or null when the claim has no agent. Always present in responses; a client should treat a missing value as null.
+	Agent *AgentRef `json:"agent"`
+
 	// By Display name of the claimer, or an empty string when accounts no longer knows that user.
 	By string `json:"by"`
 
@@ -1559,6 +1568,9 @@ type LineSummary struct {
 
 // LineWorker defines model for LineWorker.
 type LineWorker struct {
+	// Agent Agent the claim was made as, or null when the claim has no agent. Always present in responses; a client should treat a missing value as null.
+	Agent *AgentRef `json:"agent"`
+
 	// By Display name of the claimer, or an empty string when accounts no longer knows that user.
 	By         string         `json:"by"`
 	ExpiresAt  time.Time      `json:"expiresAt"`
@@ -1919,7 +1931,9 @@ type VersionResponse struct {
 
 // WorkClaimRequest defines model for WorkClaimRequest.
 type WorkClaimRequest struct {
-	Role WorkClaimRequestRole `json:"role"`
+	// Agent Optional agent name. Omitted or null means no agent.
+	Agent *string              `json:"agent"`
+	Role  WorkClaimRequestRole `json:"role"`
 }
 
 // WorkClaimRequestRole defines model for WorkClaimRequest.Role.
