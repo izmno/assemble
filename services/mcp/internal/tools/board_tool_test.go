@@ -1956,6 +1956,7 @@ func (f *fakeBoard) SubmitArtifact(_ context.Context, itemID string, in board.Ne
 	return board.Artifact{
 		Version: 1, StationID: stationID, Type: typ, Status: "current",
 		Content: in.Content, Note: in.Note, CreatedBy: "Ada", CreatedAt: when,
+		Agent: namedBoardAgent(in.Agent),
 	}, nil
 }
 
@@ -1989,9 +1990,28 @@ func (f *fakeBoard) RecordInspection(_ context.Context, itemID string, version i
 		Content: "The rate limit is 100 requests a minute.", Note: nil, CreatedBy: "Ada", CreatedAt: when,
 		Inspections: []board.Inspection{{
 			By: "Ada", UserID: in.UserID, Kind: in.Kind, Verdict: in.Verdict,
-			Findings: findings, Summary: in.Summary, At: when,
+			Findings: findings, Summary: in.Summary, At: when, Agent: namedBoardAgent(in.Agent),
 		}},
 	}, nil
+}
+
+func namedBoardAgent(agent *string) *board.ClaimAgent {
+	if agent == nil {
+		return nil
+	}
+	name := strings.TrimSpace(*agent)
+	if name == "" {
+		return nil
+	}
+	id := "7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	switch strings.ToLower(name) {
+	case "proposal writer":
+		name = "Proposal writer"
+	case "size checker":
+		id = "51d0aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+		name = "Size checker"
+	}
+	return &board.ClaimAgent{ID: id, Name: name}
 }
 
 func (f *fakeBoard) ReviewItem(_ context.Context, itemID string, in board.ReviewDecision) (board.Item, error) {

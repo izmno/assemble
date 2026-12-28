@@ -53,9 +53,11 @@ type Board interface {
 	// The board answers success when the claim was deleted or there was nothing to delete.
 	ReleaseWork(ctx context.Context, itemID, userID string) error
 	// SubmitArtifact stores the next artifact version of itemID for in.UserID.
+	// A nil Agent submits with no agent. A non-nil Agent is forwarded as that name.
 	SubmitArtifact(ctx context.Context, itemID string, in board.NewArtifact) (board.Artifact, error)
 	// RecordInspection stores an inspection of one artifact version for in.UserID.
 	// The board returns that version and its active inspections.
+	// A nil Agent inspects with no agent. A non-nil Agent is forwarded as that name.
 	RecordInspection(ctx context.Context, itemID string, version int, in board.NewInspection) (board.Artifact, error)
 	// CreateMessage posts a message to itemID's conversation for in.UserID.
 	CreateMessage(ctx context.Context, itemID string, in board.NewMessage) (board.Message, error)
@@ -122,6 +124,29 @@ func claimFailure(err error) error {
 // in the invalid_request message when the board omitted it.
 func claimWorkFailure(err error, agent *string) error {
 	mapped := claimFailure(err)
+	if agent == nil {
+		return mapped
+	}
+	name := strings.TrimSpace(*agent)
+	if name == "" {
+		return mapped
+	}
+	var api *board.APIError
+	if !errors.As(err, &api) || api.Status != http.StatusBadRequest {
+		return mapped
+	}
+	msg := textOr(api.Message, "invalid request")
+	if msg != "unknown agent" {
+		return mapped
+	}
+	return fmt.Errorf("invalid_request: unknown agent %q", name)
+}
+
+// submitAgentFailure maps submit_artifact and submit_inspection errors.
+// An unknown agent name is named in the invalid_request message when the
+// board omitted it.
+func submitAgentFailure(err error, agent *string) error {
+	mapped := submitFailure(err)
 	if agent == nil {
 		return mapped
 	}

@@ -23,6 +23,7 @@ type submitArtifactInput struct {
 	Content string  `json:"content" jsonschema:"Text of this version."`
 	Type    *string `json:"type,omitempty" jsonschema:"Artifact type. Omit it, or send text. No other type exists."`
 	Note    *string `json:"note,omitempty" jsonschema:"Optional note stored with this version."`
+	Agent   *string `json:"agent,omitempty" jsonschema:"Optional agent name."`
 }
 
 type submitArtifactOutput struct {
@@ -65,9 +66,10 @@ func submitArtifactHandler(d Deps) mcp.ToolHandlerFor[submitArtifactInput, submi
 			Content: in.Content,
 			Type:    in.Type,
 			Note:    in.Note,
+			Agent:   in.Agent,
 		})
 		if err != nil {
-			return nil, submitArtifactOutput{}, submitFailure(err)
+			return nil, submitArtifactOutput{}, submitAgentFailure(err, in.Agent)
 		}
 		normalizeArtifact(&art)
 		return nil, submitArtifactOutput{Artifact: art}, nil
