@@ -20,7 +20,7 @@ func TestHealthzAndReadyz(t *testing.T) {
 	store := agents.NewMemory()
 	mem.SetAgents(store.Name)
 	mem.SetWorkers(store)
-	srv := httptest.NewServer(httpapi.Router(httpapi.New(line.New(mem), agents.New(store), lines.New(lines.NewMemory()), nil, nil, nil)))
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(line.New(mem), agents.New(store), lines.New(line.NewMemoryLines(lines.NewMemory(), mem)), nil, nil, nil)))
 	t.Cleanup(srv.Close)
 
 	resp, err := http.Get(srv.URL + "/healthz")
@@ -187,7 +187,7 @@ func newStations(t *testing.T) *httptest.Server {
 	mem.SetAgents(store.Name)
 	mem.SetWorkers(store)
 	store.SetHistory(mem)
-	srv := httptest.NewServer(httpapi.Router(httpapi.New(line.New(mem), agents.New(store), lines.New(lines.NewMemory()), nil, nil, nil)))
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(line.New(mem), agents.New(store), lines.New(line.NewMemoryLines(lines.NewMemory(), mem)), nil, nil, nil)))
 	t.Cleanup(srv.Close)
 	return srv
 }

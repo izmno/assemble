@@ -49,6 +49,50 @@ func (m *Memory) Create(ctx context.Context, rec Line) error {
 	return nil
 }
 
+// Lock holds the line mutex. A copy takes this before the station mutex.
+func (m *Memory) Lock() { m.mu.Lock() }
+
+// Unlock releases the line mutex.
+func (m *Memory) Unlock() { m.mu.Unlock() }
+
+// Snapshot returns the stored lines. The caller must hold Lock.
+func (m *Memory) Snapshot() []Line {
+	return append([]Line(nil), m.rows...)
+}
+
+// Append stores rec. The caller must hold Lock. Limit and taken names
+// match Create.
+func (m *Memory) Append(rec Line) error {
+	if len(m.rows) >= MaxLines {
+		return &Invalid{Message: "invalid request"}
+	}
+	key := strings.ToLower(rec.Name)
+	for _, row := range m.rows {
+		if strings.ToLower(row.Name) == key {
+			return ErrNameTaken
+		}
+	}
+	rec.First = false
+	rec.Seq = len(m.rows) + 1
+	m.rows = append(m.rows, rec)
+	return nil
+}
+
+// Drop removes the line with id. The caller must hold Lock. The first
+// line is left in place.
+func (m *Memory) Drop(id string) {
+	if id == FirstID {
+		return
+	}
+	out := make([]Line, 0, len(m.rows))
+	for _, row := range m.rows {
+		if row.ID != id {
+			out = append(out, row)
+		}
+	}
+	m.rows = out
+}
+
 // List implements Store.
 func (m *Memory) List(ctx context.Context) ([]Line, error) {
 	if err := ctx.Err(); err != nil {
