@@ -1,6 +1,7 @@
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
+import { ClaimAccountHint } from "@/components/claim-account-hint";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api/errors";
 import {
@@ -15,6 +16,12 @@ import type {
   Station,
   StationConfig,
 } from "@/lib/api/types";
+import {
+  claimAccountHint,
+  lineClaimAccessibleName,
+  lineClaimLabel,
+  namedClaimAgent,
+} from "@/lib/claim-display";
 
 const countLink =
   "inline-flex w-fit items-center gap-2 rounded-md text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
@@ -70,8 +77,7 @@ export function claimActive(entry: LineWorker, now: number) {
 }
 
 export function workerLabel(entry: LineWorker) {
-  const name = entry.by.trim() === "" ? "Someone" : entry.by;
-  return `${name} on #${entry.itemNumber}`;
+  return lineClaimLabel(entry);
 }
 
 export function useLineCounts(stations: Station[], days: number) {
@@ -214,17 +220,30 @@ function WorkingNames({
   if (visible.length === 0) return null;
   return (
     <ul className="flex flex-col gap-1">
-      {visible.map((entry) => (
-        <li key={`${entry.itemId}-${entry.role}-${entry.expiresAt}`}>
-          <Link
-            to="/items/$itemId"
-            params={{ itemId: entry.itemId }}
-            className={countLink}
+      {visible.map((entry) => {
+        const named = namedClaimAgent(entry.agent);
+        const visibleLabel = workerLabel(entry);
+        return (
+          <li
+            key={`${entry.itemId}-${entry.role}-${entry.expiresAt}`}
+            className="min-w-0 max-w-full"
           >
-            {workerLabel(entry)}
-          </Link>
-        </li>
-      ))}
+            <ClaimAccountHint
+              hint={claimAccountHint(entry)}
+              className="max-w-full min-w-0"
+            >
+              <Link
+                to="/items/$itemId"
+                params={{ itemId: entry.itemId }}
+                aria-label={named ? lineClaimAccessibleName(entry) : undefined}
+                className={`${countLink} min-w-0 max-w-full break-words whitespace-normal`}
+              >
+                {visibleLabel}
+              </Link>
+            </ClaimAccountHint>
+          </li>
+        );
+      })}
     </ul>
   );
 }
