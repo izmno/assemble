@@ -11,11 +11,18 @@ import {
 } from "@/lib/api/agents";
 import { ApiError } from "@/lib/api/errors";
 import {
+  allStationsQueryKey,
+  allStationsQueryOptions,
   listStations,
   stationsQueryKey,
   stationsQueryOptions,
 } from "@/lib/api/stations";
-import type { Agent, Station } from "@/lib/api/types";
+import type { Agent, Line, Station } from "@/lib/api/types";
+import {
+  compareStationsAcrossLines,
+  crossLineStationLabel,
+  stationLineId,
+} from "@/lib/station-label";
 
 const nameLimitText = "Use 1 to 80 characters.";
 const nameTakenText = "An agent with this name already exists.";
@@ -25,14 +32,16 @@ const maxAgentName = 80;
 export function sharedRenameNotice(
   station: Station,
   stations: Station[],
+  lines: Line[] = [],
 ): string | null {
   if (!station.worker) return null;
+  const currentLineId = stationLineId(station, lines);
   const others = stations
     .filter(
       (row) => row.id !== station.id && row.worker?.id === station.worker?.id,
     )
-    .sort((a, b) => a.position - b.position)
-    .map((row) => row.name);
+    .sort((a, b) => compareStationsAcrossLines(a, b, lines))
+    .map((row) => crossLineStationLabel(row, currentLineId, lines));
   if (others.length === 0) return null;
   return `Also works at ${others.join(", ")}. The new name shows there too.`;
 }
@@ -40,9 +49,11 @@ export function sharedRenameNotice(
 export function WorkerRename({
   station,
   stations,
+  lines = [],
 }: {
   station: Station;
   stations: Station[];
+  lines?: Line[];
 }) {
   const worker = station.worker;
   const queryClient = useQueryClient();
@@ -56,7 +67,7 @@ export function WorkerRename({
   const [name, setName] = useState(worker?.name ?? "");
   const [revision, setRevision] = useState(1);
   const [error, setError] = useState<string | null>(null);
-  const notice = sharedRenameNotice(station, stations);
+  const notice = sharedRenameNotice(station, stations, lines);
 
   useEffect(() => {
     if (open) {
@@ -104,7 +115,12 @@ export function WorkerRename({
       }),
       queryClient.fetchQuery({
         ...stationsQueryOptions(),
-        queryFn: listStations,
+        queryFn: () => listStations(),
+        staleTime: 0,
+      }),
+      queryClient.fetchQuery({
+        ...allStationsQueryOptions(),
+        queryFn: () => listStations("all"),
         staleTime: 0,
       }),
     ]);
@@ -133,6 +149,7 @@ export function WorkerRename({
         return current.map((row) => (row.id === saved.id ? saved : row));
       });
       void queryClient.invalidateQueries({ queryKey: stationsQueryKey });
+      void queryClient.invalidateQueries({ queryKey: allStationsQueryKey });
       setOpen(false);
       setError(null);
     } catch (caught) {

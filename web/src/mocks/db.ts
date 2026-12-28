@@ -5,6 +5,7 @@ import type {
   Item,
   ItemDecision,
   ItemLinkType,
+  Line,
   Project,
   ProjectRules,
   SendBackEntry,
@@ -87,6 +88,7 @@ export type MockLink = {
 const SESSION_KEY = "assemble.mock.authenticated";
 const USER_KEY = "assemble.mock.user";
 const STATIONS_KEY = "assemble.mock.stations";
+const LINES_KEY = "assemble.mock.lines";
 const CONFIGS_KEY = "assemble.mock.configs";
 const HISTORY_KEY = "assemble.mock.history";
 const AGENTS_KEY = "assemble.mock.agents";
@@ -104,6 +106,7 @@ function createMockUser(): User {
 let memoryAuthenticated = false;
 let memoryUser = createMockUser();
 let memoryStations: Station[] = [];
+let memoryLines: Line[] = [];
 let memoryConfigs: Record<string, StationConfig> = {};
 let memoryHistory: Record<string, MockRevision[]> = {};
 let memoryItems: MockItem[] = [];
@@ -152,6 +155,20 @@ export const db = {
   set user(value: User) {
     memoryUser = value;
     storage()?.setItem(USER_KEY, JSON.stringify(value));
+  },
+  get lines(): Line[] {
+    const raw = storage()?.getItem(LINES_KEY);
+    if (!raw) return memoryLines.map((line) => ({ ...line }));
+    try {
+      const parsed = JSON.parse(raw) as Line[];
+      return parsed.map((line) => ({ ...line }));
+    } catch {
+      return memoryLines.map((line) => ({ ...line }));
+    }
+  },
+  set lines(value: Line[]) {
+    memoryLines = value.map((line) => ({ ...line }));
+    storage()?.setItem(LINES_KEY, JSON.stringify(memoryLines));
   },
   get stations(): Station[] {
     const raw = storage()?.getItem(STATIONS_KEY);
@@ -289,6 +306,7 @@ export function resetMockDb() {
   memoryAuthenticated = false;
   memoryUser = createMockUser();
   memoryStations = [];
+  memoryLines = [];
   memoryConfigs = {};
   memoryHistory = {};
   memoryItems = [];
@@ -308,6 +326,7 @@ export function resetMockDb() {
   store?.removeItem(SESSION_KEY);
   store?.removeItem(USER_KEY);
   store?.removeItem(STATIONS_KEY);
+  store?.removeItem(LINES_KEY);
   store?.removeItem(CONFIGS_KEY);
   store?.removeItem(HISTORY_KEY);
   store?.removeItem(AGENTS_KEY);

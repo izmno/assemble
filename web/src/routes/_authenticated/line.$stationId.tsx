@@ -2,7 +2,9 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ConfigureStationPage } from "@/components/configure-station-panel";
 import { ErrorState } from "@/components/error-state";
 import { ApiError } from "@/lib/api/errors";
-import { useStationConfig, useStations } from "@/lib/api/stations";
+import { useLines } from "@/lib/api/lines";
+import { useAllStations, useStationConfig } from "@/lib/api/stations";
+import { previousStationTakes, stationLineId } from "@/lib/station-label";
 
 export const Route = createFileRoute("/_authenticated/line/$stationId")({
   staticData: { title: "Station" },
@@ -11,15 +13,17 @@ export const Route = createFileRoute("/_authenticated/line/$stationId")({
 
 function StationConfigRoute() {
   const { stationId } = Route.useParams();
-  const stations = useStations();
+  const stations = useAllStations();
+  const lines = useLines();
   const config = useStationConfig(stationId);
   const rows = stations.data?.stations ?? [];
+  const lineRows = lines.data?.lines ?? [];
   const station = rows.find((row) => row.id === stationId) ?? null;
   const missing =
     (stations.isSuccess && station === null) ||
     (config.error instanceof ApiError && config.error.status === 404);
 
-  if (stations.isPending) {
+  if (stations.isPending || (station !== null && lines.isPending)) {
     return (
       <p className="text-sm text-muted-foreground" role="status">
         Loading stations…
@@ -54,9 +58,33 @@ function StationConfigRoute() {
     );
   }
 
-  const index = rows.findIndex((row) => row.id === station.id);
-  const previous = index > 0 ? rows[index - 1] : undefined;
-  const takes = previous ? previous.artifact : "Inbox item";
+  if (lines.isPending) {
+    return (
+      <p className="text-sm text-muted-foreground" role="status">
+        Loading stations…
+      </p>
+    );
+  }
 
-  return <ConfigureStationPage station={station} takes={takes} />;
+  if (lines.isError) {
+    return (
+      <ErrorState
+        error={lines.error}
+        onRetry={() => {
+          void lines.refetch();
+        }}
+      />
+    );
+  }
+
+  const takes = previousStationTakes(station, rows, lineRows);
+  const currentLineId = stationLineId(station, lineRows);
+  const lineName =
+    lineRows.length > 1
+      ? (lineRows.find((line) => line.id === currentLineId)?.name ?? null)
+      : null;
+
+  return (
+    <ConfigureStationPage station={station} takes={takes} lineName={lineName} />
+  );
 }

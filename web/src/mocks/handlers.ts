@@ -4,6 +4,7 @@ import { moveStation, removeStation } from "@/lib/api/stations";
 import type {
   Agent,
   ApiKey,
+  Line,
   LineCounts,
   LineWorker,
   Project,
@@ -256,14 +257,47 @@ export const handlers = [
     });
   }),
 
-  http.get("/api/stations", () => {
+  http.get("/api/lines", () => {
     if (!db.authenticated) {
       return error(401, "unauthenticated", "Sign in required");
     }
-    const stations = [...db.stations]
-      .sort((a, b) => a.position - b.position)
-      .map(withStationDefaults);
-    return HttpResponse.json({ stations });
+    return HttpResponse.json({ lines: listedLines() });
+  }),
+
+  http.get("/api/stations", ({ request }) => {
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    const lineId = new URL(request.url).searchParams.get("lineId");
+    const lines = listedLines();
+    const firstId = lines[0]?.id;
+    const stations = [...db.stations].map(withStationDefaults);
+    if (!lineId) {
+      return HttpResponse.json({
+        stations: stations
+          .filter((station) => station.lineId === firstId)
+          .sort((a, b) => a.position - b.position),
+      });
+    }
+    if (lineId === "all") {
+      const order = new Map(lines.map((line, index) => [line.id, index]));
+      return HttpResponse.json({
+        stations: stations.sort((a, b) => {
+          const lineDiff =
+            (order.get(a.lineId ?? "") ?? 0) - (order.get(b.lineId ?? "") ?? 0);
+          if (lineDiff !== 0) return lineDiff;
+          return a.position - b.position;
+        }),
+      });
+    }
+    if (!lines.some((line) => line.id === lineId)) {
+      return error(404, "not_found", "line not found");
+    }
+    return HttpResponse.json({
+      stations: stations
+        .filter((station) => station.lineId === lineId)
+        .sort((a, b) => a.position - b.position),
+    });
   }),
 
   http.post("/api/stations", async ({ request }) => {
@@ -2551,6 +2585,20 @@ function objectField(
   return record;
 }
 
+const firstLineId = "6f1c2a90-4b8e-4d31-9c7a-1e5d8f0a2b46";
+const firstLineCreatedAt = "2026-12-11T21:00:00.000Z";
+
+function listedLines(): Line[] {
+  if (db.lines.length > 0) return db.lines;
+  return [
+    {
+      id: firstLineId,
+      name: "Main line",
+      createdAt: firstLineCreatedAt,
+    },
+  ];
+}
+
 function withStationDefaults(station: Station): Station {
   const worker = station.worker
     ? {
@@ -2560,7 +2608,12 @@ function withStationDefaults(station: Station): Station {
           station.worker.name,
       }
     : null;
-  return { ...station, wipLimit: station.wipLimit ?? null, worker };
+  return {
+    ...station,
+    lineId: station.lineId ?? listedLines()[0]?.id,
+    wipLimit: station.wipLimit ?? null,
+    worker,
+  };
 }
 
 function listedAgents(): Agent[] {

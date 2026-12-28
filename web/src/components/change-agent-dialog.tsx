@@ -17,8 +17,14 @@ import {
   useCreateAgent,
 } from "@/lib/api/agents";
 import { ApiError } from "@/lib/api/errors";
-import { usePatchStation, useStations } from "@/lib/api/stations";
-import type { Agent, Station } from "@/lib/api/types";
+import { useLines } from "@/lib/api/lines";
+import { useAllStations, usePatchStation } from "@/lib/api/stations";
+import type { Agent, Line, Station } from "@/lib/api/types";
+import {
+  compareStationsAcrossLines,
+  crossLineStationLabel,
+  stationLineId,
+} from "@/lib/station-label";
 
 const noneValue = "";
 const newValue = "new";
@@ -46,7 +52,8 @@ export function ChangeAgentDialog({
     ...agentsQueryOptions(),
     enabled: open,
   });
-  const stations = useStations();
+  const stations = useAllStations();
+  const lines = useLines();
   const create = useCreateAgent();
   const patch = usePatchStation();
   const groupId = useId();
@@ -73,6 +80,7 @@ export function ChangeAgentDialog({
   }
 
   const rows = stations.data?.stations ?? [];
+  const lineRows = lines.data?.lines ?? [];
   const list = agents.data ?? [];
   const atCap = list.length >= maxAgents;
   const creating = selected === newValue;
@@ -185,8 +193,9 @@ export function ChangeAgentDialog({
                   key={agent.id}
                   groupId={groupId}
                   agent={agent}
-                  stationId={station.id}
+                  station={station}
                   stations={rows}
+                  lines={lineRows}
                   checked={selected === agent.id}
                   onSelect={() => setSelected(agent.id)}
                 />
@@ -277,19 +286,21 @@ export function ChangeAgentDialog({
 function AgentChoice({
   groupId,
   agent,
-  stationId,
+  station,
   stations,
+  lines,
   checked,
   onSelect,
 }: {
   groupId: string;
   agent: Agent;
-  stationId: string;
+  station: Station;
   stations: Station[];
+  lines: Line[];
   checked: boolean;
   onSelect: () => void;
 }) {
-  const where = worksAt(agent.id, stationId, stations);
+  const where = worksAt(agent.id, station.id, stations, lines, station);
   return (
     <label className="flex items-start gap-2 text-sm">
       <input
@@ -311,14 +322,21 @@ export function worksAt(
   agentId: string,
   stationId: string,
   stations: Station[],
+  lines: Line[] = [],
+  current?: Station,
 ): string {
   const assigned = stations
     .filter((station) => station.worker?.id === agentId)
-    .sort((a, b) => a.position - b.position);
+    .sort((a, b) => compareStationsAcrossLines(a, b, lines));
   const here = assigned.some((station) => station.id === stationId);
+  const currentStation =
+    current ?? stations.find((station) => station.id === stationId);
+  const currentLineId = currentStation
+    ? stationLineId(currentStation, lines)
+    : undefined;
   const others = assigned
     .filter((station) => station.id !== stationId)
-    .map((station) => station.name);
+    .map((station) => crossLineStationLabel(station, currentLineId, lines));
   if (here && others.length > 0) {
     return `works here and at ${others.join(", ")}`;
   }
@@ -330,14 +348,16 @@ export function worksAt(
 export function sharedWorkerNotice(
   station: Station,
   stations: Station[],
+  lines: Line[] = [],
 ): string | null {
   if (!station.worker) return null;
+  const currentLineId = stationLineId(station, lines);
   const others = stations
     .filter(
       (row) => row.id !== station.id && row.worker?.id === station.worker?.id,
     )
-    .sort((a, b) => a.position - b.position)
-    .map((row) => row.name);
+    .sort((a, b) => compareStationsAcrossLines(a, b, lines))
+    .map((row) => crossLineStationLabel(row, currentLineId, lines));
   if (others.length === 0) return null;
   return `Also works at ${others.join(", ")}. Changes to the instructions apply there too.`;
 }
