@@ -4,6 +4,7 @@ package claims
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/Izmno/assemble/services/board/internal/stations" // pragma: allowlist secret
@@ -29,6 +30,8 @@ var (
 	ErrNotClaimable = errors.New("item has no work for that role")
 	// ErrNoStations means the assembly line has no stations.
 	ErrNoStations = errors.New("the line has no stations")
+	// ErrUnavailable means the stations service could not be reached.
+	ErrUnavailable = errors.New("stations service is unavailable")
 )
 
 // Invalid is a parameter check the handler returns as 400.
@@ -36,9 +39,16 @@ type Invalid struct{ Message string }
 
 func (e *Invalid) Error() string { return e.Message }
 
+// Agent is the named agent a claim was made as. Name is the name at claim time.
+type Agent struct {
+	ID, Name string
+}
+
 // Claim is an active lease. By is the claimer's display name, or empty when unknown.
+// Agent is nil when the claim was made without an agent.
 type Claim struct {
 	By, Role  string
+	Agent     *Agent
 	ExpiresAt time.Time
 }
 
@@ -48,9 +58,11 @@ type State struct {
 	StationID  *string
 }
 
-// Row is a stored claim. UserID is the accounts user id.
+// Row is a stored claim. UserID is the accounts user id. AgentID and AgentName
+// are nil when the claim has no agent.
 type Row struct {
 	ItemID, StationID, Role, UserID string
+	AgentID, AgentName              *string
 	ClaimedAt, ExpiresAt            time.Time
 }
 
@@ -68,9 +80,11 @@ type Users interface {
 
 // Stations reads the assembly line and whether a station's inspector is enabled.
 // Line returns station ids in position order. The first id is the first station.
+// Agents lists named agents stored by the stations service.
 type Stations interface {
 	Line(ctx context.Context) ([]string, error)
 	Inspector(ctx context.Context, stationID string) (stations.Inspector, error)
+	Agents(ctx context.Context) ([]stations.Agent, error)
 }
 
 // Service claims, releases, and reads active claims. line may be nil.
@@ -94,7 +108,8 @@ func (s *Service) SetClock(now func() time.Time) {
 }
 
 // Claim stores or renews a lease. An unknown item is ErrNotFound.
-func (s *Service) Claim(ctx context.Context, itemID, role, userID string) (Claim, error) {
+// agent is the optional agent name. Nil means no agent.
+func (s *Service) Claim(ctx context.Context, itemID, role, userID string, agent *string) (Claim, error) {
 	if role != RoleBuilder && role != RoleInspector {
 		return Claim{}, &Invalid{Message: "role must be builder or inspector"}
 	}
@@ -112,9 +127,13 @@ func (s *Service) Claim(ctx context.Context, itemID, role, userID string) (Claim
 	if err != nil {
 		return Claim{}, err
 	}
+	resolved, err := s.resolveAgent(ctx, agent)
+	if err != nil {
+		return Claim{}, err
+	}
 	var saved Row
 	err = s.store.Mutate(ctx, itemID, func(st State, cur *Row) (*Row, error) {
-		row, err := s.decide(ctx, st, cur, role, userID)
+		row, err := s.decide(ctx, st, cur, role, userID, resolved)
 		if err != nil {
 			return nil, err
 		}
@@ -124,7 +143,7 @@ func (s *Service) Claim(ctx context.Context, itemID, role, userID string) (Claim
 	if err != nil {
 		return Claim{}, err
 	}
-	return Claim{By: name, Role: saved.Role, ExpiresAt: saved.ExpiresAt}, nil
+	return claimOf(name, saved), nil
 }
 
 // Release deletes the stored claim unless someone else holds the active one.
@@ -182,7 +201,7 @@ func (s *Service) Active(ctx context.Context, states []State) (map[string]Claim,
 		return nil, err
 	}
 	for _, row := range live {
-		out[row.ItemID] = Claim{By: names[row.UserID], Role: row.Role, ExpiresAt: row.ExpiresAt.UTC()}
+		out[row.ItemID] = claimOf(names[row.UserID], row)
 	}
 	return out, nil
 }
@@ -195,9 +214,14 @@ func HeldByOther(row *Row, st State, role, userID string, now time.Time) bool {
 	return active(row, st, now)
 }
 
-func (s *Service) decide(ctx context.Context, st State, cur *Row, role, userID string) (*Row, error) {
+func (s *Service) decide(ctx context.Context, st State, cur *Row, role, userID string, agent *Agent) (*Row, error) {
 	if st.StationID == nil {
-		return s.decideInbox(ctx, st, cur, role, userID)
+		return s.decideInbox(ctx, st, cur, role, userID, agent)
+	}
+	now := s.now().UTC().Truncate(time.Microsecond)
+	held := cur != nil && active(cur, st, now)
+	if held && (cur.UserID != userID || cur.Role != role || !sameAgent(cur, agent)) {
+		return nil, ErrAlreadyClaimed
 	}
 	if !eligible(st, role) {
 		return nil, ErrNotClaimable
@@ -207,19 +231,15 @@ func (s *Service) decide(ctx context.Context, st State, cur *Row, role, userID s
 			return nil, err
 		}
 	}
-	now := s.now().UTC().Truncate(time.Microsecond)
-	if cur != nil && active(cur, st, now) && (cur.UserID != userID || cur.Role != role) {
-		return nil, ErrAlreadyClaimed
+	if held {
+		return renew(cur, now), nil
 	}
-	return &Row{
-		ItemID: st.ID, StationID: *st.StationID, Role: role, UserID: userID,
-		ClaimedAt: now, ExpiresAt: now.Add(Lease),
-	}, nil
+	return newRow(st.ID, *st.StationID, role, userID, agent, now), nil
 }
 
 // decideInbox leases a builder claim for the current first station.
 // The item stays in the Inbox. An inspector claim is not claimable.
-func (s *Service) decideInbox(ctx context.Context, st State, cur *Row, role, userID string) (*Row, error) {
+func (s *Service) decideInbox(ctx context.Context, st State, cur *Row, role, userID string, agent *Agent) (*Row, error) {
 	if role != RoleBuilder || (st.Status != "in_progress" && st.Status != "changes_requested") {
 		return nil, ErrNotClaimable
 	}
@@ -228,13 +248,13 @@ func (s *Service) decideInbox(ctx context.Context, st State, cur *Row, role, use
 		return nil, err
 	}
 	now := s.now().UTC().Truncate(time.Microsecond)
-	if cur != nil && active(cur, claimView(st, first), now) && (cur.UserID != userID || cur.Role != role) {
-		return nil, ErrAlreadyClaimed
+	if cur != nil && active(cur, claimView(st, first), now) {
+		if cur.UserID != userID || cur.Role != role || !sameAgent(cur, agent) {
+			return nil, ErrAlreadyClaimed
+		}
+		return renew(cur, now), nil
 	}
-	return &Row{
-		ItemID: st.ID, StationID: first, Role: role, UserID: userID,
-		ClaimedAt: now, ExpiresAt: now.Add(Lease),
-	}, nil
+	return newRow(st.ID, first, role, userID, agent, now), nil
 }
 
 func (s *Service) firstStation(ctx context.Context) (string, error) {
@@ -321,6 +341,29 @@ func (s *Service) userName(ctx context.Context, id string) (string, error) {
 	return name, nil
 }
 
+func (s *Service) resolveAgent(ctx context.Context, name *string) (*Agent, error) {
+	if name == nil {
+		return nil, nil
+	}
+	trimmed := strings.TrimSpace(*name)
+	if trimmed == "" {
+		return nil, &Invalid{Message: "agent name is empty"}
+	}
+	if s.line == nil {
+		return nil, ErrUnavailable
+	}
+	list, err := s.line.Agents(ctx)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	for _, agent := range list {
+		if strings.EqualFold(agent.Name, trimmed) {
+			return &Agent{ID: agent.ID, Name: agent.Name}, nil
+		}
+	}
+	return nil, &Invalid{Message: "unknown agent"}
+}
+
 func eligible(st State, role string) bool {
 	if st.StationID == nil {
 		return false
@@ -341,4 +384,38 @@ func active(row *Row, st State, now time.Time) bool {
 		return false
 	}
 	return eligible(st, row.Role)
+}
+
+func sameAgent(row *Row, agent *Agent) bool {
+	if row.AgentID == nil || *row.AgentID == "" {
+		return agent == nil
+	}
+	return agent != nil && agent.ID == *row.AgentID
+}
+
+func newRow(itemID, stationID, role, userID string, agent *Agent, now time.Time) *Row {
+	row := &Row{
+		ItemID: itemID, StationID: stationID, Role: role, UserID: userID,
+		ClaimedAt: now, ExpiresAt: now.Add(Lease),
+	}
+	if agent != nil {
+		id, name := agent.ID, agent.Name
+		row.AgentID, row.AgentName = &id, &name
+	}
+	return row
+}
+
+func renew(cur *Row, now time.Time) *Row {
+	next := *cur
+	next.ClaimedAt = now
+	next.ExpiresAt = now.Add(Lease)
+	return &next
+}
+
+func claimOf(by string, row Row) Claim {
+	out := Claim{By: by, Role: row.Role, ExpiresAt: row.ExpiresAt.UTC()}
+	if row.AgentID != nil && *row.AgentID != "" && row.AgentName != nil {
+		out.Agent = &Agent{ID: *row.AgentID, Name: *row.AgentName}
+	}
+	return out
 }

@@ -68,7 +68,8 @@ func (c *Claims) Mutate(ctx context.Context, itemID string, apply func(claims.St
 		}
 	} else if err := q.UpsertClaim(ctx, UpsertClaimParams{
 		ItemID: next.ItemID, StationID: next.StationID, Role: next.Role,
-		ClaimedBy: next.UserID, ClaimedAt: next.ClaimedAt, ExpiresAt: next.ExpiresAt,
+		ClaimedBy: next.UserID, AgentID: nullString(next.AgentID), AgentName: nullString(next.AgentName),
+		ClaimedAt: next.ClaimedAt, ExpiresAt: next.ExpiresAt,
 	}); err != nil {
 		return err
 	} else if err := recordChanges(ctx, q, itemChanged(next.ItemID, stationPtr(next.StationID), next.ClaimedAt)); err != nil {
@@ -108,6 +109,7 @@ func readClaim(ctx context.Context, q *Queries, itemID string) (*claims.Row, err
 func claimRow(row BoardClaim) claims.Row {
 	return claims.Row{
 		ItemID: row.ItemID, StationID: row.StationID, Role: row.Role, UserID: row.ClaimedBy,
+		AgentID: stringPtr(row.AgentID), AgentName: stringPtr(row.AgentName),
 		ClaimedAt: row.ClaimedAt.UTC(), ExpiresAt: row.ExpiresAt.UTC(),
 	}
 }

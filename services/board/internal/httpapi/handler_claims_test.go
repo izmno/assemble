@@ -32,9 +32,22 @@ func TestClaimHTTP(t *testing.T) {
 		}
 	}
 	status, raw := call(http.MethodPost, "/v1/work/item-1/claim", `{"role":"builder","userId":"user-ada"}`)
-	if status != http.StatusOK || !strings.Contains(raw, `"by":"Ada"`) || !strings.Contains(raw, `"role":"builder"`) || !strings.Contains(raw, `"expiresAt":"2026-12-13T12:30:00Z"`) {
+	if status != http.StatusOK || !strings.Contains(raw, `"by":"Ada"`) || !strings.Contains(raw, `"role":"builder"`) || !strings.Contains(raw, `"expiresAt":"2026-12-13T12:30:00Z"`) || !strings.Contains(raw, `"agent":null`) {
 		t.Fatalf("%d %s", status, raw)
 	}
+	box.claim.Agent = &claims.Agent{ID: "7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", Name: "Proposal writer"}
+	status, raw = call(http.MethodPost, "/v1/work/item-1/claim", `{"role":"builder","userId":"user-ada","agent":"  proposal WRITER "}`)
+	if status != http.StatusOK || !strings.Contains(raw, `"agent":{"id":"7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Proposal writer"}`) {
+		t.Fatalf("named %d %s", status, raw)
+	}
+	if box.agent == nil || *box.agent != "  proposal WRITER " {
+		t.Fatalf("passed agent %v", box.agent)
+	}
+	status, raw = call(http.MethodPost, "/v1/work/item-1/claim", `{"role":"builder","userId":"user-ada","agent":null}`)
+	if status != http.StatusOK || box.agent != nil {
+		t.Fatalf("null agent %d %s %v", status, raw, box.agent)
+	}
+	box.claim.Agent = nil
 	for _, tc := range []struct {
 		err        error
 		status     int
@@ -47,6 +60,9 @@ func TestClaimHTTP(t *testing.T) {
 		{claims.ErrAlreadyClaimed, 409, "already_claimed", "item is claimed by someone else"},
 		{claims.ErrNotClaimable, 409, "not_claimable", "item has no work for that role"},
 		{claims.ErrNoStations, 409, "no_stations", "the line has no stations"},
+		{&claims.Invalid{Message: "unknown agent"}, 400, "invalid_request", "unknown agent"},
+		{&claims.Invalid{Message: "agent name is empty"}, 400, "invalid_request", "agent name is empty"},
+		{claims.ErrUnavailable, 503, "unavailable", "stations service is unavailable"},
 		{errors.New("db down"), 500, "internal", "internal error"},
 	} {
 		box.err = tc.err
@@ -87,7 +103,7 @@ func TestClaimOnReads(t *testing.T) {
 		{ID: "i2", Title: "two", UserID: "user-ada", CreatedAt: when, Status: "in_progress", StatusChangedAt: when},
 		{ID: "i3", Title: "three", UserID: "user-ada", CreatedAt: when, StationID: &station, Status: "done", StatusChangedAt: when},
 	}
-	box := &claimBox{active: map[string]claims.Claim{"i1": {By: "Ada", Role: claims.RoleBuilder, ExpiresAt: when.Add(30 * time.Minute)}}}
+	box := &claimBox{active: map[string]claims.Claim{"i1": {By: "Ada", Role: claims.RoleBuilder, Agent: &claims.Agent{ID: "7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", Name: "Proposal writer"}, ExpiresAt: when.Add(30 * time.Minute)}}}
 	mem := newMsgMem()
 	mem.names[msgAda] = "Ada"
 	mem.add("i1", &station)
@@ -97,13 +113,19 @@ func TestClaimOnReads(t *testing.T) {
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	status, raw := getRaw(t, srv.URL+"/v1/items")
-	if status != http.StatusOK || strings.Count(raw, `"claim":null`) != 2 || !strings.Contains(raw, `"by":"Ada"`) {
+	if status != http.StatusOK || strings.Count(raw, `"claim":null`) != 2 || !strings.Contains(raw, `"by":"Ada"`) || !strings.Contains(raw, `"agent":{"id":"7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Proposal writer"}`) {
 		t.Fatalf("list %d %s", status, raw)
 	}
 	status, raw = getRaw(t, srv.URL+"/v1/items/i1")
-	if status != http.StatusOK || !strings.Contains(raw, `"expiresAt":"2026-12-13T12:30:00Z"`) {
+	if status != http.StatusOK || !strings.Contains(raw, `"expiresAt":"2026-12-13T12:30:00Z"`) || !strings.Contains(raw, `"name":"Proposal writer"`) {
 		t.Fatalf("get %d %s", status, raw)
 	}
+	box.active["i1"] = claims.Claim{By: "Ada", Role: claims.RoleBuilder, ExpiresAt: when.Add(30 * time.Minute)}
+	status, raw = getRaw(t, srv.URL+"/v1/items/i1")
+	if status != http.StatusOK || !strings.Contains(raw, `"agent":null`) {
+		t.Fatalf("unnamed %d %s", status, raw)
+	}
+	box.active["i1"] = claims.Claim{By: "Ada", Role: claims.RoleBuilder, Agent: &claims.Agent{ID: "7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", Name: "Proposal writer"}, ExpiresAt: when.Add(30 * time.Minute)}
 	status, raw = postRaw(t, srv.URL+"/v1/items", `{"userId":"user-ada","title":"Fresh"}`)
 	if status != http.StatusCreated || !strings.Contains(raw, `"claim":null`) {
 		t.Fatalf("create %d %s", status, raw)
@@ -117,7 +139,7 @@ func TestClaimOnReads(t *testing.T) {
 		t.Fatalf("message %d %s", status, raw)
 	}
 	status, raw = getRaw(t, srv.URL+"/v1/work?role=builder")
-	if status != http.StatusOK || strings.Count(raw, `"by":"Ada"`) != 2 {
+	if status != http.StatusOK || strings.Count(raw, `"by":"Ada"`) != 2 || strings.Count(raw, `"name":"Proposal writer"`) != 2 {
 		t.Fatalf("work %d %s", status, raw)
 	}
 	box.activeErr = errors.New("db down")
@@ -134,9 +156,11 @@ type claimBox struct {
 	claim     claims.Claim
 	active    map[string]claims.Claim
 	activeErr error
+	agent     *string
 }
 
-func (b *claimBox) Claim(context.Context, string, string, string) (claims.Claim, error) {
+func (b *claimBox) Claim(_ context.Context, _, _, _ string, agent *string) (claims.Claim, error) {
+	b.agent = agent
 	if b.err != nil {
 		return claims.Claim{}, b.err
 	}

@@ -24,7 +24,7 @@ func TestBD_PLN_05_MySQLExistingProjectsHaveNullLine(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -1); err != nil {
+	if err := store.Steps(testDSN, -2); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 23 || dirty {
@@ -42,7 +42,7 @@ func TestBD_PLN_05_MySQLExistingProjectsHaveNullLine(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 24 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 25 || dirty {
 		t.Fatalf("up %d dirty %v", version, dirty)
 	}
 	var line sql.NullString
@@ -53,7 +53,7 @@ func TestBD_PLN_05_MySQLExistingProjectsHaveNullLine(t *testing.T) {
 	if err != nil || got.Name != "Kept" || got.LineID != nil {
 		t.Fatalf("%v %+v", err, got)
 	}
-	if err := store.Steps(testDSN, -1); err != nil {
+	if err := store.Steps(testDSN, -2); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 23 || dirty || schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'board_projects' AND column_name = 'line_id'`) != 0 {

@@ -466,6 +466,9 @@ type ChangeList struct {
 
 // Claim defines model for Claim.
 type Claim struct {
+	// Agent Agent the claim was made as, with the name recorded at claim time, or null when the claim has no agent.
+	Agent *ClaimAgent `json:"agent"`
+
 	// By Display name of the claimer, or an empty string when accounts no longer knows that user.
 	By string `json:"by"`
 
@@ -477,9 +480,17 @@ type Claim struct {
 // ClaimRole defines model for Claim.Role.
 type ClaimRole string
 
+// ClaimAgent defines model for ClaimAgent.
+type ClaimAgent struct {
+	Id   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // ClaimRequest defines model for ClaimRequest.
 type ClaimRequest struct {
-	Role ClaimRequestRole `json:"role"`
+	// Agent Optional agent name. Trimmed and matched ignoring case. Omitted or null means no agent. Empty or unknown is 400 invalid_request.
+	Agent *string          `json:"agent"`
+	Role  ClaimRequestRole `json:"role"`
 
 	// UserId Accounts user id of the claimer.
 	UserId string `json:"userId"`

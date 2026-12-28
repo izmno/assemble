@@ -498,6 +498,8 @@ func (m *mem) active(itemID, stationID string, version int) []InspectionRecord {
 	return out
 }
 
+func (m *mem) Agents(context.Context) ([]stations.Agent, error) { return nil, nil }
+
 func (m *mem) Inspector(_ context.Context, id string) (stations.Inspector, error) {
 	m.inspects++
 	m.inspected = id

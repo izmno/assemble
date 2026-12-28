@@ -84,7 +84,7 @@ type workAPI interface {
 }
 
 type claimAPI interface {
-	Claim(ctx context.Context, itemID, role, userID string) (claims.Claim, error)
+	Claim(ctx context.Context, itemID, role, userID string, agent *string) (claims.Claim, error)
 	Release(ctx context.Context, itemID, userID string) error
 	Active(ctx context.Context, states []claims.State) (map[string]claims.Claim, error)
 }
@@ -1327,7 +1327,8 @@ func (h *Server) claimsOf(ctx context.Context, states []claims.State) (map[strin
 	}
 	out := make(map[string]*Claim, len(found))
 	for id, row := range found {
-		out[id] = &Claim{By: row.By, Role: ClaimRole(row.Role), ExpiresAt: row.ExpiresAt}
+		claim := claimJSON(row)
+		out[id] = &claim
 	}
 	return out, nil
 }
@@ -1344,12 +1345,20 @@ func (h *Server) ClaimWork(w http.ResponseWriter, r *http.Request, itemID string
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
 		return
 	}
-	got, err := h.claims.Claim(r.Context(), itemID, string(body.Role), body.UserId)
+	got, err := h.claims.Claim(r.Context(), itemID, string(body.Role), body.UserId, body.Agent)
 	if err != nil {
 		h.writeClaimError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, ClaimResponse{Claim: Claim{By: got.By, Role: ClaimRole(got.Role), ExpiresAt: got.ExpiresAt}})
+	writeJSON(w, http.StatusOK, ClaimResponse{Claim: claimJSON(got)})
+}
+
+func claimJSON(row claims.Claim) Claim {
+	out := Claim{By: row.By, Role: ClaimRole(row.Role), ExpiresAt: row.ExpiresAt}
+	if row.Agent != nil {
+		out.Agent = &ClaimAgent{Id: row.Agent.ID, Name: row.Agent.Name}
+	}
+	return out
 }
 
 // ReleaseWork implements ServerInterface.
@@ -1389,6 +1398,8 @@ func (h *Server) writeClaimError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "not_claimable", "item has no work for that role")
 	case errors.Is(err, claims.ErrNoStations):
 		writeError(w, http.StatusConflict, "no_stations", "the line has no stations")
+	case errors.Is(err, claims.ErrUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "stations service is unavailable")
 	default:
 		h.log.Error("claim", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")

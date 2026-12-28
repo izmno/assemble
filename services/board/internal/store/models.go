@@ -45,6 +45,8 @@ type BoardClaim struct {
 	ClaimedBy string
 	ClaimedAt time.Time
 	ExpiresAt time.Time
+	AgentID   sql.NullString
+	AgentName sql.NullString
 }
 
 type BoardItemFlag struct {

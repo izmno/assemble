@@ -88,7 +88,7 @@ info:
     not add an entry. projects is [] when none of the returned items
     has a project.
 
-    POST /v1/work/{itemId}/claim leases an item to one accounts user as a builder or an inspector for 30 minutes. A builder may claim an Inbox item; the claim is for the first station on the line and the item stays in the Inbox until the first artifact is submitted. An empty line is 409 no_stations. An inspector cannot claim an Inbox item. The claimer renews the lease by claiming the same role again. DELETE releases it. While the lease is active, only the claimer may submit an artifact or record an inspection. Item and work responses include that claim, or null.
+    POST /v1/work/{itemId}/claim leases an item to one accounts user as a builder or an inspector for 30 minutes. An optional agent name, trimmed and matched ignoring case against agents stored by the stations service, records the claim as that agent. Omitted or null means no agent. An empty or unknown name is 400 invalid_request. A builder may claim an Inbox item; the claim is for the first station on the line and the item stays in the Inbox until the first artifact is submitted. An empty line is 409 no_stations. An inspector cannot claim an Inbox item. The claimer renews the lease by claiming the same role again as the same agent, or again with no agent when the claim has none. A different agent, or adding or removing an agent, is 409 already_claimed. DELETE releases it. While the lease is active, only the claimer may submit an artifact or record an inspection. Item and work responses include that claim, or null. Every claim includes agent: {"id","name"} with the name recorded at claim time, or null.
 
     GET /v1/changes lists ids of item and message writes after a cursor, in commit order. Entries are kept for 24 hours. A cursor that points into a deleted entry is 410. after=latest returns an empty page whose next is the current end of the feed.
 
@@ -1024,7 +1024,7 @@ paths:
     post:
       operationId: claimWork
       summary: Lease an item to one user for one role.
-      description: role is builder or inspector. The lease is 30 minutes and claiming the same role again renews it. A builder claim on an Inbox item is recorded for the first station and leaves the item in the Inbox. Unknown item is 404. Unknown user is 400. already_claimed, not_claimable, and no_stations are 409. An inspector claim on an Inbox item is not_claimable. no_stations means the line has no stations.
+      description: role is builder or inspector. agent is an optional agent name, trimmed and matched ignoring case. Omitted or null means no agent. An empty or unknown name is 400 invalid_request. The lease is 30 minutes and claiming the same role again as the same agent, or again with no agent when the claim has none, renews it. A different agent, or adding or removing an agent on an active claim, is 409 already_claimed. A builder claim on an Inbox item is recorded for the first station and leaves the item in the Inbox. Unknown item is 404. Unknown user is 400. already_claimed, not_claimable, and no_stations are 409. An inspector claim on an Inbox item is not_claimable. no_stations means the line has no stations. When agent is a non-null string and the stations service does not answer, the response is 503 unavailable.
       requestBody:
         required: true
         content:
@@ -1044,10 +1044,13 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "503":
+          description: The stations service could not be reached to look up the agent. Code unavailable. Nothing is stored.
+          $ref: "#/components/responses/Error"
     delete:
       operationId: releaseWork
       summary: Release a work claim.
-      description: userId releases the claim. An unclaimed item, an expired claim, or the claimer's own claim is 204. Another user's active claim is 409 already_claimed.
+      description: userId releases the claim. An unclaimed item, an expired claim, or the claimer's own claim is 204, whether the claim was made with a named agent or without one. Another user's active claim is 409 already_claimed.
       parameters:
         - name: userId
           in: query
@@ -2187,14 +2190,29 @@ components:
           type: string
           minLength: 1
           description: Accounts user id of the claimer.
+        agent:
+          type: [string, "null"]
+          description: Optional agent name. Trimmed and matched ignoring case. Omitted or null means no agent. Empty or unknown is 400 invalid_request.
+    ClaimAgent:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
     Claim:
       type: object
       additionalProperties: false
-      required: [by, role, expiresAt]
+      required: [by, agent, role, expiresAt]
       properties:
         by:
           type: string
           description: Display name of the claimer, or an empty string when accounts no longer knows that user.
+        agent:
+          description: Agent the claim was made as, with the name recorded at claim time, or null when the claim has no agent.
+          oneOf:
+            - $ref: "#/components/schemas/ClaimAgent"
+            - type: "null"
         role:
           type: string
           enum: [builder, inspector]
