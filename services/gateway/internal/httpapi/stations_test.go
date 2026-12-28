@@ -43,7 +43,7 @@ func TestListStationsOrdersTheLine(t *testing.T) {
 		if row["name"] != want[i] || row["position"] != float64(i+1) {
 			t.Fatalf("row %d %#v", i, row)
 		}
-		for _, key := range []string{"id", "name", "artifact", "position", "createdAt"} {
+		for _, key := range []string{"id", "lineId", "name", "artifact", "position", "createdAt"} {
 			if row[key] == nil || row[key] == "" {
 				t.Fatalf("missing %s in %#v", key, row)
 			}
@@ -539,7 +539,7 @@ func patchStationAPI(t *testing.T, srv *httptest.Server, id, body string) map[st
 	if err := json.Unmarshal(raw, &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"id", "name", "artifact", "position", "createdAt"} {
+	for _, key := range []string{"id", "lineId", "name", "artifact", "position", "createdAt"} {
 		if out[key] == nil || out[key] == "" {
 			t.Fatalf("missing %s in %#v", key, out)
 		}
@@ -547,7 +547,7 @@ func patchStationAPI(t *testing.T, srv *httptest.Server, id, body string) map[st
 	if _, ok := out["wipLimit"]; !ok {
 		t.Fatalf("shape %#v", out)
 	}
-	if _, ok := out["worker"]; !ok || len(out) != 7 {
+	if _, ok := out["worker"]; !ok || len(out) != 8 {
 		t.Fatalf("shape %#v", out)
 	}
 	return out

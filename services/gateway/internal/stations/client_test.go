@@ -19,10 +19,10 @@ func TestClientOverInProc(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 			_, _ = io.WriteString(w, "ok\n")
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/stations":
-			_, _ = io.WriteString(w, `{"stations":[{"id":"s1","name":"Input","artifact":"entry","position":1,"createdAt":"2026-12-11T21:00:00Z"}]}`)
+			_, _ = io.WriteString(w, `{"stations":[{"id":"s1","lineId":"l1","name":"Input","artifact":"entry","position":1,"createdAt":"2026-12-11T21:00:00Z"}]}`)
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/stations":
 			w.WriteHeader(http.StatusCreated)
-			_, _ = io.WriteString(w, `{"id":"s2","name":"Spec","artifact":"page","position":2,"createdAt":"2026-12-11T21:00:00Z"}`)
+			_, _ = io.WriteString(w, `{"id":"s2","lineId":"l1","name":"Spec","artifact":"page","position":2,"createdAt":"2026-12-11T21:00:00Z"}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -35,15 +35,46 @@ func TestClientOverInProc(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || rows[0].Name != "Input" || rows[0].Position != 1 {
+	if len(rows) != 1 || rows[0].Name != "Input" || rows[0].Position != 1 || rows[0].LineID != "l1" {
 		t.Fatalf("rows %+v", rows)
 	}
 	created, err := c.Create(context.Background(), []byte(`{"name":"Spec","artifact":"page"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.ID != "s2" || created.Position != 2 {
+	if created.ID != "s2" || created.Position != 2 || created.LineID != "l1" {
 		t.Fatalf("created %+v", created)
+	}
+}
+
+func TestClientListLineSendsQuery(t *testing.T) {
+	var gotQuery string
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.RawQuery
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("lineId") == "missing" {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"error":{"code":"not_found","message":"line not found"}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"stations":[{"id":"s1","lineId":"l2","name":"Build","artifact":"Build","position":1,"createdAt":"2026-12-11T21:00:00Z"}]}`)
+	})
+	c := stations.NewWithClient(inproc.BaseURL, inproc.Client(h))
+	rows, err := c.ListLine(context.Background(), "l2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotQuery != "lineId=l2" || len(rows) != 1 || rows[0].LineID != "l2" {
+		t.Fatalf("query %q rows %+v", gotQuery, rows)
+	}
+	if _, err := c.ListLine(context.Background(), "all"); err != nil || gotQuery != "lineId=all" {
+		t.Fatalf("all %q %v", gotQuery, err)
+	}
+	if _, err := c.List(context.Background()); err != nil || gotQuery != "" {
+		t.Fatalf("first %q %v", gotQuery, err)
+	}
+	if _, err := c.ListLine(context.Background(), "missing"); !stations.IsStatus(err, http.StatusNotFound) {
+		t.Fatal(err)
 	}
 }
 

@@ -581,7 +581,7 @@ func (h *Server) publishStation(id string) {
 // worker is agentID, skipping excludeStationID. A list failure is logged
 // and does not fail the write that already succeeded.
 func (h *Server) publishStationsForAgent(ctx context.Context, agentID, excludeStationID string) {
-	rows, err := h.stations.List(ctx)
+	rows, err := h.stations.ListLine(ctx, "all")
 	if err != nil {
 		h.log.Warn("list stations for agent event", "agentId", agentID, "err", err)
 		return
@@ -599,7 +599,7 @@ func (h *Server) publishStationsForAgent(ctx context.Context, agentID, excludeSt
 // publishStationsSharingWorker notifies other stations that share stationID's
 // current worker. The saved station is published by the caller.
 func (h *Server) publishStationsSharingWorker(ctx context.Context, stationID string) {
-	rows, err := h.stations.List(ctx)
+	rows, err := h.stations.ListLine(ctx, "all")
 	if err != nil {
 		h.log.Warn("list stations for station event", "stationId", stationID, "err", err)
 		return

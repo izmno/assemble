@@ -216,8 +216,10 @@ export interface paths {
          *     Entries of any other kind are not sent.
          *
          *     `event: station.changed` has data `{"stationId":"...","at":"..."}`
-         *     and no id line. `event: resync` has data `{}` and no id line.
-         *     A resync means the client should refetch everything.
+         *     and no id line. When an agent gets another name or other
+         *     instructions, `station.changed` is sent for every station whose
+         *     worker is that agent, on every line. `event: resync` has data `{}`
+         *     and no id line. A resync means the client should refetch everything.
          *
          *     The optional Last-Event-ID request header carries the last board
          *     sequence the client has seen. When that sequence is still available,
@@ -289,12 +291,20 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the stations of the line, ordered by position. */
+        /**
+         * List stations, ordered by position.
+         * @description lineId is optional. Omitted: the stations of the first line.
+         *     A stored line id: the stations of that line, by position.
+         *     The value all: the stations of every line, in the order of
+         *     GET /api/lines, then by position. An unknown line is 404 not_found.
+         */
         get: operations["listStations"];
         put?: never;
         /**
-         * Add a station to the line.
+         * Add a station to a line.
          * @description The new station may carry a WIP limit. Omitted or null means no limit.
+         *     lineId is optional. Omitted or null: the first line. A stored line id:
+         *     that line. An unknown line is 400 invalid_request.
          */
         post: operations["createStation"];
         delete?: never;
@@ -1628,6 +1638,8 @@ export interface components {
         Station: {
             /** @description Station id (UUID), stable for the life of the station. */
             id: string;
+            /** @description Id of the line this station belongs to. Always present in responses. */
+            lineId?: string;
             name: string;
             artifact: string;
             /** @description 1-based position on the line. */
@@ -1767,6 +1779,8 @@ export interface components {
             position?: number;
             /** @description Soft cap of 1 to 99. Omitted or null means no limit. */
             wipLimit?: number | null;
+            /** @description Line of the new station. Omitted or null means the first line. */
+            lineId?: string | null;
         };
         UpdateStationRequest: {
             name?: string;
@@ -2860,14 +2874,17 @@ export interface operations {
     };
     listStations: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description A line id, or all. Omitted means the first line. */
+                lineId?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The stations of the line. */
+            /** @description The stations of that line, or of every line when lineId is all. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2877,6 +2894,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     createStation: {

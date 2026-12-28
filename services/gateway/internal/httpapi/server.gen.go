@@ -1257,7 +1257,10 @@ type CreateProjectRequest struct {
 // CreateStationRequest defines model for CreateStationRequest.
 type CreateStationRequest struct {
 	Artifact string `json:"artifact"`
-	Name     string `json:"name"`
+
+	// LineId Line of the new station. Omitted or null means the first line.
+	LineId *string `json:"lineId"`
+	Name   string  `json:"name"`
 
 	// Position 1-based. Omitted means the end of the line.
 	Position *int `json:"position,omitempty"`
@@ -1830,8 +1833,11 @@ type Station struct {
 	CreatedAt time.Time `json:"createdAt"`
 
 	// Id Station id (UUID), stable for the life of the station.
-	Id   string `json:"id"`
-	Name string `json:"name"`
+	Id string `json:"id"`
+
+	// LineId Id of the line this station belongs to. Always present in responses.
+	LineId *string `json:"lineId,omitempty"`
+	Name   string  `json:"name"`
 
 	// Position 1-based position on the line.
 	Position int `json:"position"`
@@ -2425,6 +2431,12 @@ type PutProjectRulesParams struct {
 // PutProjectRulesParamsXRequestedWith defines parameters for PutProjectRules.
 type PutProjectRulesParamsXRequestedWith string
 
+// ListStationsParams defines parameters for ListStations.
+type ListStationsParams struct {
+	// LineId A line id, or all. Omitted means the first line.
+	LineId *string `form:"lineId,omitempty" json:"lineId,omitempty"`
+}
+
 // CreateStationParams defines parameters for CreateStation.
 type CreateStationParams struct {
 	// XRequestedWith Required for cookie callers. Ignored for API key callers.
@@ -2760,10 +2772,10 @@ type ServerInterface interface {
 	// PutProjectRules Replace a project's rules.
 	// (PUT /api/projects/{projectId}/rules)
 	PutProjectRules(w http.ResponseWriter, r *http.Request, projectId ProjectId, params PutProjectRulesParams)
-	// ListStations List the stations of the line, ordered by position.
+	// ListStations List stations, ordered by position.
 	// (GET /api/stations)
-	ListStations(w http.ResponseWriter, r *http.Request)
-	// CreateStation Add a station to the line.
+	ListStations(w http.ResponseWriter, r *http.Request, params ListStationsParams)
+	// CreateStation Add a station to a line.
 	// (POST /api/stations)
 	CreateStation(w http.ResponseWriter, r *http.Request, params CreateStationParams)
 	// DeleteStation Remove a station from the line.
@@ -3140,13 +3152,13 @@ func (_ Unimplemented) PutProjectRules(w http.ResponseWriter, r *http.Request, p
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListStations List the stations of the line, ordered by position.
+// ListStations List stations, ordered by position.
 // (GET /api/stations)
-func (_ Unimplemented) ListStations(w http.ResponseWriter, r *http.Request) {
+func (_ Unimplemented) ListStations(w http.ResponseWriter, r *http.Request, params ListStationsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateStation Add a station to the line.
+// CreateStation Add a station to a line.
 // (POST /api/stations)
 func (_ Unimplemented) CreateStation(w http.ResponseWriter, r *http.Request, params CreateStationParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -5426,8 +5438,27 @@ func (siw *ServerInterfaceWrapper) PutProjectRules(w http.ResponseWriter, r *htt
 // ListStations operation middleware
 func (siw *ServerInterfaceWrapper) ListStations(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListStationsParams
+
+	// ------------- Optional query parameter "lineId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "lineId", r.URL.Query(), &params.LineId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "lineId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lineId", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListStations(w, r)
+		siw.Handler.ListStations(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
