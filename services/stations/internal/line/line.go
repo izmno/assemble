@@ -3,6 +3,7 @@ package line
 import (
 	"context"
 	"errors"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -57,13 +58,18 @@ type Station struct {
 	Worker    *WorkerRef
 }
 
+// AllLines is the list query value that asks for the stations of every line.
+const AllLines = "all"
+
 // Create is a request to add a station. A nil Position means the end of the
-// line. A nil WipLimit means the station has no limit.
+// line. A nil WipLimit means the station has no limit. A nil LineID means
+// the first line.
 type Create struct {
 	Name     string
 	Artifact string
 	Position *int
 	WipLimit *int
+	LineID   *string
 }
 
 // OptionalInt is a partial edit of an integer field.
@@ -92,7 +98,7 @@ type UpdateStation struct {
 // Tx is the locked view of the line used while changing stations.
 type Tx interface {
 	Stations(ctx context.Context) ([]Station, error)
-	ShiftFrom(ctx context.Context, position int) error
+	ShiftFrom(ctx context.Context, lineID string, position int) error
 	Insert(ctx context.Context, s Station) error
 	Update(ctx context.Context, id string, in UpdateStation) error
 	Remove(ctx context.Context, id string, deletedAt time.Time) error
@@ -128,17 +134,44 @@ func New(store Store) *Service {
 	}
 }
 
-// List returns every station ordered by position. The slice is empty when
-// the line has no stations.
+// List returns the stations of the first line ordered by position. The
+// slice is empty when that line has no stations.
 func (s *Service) List(ctx context.Context) ([]Station, error) {
+	return s.ListLine(ctx, lines.FirstID)
+}
+
+// ListLine returns the stations of one line ordered by position. The slice
+// is empty when that line has no stations.
+func (s *Service) ListLine(ctx context.Context, lineID string) ([]Station, error) {
 	rows, err := s.store.List(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if rows == nil {
-		return []Station{}, nil
+	out := stationsOn(rows, lineID)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Position < out[j].Position })
+	return out, nil
+}
+
+// ListAll returns the stations of every line. Lines follow order, and
+// stations on the same line follow position. Stations whose line is not in
+// order are left out.
+func (s *Service) ListAll(ctx context.Context, order []string) ([]Station, error) {
+	rows, err := s.store.List(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return rows, nil
+	rank := make(map[string]int, len(order))
+	for i, id := range order {
+		rank[id] = i
+	}
+	out := make([]Station, 0, len(rows))
+	for _, row := range rows {
+		if _, ok := rank[row.LineID]; ok {
+			out = append(out, row)
+		}
+	}
+	sortStations(out, rank)
+	return out, nil
 }
 
 // Add creates a station. Later positions shift up by one so the line stays
@@ -156,33 +189,38 @@ func (s *Service) Add(ctx context.Context, in Create) (Station, error) {
 	if err != nil {
 		return Station{}, err
 	}
+	lineID := lines.FirstID
+	if in.LineID != nil && *in.LineID != "" {
+		lineID = *in.LineID
+	}
 	var created Station
 	err = s.store.Update(ctx, func(tx Tx) error {
 		rows, err := tx.Stations(ctx)
 		if err != nil {
 			return err
 		}
-		for _, row := range rows {
+		onLine := stationsOn(rows, lineID)
+		for _, row := range onLine {
 			if strings.EqualFold(row.Name, name) {
 				return ErrNameTaken
 			}
 		}
-		if len(rows) >= MaxStations {
+		if len(onLine) >= MaxStations {
 			return &Invalid{Message: "the line already has 20 stations"}
 		}
-		k := len(rows) + 1
+		k := len(onLine) + 1
 		if in.Position != nil {
 			k = *in.Position
 		}
-		if k < 1 || k > len(rows)+1 {
+		if k < 1 || k > len(onLine)+1 {
 			return &Invalid{Message: "position is out of range"}
 		}
-		if err := tx.ShiftFrom(ctx, k); err != nil {
+		if err := tx.ShiftFrom(ctx, lineID, k); err != nil {
 			return err
 		}
 		created = Station{
 			ID:        s.ids(),
-			LineID:    lines.FirstID,
+			LineID:    lineID,
 			Name:      name,
 			Artifact:  artifact,
 			Position:  k,
@@ -214,7 +252,7 @@ func (s *Service) Update(ctx context.Context, id string, in UpdateStation) (Stat
 			return ErrNotFound
 		}
 		cur := rows[idx]
-		if err := checkUpdate(rows, cur, next); err != nil {
+		if err := checkUpdate(stationsOn(rows, cur.LineID), cur, next); err != nil {
 			return err
 		}
 		if err := tx.Update(ctx, id, next); err != nil {
@@ -322,8 +360,9 @@ func reposition(rows []Station, index, to int) {
 	if from == to {
 		return
 	}
+	lineID := rows[index].LineID
 	for i := range rows {
-		if i == index {
+		if i == index || rows[i].LineID != lineID {
 			continue
 		}
 		p := rows[i].Position
@@ -335,6 +374,25 @@ func reposition(rows []Station, index, to int) {
 		}
 	}
 	rows[index].Position = to
+}
+
+func stationsOn(rows []Station, lineID string) []Station {
+	out := make([]Station, 0, len(rows))
+	for _, row := range rows {
+		if row.LineID == lineID {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+func sortStations(rows []Station, rank map[string]int) {
+	sort.SliceStable(rows, func(i, j int) bool {
+		if rank[rows[i].LineID] != rank[rows[j].LineID] {
+			return rank[rows[i].LineID] < rank[rows[j].LineID]
+		}
+		return rows[i].Position < rows[j].Position
+	})
 }
 
 func cleanLabel(field, value string) (string, error) {

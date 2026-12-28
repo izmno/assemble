@@ -35,6 +35,8 @@ type Server struct {
 
 type lineAPI interface {
 	List(ctx context.Context) ([]line.Station, error)
+	ListLine(ctx context.Context, lineID string) ([]line.Station, error)
+	ListAll(ctx context.Context, order []string) ([]line.Station, error)
 	Add(ctx context.Context, in line.Create) (line.Station, error)
 	Update(ctx context.Context, id string, in line.UpdateStation) (line.Station, error)
 	Remove(ctx context.Context, id string) error
@@ -101,9 +103,13 @@ func (h *Server) Readyz(w http.ResponseWriter, r *http.Request) {
 }
 
 // ListStations implements ServerInterface.
-func (h *Server) ListStations(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.line.List(r.Context())
+func (h *Server) ListStations(w http.ResponseWriter, r *http.Request, params ListStationsParams) {
+	rows, err := h.listStations(r, params.LineId)
 	if err != nil {
+		if errors.Is(err, lines.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "not_found", "line not found")
+			return
+		}
 		h.writeLineError(w, err)
 		return
 	}
@@ -112,6 +118,27 @@ func (h *Server) ListStations(w http.ResponseWriter, r *http.Request) {
 		out = append(out, toStation(row))
 	}
 	writeJSON(w, http.StatusOK, StationList{Stations: out})
+}
+
+func (h *Server) listStations(r *http.Request, lineID *string) ([]line.Station, error) {
+	if lineID == nil {
+		return h.line.List(r.Context())
+	}
+	if *lineID == line.AllLines {
+		order, err := h.lineOrder(r.Context())
+		if err != nil {
+			return nil, err
+		}
+		return h.line.ListAll(r.Context(), order)
+	}
+	ok, err := h.lineExists(r.Context(), *lineID)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, lines.ErrNotFound
+	}
+	return h.line.ListLine(r.Context(), *lineID)
 }
 
 // CreateStation implements ServerInterface.
@@ -125,6 +152,17 @@ func (h *Server) CreateStation(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
+	}
+	if in.LineID != nil {
+		ok, err := h.lineExists(r.Context(), *in.LineID)
+		if err != nil {
+			h.writeLineError(w, err)
+			return
+		}
+		if !ok {
+			writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+			return
+		}
 	}
 	created, err := h.line.Add(r.Context(), in)
 	if err != nil {
@@ -308,6 +346,34 @@ func readBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	return io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 }
 
+func (h *Server) lineOrder(ctx context.Context) ([]string, error) {
+	if h.lines == nil {
+		return nil, errors.New("lines are not configured")
+	}
+	rows, err := h.lines.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	order := make([]string, 0, len(rows))
+	for _, row := range rows {
+		order = append(order, row.ID)
+	}
+	return order, nil
+}
+
+func (h *Server) lineExists(ctx context.Context, id string) (bool, error) {
+	order, err := h.lineOrder(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, lineID := range order {
+		if lineID == id {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func toStation(s line.Station) Station {
 	out := Station{
 		Id:        s.ID,
@@ -340,10 +406,18 @@ type rawStationFields struct {
 	WorkerID json.RawMessage `json:"workerId"`
 }
 
+type rawCreateFields struct {
+	Name     json.RawMessage `json:"name"`
+	Artifact json.RawMessage `json:"artifact"`
+	Position json.RawMessage `json:"position"`
+	WipLimit json.RawMessage `json:"wipLimit"`
+	LineID   json.RawMessage `json:"lineId"`
+}
+
 func decodeCreate(body []byte) (line.Create, error) {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
-	var raw rawStationFields
+	var raw rawCreateFields
 	if err := dec.Decode(&raw); err != nil {
 		return line.Create{}, err
 	}
@@ -366,7 +440,24 @@ func decodeCreate(body []byte) (line.Create, error) {
 	if err != nil {
 		return line.Create{}, err
 	}
-	return line.Create{Name: name, Artifact: artifact, Position: position, WipLimit: wip.Value}, nil
+	lineID, err := jsonLineID(raw.LineID)
+	if err != nil {
+		return line.Create{}, err
+	}
+	return line.Create{Name: name, Artifact: artifact, Position: position, WipLimit: wip.Value, LineID: lineID}, nil
+}
+
+// jsonLineID parses a create lineId. Omitted or null means the first line.
+func jsonLineID(raw json.RawMessage) (*string, error) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+		return nil, nil
+	}
+	id, err := jsonString(raw)
+	if err != nil {
+		return nil, err
+	}
+	return &id, nil
 }
 
 func decodeUpdate(body []byte) (line.UpdateStation, error) {

@@ -108,12 +108,12 @@ func (t *memTx) Stations(ctx context.Context) ([]Station, error) {
 	return resolveWorkers(cloneStations(t.rows), t.agents), nil
 }
 
-func (t *memTx) ShiftFrom(ctx context.Context, position int) error {
+func (t *memTx) ShiftFrom(ctx context.Context, lineID string, position int) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	for i := range t.rows {
-		if t.rows[i].Position >= position {
+		if t.rows[i].LineID == lineID && t.rows[i].Position >= position {
 			t.rows[i].Position++
 		}
 	}
@@ -215,9 +215,10 @@ func (t *memTx) Remove(ctx context.Context, id string, _ time.Time) error {
 		return ErrNotFound
 	}
 	pos := t.rows[idx].Position
+	lineID := t.rows[idx].LineID
 	t.rows = slices.Delete(t.rows, idx, idx+1)
 	for i := range t.rows {
-		if t.rows[i].Position > pos {
+		if t.rows[i].LineID == lineID && t.rows[i].Position > pos {
 			t.rows[i].Position--
 		}
 	}

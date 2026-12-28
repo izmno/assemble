@@ -31,6 +31,7 @@ sql:
       - services/stations/internal/store/migrations/000007_agents.up.sql
       - services/stations/internal/store/migrations/000008_station_worker.up.sql
       - services/stations/internal/store/migrations/000010_lines.up.sql
+      - services/stations/internal/store/migrations/000011_station_line_unique.up.sql
     queries: services/stations/internal/store/query.sql
     gen:
       go:
