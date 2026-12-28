@@ -83,7 +83,7 @@ func (m *MySQL) List(ctx context.Context) ([]line.Station, error) {
 	}
 	out := make([]line.Station, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, toStation(row.ID, row.Name, row.Artifact, row.Position, row.CreatedAt, row.WipLimit, row.WorkerID, row.WorkerName))
+		out = append(out, toStation(row.ID, row.LineID, row.Name, row.Artifact, row.Position, row.CreatedAt, row.WipLimit, row.WorkerID, row.WorkerName))
 	}
 	return out, nil
 }
@@ -126,7 +126,7 @@ func (t *mysqlTx) Stations(ctx context.Context) ([]line.Station, error) {
 	}
 	out := make([]line.Station, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, toStation(row.ID, row.Name, row.Artifact, row.Position, row.CreatedAt, row.WipLimit, row.WorkerID, row.WorkerName))
+		out = append(out, toStation(row.ID, row.LineID, row.Name, row.Artifact, row.Position, row.CreatedAt, row.WipLimit, row.WorkerID, row.WorkerName))
 	}
 	return out, nil
 }
@@ -295,7 +295,7 @@ func (t *mysqlTx) Insert(ctx context.Context, s line.Station) error {
 		Position:  int32(s.Position),
 		CreatedAt: s.CreatedAt,
 		WipLimit:  nullWip(s.WipLimit),
-		LineID:    lines.FirstID,
+		LineID:    stationLineID(s.LineID),
 	})
 	if isNameDuplicate(err) {
 		return line.ErrNameTaken
@@ -334,9 +334,10 @@ func canonicalWorkerID(id string) (string, error) {
 	return parsed.String(), nil
 }
 
-func toStation(id, name, artifact string, position int32, created time.Time, wip sql.NullInt16, workerID, workerName sql.NullString) line.Station {
+func toStation(id, lineID, name, artifact string, position int32, created time.Time, wip sql.NullInt16, workerID, workerName sql.NullString) line.Station {
 	s := line.Station{
 		ID:        id,
+		LineID:    lineID,
 		Name:      name,
 		Artifact:  artifact,
 		Position:  int(position),
@@ -347,6 +348,13 @@ func toStation(id, name, artifact string, position int32, created time.Time, wip
 		s.Worker = &line.WorkerRef{ID: workerID.String, Name: workerName.String}
 	}
 	return s
+}
+
+func stationLineID(id string) string {
+	if id == "" {
+		return lines.FirstID
+	}
+	return id
 }
 
 func nullWorker(v *string) sql.NullString {

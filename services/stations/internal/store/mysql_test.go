@@ -1055,6 +1055,12 @@ func TestStationWorkerMigrationUpDown(t *testing.T) {
 	if fk != 1 {
 		t.Fatalf("fk %d", fk)
 	}
+	db.Close()
+
+	if err := Migrate(testDSN); err != nil {
+		t.Fatal(err)
+	}
+	db = mustOpen(t)
 	svc := line.New(NewMySQL(db))
 	rows, err := svc.List(context.Background())
 	if err != nil || len(rows) != 1 || rows[0].Worker != nil || rows[0].Name != "Spec" {
@@ -1062,7 +1068,7 @@ func TestStationWorkerMigrationUpDown(t *testing.T) {
 	}
 	db.Close()
 
-	steps(t, -1)
+	steps(t, -3)
 	db = mustOpen(t)
 	t.Cleanup(func() { _ = db.Close() })
 	var column, stations int

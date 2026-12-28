@@ -271,7 +271,7 @@ func (q *Queries) ListConfigRevisions(ctx context.Context, stationID string) ([]
 }
 
 const listStations = `-- name: ListStations :many
-SELECT s.id, s.name, s.artifact, s.position, s.created_at, s.wip_limit, s.worker_id, a.name AS worker_name
+SELECT s.id, s.line_id, s.name, s.artifact, s.position, s.created_at, s.wip_limit, s.worker_id, a.name AS worker_name
 FROM stations_stations s
 LEFT JOIN stations_agents a ON a.id = s.worker_id
 WHERE s.deleted_at IS NULL
@@ -280,6 +280,7 @@ ORDER BY s.position ASC
 
 type ListStationsRow struct {
 	ID         string
+	LineID     string
 	Name       string
 	Artifact   string
 	Position   int32
@@ -300,6 +301,7 @@ func (q *Queries) ListStations(ctx context.Context) ([]ListStationsRow, error) {
 		var i ListStationsRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.LineID,
 			&i.Name,
 			&i.Artifact,
 			&i.Position,
@@ -322,7 +324,7 @@ func (q *Queries) ListStations(ctx context.Context) ([]ListStationsRow, error) {
 }
 
 const listStationsForUpdate = `-- name: ListStationsForUpdate :many
-SELECT s.id, s.name, s.artifact, s.position, s.created_at, s.wip_limit, s.worker_id, a.name AS worker_name
+SELECT s.id, s.line_id, s.name, s.artifact, s.position, s.created_at, s.wip_limit, s.worker_id, a.name AS worker_name
 FROM stations_stations s
 LEFT JOIN stations_agents a ON a.id = s.worker_id
 WHERE s.deleted_at IS NULL
@@ -332,6 +334,7 @@ FOR UPDATE
 
 type ListStationsForUpdateRow struct {
 	ID         string
+	LineID     string
 	Name       string
 	Artifact   string
 	Position   int32
@@ -352,6 +355,7 @@ func (q *Queries) ListStationsForUpdate(ctx context.Context) ([]ListStationsForU
 		var i ListStationsForUpdateRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.LineID,
 			&i.Name,
 			&i.Artifact,
 			&i.Position,

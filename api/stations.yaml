@@ -449,6 +449,7 @@ components:
       additionalProperties: false
       required:
         - id
+        - lineId
         - name
         - artifact
         - position
@@ -458,6 +459,9 @@ components:
       properties:
         id:
           type: string
+        lineId:
+          type: string
+          description: Id of the line this station belongs to.
         name:
           type: string
         artifact:
