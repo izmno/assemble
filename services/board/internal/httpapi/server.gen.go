@@ -654,7 +654,9 @@ type FindingSeverity string
 
 // Inspection defines model for Inspection.
 type Inspection struct {
-	At time.Time `json:"at"`
+	// Agent Agent the inspection was recorded as, with the name recorded at inspect time, or null when the inspection has no agent.
+	Agent *ClaimAgent `json:"agent"`
+	At    time.Time   `json:"at"`
 
 	// By Display name of the inspector, or an empty string when unknown.
 	By       string            `json:"by"`
@@ -920,6 +922,8 @@ type PutProjectRulesRequest struct {
 
 // RecordInspectionRequest defines model for RecordInspectionRequest.
 type RecordInspectionRequest struct {
+	// Agent Optional agent name. Trimmed and matched ignoring case. Omitted or null means no agent. Rejected with 400 when kind is human or the name is empty or unknown.
+	Agent    *string                        `json:"agent"`
 	Findings *[]Finding                     `json:"findings"`
 	Kind     RecordInspectionRequestKind    `json:"kind"`
 	Summary  *string                        `json:"summary"`

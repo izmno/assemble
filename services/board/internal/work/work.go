@@ -460,13 +460,20 @@ func currentOf(rec *artifacts.Record, insps []artifacts.InspectionRecord, names 
 		if ins.Findings == nil {
 			ins.Findings = []artifacts.Finding{}
 		}
-		rows = append(rows, artifacts.Inspection{By: names[ins.UserID], UserID: ins.UserID, Kind: ins.Kind, Verdict: ins.Verdict, Findings: ins.Findings, Summary: ins.Summary, At: ins.At})
+		rows = append(rows, artifacts.Inspection{By: names[ins.UserID], UserID: ins.UserID, Kind: ins.Kind, Verdict: ins.Verdict, Findings: ins.Findings, Summary: ins.Summary, At: ins.At, Agent: inspectionAgentOf(ins)})
 	}
 	art := artifacts.Artifact{Version: rec.Version, StationID: rec.StationID, Type: rec.Type, Status: rec.Status, Content: rec.Content, Note: rec.Note, CreatedBy: names[rec.UserID], CreatedAt: rec.CreatedAt, Inspections: rows}
 	if rec.AgentID != nil && *rec.AgentID != "" && rec.AgentName != nil {
 		art.Agent = &artifacts.Agent{ID: *rec.AgentID, Name: *rec.AgentName}
 	}
 	return &art
+}
+
+func inspectionAgentOf(ins artifacts.InspectionRecord) *artifacts.Agent {
+	if ins.AgentID == nil || *ins.AgentID == "" || ins.AgentName == nil {
+		return nil
+	}
+	return &artifacts.Agent{ID: *ins.AgentID, Name: *ins.AgentName}
 }
 
 func messagesOf(recs []messages.Record, names map[string]string) []messages.Message {

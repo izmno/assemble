@@ -114,18 +114,6 @@ func claimRow(row BoardClaim) claims.Row {
 	}
 }
 
-// rejectOtherClaim fails when a different user holds an active claim for role.
-func rejectOtherClaim(ctx context.Context, q *Queries, id, status string, stationID *string, role, userID string) error {
-	row, err := readClaim(ctx, q, id)
-	if err != nil {
-		return err
-	}
-	if claims.HeldByOther(row, claims.State{ID: id, Status: status, StationID: stationID}, role, userID, time.Now()) {
-		return artifacts.ErrAlreadyClaimed
-	}
-	return nil
-}
-
 // rejectSubmitClaim fails when an active builder claim stops this submission.
 func rejectSubmitClaim(ctx context.Context, q *Queries, id, status string, stationID *string, userID string, agentID *string) error {
 	row, err := readClaim(ctx, q, id)
@@ -133,6 +121,18 @@ func rejectSubmitClaim(ctx context.Context, q *Queries, id, status string, stati
 		return err
 	}
 	if claims.BlocksSubmit(row, claims.State{ID: id, Status: status, StationID: stationID}, "builder", userID, agentID, time.Now()) {
+		return artifacts.ErrAlreadyClaimed
+	}
+	return nil
+}
+
+// rejectInspectClaim fails when an active inspector claim stops this inspection.
+func rejectInspectClaim(ctx context.Context, q *Queries, id, status string, stationID *string, userID string, agentID *string) error {
+	row, err := readClaim(ctx, q, id)
+	if err != nil {
+		return err
+	}
+	if claims.BlocksInspect(row, claims.State{ID: id, Status: status, StationID: stationID}, userID, agentID, time.Now()) {
 		return artifacts.ErrAlreadyClaimed
 	}
 	return nil

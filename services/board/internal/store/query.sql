@@ -186,7 +186,8 @@ WHERE item_id = ? AND station_id = ? AND version = ?;
 UPDATE board_inspections
 SET superseded_at = ?
 WHERE item_id = ? AND station_id = ? AND artifact_version = ?
-    AND created_by = ? AND superseded_at IS NULL;
+    AND created_by = ? AND superseded_at IS NULL
+    AND agent_id <=> ?;
 
 -- name: InsertInspection :exec
 INSERT INTO board_inspections (
@@ -195,6 +196,8 @@ INSERT INTO board_inspections (
     station_id,
     artifact_version,
     created_by,
+    agent_id,
+    agent_name,
     kind,
     verdict,
     findings,
@@ -202,11 +205,11 @@ INSERT INTO board_inspections (
     summary,
     created_at
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 );
 
 -- name: ListActiveInspections :many
-SELECT created_by, kind, verdict, findings, summary, created_at
+SELECT created_by, kind, verdict, findings, summary, created_at, agent_id, agent_name
 FROM board_inspections
 WHERE item_id = ? AND station_id = ? AND artifact_version = ? AND superseded_at IS NULL
 ORDER BY created_at ASC, seq ASC;

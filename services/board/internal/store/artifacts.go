@@ -259,7 +259,7 @@ func (a *Artifacts) Inspect(ctx context.Context, itemID string, version int, bui
 	if locked.Artifact == nil {
 		return artifacts.Record{}, nil, artifacts.ErrNotFound
 	}
-	if err := rejectOtherClaim(ctx, q, locked.ID, locked.Status, locked.StationID, "inspector", plan.UserID); err != nil {
+	if err := rejectInspectClaim(ctx, q, locked.ID, locked.Status, locked.StationID, plan.UserID, plan.AgentID); err != nil {
 		return artifacts.Record{}, nil, err
 	}
 	if locked.Artifact.ArtifactID == "" || locked.Artifact.ArtifactVersion < 1 {
@@ -327,6 +327,7 @@ func writeInspection(ctx context.Context, q *Queries, plan artifacts.Plan) error
 		StationID:       plan.StationID,
 		ArtifactVersion: uint32(plan.Version),
 		CreatedBy:       plan.UserID,
+		AgentID:         nullString(plan.AgentID),
 	}); err != nil {
 		return err
 	}
@@ -337,6 +338,7 @@ func writeInspection(ctx context.Context, q *Queries, plan artifacts.Plan) error
 	if err := q.InsertInspection(ctx, InsertInspectionParams{
 		ID: plan.ID, ItemID: plan.ItemID, StationID: plan.StationID,
 		ArtifactVersion: uint32(plan.Version), CreatedBy: plan.UserID,
+		AgentID: nullString(plan.AgentID), AgentName: nullString(plan.AgentName),
 		Kind: plan.Kind, Verdict: plan.Verdict, Findings: raw,
 		MajorFindings: uint16(plan.Major), Summary: nullString(plan.Summary), CreatedAt: plan.At,
 	}); err != nil {
@@ -367,6 +369,7 @@ func inspectionRecords(rows []ListActiveInspectionsRow) ([]artifacts.InspectionR
 		out = append(out, artifacts.InspectionRecord{
 			UserID: row.CreatedBy, Kind: row.Kind, Verdict: row.Verdict,
 			Findings: findings, Summary: stringPtr(row.Summary), At: row.CreatedAt.UTC(),
+			AgentID: stringPtr(row.AgentID), AgentName: stringPtr(row.AgentName),
 		})
 	}
 	return out, nil

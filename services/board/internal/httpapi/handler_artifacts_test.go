@@ -280,10 +280,25 @@ func (m *artMem) Inspect(_ context.Context, itemID string, version int, build fu
 		st.Status = plan.NextStatus
 		m.items[itemID] = st
 	}
-	m.inspections = append(m.inspections, artifacts.InspectionRecord{
+	kept := m.inspections[:0]
+	for _, row := range m.inspections {
+		if row.UserID == plan.UserID && sameInspectionAgent(row.AgentID, plan.AgentID) {
+			continue
+		}
+		kept = append(kept, row)
+	}
+	m.inspections = append(kept, artifacts.InspectionRecord{
 		UserID: plan.UserID, Kind: plan.Kind, Verdict: plan.Verdict, Findings: plan.Findings, Summary: plan.Summary, At: plan.At,
+		AgentID: plan.AgentID, AgentName: plan.AgentName,
 	})
 	return *locked.Artifact, append([]artifacts.InspectionRecord{}, m.inspections...), nil
+}
+
+func sameInspectionAgent(a, b *string) bool {
+	if a == nil || *a == "" {
+		return b == nil || *b == ""
+	}
+	return b != nil && *a == *b
 }
 
 func TestRecordInspectionHTTP(t *testing.T) {

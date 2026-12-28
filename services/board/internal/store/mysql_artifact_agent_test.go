@@ -21,7 +21,7 @@ func TestMySQLArtifactAgent(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -1); err != nil {
+	if err := store.Steps(testDSN, -2); err != nil {
 		t.Fatal(err)
 	}
 	if schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'board_artifacts' AND column_name = 'agent_id'`) != 0 {
@@ -84,7 +84,7 @@ func TestMySQLArtifactAgent(t *testing.T) {
 		t.Fatalf("rename get %v %+v", err, read)
 	}
 
-	if err := store.Steps(testDSN, -1); err != nil {
+	if err := store.Steps(testDSN, -2); err != nil {
 		t.Fatal(err)
 	}
 	if schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'board_artifacts' AND column_name = 'agent_id'`) != 0 {

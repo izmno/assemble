@@ -588,6 +588,8 @@ INSERT INTO board_inspections (
     station_id,
     artifact_version,
     created_by,
+    agent_id,
+    agent_name,
     kind,
     verdict,
     findings,
@@ -595,7 +597,7 @@ INSERT INTO board_inspections (
     summary,
     created_at
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 )
 `
 
@@ -605,6 +607,8 @@ type InsertInspectionParams struct {
 	StationID       string
 	ArtifactVersion uint32
 	CreatedBy       string
+	AgentID         sql.NullString
+	AgentName       sql.NullString
 	Kind            string
 	Verdict         string
 	Findings        json.RawMessage
@@ -620,6 +624,8 @@ func (q *Queries) InsertInspection(ctx context.Context, arg InsertInspectionPara
 		arg.StationID,
 		arg.ArtifactVersion,
 		arg.CreatedBy,
+		arg.AgentID,
+		arg.AgentName,
 		arg.Kind,
 		arg.Verdict,
 		arg.Findings,
@@ -822,7 +828,7 @@ func (q *Queries) ItemHasInspection(ctx context.Context, itemID string) (string,
 }
 
 const listActiveInspections = `-- name: ListActiveInspections :many
-SELECT created_by, kind, verdict, findings, summary, created_at
+SELECT created_by, kind, verdict, findings, summary, created_at, agent_id, agent_name
 FROM board_inspections
 WHERE item_id = ? AND station_id = ? AND artifact_version = ? AND superseded_at IS NULL
 ORDER BY created_at ASC, seq ASC
@@ -841,6 +847,8 @@ type ListActiveInspectionsRow struct {
 	Findings  json.RawMessage
 	Summary   sql.NullString
 	CreatedAt time.Time
+	AgentID   sql.NullString
+	AgentName sql.NullString
 }
 
 func (q *Queries) ListActiveInspections(ctx context.Context, arg ListActiveInspectionsParams) ([]ListActiveInspectionsRow, error) {
@@ -859,6 +867,8 @@ func (q *Queries) ListActiveInspections(ctx context.Context, arg ListActiveInspe
 			&i.Findings,
 			&i.Summary,
 			&i.CreatedAt,
+			&i.AgentID,
+			&i.AgentName,
 		); err != nil {
 			return nil, err
 		}
@@ -2110,6 +2120,7 @@ UPDATE board_inspections
 SET superseded_at = ?
 WHERE item_id = ? AND station_id = ? AND artifact_version = ?
     AND created_by = ? AND superseded_at IS NULL
+    AND agent_id <=> ?
 `
 
 type SupersedeInspectionParams struct {
@@ -2118,6 +2129,7 @@ type SupersedeInspectionParams struct {
 	StationID       string
 	ArtifactVersion uint32
 	CreatedBy       string
+	AgentID         sql.NullString
 }
 
 func (q *Queries) SupersedeInspection(ctx context.Context, arg SupersedeInspectionParams) error {
@@ -2127,6 +2139,7 @@ func (q *Queries) SupersedeInspection(ctx context.Context, arg SupersedeInspecti
 		arg.StationID,
 		arg.ArtifactVersion,
 		arg.CreatedBy,
+		arg.AgentID,
 	)
 	return err
 }

@@ -116,6 +116,8 @@ type Inspection struct {
 	CreatedAt       time.Time
 	SupersededAt    sql.NullTime
 	Seq             uint64
+	AgentID         sql.NullString
+	AgentName       sql.NullString
 }
 
 type Item struct {
