@@ -80,13 +80,30 @@ func TestWorkClient(t *testing.T) {
 
 	status = http.StatusOK
 	reply = `{"claim":{"by":"Ada","role":"inspector","expiresAt":"2026-12-13T14:30:00Z"}}`
-	claimed, err := c.ClaimWork(context.Background(), "a/b", "inspector", "user/ada")
+	claimed, err := c.ClaimWork(context.Background(), "a/b", "inspector", "user/ada", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var sent map[string]any
 	if json.Unmarshal([]byte(raw), &sent) != nil || method != http.MethodPost || path != "/v1/work/a%2Fb/claim" || sent["role"] != "inspector" || sent["userId"] != "user/ada" || claimed.Role != "inspector" || claimed.By != "Ada" || !claimed.ExpiresAt.Equal(exp) {
 		t.Fatalf("%s %s %s claim %+v", method, path, raw, claimed)
+	}
+	if _, ok := sent["agent"]; ok || claimed.Agent != nil {
+		t.Fatalf("omitted agent %s %+v", raw, claimed.Agent)
+	}
+	agent := "Proposal writer"
+	reply = `{"claim":{"by":"Ada","agent":{"id":"7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Proposal writer"},"role":"builder","expiresAt":"2026-12-13T14:30:00Z"}}`
+	claimed, err = c.ClaimWork(context.Background(), "a/b", "builder", "user/ada", &agent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if json.Unmarshal([]byte(raw), &sent) != nil || sent["agent"] != agent || claimed.Agent == nil || claimed.Agent.ID != "7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" || claimed.Agent.Name != "Proposal writer" {
+		t.Fatalf("named %s %+v", raw, claimed)
+	}
+	reply = `{"claim":{"by":"Ada","agent":null,"role":"builder","expiresAt":"2026-12-13T14:30:00Z"}}`
+	claimed, err = c.ClaimWork(context.Background(), "a/b", "builder", "user/ada", nil)
+	if err != nil || claimed.Agent != nil {
+		t.Fatalf("null agent %v %+v", err, claimed.Agent)
 	}
 	status = http.StatusNoContent
 	reply = ""
@@ -102,12 +119,13 @@ func TestWorkClient(t *testing.T) {
 		{http.StatusBadRequest, `{"error":{"code":"invalid_request","message":"role must be builder or inspector"}}`, "invalid_request"},
 		{http.StatusNotFound, `{"error":{"code":"not_found","message":"item not found"}}`, "not_found"},
 		{http.StatusConflict, `{"error":{"code":"already_claimed","message":"item is claimed by someone else"}}`, "already_claimed"},
+		{http.StatusBadRequest, `{"error":{"code":"invalid_request","message":"unknown agent"}}`, "invalid_request"},
 		{http.StatusConflict, `{"error":{"code":"not_claimable","message":"item has no work for that role"}}`, "not_claimable"},
 		{http.StatusInternalServerError, `nope`, "internal"},
 	}
 	for _, tc := range cases {
 		status, reply = tc.status, tc.body
-		_, err = c.ClaimWork(context.Background(), "item-1", "builder", "user-ada")
+		_, err = c.ClaimWork(context.Background(), "item-1", "builder", "user-ada", nil)
 		var api *board.APIError
 		if !errors.As(err, &api) || api.Status != tc.status || api.Code != tc.code {
 			t.Fatalf("claim %d %v", tc.status, err)
@@ -124,8 +142,13 @@ func TestWorkClient(t *testing.T) {
 		{"id":"2","title":"B","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","stationId":null,"status":"done","statusChangedAt":"2026-12-13T12:00:00Z","claim":null}
 	]}`
 	listed, err := c.List(context.Background())
-	if err != nil || len(listed) != 2 || listed[0].Claim == nil || listed[0].Claim.By != "Ada" || !listed[0].Claim.ExpiresAt.Equal(exp) || listed[1].Claim != nil {
+	if err != nil || len(listed) != 2 || listed[0].Claim == nil || listed[0].Claim.By != "Ada" || listed[0].Claim.Agent != nil || !listed[0].Claim.ExpiresAt.Equal(exp) || listed[1].Claim != nil {
 		t.Fatalf("list %v %+v", err, listed)
+	}
+	reply = `{"items":[{"id":"1","title":"A","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","stationId":null,"status":"in_progress","statusChangedAt":"2026-12-13T12:00:00Z","claim":{"by":"Ada","agent":{"id":"7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Proposal writer"},"role":"builder","expiresAt":"2026-12-13T14:30:00Z"}}]}`
+	listed, err = c.List(context.Background())
+	if err != nil || len(listed) != 1 || listed[0].Claim == nil || listed[0].Claim.Agent == nil || listed[0].Claim.Agent.Name != "Proposal writer" {
+		t.Fatalf("named list %v %+v", err, listed)
 	}
 	reply = `{"id":"1","title":"A","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","stationId":"s1","status":"inspecting","statusChangedAt":"2026-12-13T12:00:00Z","claim":{"by":"","role":"inspector","expiresAt":"2026-12-13T14:30:00Z"}}`
 	one, err := c.GetItem(context.Background(), "item-1")

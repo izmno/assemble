@@ -47,7 +47,7 @@ func (h *Server) ClaimWork(w http.ResponseWriter, r *http.Request, itemID string
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
 		return
 	}
-	got, err := h.items.ClaimWork(r.Context(), itemID, string(body.Role), user.ID)
+	got, err := h.items.ClaimWork(r.Context(), itemID, string(body.Role), user.ID, body.Agent)
 	if err != nil {
 		h.writeWorkError(w, "claim work", err)
 		return
@@ -156,7 +156,11 @@ func toWorkProjects(list []board.WorkProject) []WorkProject {
 }
 
 func toClaim(in board.Claim) Claim {
-	return Claim{By: in.By, Role: ClaimRole(in.Role), ExpiresAt: in.ExpiresAt}
+	out := Claim{By: in.By, Role: ClaimRole(in.Role), ExpiresAt: in.ExpiresAt}
+	if in.Agent != nil {
+		out.Agent = &AgentRef{Id: in.Agent.ID, Name: in.Agent.Name}
+	}
+	return out
 }
 
 func toClaimPtr(in *board.Claim) *Claim {

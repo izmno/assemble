@@ -658,7 +658,7 @@ func (*lineBoard) ListWork(context.Context, string, string, string, string) (boa
 	return board.WorkList{Work: []board.WorkEntry{}, Projects: []board.WorkProject{}}, nil
 }
 
-func (*lineBoard) ClaimWork(context.Context, string, string, string) (board.Claim, error) {
+func (*lineBoard) ClaimWork(context.Context, string, string, string, *string) (board.Claim, error) {
 	return board.Claim{}, nil
 }
 

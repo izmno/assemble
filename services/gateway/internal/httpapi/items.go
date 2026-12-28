@@ -28,7 +28,7 @@ type itemAPI interface {
 	CreateMessage(ctx context.Context, itemID string, in board.NewMessage) (board.Message, error)
 	ReviewItem(ctx context.Context, itemID string, in board.ReviewDecision) (board.Item, error)
 	ListWork(ctx context.Context, role, stationID, userID, projectID string) (board.WorkList, error)
-	ClaimWork(ctx context.Context, itemID, role, userID string) (board.Claim, error)
+	ClaimWork(ctx context.Context, itemID, role, userID string, agent *string) (board.Claim, error)
 	ReleaseWork(ctx context.Context, itemID, userID string) error
 	RejectItem(ctx context.Context, itemID string, in board.ItemReject) (board.Item, error)
 	ReopenItem(ctx context.Context, itemID, userID string) (board.Item, error)
