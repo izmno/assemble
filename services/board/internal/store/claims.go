@@ -126,4 +126,16 @@ func rejectOtherClaim(ctx context.Context, q *Queries, id, status string, statio
 	return nil
 }
 
+// rejectSubmitClaim fails when an active builder claim stops this submission.
+func rejectSubmitClaim(ctx context.Context, q *Queries, id, status string, stationID *string, userID string, agentID *string) error {
+	row, err := readClaim(ctx, q, id)
+	if err != nil {
+		return err
+	}
+	if claims.BlocksSubmit(row, claims.State{ID: id, Status: status, StationID: stationID}, "builder", userID, agentID, time.Now()) {
+		return artifacts.ErrAlreadyClaimed
+	}
+	return nil
+}
+
 var _ claims.Store = (*Claims)(nil)

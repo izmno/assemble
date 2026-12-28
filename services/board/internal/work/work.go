@@ -462,7 +462,11 @@ func currentOf(rec *artifacts.Record, insps []artifacts.InspectionRecord, names 
 		}
 		rows = append(rows, artifacts.Inspection{By: names[ins.UserID], UserID: ins.UserID, Kind: ins.Kind, Verdict: ins.Verdict, Findings: ins.Findings, Summary: ins.Summary, At: ins.At})
 	}
-	return &artifacts.Artifact{Version: rec.Version, StationID: rec.StationID, Type: rec.Type, Status: rec.Status, Content: rec.Content, Note: rec.Note, CreatedBy: names[rec.UserID], CreatedAt: rec.CreatedAt, Inspections: rows}
+	art := artifacts.Artifact{Version: rec.Version, StationID: rec.StationID, Type: rec.Type, Status: rec.Status, Content: rec.Content, Note: rec.Note, CreatedBy: names[rec.UserID], CreatedAt: rec.CreatedAt, Inspections: rows}
+	if rec.AgentID != nil && *rec.AgentID != "" && rec.AgentName != nil {
+		art.Agent = &artifacts.Agent{ID: *rec.AgentID, Name: *rec.AgentName}
+	}
+	return &art
 }
 
 func messagesOf(recs []messages.Record, names map[string]string) []messages.Message {

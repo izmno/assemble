@@ -44,6 +44,11 @@ info:
     awaiting_review. The item accepts an artifact while it is at a station
     and its status is in_progress or changes_requested, or while it is in
     the Inbox with status in_progress. An empty line is 409 no_stations.
+    An optional agent name, trimmed and matched ignoring case against
+    agents stored by the stations service, is snapshotted on the version
+    as {"id","name"} with the name at submit time. Omitted or null means
+    no agent. An empty or unknown name is 400 invalid_request and stores
+    nothing. Every version includes agent: {"id","name"} or null.
 
     GET /v1/items/{itemId} reads one item by its id. A path of 1 to 19
     digits with no leading zero reads the item with that number instead.
@@ -760,7 +765,11 @@ paths:
         status is not in_progress or changes_requested, or an Inbox item
         that is not in_progress, is 409 not_accepting_artifact. An empty
         line is 409 no_stations. While a builder claim for the destination
-        station is active, a different user is 409 already_claimed.
+        station is active, a different user is 409 already_claimed. When
+        that claim names an agent, the same user submitting as a different
+        named agent is also 409 already_claimed. The same user submitting
+        with no agent is accepted, and a claim with no agent accepts any
+        named agent of that user.
       requestBody:
         required: true
         content:
@@ -781,7 +790,7 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
         "503":
-          description: The artifacts service could not store content. Code storage_unavailable. Nothing is stored in board.
+          description: The artifacts service could not store content (storage_unavailable), or a named agent was given and the stations service did not answer (unavailable). Nothing is stored in board.
           $ref: "#/components/responses/Error"
   /v1/items/{itemId}/artifacts/{version}:
     parameters:
@@ -1811,6 +1820,9 @@ components:
             - string
             - "null"
           description: Optional note. Null and whitespace are stored as absent.
+        agent:
+          type: [string, "null"]
+          description: Optional agent name. Trimmed and matched ignoring case. Omitted or null means no agent. Empty or unknown is 400 invalid_request.
     Artifact:
       type: object
       additionalProperties: false
@@ -1824,6 +1836,7 @@ components:
         - createdBy
         - createdAt
         - inspections
+        - agent
       properties:
         version:
           type: integer
@@ -1862,6 +1875,11 @@ components:
           description: Active inspections of this version, oldest first. Empty when there are none.
           items:
             $ref: "#/components/schemas/Inspection"
+        agent:
+          description: Agent the version was submitted as, with the name recorded at submit time, or null when the version has no agent.
+          oneOf:
+            - $ref: "#/components/schemas/ClaimAgent"
+            - type: "null"
     Finding:
       type: object
       additionalProperties: false
@@ -1929,6 +1947,7 @@ components:
         - note
         - createdBy
         - createdAt
+        - agent
       properties:
         version:
           type: integer
@@ -1960,6 +1979,11 @@ components:
           type: string
           format: date-time
           description: RFC3339 timestamp.
+        agent:
+          description: Agent the version was submitted as, with the name recorded at submit time, or null when the version has no agent.
+          oneOf:
+            - $ref: "#/components/schemas/ClaimAgent"
+            - type: "null"
     ArtifactSummaryList:
       type: object
       additionalProperties: false

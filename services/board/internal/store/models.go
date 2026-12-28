@@ -23,6 +23,8 @@ type Artifact struct {
 	Seq             uint64
 	ArtifactID      sql.NullString
 	ArtifactVersion sql.NullInt32
+	AgentID         sql.NullString
+	AgentName       sql.NullString
 }
 
 type BoardChange struct {

@@ -728,6 +728,7 @@ func (h *Server) CreateArtifact(w http.ResponseWriter, r *http.Request, itemID s
 		Content: body.Content,
 		Type:    body.Type,
 		Note:    body.Note,
+		Agent:   body.Agent,
 	})
 	if err != nil {
 		h.writeArtifactError(w, err)
@@ -910,6 +911,10 @@ func (h *Server) writeArtifactError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusServiceUnavailable, "storage_unavailable", "artifact storage is unavailable")
 		return
 	}
+	if errors.Is(err, artifacts.ErrUnavailable) {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "stations service is unavailable")
+		return
+	}
 	h.log.Error("artifact", "err", err)
 	writeError(w, http.StatusInternalServerError, "internal", "internal error")
 }
@@ -931,6 +936,7 @@ func toArtifactSummary(art artifacts.Artifact) ArtifactSummary {
 		Note:      art.Note,
 		CreatedBy: art.CreatedBy,
 		CreatedAt: art.CreatedAt,
+		Agent:     toClaimAgent(art.Agent),
 	}
 }
 
@@ -945,7 +951,15 @@ func toArtifact(art artifacts.Artifact) Artifact {
 		CreatedBy:   art.CreatedBy,
 		CreatedAt:   art.CreatedAt,
 		Inspections: toInspections(art.Inspections),
+		Agent:       toClaimAgent(art.Agent),
 	}
+}
+
+func toClaimAgent(agent *artifacts.Agent) *ClaimAgent {
+	if agent == nil {
+		return nil
+	}
+	return &ClaimAgent{Id: agent.ID, Name: agent.Name}
 }
 
 func toInspections(in []artifacts.Inspection) []Inspection {

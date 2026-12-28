@@ -290,6 +290,8 @@ type mem struct {
 	lineErr        error
 	claim          *claims.Row
 	msgs           []conv
+	agents         []stations.Agent
+	agentsErr      error
 }
 
 type conv struct {
@@ -404,7 +406,7 @@ func (m *mem) Submit(_ context.Context, itemID string, sub Submission, build fun
 	if err != nil {
 		return Record{}, err
 	}
-	if taking && claims.HeldByOther(m.claim, claims.State{ID: state.ID, Status: state.Status, StationID: dest}, "builder", rec.UserID, time.Now()) {
+	if claims.BlocksSubmit(m.claim, claims.State{ID: state.ID, Status: state.Status, StationID: dest}, "builder", rec.UserID, rec.AgentID, time.Now()) {
 		return Record{}, ErrAlreadyClaimed
 	}
 	for i := range m.rows {
@@ -422,8 +424,8 @@ func (m *mem) Submit(_ context.Context, itemID string, sub Submission, build fun
 				m.msgs[i].Station = &sid
 			}
 		}
-		m.claim = nil
 	}
+	m.claim = nil
 	state.Status = sub.Status
 	m.statusAt = rec.CreatedAt
 	m.items[itemID] = state
@@ -498,7 +500,12 @@ func (m *mem) active(itemID, stationID string, version int) []InspectionRecord {
 	return out
 }
 
-func (m *mem) Agents(context.Context) ([]stations.Agent, error) { return nil, nil }
+func (m *mem) Agents(context.Context) ([]stations.Agent, error) {
+	if m.agentsErr != nil {
+		return nil, m.agentsErr
+	}
+	return append([]stations.Agent(nil), m.agents...), nil
+}
 
 func (m *mem) Inspector(_ context.Context, id string) (stations.Inspector, error) {
 	m.inspects++

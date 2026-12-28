@@ -23,7 +23,7 @@ func TestMySQLClaims(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -15); err != nil {
+	if err := store.Steps(testDSN, -16); err != nil {
 		t.Fatal(err)
 	}
 	if schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'board_claims'`) != 0 {
@@ -112,7 +112,7 @@ func TestMySQLClaimAgent(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -1); err != nil {
+	if err := store.Steps(testDSN, -2); err != nil {
 		t.Fatal(err)
 	}
 	if schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'board_claims' AND column_name = 'agent_id'`) != 0 {
@@ -196,7 +196,7 @@ func TestMySQLClaimAgent(t *testing.T) {
 		t.Fatalf("agents ok %d deny %d err %v", okN, deny, other)
 	}
 
-	if err := store.Steps(testDSN, -1); err != nil {
+	if err := store.Steps(testDSN, -2); err != nil {
 		t.Fatal(err)
 	}
 	if schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'board_claims' AND column_name = 'agent_id'`) != 0 {

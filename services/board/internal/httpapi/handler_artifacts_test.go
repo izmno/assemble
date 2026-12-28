@@ -78,7 +78,7 @@ func TestCreateArtifactHTTP(t *testing.T) {
 	mem.userErr = nil
 
 	status, raw = postRaw(t, url, `{"userId":"user-ada","content":"Hello"}`)
-	if status != http.StatusCreated || !strings.Contains(raw, `"note":null`) || !strings.Contains(raw, `"type":"text"`) || !strings.Contains(raw, `"inspections":[]`) {
+	if status != http.StatusCreated || !strings.Contains(raw, `"note":null`) || !strings.Contains(raw, `"type":"text"`) || !strings.Contains(raw, `"inspections":[]`) || !strings.Contains(raw, `"agent":null`) {
 		t.Fatalf("create %d %s", status, raw)
 	}
 	var created apiArtifact
@@ -114,6 +114,10 @@ type apiArtifact struct {
 	Note      *string   `json:"note"`
 	CreatedBy string    `json:"createdBy"`
 	CreatedAt time.Time `json:"createdAt"`
+	Agent     *struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"agent"`
 }
 
 func callRaw(t *testing.T, method, url string) (int, string) {
@@ -386,7 +390,10 @@ func TestNoStationsHTTP(t *testing.T) {
 	}
 }
 
-type artLine struct{ ids []string }
+type artLine struct {
+	ids    []string
+	agents []stations.Agent
+}
 
 func (artLine) Inspector(context.Context, string) (stations.Inspector, error) {
 	return stations.Inspector{}, nil

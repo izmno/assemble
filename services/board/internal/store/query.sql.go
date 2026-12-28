@@ -155,7 +155,7 @@ func (q *Queries) DeleteItemRow(ctx context.Context, id string) error {
 }
 
 const getArtifactAt = `-- name: GetArtifactAt :one
-SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version
+SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version, agent_id, agent_name
 FROM board_artifacts
 WHERE item_id = ? AND station_id = ? AND version = ?
 `
@@ -176,6 +176,8 @@ type GetArtifactAtRow struct {
 	CreatedAt       time.Time
 	ArtifactID      sql.NullString
 	ArtifactVersion sql.NullInt32
+	AgentID         sql.NullString
+	AgentName       sql.NullString
 }
 
 func (q *Queries) GetArtifactAt(ctx context.Context, arg GetArtifactAtParams) (GetArtifactAtRow, error) {
@@ -191,6 +193,8 @@ func (q *Queries) GetArtifactAt(ctx context.Context, arg GetArtifactAtParams) (G
 		&i.CreatedAt,
 		&i.ArtifactID,
 		&i.ArtifactVersion,
+		&i.AgentID,
+		&i.AgentName,
 	)
 	return i, err
 }
@@ -234,7 +238,7 @@ func (q *Queries) GetCurrentArtifactVersion(ctx context.Context, arg GetCurrentA
 }
 
 const getCurrentStationArtifact = `-- name: GetCurrentStationArtifact :one
-SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version
+SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version, agent_id, agent_name
 FROM board_artifacts
 WHERE item_id = ? AND station_id = ? AND status = 'current'
 `
@@ -254,6 +258,8 @@ type GetCurrentStationArtifactRow struct {
 	CreatedAt       time.Time
 	ArtifactID      sql.NullString
 	ArtifactVersion sql.NullInt32
+	AgentID         sql.NullString
+	AgentName       sql.NullString
 }
 
 func (q *Queries) GetCurrentStationArtifact(ctx context.Context, arg GetCurrentStationArtifactParams) (GetCurrentStationArtifactRow, error) {
@@ -269,6 +275,8 @@ func (q *Queries) GetCurrentStationArtifact(ctx context.Context, arg GetCurrentS
 		&i.CreatedAt,
 		&i.ArtifactID,
 		&i.ArtifactVersion,
+		&i.AgentID,
+		&i.AgentName,
 	)
 	return i, err
 }
@@ -314,7 +322,7 @@ func (q *Queries) GetItem(ctx context.Context, id string) (GetItemRow, error) {
 }
 
 const getItemArtifact = `-- name: GetItemArtifact :one
-SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version
+SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version, agent_id, agent_name
 FROM board_artifacts
 WHERE item_id = ? AND station_id = ? AND version = ?
 `
@@ -335,6 +343,8 @@ type GetItemArtifactRow struct {
 	CreatedAt       time.Time
 	ArtifactID      sql.NullString
 	ArtifactVersion sql.NullInt32
+	AgentID         sql.NullString
+	AgentName       sql.NullString
 }
 
 func (q *Queries) GetItemArtifact(ctx context.Context, arg GetItemArtifactParams) (GetItemArtifactRow, error) {
@@ -350,6 +360,8 @@ func (q *Queries) GetItemArtifact(ctx context.Context, arg GetItemArtifactParams
 		&i.CreatedAt,
 		&i.ArtifactID,
 		&i.ArtifactVersion,
+		&i.AgentID,
+		&i.AgentName,
 	)
 	return i, err
 }
@@ -471,9 +483,11 @@ INSERT INTO board_artifacts (
     created_by,
     created_at,
     artifact_id,
-    artifact_version
+    artifact_version,
+    agent_id,
+    agent_name
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 )
 `
 
@@ -489,6 +503,8 @@ type InsertArtifactParams struct {
 	CreatedAt       time.Time
 	ArtifactID      sql.NullString
 	ArtifactVersion sql.NullInt32
+	AgentID         sql.NullString
+	AgentName       sql.NullString
 }
 
 func (q *Queries) InsertArtifact(ctx context.Context, arg InsertArtifactParams) error {
@@ -504,6 +520,8 @@ func (q *Queries) InsertArtifact(ctx context.Context, arg InsertArtifactParams) 
 		arg.CreatedAt,
 		arg.ArtifactID,
 		arg.ArtifactVersion,
+		arg.AgentID,
+		arg.AgentName,
 	)
 	return err
 }
@@ -1400,7 +1418,7 @@ func (q *Queries) ListInspectorWork(ctx context.Context) ([]ListInspectorWorkRow
 }
 
 const listItemArtifacts = `-- name: ListItemArtifacts :many
-SELECT version, station_id, type, status, note, created_by, created_at
+SELECT version, station_id, type, status, note, created_by, created_at, agent_id, agent_name
 FROM board_artifacts
 WHERE item_id = ?
 ORDER BY created_at DESC, seq DESC
@@ -1415,6 +1433,8 @@ type ListItemArtifactsRow struct {
 	Note      sql.NullString
 	CreatedBy string
 	CreatedAt time.Time
+	AgentID   sql.NullString
+	AgentName sql.NullString
 }
 
 func (q *Queries) ListItemArtifacts(ctx context.Context, itemID string) ([]ListItemArtifactsRow, error) {
@@ -1434,6 +1454,8 @@ func (q *Queries) ListItemArtifacts(ctx context.Context, itemID string) ([]ListI
 			&i.Note,
 			&i.CreatedBy,
 			&i.CreatedAt,
+			&i.AgentID,
+			&i.AgentName,
 		); err != nil {
 			return nil, err
 		}

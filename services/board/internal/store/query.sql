@@ -147,14 +147,14 @@ SET status = 'superseded'
 WHERE item_id = ? AND station_id = ? AND status = 'current';
 
 -- name: ListItemArtifacts :many
-SELECT version, station_id, type, status, note, created_by, created_at
+SELECT version, station_id, type, status, note, created_by, created_at, agent_id, agent_name
 FROM board_artifacts
 WHERE item_id = ?
 ORDER BY created_at DESC, seq DESC
 LIMIT 500;
 
 -- name: GetItemArtifact :one
-SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version
+SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version, agent_id, agent_name
 FROM board_artifacts
 WHERE item_id = ? AND station_id = ? AND version = ?;
 
@@ -170,13 +170,15 @@ INSERT INTO board_artifacts (
     created_by,
     created_at,
     artifact_id,
-    artifact_version
+    artifact_version,
+    agent_id,
+    agent_name
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 );
 
 -- name: GetArtifactAt :one
-SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version
+SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version, agent_id, agent_name
 FROM board_artifacts
 WHERE item_id = ? AND station_id = ? AND version = ?;
 
@@ -325,7 +327,7 @@ WHERE station_id IS NOT NULL
 ORDER BY status_changed_at ASC, seq ASC;
 
 -- name: GetCurrentStationArtifact :one
-SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version
+SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version, agent_id, agent_name
 FROM board_artifacts
 WHERE item_id = ? AND station_id = ? AND status = 'current';
 
