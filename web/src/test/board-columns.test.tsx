@@ -102,13 +102,13 @@ describe("board columns", () => {
     const region = screen.getByRole("region", { name: "Board columns" });
     expect(region).toHaveClass(
       "flex",
-      "items-start",
+      "items-stretch",
       "gap-4",
       "overflow-x-auto",
       "pb-2",
     );
     expect(screen.getByRole("region", { name: "Spec - 0" })).toHaveClass(
-      "w-72",
+      "w-[304px]",
       "shrink-0",
     );
     expect(column("Spec - 0").getByText("No items")).toBeInTheDocument();
@@ -122,11 +122,11 @@ describe("board columns", () => {
     expect(cards[1]).toHaveTextContent("Second input");
     expect(cards[0]).toHaveClass("bg-card", "text-left");
     expect(column("Input - 2").getByRole("list")).toHaveClass(
-      "mt-3",
       "overflow-y-auto",
       "p-1",
       "max-h-[calc(100svh-12rem)]",
     );
+    expect(cards[0]).toHaveClass("w-[280px]");
     expect(column("Proposed change - 1").getByRole("link")).toHaveTextContent(
       "A change",
     );

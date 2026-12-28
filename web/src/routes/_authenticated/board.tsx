@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { AddItemDialog } from "@/components/add-item-dialog";
 import { BoardColumn } from "@/components/board-column";
 import { ItemSearch } from "@/components/item-search";
@@ -24,6 +24,8 @@ import {
 } from "@/lib/item-search";
 import { groupWaitingByStation, statusesHideWaiting } from "@/lib/review-queue";
 import type { ReviewBoardStart } from "@/lib/review-session";
+import { useBoardFillHeight } from "@/lib/use-board-fill-height";
+import { useBoardWideScreen } from "@/lib/use-board-wide-screen";
 import { useProjectFilter } from "@/lib/use-project-filter";
 import { wipCount } from "@/lib/wip";
 
@@ -263,9 +265,18 @@ function BoardPage() {
     ...(status ? { status } : {}),
     ...(stationId ? { stationId } : {}),
   };
+  const wide = useBoardWideScreen();
+  const columnsRef = useRef<HTMLDivElement>(null);
+  const columnsReady = (showInbox && list !== null) || columns.length > 0;
+  const boardFill = useBoardFillHeight(wide, columnsRef, columnsReady);
+  const columnRegionStyle =
+    boardFill.height != null ? { height: boardFill.height } : undefined;
 
   return (
-    <div className="flex w-full flex-col gap-6">
+    <div
+      className="flex w-full flex-col gap-6"
+      data-board-layout={boardFill.layout}
+    >
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-medium tracking-tight">Board</h1>
         <div className="flex flex-wrap items-center gap-4">
@@ -354,22 +365,30 @@ function BoardPage() {
               Add a station on the Line to start moving items.
             </p>
           ) : null}
-          <BoardColumn
-            headingId="inbox-heading"
-            title="Inbox"
-            items={list}
-            emptyText={
-              filtered ? "No items match" : "No items yet. Add the first one."
-            }
-          />
+          <div
+            ref={columnsRef}
+            className="board-column-region flex items-stretch"
+            style={columnRegionStyle}
+          >
+            <BoardColumn
+              headingId="inbox-heading"
+              title="Inbox"
+              items={list}
+              emptyText={
+                filtered ? "No items match" : "No items yet. Add the first one."
+              }
+            />
+          </div>
         </>
       ) : null}
       {columns.length > 0 ? (
         // biome-ignore lint/a11y/useSemanticElements: horizontal scroller for the columns
         <div
+          ref={columnsRef}
           role="region"
           aria-label="Board columns"
-          className="flex items-start gap-4 overflow-x-auto pb-2"
+          className="board-column-region flex items-stretch gap-4 overflow-x-auto overflow-y-hidden pb-2"
+          style={columnRegionStyle}
         >
           {columns.map((column) => {
             const reviewCount = column.inbox
