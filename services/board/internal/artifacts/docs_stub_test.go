@@ -82,6 +82,9 @@ func referencedRow(rec Record, docs *stubDocs) Record {
 	if rec.ArtifactVersion < 1 {
 		rec.ArtifactVersion = 1
 	}
+	if rec.MediaType == "" {
+		rec.MediaType = MediaTypeMarkdown
+	}
 	if docs != nil {
 		docs.put(rec.ArtifactID, rec.ArtifactVersion, rec.Content)
 	}

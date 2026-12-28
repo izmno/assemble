@@ -25,6 +25,7 @@ type Artifact struct {
 	ArtifactVersion sql.NullInt32
 	AgentID         sql.NullString
 	AgentName       sql.NullString
+	MediaType       sql.NullString
 }
 
 type BoardChange struct {

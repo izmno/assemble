@@ -88,6 +88,7 @@ sql:
       - services/board/internal/store/migrations/000025_claim_agent.up.sql
       - services/board/internal/store/migrations/000026_artifact_agent.up.sql
       - services/board/internal/store/migrations/000027_inspection_agent.up.sql
+      - services/board/internal/store/migrations/000028_artifact_media_type.up.sql
     queries: services/board/internal/store/query.sql
     gen:
       go:

@@ -56,7 +56,7 @@ func (a *Artifacts) List(ctx context.Context, itemID string) ([]artifacts.Record
 	}
 	out := make([]artifacts.Record, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, artifactRecord(row.Version, row.StationID, row.Type, row.Status, row.Note, row.CreatedBy, row.CreatedAt, sql.NullString{}, sql.NullInt32{}, row.AgentID, row.AgentName))
+		out = append(out, artifactRecord(row.Version, row.StationID, row.Type, row.Status, row.Note, row.CreatedBy, row.CreatedAt, row.ArtifactID, row.ArtifactVersion, row.MediaType, row.AgentID, row.AgentName))
 	}
 	return out, nil
 }
@@ -74,7 +74,7 @@ func (a *Artifacts) Get(ctx context.Context, itemID, stationID string, version i
 	if err != nil {
 		return artifacts.Record{}, err
 	}
-	return artifactRecord(row.Version, row.StationID, row.Type, row.Status, row.Note, row.CreatedBy, row.CreatedAt, row.ArtifactID, row.ArtifactVersion, row.AgentID, row.AgentName), nil
+	return artifactRecord(row.Version, row.StationID, row.Type, row.Status, row.Note, row.CreatedBy, row.CreatedAt, row.ArtifactID, row.ArtifactVersion, sql.NullString{}, row.AgentID, row.AgentName), nil
 }
 
 // ListInspections implements artifacts.Store. Rows are oldest first.
@@ -88,7 +88,7 @@ func (a *Artifacts) ListInspections(ctx context.Context, itemID, stationID strin
 	return inspectionRecords(rows)
 }
 
-func artifactRecord(version uint32, stationID, typ, status string, note sql.NullString, createdBy string, createdAt time.Time, artifactID sql.NullString, artifactVersion sql.NullInt32, agentID, agentName sql.NullString) artifacts.Record {
+func artifactRecord(version uint32, stationID, typ, status string, note sql.NullString, createdBy string, createdAt time.Time, artifactID sql.NullString, artifactVersion sql.NullInt32, mediaType sql.NullString, agentID, agentName sql.NullString) artifacts.Record {
 	rec := artifacts.Record{
 		Version:   int(version),
 		StationID: stationID,
@@ -105,6 +105,9 @@ func artifactRecord(version uint32, stationID, typ, status string, note sql.Null
 	}
 	if artifactVersion.Valid {
 		rec.ArtifactVersion = int(artifactVersion.Int32)
+	}
+	if mediaType.Valid {
+		rec.MediaType = mediaType.String
 	}
 	return rec
 }
@@ -183,6 +186,7 @@ func (a *Artifacts) Submit(ctx context.Context, itemID string, sub artifacts.Sub
 		CreatedAt:       rec.CreatedAt,
 		ArtifactID:      artifactID(rec.ArtifactID),
 		ArtifactVersion: artifactVersion(rec.ArtifactVersion),
+		MediaType:       mediaType(rec),
 		AgentID:         nullString(rec.AgentID),
 		AgentName:       nullString(rec.AgentName),
 	}); err != nil {
@@ -314,7 +318,7 @@ func lockedArtifact(ctx context.Context, q *Queries, itemID string, version int)
 	if err != nil {
 		return artifacts.Locked{}, err
 	}
-	rec := artifactRecord(art.Version, art.StationID, art.Type, art.Status, art.Note, art.CreatedBy, art.CreatedAt, art.ArtifactID, art.ArtifactVersion, art.AgentID, art.AgentName)
+	rec := artifactRecord(art.Version, art.StationID, art.Type, art.Status, art.Note, art.CreatedBy, art.CreatedAt, art.ArtifactID, art.ArtifactVersion, sql.NullString{}, art.AgentID, art.AgentName)
 	rec.ItemID = itemID
 	locked.Artifact = &rec
 	return locked, nil
@@ -401,6 +405,16 @@ func artifactVersion(version int) sql.NullInt32 {
 		return sql.NullInt32{}
 	}
 	return sql.NullInt32{Int32: int32(version), Valid: true}
+}
+
+func mediaType(rec artifacts.Record) sql.NullString {
+	if rec.ArtifactID == "" || rec.ArtifactVersion < 1 {
+		return sql.NullString{}
+	}
+	if rec.MediaType == "" {
+		return sql.NullString{String: artifacts.MediaTypeMarkdown, Valid: true}
+	}
+	return sql.NullString{String: rec.MediaType, Valid: true}
 }
 
 func sameStation(a, b *string) bool {

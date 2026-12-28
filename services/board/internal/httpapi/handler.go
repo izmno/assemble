@@ -933,7 +933,7 @@ func toArtifactSummaries(list []artifacts.Artifact) []ArtifactSummary {
 }
 
 func toArtifactSummary(art artifacts.Artifact) ArtifactSummary {
-	return ArtifactSummary{
+	sum := ArtifactSummary{
 		Version:   art.Version,
 		StationId: art.StationID,
 		Type:      art.Type,
@@ -943,6 +943,17 @@ func toArtifactSummary(art artifacts.Artifact) ArtifactSummary {
 		CreatedAt: art.CreatedAt,
 		Agent:     toClaimAgent(art.Agent),
 	}
+	if art.ArtifactID != "" && art.ArtifactVersion > 0 {
+		id := art.ArtifactID
+		version := art.ArtifactVersion
+		sum.ArtifactId = &id
+		sum.ArtifactVersion = &version
+		if art.MediaType != "" {
+			media := art.MediaType
+			sum.MediaType = &media
+		}
+	}
+	return sum
 }
 
 func toArtifact(art artifacts.Artifact) Artifact {

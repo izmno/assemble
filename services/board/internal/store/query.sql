@@ -147,7 +147,7 @@ SET status = 'superseded'
 WHERE item_id = ? AND station_id = ? AND status = 'current';
 
 -- name: ListItemArtifacts :many
-SELECT version, station_id, type, status, note, created_by, created_at, agent_id, agent_name
+SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version, media_type, agent_id, agent_name
 FROM board_artifacts
 WHERE item_id = ?
 ORDER BY created_at DESC, seq DESC
@@ -171,10 +171,11 @@ INSERT INTO board_artifacts (
     created_at,
     artifact_id,
     artifact_version,
+    media_type,
     agent_id,
     agent_name
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 );
 
 -- name: GetArtifactAt :one

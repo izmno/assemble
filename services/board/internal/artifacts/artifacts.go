@@ -40,6 +40,8 @@ const (
 	MaxNote = 2000
 	// MaxList is the most versions a list returns.
 	MaxList = 500
+	// MediaTypeMarkdown is the media type of every Markdown version the board stores.
+	MediaTypeMarkdown = "text/markdown"
 )
 
 // maxVersion is the largest version number the board stores.
@@ -84,17 +86,22 @@ type Agent struct {
 // Artifact is a stored version with the submitter's display name.
 // CreatedBy is that name at submit time. Note is nil when the version has none.
 // Agent is nil when the version was submitted without an agent.
+// ArtifactID, ArtifactVersion, and MediaType name the stored document.
+// They are empty on a legacy version that has no stored document reference.
 type Artifact struct {
-	Version     int
-	StationID   string
-	Type        string
-	Status      string
-	Content     string
-	Note        *string
-	CreatedBy   string
-	CreatedAt   time.Time
-	Inspections []Inspection
-	Agent       *Agent
+	Version         int
+	StationID       string
+	Type            string
+	Status          string
+	Content         string
+	Note            *string
+	CreatedBy       string
+	CreatedAt       time.Time
+	Inspections     []Inspection
+	Agent           *Agent
+	ArtifactID      string
+	ArtifactVersion int
+	MediaType       string
 }
 
 // Input is a create request after JSON decoding. A nil Type means the field
@@ -129,6 +136,7 @@ type Record struct {
 	CreatedAt       time.Time
 	ArtifactID      string
 	ArtifactVersion int
+	MediaType       string
 	AgentID         *string
 	AgentName       *string
 }
@@ -475,6 +483,7 @@ func (s *Service) version(state ItemState, stationID string, version int, norm n
 		CreatedAt:       s.now().UTC().Truncate(time.Microsecond),
 		ArtifactID:      artifactID,
 		ArtifactVersion: artifactVersion,
+		MediaType:       MediaTypeMarkdown,
 	}
 	if norm.agent != nil {
 		id, name := norm.agent.ID, norm.agent.Name
@@ -549,7 +558,7 @@ func typeOf(raw *string) (string, error) {
 }
 
 func toArtifact(rec Record, name string) Artifact {
-	return Artifact{
+	art := Artifact{
 		Version:     rec.Version,
 		StationID:   rec.StationID,
 		Type:        rec.Type,
@@ -561,6 +570,15 @@ func toArtifact(rec Record, name string) Artifact {
 		Inspections: []Inspection{},
 		Agent:       agentOf(rec),
 	}
+	if referenced(rec) {
+		art.ArtifactID = rec.ArtifactID
+		art.ArtifactVersion = rec.ArtifactVersion
+		art.MediaType = rec.MediaType
+		if art.MediaType == "" {
+			art.MediaType = MediaTypeMarkdown
+		}
+	}
+	return art
 }
 
 func agentOf(rec Record) *Agent {

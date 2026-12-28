@@ -421,12 +421,21 @@ type ArtifactSummary struct {
 	// Agent Agent the version was submitted as, with the name recorded at submit time, or null when the version has no agent.
 	Agent *ClaimAgent `json:"agent"`
 
+	// ArtifactId Id of the stored document in the artifacts service, or null for a legacy version.
+	ArtifactId *string `json:"artifactId"`
+
+	// ArtifactVersion Version number in the artifacts service, or null for a legacy version.
+	ArtifactVersion *int `json:"artifactVersion"`
+
 	// CreatedAt RFC3339 timestamp.
 	CreatedAt time.Time `json:"createdAt"`
 
 	// CreatedBy Display name of the user who submitted the version, read from
 	// accounts.
 	CreatedBy string `json:"createdBy"`
+
+	// MediaType Media type of the stored document (e.g. text/markdown), or null for a legacy version.
+	MediaType *string `json:"mediaType"`
 
 	// Note Optional note. Always present; null when the version has none.
 	Note *string `json:"note"`

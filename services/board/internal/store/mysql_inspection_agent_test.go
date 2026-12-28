@@ -27,7 +27,7 @@ func TestMySQLInspectionAgent(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -1); err != nil {
+	if err := store.Steps(testDSN, -2); err != nil {
 		t.Fatal(err)
 	}
 	if schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'board_inspections' AND column_name = 'agent_id'`) != 0 {
@@ -121,7 +121,7 @@ func TestMySQLInspectionAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := store.Steps(testDSN, -1); err != nil {
+	if err := store.Steps(testDSN, -2); err != nil {
 		t.Fatal(err)
 	}
 	if schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'board_inspections' AND column_name = 'agent_id'`) != 0 {
