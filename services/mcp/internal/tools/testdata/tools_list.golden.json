@@ -306,6 +306,28 @@
             "additionalProperties": false,
             "description": "The version, including its content and inspections, oldest first.",
             "properties": {
+              "agent": {
+                "additionalProperties": false,
+                "description": "Agent the version was submitted as, or null when the version has no agent.",
+                "properties": {
+                  "id": {
+                    "description": "Agent id.",
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "The agent's name at claim time.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
               "content": {
                 "description": "Artifact content.",
                 "type": "string"
@@ -323,6 +345,28 @@
                 "items": {
                   "additionalProperties": false,
                   "properties": {
+                    "agent": {
+                      "additionalProperties": false,
+                      "description": "Agent the inspection was recorded as, or null when the inspection has no agent.",
+                      "properties": {
+                        "id": {
+                          "description": "Agent id.",
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "The agent's name at claim time.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
                     "at": {
                       "description": "When the inspection was recorded, as an RFC3339 timestamp.",
                       "type": "string"
@@ -380,7 +424,8 @@
                     "verdict",
                     "findings",
                     "summary",
-                    "at"
+                    "at",
+                    "agent"
                   ],
                   "type": "object"
                 },
@@ -419,7 +464,8 @@
               "note",
               "createdBy",
               "createdAt",
-              "inspections"
+              "inspections",
+              "agent"
             ],
             "type": "object"
           }
@@ -466,6 +512,28 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "agent": {
+                  "additionalProperties": false,
+                  "description": "Agent the version was submitted as, or null when the version has no agent.",
+                  "properties": {
+                    "id": {
+                      "description": "Agent id.",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "The agent's name at claim time.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ],
+                  "type": [
+                    "null",
+                    "object"
+                  ]
+                },
                 "createdAt": {
                   "description": "When the version was submitted, as an RFC3339 timestamp.",
                   "type": "string"
@@ -505,7 +573,8 @@
                 "status",
                 "note",
                 "createdBy",
-                "createdAt"
+                "createdAt",
+                "agent"
               ],
               "type": "object"
             },
@@ -1080,6 +1149,28 @@
                   "additionalProperties": false,
                   "description": "Current artifact at the item's station, or null when that station holds none.",
                   "properties": {
+                    "agent": {
+                      "additionalProperties": false,
+                      "description": "Agent the version was submitted as, or null when the version has no agent.",
+                      "properties": {
+                        "id": {
+                          "description": "Agent id.",
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "The agent's name at claim time.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
                     "content": {
                       "description": "Artifact content.",
                       "type": "string"
@@ -1097,6 +1188,28 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "agent": {
+                            "additionalProperties": false,
+                            "description": "Agent the inspection was recorded as, or null when the inspection has no agent.",
+                            "properties": {
+                              "id": {
+                                "description": "Agent id.",
+                                "type": "string"
+                              },
+                              "name": {
+                                "description": "The agent's name at claim time.",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "type": [
+                              "null",
+                              "object"
+                            ]
+                          },
                           "at": {
                             "description": "When the inspection was recorded, as an RFC3339 timestamp.",
                             "type": "string"
@@ -1154,7 +1267,8 @@
                           "verdict",
                           "findings",
                           "summary",
-                          "at"
+                          "at",
+                          "agent"
                         ],
                         "type": "object"
                       },
@@ -1193,7 +1307,8 @@
                     "note",
                     "createdBy",
                     "createdAt",
-                    "inspections"
+                    "inspections",
+                    "agent"
                   ],
                   "type": [
                     "null",
@@ -1872,7 +1987,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Submit the next version of the result for an item at its current station.\n\nThe item then goes to inspection or review. Only type text exists. Omit type, or set it to text.\n\nAn Inbox item in progress can be submitted. That places the item at the first station. A line with no stations is no_stations, and nothing is stored. An item whose status is not in progress or changes requested, or an Inbox item that is not in progress, is not_accepting_artifact. Another user's active builder claim is already_claimed.\n\n## Examples\n\nSubmit the next text version:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"content\":\"The rate limit is 100 requests a minute.\"}\n```\n\nSubmit a text version with a note:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"content\":\"The rate limit is 100 requests a minute.\",\"type\":\"text\",\"note\":\"Second draft.\"}\n```\n\nOmit type, or set it to text. No other type exists.",
+      "description": "Submit the next version of the result for an item at its current station.\n\nThe item then goes to inspection or review. Only type text exists. Omit type, or set it to text.\n\nPass agent to submit as a named agent. Omit agent, or send null, to submit with no agent. An unknown or empty agent name is invalid_request. The stored version includes agent as {\"id\",\"name\"} or null.\n\nAn Inbox item in progress can be submitted. That places the item at the first station. A line with no stations is no_stations, and nothing is stored. An item whose status is not in progress or changes requested, or an Inbox item that is not in progress, is not_accepting_artifact. Another user's active builder claim is already_claimed.\n\n## Examples\n\nSubmit the next text version:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"content\":\"The rate limit is 100 requests a minute.\"}\n```\n\nSubmit a text version with a note:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"content\":\"The rate limit is 100 requests a minute.\",\"type\":\"text\",\"note\":\"Second draft.\"}\n```\n\nOmit type, or set it to text. No other type exists.\n\nSubmit as a named agent:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"content\":\"# Draft\",\"agent\":\"Proposal writer\"}\n```",
       "inputSchema": {
         "additionalProperties": false,
         "examples": [
@@ -1885,9 +2000,21 @@
             "itemId": "33333333-3333-4333-8333-333333333333",
             "note": "Second draft.",
             "type": "text"
+          },
+          {
+            "agent": "Proposal writer",
+            "content": "# Draft",
+            "itemId": "33333333-3333-4333-8333-333333333333"
           }
         ],
         "properties": {
+          "agent": {
+            "description": "Optional agent name.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "content": {
             "description": "Text of this version.",
             "type": "string"
@@ -1926,6 +2053,28 @@
             "additionalProperties": false,
             "description": "The stored version, including its content. Inspections is empty until someone inspects it.",
             "properties": {
+              "agent": {
+                "additionalProperties": false,
+                "description": "Agent the version was submitted as, or null when the version has no agent.",
+                "properties": {
+                  "id": {
+                    "description": "Agent id.",
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "The agent's name at claim time.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
               "content": {
                 "description": "Artifact content.",
                 "type": "string"
@@ -1943,6 +2092,28 @@
                 "items": {
                   "additionalProperties": false,
                   "properties": {
+                    "agent": {
+                      "additionalProperties": false,
+                      "description": "Agent the inspection was recorded as, or null when the inspection has no agent.",
+                      "properties": {
+                        "id": {
+                          "description": "Agent id.",
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "The agent's name at claim time.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
                     "at": {
                       "description": "When the inspection was recorded, as an RFC3339 timestamp.",
                       "type": "string"
@@ -2000,7 +2171,8 @@
                     "verdict",
                     "findings",
                     "summary",
-                    "at"
+                    "at",
+                    "agent"
                   ],
                   "type": "object"
                 },
@@ -2039,7 +2211,8 @@
               "note",
               "createdBy",
               "createdAt",
-              "inspections"
+              "inspections",
+              "agent"
             ],
             "type": "object"
           }
@@ -2057,7 +2230,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Record your inspection of one artifact version.\n\nThis does not approve or reject the item. Other inspectors record theirs separately. The result lists every active inspection of that version, oldest first, one per inspector. Recording again replaces your earlier inspection.\n\nChoose kind yourself. Use human when you act in the user's name, and agent when you act in your own right. Pass that kind through unchanged. How the user signed in, with OAuth or an API key, does not choose kind or anything else.\n\nA findings verdict needs at least one finding. A pass cannot include a major finding. An item that is not open for inspection is not_inspectable. Another user's active inspector claim is already_claimed.\n\n## Examples\n\nRecord a passing inspection in the user's name:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"version\":1,\"kind\":\"human\",\"verdict\":\"pass\"}\n```\n\nRecord findings while acting on your own:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"version\":2,\"kind\":\"agent\",\"verdict\":\"findings\",\"findings\":[{\"text\":\"The limit is not stated.\",\"severity\":\"major\"}],\"summary\":\"The draft leaves the limit out.\"}\n```\n\nkind is human when you act in the user's name and agent when you act in your own right. How the user signed in does not choose it.",
+      "description": "Record your inspection of one artifact version.\n\nThis does not approve or reject the item. Other inspectors record theirs separately. The result lists every active inspection of that version, oldest first.\n\nChoose kind yourself. Use human when you act in the user's name, and agent when you act in your own right. Pass that kind through unchanged. How the user signed in, with OAuth or an API key, does not choose kind or anything else.\n\nPass agent with kind agent to inspect as a named agent. Omit agent, or send null, to inspect with no agent. agent with kind human is invalid_request. An unknown or empty agent name is invalid_request. Re-inspecting as a named agent replaces only that agent's earlier inspection, not another agent's inspection.\n\nA findings verdict needs at least one finding. A pass cannot include a major finding. An item that is not open for inspection is not_inspectable. Another user's active inspector claim is already_claimed.\n\n## Examples\n\nRecord a passing inspection in the user's name:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"version\":1,\"kind\":\"human\",\"verdict\":\"pass\"}\n```\n\nRecord findings while acting on your own:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"version\":2,\"kind\":\"agent\",\"verdict\":\"findings\",\"findings\":[{\"text\":\"The limit is not stated.\",\"severity\":\"major\"}],\"summary\":\"The draft leaves the limit out.\"}\n```\n\nkind is human when you act in the user's name and agent when you act in your own right. How the user signed in does not choose it.\n\nInspect as a named agent:\n\n```json\n{\"itemId\":\"33333333-3333-4333-8333-333333333333\",\"version\":2,\"kind\":\"agent\",\"agent\":\"Size checker\",\"verdict\":\"pass\"}\n```",
       "inputSchema": {
         "additionalProperties": false,
         "examples": [
@@ -2079,9 +2252,23 @@
             "summary": "The draft leaves the limit out.",
             "verdict": "findings",
             "version": 2
+          },
+          {
+            "agent": "Size checker",
+            "itemId": "33333333-3333-4333-8333-333333333333",
+            "kind": "agent",
+            "verdict": "pass",
+            "version": 2
           }
         ],
         "properties": {
+          "agent": {
+            "description": "Optional agent name (kind must be agent).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "findings": {
             "description": "Findings for a findings verdict. Each one is minor or major. Omit this on a pass that has none.",
             "items": {
@@ -2161,6 +2348,28 @@
             "additionalProperties": false,
             "description": "The version and every active inspection of it, oldest first, one per inspector.",
             "properties": {
+              "agent": {
+                "additionalProperties": false,
+                "description": "Agent the version was submitted as, or null when the version has no agent.",
+                "properties": {
+                  "id": {
+                    "description": "Agent id.",
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "The agent's name at claim time.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
               "content": {
                 "description": "Artifact content.",
                 "type": "string"
@@ -2178,6 +2387,28 @@
                 "items": {
                   "additionalProperties": false,
                   "properties": {
+                    "agent": {
+                      "additionalProperties": false,
+                      "description": "Agent the inspection was recorded as, or null when the inspection has no agent.",
+                      "properties": {
+                        "id": {
+                          "description": "Agent id.",
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "The agent's name at claim time.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
                     "at": {
                       "description": "When the inspection was recorded, as an RFC3339 timestamp.",
                       "type": "string"
@@ -2235,7 +2466,8 @@
                     "verdict",
                     "findings",
                     "summary",
-                    "at"
+                    "at",
+                    "agent"
                   ],
                   "type": "object"
                 },
@@ -2274,7 +2506,8 @@
               "note",
               "createdBy",
               "createdAt",
-              "inspections"
+              "inspections",
+              "agent"
             ],
             "type": "object"
           }

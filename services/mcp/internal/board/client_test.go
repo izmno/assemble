@@ -74,7 +74,7 @@ func TestClientReads(t *testing.T) {
 	if got.Work[0].Station.Name != "Spec" || got.Work[0].Instructions.Role != "builder" || got.Work[0].CurrentArtifact == nil || got.Work[0].CurrentArtifact.Content != "# spec" || got.Work[0].CurrentArtifact.CreatedAt != "2026-12-13T12:00:00.123456Z" {
 		t.Fatalf("shape %+v", got.Work[0])
 	}
-	if got.Work[0].CurrentArtifact.Inspections == nil || len(got.Work[0].CurrentArtifact.Inspections) != 1 || got.Work[0].CurrentArtifact.Inspections[0].Findings == nil || len(got.Work[0].CurrentArtifact.Inspections[0].Findings) != 0 {
+	if got.Work[0].CurrentArtifact.Inspections == nil || len(got.Work[0].CurrentArtifact.Inspections) != 1 || got.Work[0].CurrentArtifact.Inspections[0].Findings == nil || len(got.Work[0].CurrentArtifact.Inspections[0].Findings) != 0 || got.Work[0].CurrentArtifact.Agent != nil || got.Work[0].CurrentArtifact.Inspections[0].Agent != nil {
 		t.Fatalf("inspections %+v", got.Work[0].CurrentArtifact.Inspections)
 	}
 	if got.Work[0].Feedback == nil || len(got.Work[0].Feedback) != 1 || got.Work[0].Feedback[0].Author != "Grace" || got.Work[0].Feedback[0].CreatedAt != "2026-12-13T12:04:00Z" {
@@ -148,8 +148,16 @@ func TestClientReads(t *testing.T) {
 		{"version":1,"stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","type":"text","status":"superseded","note":"keep","createdBy":"Grace","createdAt":"2026-12-13T12:00:00.123456Z"}
 	]}`
 	arts, err := c.ListArtifacts(context.Background(), "a/b")
-	if err != nil || path != "/v1/items/a%2Fb/artifacts" || len(arts) != 2 || arts[0].Version != 2 || arts[0].Note != nil || arts[1].Note == nil || *arts[1].Note != note || arts[1].CreatedAt != "2026-12-13T12:00:00.123456Z" {
+	if err != nil || path != "/v1/items/a%2Fb/artifacts" || len(arts) != 2 || arts[0].Version != 2 || arts[0].Note != nil || arts[1].Note == nil || *arts[1].Note != note || arts[1].CreatedAt != "2026-12-13T12:00:00.123456Z" || arts[0].Agent != nil || arts[1].Agent != nil {
 		t.Fatalf("%s %+v %v", path, arts, err)
+	}
+	reply = `{"artifacts":[
+		{"version":2,"stationId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","type":"text","status":"current","note":null,"createdBy":"Ada","createdAt":"2026-12-13T12:02:00Z","agent":{"id":"7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Proposal writer"}},
+		{"version":1,"stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","type":"text","status":"superseded","note":"keep","createdBy":"Grace","createdAt":"2026-12-13T12:00:00.123456Z","agent":null}
+	]}`
+	arts, err = c.ListArtifacts(context.Background(), "a/b")
+	if err != nil || len(arts) != 2 || arts[0].Agent == nil || arts[0].Agent.Name != "Proposal writer" || arts[1].Agent != nil {
+		t.Fatalf("%+v %v", arts, err)
 	}
 	for _, body := range []string{`{"artifacts":null}`, `{}`} {
 		reply = body
@@ -184,8 +192,13 @@ func TestClientReads(t *testing.T) {
 	if err != nil || method != http.MethodGet || path != "/v1/items/a%2Fb/artifacts/1" || rawQuery != "stationId=s+1" {
 		t.Fatalf("%s %s %q %v", method, path, rawQuery, err)
 	}
-	if gotArt.Version != 1 || gotArt.Status != "superseded" || gotArt.Content != "version one" || gotArt.Note == nil || *gotArt.Note != "keep" || gotArt.CreatedBy != "Ada Lovelace" || len(gotArt.Inspections) != 1 || gotArt.Inspections[0].Findings == nil || gotArt.Inspections[0].By != "Grace Hopper" {
+	if gotArt.Version != 1 || gotArt.Status != "superseded" || gotArt.Content != "version one" || gotArt.Note == nil || *gotArt.Note != "keep" || gotArt.CreatedBy != "Ada Lovelace" || len(gotArt.Inspections) != 1 || gotArt.Inspections[0].Findings == nil || gotArt.Inspections[0].By != "Grace Hopper" || gotArt.Agent != nil || gotArt.Inspections[0].Agent != nil {
 		t.Fatalf("%+v", gotArt)
+	}
+	reply = `{"version":2,"stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","type":"text","status":"current","content":"version two","note":null,"createdBy":"Ada","createdAt":"2026-12-13T12:02:00Z","agent":{"id":"7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Proposal writer"},"inspections":[{"by":"Ada","userId":"11111111-1111-4111-8111-111111111111","kind":"agent","verdict":"pass","findings":[],"summary":null,"at":"2026-12-13T12:03:00Z","agent":{"id":"51d0aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Size checker"}}]}`
+	gotArt, err = c.GetArtifact(context.Background(), "item", 2, "station")
+	if err != nil || gotArt.Agent == nil || gotArt.Agent.Name != "Proposal writer" || len(gotArt.Inspections) != 1 || gotArt.Inspections[0].Agent == nil || gotArt.Inspections[0].Agent.Name != "Size checker" {
+		t.Fatalf("%+v %v", gotArt, err)
 	}
 	reply = `{"version":2,"stationId":"s","type":"text","status":"current","content":"version two","note":null,"createdBy":"Ada Lovelace","createdAt":"2026-12-13T12:02:00Z"}`
 	gotArt, err = c.GetArtifact(context.Background(), "item", 2, "station")
@@ -450,7 +463,7 @@ func TestClientSubmitAndInspect(t *testing.T) {
 	if method != http.MethodPost || path != "/v1/items/a%2Fb/artifacts" || contentType != "application/json" || raw != `{"userId":"user/ada","content":"hello"}` {
 		t.Fatalf("%s %s type %q body %s", method, path, contentType, raw)
 	}
-	if got.Version != 1 || got.Content != "hello" || got.CreatedAt != "2026-12-13T12:00:00.123456Z" || got.Inspections == nil || len(got.Inspections) != 0 {
+	if got.Version != 1 || got.Content != "hello" || got.CreatedAt != "2026-12-13T12:00:00.123456Z" || got.Inspections == nil || len(got.Inspections) != 0 || got.Agent != nil {
 		t.Fatalf("%+v", got)
 	}
 
@@ -464,8 +477,22 @@ func TestClientSubmitAndInspect(t *testing.T) {
 	if raw != `{"userId":"user/ada","content":"hello","type":"text","note":"Second draft."}` {
 		t.Fatal(raw)
 	}
-	if got.Note == nil || *got.Note != note || len(got.Inspections) != 1 || got.Inspections[0].Findings == nil || len(got.Inspections[0].Findings) != 0 {
+	if got.Note == nil || *got.Note != note || len(got.Inspections) != 1 || got.Inspections[0].Findings == nil || len(got.Inspections[0].Findings) != 0 || got.Agent != nil || got.Inspections[0].Agent != nil {
 		t.Fatalf("%+v", got)
+	}
+
+	agent := "Proposal writer"
+	status = http.StatusCreated
+	reply = `{"version":3,"stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","type":"text","status":"current","content":"# Draft","note":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00.123456Z","inspections":[],"agent":{"id":"7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Proposal writer"}}`
+	got, err = c.SubmitArtifact(context.Background(), "a/b", NewArtifact{UserID: "user/ada", Content: "# Draft", Agent: &agent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw != `{"userId":"user/ada","content":"# Draft","agent":"Proposal writer"}` {
+		t.Fatal(raw)
+	}
+	if got.Agent == nil || got.Agent.ID != "7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" || got.Agent.Name != "Proposal writer" {
+		t.Fatalf("%+v", got.Agent)
 	}
 
 	status = http.StatusOK
@@ -477,7 +504,20 @@ func TestClientSubmitAndInspect(t *testing.T) {
 	if method != http.MethodPost || path != "/v1/items/a%2Fb/artifacts/2/inspection" || contentType != "application/json" || raw != `{"userId":"user/ada","kind":"human","verdict":"pass"}` {
 		t.Fatalf("%s %s type %q body %s", method, path, contentType, raw)
 	}
-	if got.Version != 2 || len(got.Inspections) != 1 || got.Inspections[0].Findings == nil {
+	if got.Version != 2 || len(got.Inspections) != 1 || got.Inspections[0].Findings == nil || got.Agent != nil || got.Inspections[0].Agent != nil {
+		t.Fatalf("%+v", got)
+	}
+
+	checker := "Size checker"
+	reply = `{"version":2,"stationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","type":"text","status":"current","content":"hello","note":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00.123456Z","agent":{"id":"7a10aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Proposal writer"},"inspections":[{"by":"Ada","userId":"user/ada","kind":"agent","verdict":"pass","findings":[],"summary":null,"at":"2026-12-13T12:00:00.123456Z","agent":{"id":"51d0aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Size checker"}}]}`
+	got, err = c.RecordInspection(context.Background(), "a/b", 2, NewInspection{UserID: "user/ada", Kind: "agent", Verdict: "pass", Agent: &checker})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw != `{"userId":"user/ada","kind":"agent","verdict":"pass","agent":"Size checker"}` {
+		t.Fatal(raw)
+	}
+	if got.Agent == nil || got.Agent.Name != "Proposal writer" || len(got.Inspections) != 1 || got.Inspections[0].Agent == nil || got.Inspections[0].Agent.ID != "51d0aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" || got.Inspections[0].Agent.Name != "Size checker" {
 		t.Fatalf("%+v", got)
 	}
 

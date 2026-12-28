@@ -128,17 +128,20 @@ type WorkEntry struct {
 }
 
 // ArtifactSummary is one version of an item without its content.
+// Agent is the named agent the version was submitted as, or null when it has none.
 type ArtifactSummary struct {
-	Version   int     `json:"version" jsonschema:"Version number at this station, starting at 1."`
-	StationID string  `json:"stationId" jsonschema:"Station that holds this version."`
-	Type      string  `json:"type" jsonschema:"Kind of artifact. text is the type the board accepts."`
-	Status    string  `json:"status" jsonschema:"current while this is the latest version at its station, then superseded or outdated."`
-	Note      *string `json:"note" jsonschema:"Optional note. Null when the version has none."`
-	CreatedBy string  `json:"createdBy" jsonschema:"Display name of the person who submitted the version."`
-	CreatedAt string  `json:"createdAt" jsonschema:"When the version was submitted, as an RFC3339 timestamp."`
+	Version   int         `json:"version" jsonschema:"Version number at this station, starting at 1."`
+	StationID string      `json:"stationId" jsonschema:"Station that holds this version."`
+	Type      string      `json:"type" jsonschema:"Kind of artifact. text is the type the board accepts."`
+	Status    string      `json:"status" jsonschema:"current while this is the latest version at its station, then superseded or outdated."`
+	Note      *string     `json:"note" jsonschema:"Optional note. Null when the version has none."`
+	CreatedBy string      `json:"createdBy" jsonschema:"Display name of the person who submitted the version."`
+	CreatedAt string      `json:"createdAt" jsonschema:"When the version was submitted, as an RFC3339 timestamp."`
+	Agent     *ClaimAgent `json:"agent" jsonschema:"Agent the version was submitted as, or null when the version has no agent."`
 }
 
 // Artifact is one stored version of an item, including its content.
+// Agent is the named agent the version was submitted as, or null when it has none.
 type Artifact struct {
 	Version     int          `json:"version" jsonschema:"Version number at this station, starting at 1."`
 	StationID   string       `json:"stationId" jsonschema:"Station that holds this version."`
@@ -149,17 +152,20 @@ type Artifact struct {
 	CreatedBy   string       `json:"createdBy" jsonschema:"Display name of the person who submitted the version."`
 	CreatedAt   string       `json:"createdAt" jsonschema:"When the version was submitted, as an RFC3339 timestamp."`
 	Inspections []Inspection `json:"inspections" jsonschema:"Inspections of this version, oldest first. Empty when there are none."`
+	Agent       *ClaimAgent  `json:"agent" jsonschema:"Agent the version was submitted as, or null when the version has no agent."`
 }
 
 // Inspection is one review of an artifact version.
+// Agent is the named agent the inspection was recorded as, or null when it has none.
 type Inspection struct {
-	By       string    `json:"by" jsonschema:"Display name of the inspector, or an empty string when unknown."`
-	UserID   string    `json:"userId" jsonschema:"Accounts user id of the inspector."`
-	Kind     string    `json:"kind" jsonschema:"human or agent."`
-	Verdict  string    `json:"verdict" jsonschema:"pass or findings."`
-	Findings []Finding `json:"findings" jsonschema:"Findings recorded by this inspection. Empty when there are none."`
-	Summary  *string   `json:"summary" jsonschema:"Inspection summary. Null when there is none."`
-	At       string    `json:"at" jsonschema:"When the inspection was recorded, as an RFC3339 timestamp."`
+	By       string      `json:"by" jsonschema:"Display name of the inspector, or an empty string when unknown."`
+	UserID   string      `json:"userId" jsonschema:"Accounts user id of the inspector."`
+	Kind     string      `json:"kind" jsonschema:"human or agent."`
+	Verdict  string      `json:"verdict" jsonschema:"pass or findings."`
+	Findings []Finding   `json:"findings" jsonschema:"Findings recorded by this inspection. Empty when there are none."`
+	Summary  *string     `json:"summary" jsonschema:"Inspection summary. Null when there is none."`
+	At       string      `json:"at" jsonschema:"When the inspection was recorded, as an RFC3339 timestamp."`
+	Agent    *ClaimAgent `json:"agent" jsonschema:"Agent the inspection was recorded as, or null when the inspection has no agent."`
 }
 
 // Finding is one point recorded by an inspection.
@@ -169,12 +175,13 @@ type Finding struct {
 }
 
 // NewArtifact is an artifact submitted for an item.
-// UserID is the signed-in user. Nil Type and Note are omitted from the board body.
+// UserID is the signed-in user. Nil Type, Note, and Agent are omitted from the board body.
 type NewArtifact struct {
 	UserID  string
 	Content string
 	Type    *string
 	Note    *string
+	Agent   *string
 }
 
 // FindingInput is one finding sent with an inspection.
@@ -184,13 +191,14 @@ type FindingInput struct {
 }
 
 // NewInspection is an inspection recorded on an artifact version.
-// UserID is the signed-in user. Nil Findings and Summary are omitted from the board body.
+// UserID is the signed-in user. Nil Findings, Summary, and Agent are omitted from the board body.
 type NewInspection struct {
 	UserID   string
 	Kind     string
 	Verdict  string
 	Findings *[]FindingInput
 	Summary  *string
+	Agent    *string
 }
 
 // NewMessage is a message posted to an item's conversation.
@@ -467,13 +475,15 @@ func (c *Client) ReleaseWork(ctx context.Context, itemID, userID string) error {
 }
 
 // SubmitArtifact stores the next version of itemID and returns it.
+// A nil Agent is omitted from the board body. A non-nil Agent is sent as that name.
 func (c *Client) SubmitArtifact(ctx context.Context, itemID string, in NewArtifact) (Artifact, error) {
 	body := struct {
 		UserID  string  `json:"userId"`
 		Content string  `json:"content"`
 		Type    *string `json:"type,omitempty"`
 		Note    *string `json:"note,omitempty"`
-	}{UserID: in.UserID, Content: in.Content, Type: in.Type, Note: in.Note}
+		Agent   *string `json:"agent,omitempty"`
+	}{UserID: in.UserID, Content: in.Content, Type: in.Type, Note: in.Note, Agent: in.Agent}
 	var out Artifact
 	path := "/v1/items/" + url.PathEscape(itemID) + "/artifacts"
 	if err := c.do(ctx, http.MethodPost, path, body, http.StatusCreated, &out); err != nil {
@@ -485,6 +495,7 @@ func (c *Client) SubmitArtifact(ctx context.Context, itemID string, in NewArtifa
 
 // RecordInspection stores an inspection of one version and returns that version
 // with its active inspections, oldest first.
+// A nil Agent is omitted from the board body. A non-nil Agent is sent as that name.
 func (c *Client) RecordInspection(ctx context.Context, itemID string, version int, in NewInspection) (Artifact, error) {
 	body := struct {
 		UserID   string          `json:"userId"`
@@ -492,7 +503,8 @@ func (c *Client) RecordInspection(ctx context.Context, itemID string, version in
 		Verdict  string          `json:"verdict"`
 		Findings *[]FindingInput `json:"findings,omitempty"`
 		Summary  *string         `json:"summary,omitempty"`
-	}{UserID: in.UserID, Kind: in.Kind, Verdict: in.Verdict, Findings: in.Findings, Summary: in.Summary}
+		Agent    *string         `json:"agent,omitempty"`
+	}{UserID: in.UserID, Kind: in.Kind, Verdict: in.Verdict, Findings: in.Findings, Summary: in.Summary, Agent: in.Agent}
 	var out Artifact
 	path := "/v1/items/" + url.PathEscape(itemID) + "/artifacts/" + strconv.Itoa(version) + "/inspection"
 	if err := c.do(ctx, http.MethodPost, path, body, http.StatusOK, &out); err != nil {

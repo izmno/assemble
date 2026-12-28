@@ -7,5 +7,9 @@
     "title": "Submit a text version with a note",
     "input": {"itemId": "33333333-3333-4333-8333-333333333333", "content": "The rate limit is 100 requests a minute.", "type": "text", "note": "Second draft."},
     "note": "Omit type, or set it to text. No other type exists."
+  },
+  {
+    "title": "Submit as a named agent",
+    "input": {"itemId": "33333333-3333-4333-8333-333333333333", "content": "# Draft", "agent": "Proposal writer"}
   }
 ]

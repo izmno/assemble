@@ -30,6 +30,7 @@ type submitInspectionInput struct {
 	Verdict  string              `json:"verdict" jsonschema:"pass, or findings when the inspection records problems."`
 	Findings []inspectionFinding `json:"findings,omitempty" jsonschema:"Findings for a findings verdict. Each one is minor or major. Omit this on a pass that has none."`
 	Summary  *string             `json:"summary,omitempty" jsonschema:"Optional summary of the inspection."`
+	Agent    *string             `json:"agent,omitempty" jsonschema:"Optional agent name (kind must be agent)."`
 }
 
 type submitInspectionOutput struct {
@@ -93,9 +94,10 @@ func submitInspectionHandler(d Deps) mcp.ToolHandlerFor[submitInspectionInput, s
 			Verdict:  in.Verdict,
 			Findings: findingInputs(in.Findings),
 			Summary:  in.Summary,
+			Agent:    in.Agent,
 		})
 		if err != nil {
-			return nil, submitInspectionOutput{}, submitFailure(err)
+			return nil, submitInspectionOutput{}, submitAgentFailure(err, in.Agent)
 		}
 		normalizeArtifact(&art)
 		return nil, submitInspectionOutput{Artifact: art}, nil
