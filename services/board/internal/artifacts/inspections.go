@@ -155,7 +155,7 @@ func (s *Service) Inspect(ctx context.Context, itemID string, version int, in In
 	if err != nil {
 		return Artifact{}, err
 	}
-	return s.withRaw(ctx, art, rec)
+	return s.withPlain(ctx, art, rec)
 }
 
 func (s *Service) knownUser(ctx context.Context, id string) (string, error) {

@@ -723,9 +723,9 @@ func (h *Server) CreateMessage(w http.ResponseWriter, r *http.Request, itemID st
 // CreateArtifact implements ServerInterface.
 func (h *Server) CreateArtifact(w http.ResponseWriter, r *http.Request, itemID string) {
 	var body struct {
-		UserId          string  `json:"userId"`
+		UserID          string  `json:"userId"`
 		Content         *string `json:"content"`
-		ArtifactId      *string `json:"artifactId"`
+		ArtifactID      *string `json:"artifactId"`
 		ArtifactVersion *int    `json:"artifactVersion"`
 		Type            *string `json:"type"`
 		Note            *string `json:"note"`
@@ -736,8 +736,8 @@ func (h *Server) CreateArtifact(w http.ResponseWriter, r *http.Request, itemID s
 		return
 	}
 	in := artifacts.Input{
-		UserID:          body.UserId,
-		ArtifactID:      body.ArtifactId,
+		UserID:          body.UserID,
+		ArtifactID:      body.ArtifactID,
 		ArtifactVersion: body.ArtifactVersion,
 		Type:            body.Type,
 		Note:            body.Note,

@@ -486,7 +486,7 @@ func (s *Service) fillCurrent(ctx context.Context, picked []candidate) error {
 		if s.docs == nil {
 			return artifacts.ErrStorageUnavailable
 		}
-		content, err := s.docs.Raw(ctx, picked[i].art.ArtifactID, picked[i].art.ArtifactVersion)
+		content, err := artifacts.ReadPlain(ctx, s.docs, *picked[i].art)
 		if err != nil {
 			return artifacts.ErrStorageUnavailable
 		}

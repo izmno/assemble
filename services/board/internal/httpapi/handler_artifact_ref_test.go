@@ -46,6 +46,13 @@ func TestSubmitStoredHTMLByReferenceHTTP(t *testing.T) {
 	if docs.calls != 0 {
 		t.Fatalf("stored a new document %d", docs.calls)
 	}
+	one := getArt(t, h, "/v1/items/"+artItem+"/artifacts/1?stationId="+artStation)
+	var read struct {
+		Content string `json:"content"`
+	}
+	if one.Code != http.StatusOK || json.Unmarshal(one.Body.Bytes(), &read) != nil || read.Content != got.Content || strings.Contains(one.Body.String(), "<p>") {
+		t.Fatalf("get %d %s", one.Code, one.Body.String())
+	}
 }
 
 func TestSubmitReferenceValidationHTTP(t *testing.T) {
@@ -157,6 +164,13 @@ func TestSubmitLargeHTMLByReferenceUsesTextNotRawCeiling(t *testing.T) {
 	if status != http.StatusCreated || json.Unmarshal([]byte(raw), &got) != nil || got.MediaType != "text/html" || utf8.RuneCountInString(got.Content) > 100000 || !strings.HasSuffix(got.Content, "[Shortened to 100,000 characters.]") || !sawText || sawRaw {
 		t.Fatalf("%d text %v raw %v %s", status, sawText, sawRaw, raw)
 	}
+	one := getArt(t, h, "/v1/items/"+artItem+"/artifacts/1?stationId="+artStation)
+	var read struct {
+		Content string `json:"content"`
+	}
+	if one.Code != http.StatusOK || json.Unmarshal(one.Body.Bytes(), &read) != nil || read.Content != got.Content || sawRaw {
+		t.Fatalf("get %d raw %v %s", one.Code, sawRaw, one.Body.String())
+	}
 }
 
 func TestInlineSubmitHTTPUnchanged(t *testing.T) {
@@ -169,6 +183,10 @@ func TestInlineSubmitHTTPUnchanged(t *testing.T) {
 	status, raw := postArt(t, h, artItem, `{"userId":"user-ada","content":"# Hello"}`)
 	if status != http.StatusCreated || !strings.Contains(raw, `"content":"# Hello"`) || !strings.Contains(raw, `"mediaType":"text/markdown"`) {
 		t.Fatalf("%d %s", status, raw)
+	}
+	one := getArt(t, h, "/v1/items/"+artItem+"/artifacts/1?stationId="+artStation)
+	if one.Code != http.StatusOK || !strings.Contains(one.Body.String(), `"content":"# Hello"`) {
+		t.Fatalf("get %d %s", one.Code, one.Body.String())
 	}
 	status, raw = postArt(t, h, artItem, `{"userId":"user-ada","content":"`+strings.Repeat("a", 100001)+`"}`)
 	if status != http.StatusBadRequest || !strings.Contains(raw, "content must be at most 100000 characters") {

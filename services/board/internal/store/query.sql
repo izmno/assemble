@@ -154,7 +154,7 @@ ORDER BY created_at DESC, seq DESC
 LIMIT 500;
 
 -- name: GetItemArtifact :one
-SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version, agent_id, agent_name
+SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version, media_type, agent_id, agent_name
 FROM board_artifacts
 WHERE item_id = ? AND station_id = ? AND version = ?;
 
@@ -179,7 +179,7 @@ INSERT INTO board_artifacts (
 );
 
 -- name: GetArtifactAt :one
-SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version, agent_id, agent_name
+SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version, media_type, agent_id, agent_name
 FROM board_artifacts
 WHERE item_id = ? AND station_id = ? AND version = ?;
 
@@ -331,7 +331,7 @@ WHERE station_id IS NOT NULL
 ORDER BY status_changed_at ASC, seq ASC;
 
 -- name: GetCurrentStationArtifact :one
-SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version, agent_id, agent_name
+SELECT version, station_id, type, status, note, created_by, created_at, artifact_id, artifact_version, media_type, agent_id, agent_name
 FROM board_artifacts
 WHERE item_id = ? AND station_id = ? AND status = 'current';
 

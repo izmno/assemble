@@ -91,6 +91,7 @@ func (d *stubDocs) Version(_ context.Context, artifactID string, artifactVersion
 func (d *stubDocs) OpenPlain(_ context.Context, artifactID string, artifactVersion int, mediaType string) (io.ReadCloser, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.raws++
 	if d.down || d.err != nil || d.rawErr != nil {
 		return nil, ErrStorageUnavailable
 	}

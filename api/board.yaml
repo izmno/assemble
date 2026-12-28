@@ -833,9 +833,13 @@ paths:
       summary: Read one artifact version, including its content.
       description: |
         stationId is required and names the station whose version this is.
-        Any status is returned, including superseded and outdated. An unknown
-        item is 404. A missing version at that station is 404. A legacy item
-        version without a reference is 404.
+        Any status is returned, including superseded and outdated. content
+        is the document's plain text, at most 100,000 characters. HTML uses
+        the artifacts service /text extraction. Markdown uses the stored
+        text. Text longer than 100,000 characters ends with
+        [Shortened to 100,000 characters.]. An unknown item is 404. A
+        missing version at that station is 404. A legacy item version
+        without a reference is 404.
       parameters:
         - name: stationId
           in: query

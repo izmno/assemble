@@ -345,7 +345,8 @@ func (s *Service) List(ctx context.Context, itemID string) ([]Artifact, error) {
 // ErrItemNotFound. A missing version is ErrNotFound. A legacy version
 // without a reference is ErrNotFound. Any status is returned. CreatedBy is
 // the submitter's display name, or empty when accounts no longer knows the
-// user. Content is the raw bytes of the pinned artifacts version.
+// user. Content is the plain text of the pinned document, shortened when
+// it exceeds MaxContent.
 func (s *Service) Get(ctx context.Context, itemID, stationID string, version int) (Artifact, error) {
 	stationID, err := canonicalStation(stationID)
 	if err != nil {
@@ -372,7 +373,7 @@ func (s *Service) Get(ctx context.Context, itemID, stationID string, version int
 	if err != nil {
 		return Artifact{}, err
 	}
-	return s.withRaw(ctx, art, rec)
+	return s.withPlain(ctx, art, rec)
 }
 
 func (s *Service) ensureItem(ctx context.Context, itemID string) error {
@@ -520,8 +521,8 @@ func referenced(rec Record) bool {
 	return rec.ArtifactID != "" && rec.ArtifactVersion > 0
 }
 
-func (s *Service) withRaw(ctx context.Context, art Artifact, rec Record) (Artifact, error) {
-	content, err := s.raw(ctx, rec)
+func (s *Service) withPlain(ctx context.Context, art Artifact, rec Record) (Artifact, error) {
+	content, err := ReadPlain(ctx, s.docs, rec)
 	if err != nil {
 		return Artifact{}, err
 	}
@@ -529,15 +530,30 @@ func (s *Service) withRaw(ctx context.Context, art Artifact, rec Record) (Artifa
 	return art, nil
 }
 
-func (s *Service) raw(ctx context.Context, rec Record) (string, error) {
-	if s.docs == nil {
+// ReadPlain returns the plain text of a pinned document. HTML uses the
+// artifacts /text extraction. Markdown uses the stored text. The result is
+// at most MaxContent characters and is read with a bounded stream.
+func ReadPlain(ctx context.Context, docs Docs, rec Record) (string, error) {
+	if docs == nil {
 		return "", ErrStorageUnavailable
 	}
-	content, err := s.docs.Raw(ctx, rec.ArtifactID, rec.ArtifactVersion)
+	media := rec.MediaType
+	if media == "" {
+		media = MediaTypeMarkdown
+	}
+	if media != MediaTypeMarkdown && media != MediaTypeHTML {
+		return "", ErrStorageUnavailable
+	}
+	body, err := docs.OpenPlain(ctx, rec.ArtifactID, rec.ArtifactVersion, media)
 	if err != nil {
 		return "", ErrStorageUnavailable
 	}
-	return content, nil
+	defer body.Close()
+	text, err := readPreview(body)
+	if err != nil {
+		return "", ErrStorageUnavailable
+	}
+	return text, nil
 }
 
 func (s *Service) version(state ItemState, stationID string, version int, norm normalized, artifactID string, artifactVersion int) Record {

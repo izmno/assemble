@@ -34,6 +34,10 @@ func TestSubmitHTMLByReference(t *testing.T) {
 	if docs.calls != 0 || len(m.rows) != 1 || m.rows[0].ArtifactID != htmlDoc || m.rows[0].ArtifactVersion != 1 || m.rows[0].MediaType != MediaTypeHTML {
 		t.Fatalf("stored %+v calls %d", m.rows, docs.calls)
 	}
+	read, err := svc.Get(context.Background(), itemID, station, 1)
+	if err != nil || read.Content != got.Content || read.ArtifactID != htmlDoc || read.MediaType != MediaTypeHTML {
+		t.Fatalf("get %v %+v", err, read)
+	}
 }
 
 func TestSubmitMarkdownByReference(t *testing.T) {
@@ -119,6 +123,10 @@ func TestSubmitReferenceShortensAndKeepsPin(t *testing.T) {
 	got, err := svc.Create(context.Background(), itemID, Input{UserID: userAda, ArtifactID: &id, ArtifactVersion: &ver})
 	if err != nil || utf8.RuneCountInString(got.Content) > MaxContent || !strings.HasSuffix(got.Content, ShortenedMark) || !strings.Contains(got.Content, "\n"+ShortenedMark) {
 		t.Fatalf("%v len %d", err, utf8.RuneCountInString(got.Content))
+	}
+	read, err := svc.Get(context.Background(), itemID, station, 1)
+	if err != nil || read.Content != got.Content {
+		t.Fatalf("get %v", err)
 	}
 	docs.putDoc(htmlDoc, 2, MediaTypeHTML, "<p>later</p>", "later")
 	listed, err := svc.List(context.Background(), itemID)

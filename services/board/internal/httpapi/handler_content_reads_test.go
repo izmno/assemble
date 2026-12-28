@@ -170,5 +170,8 @@ func (d *workListDocs) Version(context.Context, string, int) (string, error) {
 }
 
 func (d *workListDocs) OpenPlain(_ context.Context, artifactID string, _ int, _ string) (io.ReadCloser, error) {
+	if d.err != nil {
+		return nil, d.err
+	}
 	return io.NopCloser(strings.NewReader(d.body[artifactID])), nil
 }
