@@ -1038,12 +1038,28 @@ paths:
       operationId: getArtifactVersionRaw
       summary: Read the raw bytes of one artifact version.
       description: |
-        Cookie session or API key. The stored Markdown bytes are returned
-        unchanged, including a full-size document. An unknown artifact or
-        version is 404 not_found.
+        Cookie session or API key. The stored Markdown, HTML, or PDF bytes
+        are returned unchanged, including a full-size document. HTML is
+        served as text/plain so a browser does not run it under this
+        origin. Optional query download is true or false and defaults to
+        false. Any other download value is 400 invalid_request. An unknown
+        artifact or version is 404 not_found.
+      parameters:
+        - name: download
+          in: query
+          required: false
+          description: |
+            When true, Content-Disposition is attachment with filename
+            artifact-{artifactId}-v{version} and the kind extension .md,
+            .html, or .pdf. Omitted or false keeps Content-Disposition
+            inline. Any value other than true or false is 400
+            invalid_request.
+          schema:
+            type: boolean
+            default: false
       responses:
         "200":
-          description: The stored Markdown bytes.
+          description: The stored Markdown, HTML, or PDF bytes.
           headers:
             Content-Type:
               required: true
@@ -1051,6 +1067,8 @@ paths:
                 type: string
                 enum:
                   - text/markdown; charset=utf-8
+                  - text/plain; charset=utf-8
+                  - application/pdf
             X-Content-Type-Options:
               required: true
               schema:
@@ -1065,14 +1083,30 @@ paths:
                   - no-referrer
             Content-Disposition:
               required: true
+              description: |
+                inline when download is omitted or false. attachment;
+                filename="artifact-{artifactId}-v{version}.{md|html|pdf}"
+                when download is true.
+              schema:
+                type: string
+            Content-Security-Policy:
+              required: false
+              description: Set to frame-ancestors 'self' on PDF responses.
               schema:
                 type: string
                 enum:
-                  - inline
+                  - frame-ancestors 'self'
           content:
             text/markdown:
               schema:
                 type: string
+            text/plain:
+              schema:
+                type: string
+            application/pdf:
+              schema:
+                type: string
+                format: binary
         "400":
           $ref: "#/components/responses/Error"
         "401":
@@ -1092,8 +1126,9 @@ paths:
         Cookie session or API key. Cookie GET callers do not send
         X-Requested-With. The rendered HTML bytes are returned unchanged.
         Every 200 sets Content-Type, Content-Security-Policy,
-        X-Content-Type-Options, and Referrer-Policy. An unknown artifact
-        or version is 404 not_found.
+        X-Content-Type-Options, and Referrer-Policy. A PDF document is
+        400 unsupported_kind. An unknown artifact or version is 404
+        not_found.
       responses:
         "200":
           description: The rendered HTML page.
@@ -1145,10 +1180,11 @@ paths:
         Cookie session or API key. Cookie GET callers do not send
         X-Requested-With. The plain-text bytes are returned unchanged.
         Every 200 sets Content-Type, X-Content-Type-Options, and
-        Referrer-Policy. An unknown artifact or version is 404 not_found.
+        Referrer-Policy. An unreadable PDF is 422 unreadable. An unknown
+        artifact or version is 404 not_found.
       responses:
         "200":
-          description: The plain-text form of the stored Markdown.
+          description: The plain-text form of the stored document.
           headers:
             Content-Type:
               required: true
@@ -1177,6 +1213,8 @@ paths:
         "401":
           $ref: "#/components/responses/Error"
         "404":
+          $ref: "#/components/responses/Error"
+        "422":
           $ref: "#/components/responses/Error"
         "503":
           $ref: "#/components/responses/Error"
@@ -2816,12 +2854,17 @@ components:
           type: string
           enum:
             - markdown
+            - html
+            - pdf
         version:
           type: integer
         mediaType:
           type: string
+          description: text/markdown, text/html, or application/pdf.
           enum:
             - text/markdown
+            - text/html
+            - application/pdf
         maxBytes:
           type:
             - integer
@@ -2889,8 +2932,11 @@ components:
           type: integer
         mediaType:
           type: string
+          description: text/markdown, text/html, or application/pdf.
           enum:
             - text/markdown
+            - text/html
+            - application/pdf
         sizeBytes:
           type: integer
         sha256:

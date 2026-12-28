@@ -16,13 +16,19 @@ import (
 
 // Defines values for ArtifactTypeKind.
 const (
+	Html     ArtifactTypeKind = "html"
 	Markdown ArtifactTypeKind = "markdown"
+	Pdf      ArtifactTypeKind = "pdf"
 )
 
 // Valid indicates whether the value is a known member of the ArtifactTypeKind enum.
 func (e ArtifactTypeKind) Valid() bool {
 	switch e {
+	case Html:
+		return true
 	case Markdown:
+		return true
+	case Pdf:
 		return true
 	default:
 		return false
@@ -31,12 +37,18 @@ func (e ArtifactTypeKind) Valid() bool {
 
 // Defines values for ArtifactTypeMediaType.
 const (
-	ArtifactTypeMediaTypeTextmarkdown ArtifactTypeMediaType = "text/markdown"
+	ArtifactTypeMediaTypeApplicationpdf ArtifactTypeMediaType = "application/pdf"
+	ArtifactTypeMediaTypeTexthtml       ArtifactTypeMediaType = "text/html"
+	ArtifactTypeMediaTypeTextmarkdown   ArtifactTypeMediaType = "text/markdown"
 )
 
 // Valid indicates whether the value is a known member of the ArtifactTypeMediaType enum.
 func (e ArtifactTypeMediaType) Valid() bool {
 	switch e {
+	case ArtifactTypeMediaTypeApplicationpdf:
+		return true
+	case ArtifactTypeMediaTypeTexthtml:
+		return true
 	case ArtifactTypeMediaTypeTextmarkdown:
 		return true
 	default:
@@ -46,12 +58,18 @@ func (e ArtifactTypeMediaType) Valid() bool {
 
 // Defines values for ArtifactVersionMediaType.
 const (
-	ArtifactVersionMediaTypeTextmarkdown ArtifactVersionMediaType = "text/markdown"
+	ArtifactVersionMediaTypeApplicationpdf ArtifactVersionMediaType = "application/pdf"
+	ArtifactVersionMediaTypeTexthtml       ArtifactVersionMediaType = "text/html"
+	ArtifactVersionMediaTypeTextmarkdown   ArtifactVersionMediaType = "text/markdown"
 )
 
 // Valid indicates whether the value is a known member of the ArtifactVersionMediaType enum.
 func (e ArtifactVersionMediaType) Valid() bool {
 	switch e {
+	case ArtifactVersionMediaTypeApplicationpdf:
+		return true
+	case ArtifactVersionMediaTypeTexthtml:
+		return true
 	case ArtifactVersionMediaTypeTextmarkdown:
 		return true
 	default:
@@ -1078,11 +1096,13 @@ type ArtifactSummaryList struct {
 
 // ArtifactType defines model for ArtifactType.
 type ArtifactType struct {
-	CreatedAt time.Time             `json:"createdAt"`
-	CreatedBy *string               `json:"createdBy"`
-	Id        openapi_types.UUID    `json:"id"`
-	Kind      ArtifactTypeKind      `json:"kind"`
-	MaxBytes  *int                  `json:"maxBytes"`
+	CreatedAt time.Time          `json:"createdAt"`
+	CreatedBy *string            `json:"createdBy"`
+	Id        openapi_types.UUID `json:"id"`
+	Kind      ArtifactTypeKind   `json:"kind"`
+	MaxBytes  *int               `json:"maxBytes"`
+
+	// MediaType text/markdown, text/html, or application/pdf.
 	MediaType ArtifactTypeMediaType `json:"mediaType"`
 	Name      string                `json:"name"`
 	Version   int                   `json:"version"`
@@ -1091,7 +1111,7 @@ type ArtifactType struct {
 // ArtifactTypeKind defines model for ArtifactType.Kind.
 type ArtifactTypeKind string
 
-// ArtifactTypeMediaType defines model for ArtifactType.MediaType.
+// ArtifactTypeMediaType text/markdown, text/html, or application/pdf.
 type ArtifactTypeMediaType string
 
 // ArtifactTypeList defines model for ArtifactTypeList.
@@ -1101,9 +1121,11 @@ type ArtifactTypeList struct {
 
 // ArtifactVersion defines model for ArtifactVersion.
 type ArtifactVersion struct {
-	CreatedAt   time.Time                `json:"createdAt"`
-	CreatedBy   string                   `json:"createdBy"`
-	Id          openapi_types.UUID       `json:"id"`
+	CreatedAt time.Time          `json:"createdAt"`
+	CreatedBy string             `json:"createdBy"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// MediaType text/markdown, text/html, or application/pdf.
 	MediaType   ArtifactVersionMediaType `json:"mediaType"`
 	Sha256      string                   `json:"sha256"`
 	SizeBytes   int                      `json:"sizeBytes"`
@@ -1112,7 +1134,7 @@ type ArtifactVersion struct {
 	Version     int                      `json:"version"`
 }
 
-// ArtifactVersionMediaType defines model for ArtifactVersion.MediaType.
+// ArtifactVersionMediaType text/markdown, text/html, or application/pdf.
 type ArtifactVersionMediaType string
 
 // ArtifactVersionList defines model for ArtifactVersionList.
@@ -2172,6 +2194,16 @@ type AddArtifactVersionParams struct {
 // AddArtifactVersionParamsXRequestedWith defines parameters for AddArtifactVersion.
 type AddArtifactVersionParamsXRequestedWith string
 
+// GetArtifactVersionRawParams defines parameters for GetArtifactVersionRaw.
+type GetArtifactVersionRawParams struct {
+	// Download When true, Content-Disposition is attachment with filename
+	// artifact-{artifactId}-v{version} and the kind extension .md,
+	// .html, or .pdf. Omitted or false keeps Content-Disposition
+	// inline. Any value other than true or false is 400
+	// invalid_request.
+	Download *bool `form:"download,omitempty" json:"download,omitempty"`
+}
+
 // ListItemsParams defines parameters for ListItems.
 type ListItemsParams struct {
 	// StationId A station id, or `inbox` for items with no station.
@@ -2648,7 +2680,7 @@ type ServerInterface interface {
 	GetArtifactVersion(w http.ResponseWriter, r *http.Request, artifactId ArtifactDocId, version ArtifactDocVersion)
 	// GetArtifactVersionRaw Read the raw bytes of one artifact version.
 	// (GET /api/artifacts/{artifactId}/versions/{version}/raw)
-	GetArtifactVersionRaw(w http.ResponseWriter, r *http.Request, artifactId ArtifactDocId, version ArtifactDocVersion)
+	GetArtifactVersionRaw(w http.ResponseWriter, r *http.Request, artifactId ArtifactDocId, version ArtifactDocVersion, params GetArtifactVersionRawParams)
 	// GetArtifactVersionRendered Read one artifact version as an HTML page.
 	// (GET /api/artifacts/{artifactId}/versions/{version}/rendered)
 	GetArtifactVersionRendered(w http.ResponseWriter, r *http.Request, artifactId ArtifactDocId, version ArtifactDocVersion)
@@ -2902,7 +2934,7 @@ func (_ Unimplemented) GetArtifactVersion(w http.ResponseWriter, r *http.Request
 
 // GetArtifactVersionRaw Read the raw bytes of one artifact version.
 // (GET /api/artifacts/{artifactId}/versions/{version}/raw)
-func (_ Unimplemented) GetArtifactVersionRaw(w http.ResponseWriter, r *http.Request, artifactId ArtifactDocId, version ArtifactDocVersion) {
+func (_ Unimplemented) GetArtifactVersionRaw(w http.ResponseWriter, r *http.Request, artifactId ArtifactDocId, version ArtifactDocVersion, params GetArtifactVersionRawParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3724,8 +3756,24 @@ func (siw *ServerInterfaceWrapper) GetArtifactVersionRaw(w http.ResponseWriter, 
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetArtifactVersionRawParams
+
+	// ------------- Optional query parameter "download" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "download", r.URL.Query(), &params.Download, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "download"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "download", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetArtifactVersionRaw(w, r, artifactId, version)
+		siw.Handler.GetArtifactVersionRaw(w, r, artifactId, version, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
