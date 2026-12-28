@@ -291,7 +291,8 @@ func NewWithClient(baseURL string, c *http.Client) *Client {
 // stationID is omitted from the query when it is empty. userID is the signed-in user.
 // projectID is omitted when it is empty. none lists items with no project.
 // A project id lists that project. An unknown project id is an empty list.
-func (c *Client) ListWork(ctx context.Context, role, stationID, userID, projectID string) (ListedWork, error) {
+// A nil agent omits the agent query. A non-nil agent is sent as that name.
+func (c *Client) ListWork(ctx context.Context, role, stationID, userID, projectID string, agent *string) (ListedWork, error) {
 	q := url.Values{}
 	q.Set("role", role)
 	q.Set("userId", userID)
@@ -300,6 +301,9 @@ func (c *Client) ListWork(ctx context.Context, role, stationID, userID, projectI
 	}
 	if projectID != "" {
 		q.Set("projectId", projectID)
+	}
+	if agent != nil {
+		q.Set("agent", *agent)
 	}
 	var out ListedWork
 	if err := c.do(ctx, http.MethodGet, "/v1/work?"+q.Encode(), nil, http.StatusOK, &out); err != nil {

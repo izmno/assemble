@@ -20,7 +20,9 @@ type Board interface {
 	// An empty stationID lists every station. userID is the signed-in user.
 	// An empty projectID lists every project. "none" lists items with no project.
 	// A project id lists that project. An unknown project id is an empty list.
-	ListWork(ctx context.Context, role, stationID, userID, projectID string) (board.ListedWork, error)
+	// A nil agent keeps the inspector list for that user. A non-nil agent is
+	// forwarded as that name.
+	ListWork(ctx context.Context, role, stationID, userID, projectID string, agent *string) (board.ListedWork, error)
 	// GetItem returns one item and the project it belongs to.
 	// Project is null when the item has none.
 	GetItem(ctx context.Context, itemID string) (board.ProjectedItem, error)

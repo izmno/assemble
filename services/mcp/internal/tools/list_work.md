@@ -1,6 +1,8 @@
 List items waiting for a builder or an inspector.
 
-You choose the role. Pass builder for work a builder can pick up, or inspector for work the signed-in user has not yet inspected. How the user signed in does not choose the role.
+Pass builder for work a builder can pick up, or inspector for work the signed-in user has not yet inspected.
+
+Inspecting agents pass their name to list_work with role inspector and to submit_inspection.
 
 Pass stationId to limit the list to one station. Omit it to list every station. An unknown station id is an empty list.
 

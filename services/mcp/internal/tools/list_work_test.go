@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/Izmno/assemble/services/mcp/internal/board" // pragma: allowlist secret
 )
 
@@ -228,12 +230,12 @@ func TestListWorkWorkerDescription(t *testing.T) {
 	if !strings.Contains(desc, `"worker":{"id":"...","name":"..."}`) {
 		t.Fatalf("missing worker example in %s", desc)
 	}
-	for _, key := range []string{"role", "stationId", "projectId"} {
+	for _, key := range []string{"role", "stationId", "projectId", "agent"} {
 		if _, ok := inProps[key]; !ok {
 			t.Fatalf("input missing %s: %s", key, mustJSON(inProps))
 		}
 	}
-	if len(inProps) != 3 {
+	if len(inProps) != 4 {
 		t.Fatalf("input schema changed: %s", mustJSON(inProps))
 	}
 	work, _ := outProps["work"].(map[string]any)
@@ -262,5 +264,163 @@ func assertWorkWorkerNull(t *testing.T, entry any, raw string) {
 	worker, present := got["worker"]
 	if !present || worker != nil {
 		t.Fatalf("%s", raw)
+	}
+}
+
+const (
+	itemFortyTwo     = "42424242-4242-4424-8424-424242424242"
+	agentFactChecker = "Fact checker"
+	agentSizeChecker = "Size checker"
+)
+
+func waitingInspection() board.WorkEntry {
+	entry := inspectorEntry()
+	entry.Item.ID = itemFortyTwo
+	entry.Item.Title = "Item 42"
+	entry.CurrentArtifact = &board.Artifact{
+		Version: 2, StationID: stationID, Type: "text", Status: "current",
+		Content: "# Item 42", CreatedBy: "Ada", CreatedAt: when,
+		Inspections: []board.Inspection{{
+			By: "Ada", UserID: userID, Kind: "agent", Verdict: "pass", At: when,
+			Agent: &board.ClaimAgent{ID: agentCheckerID, Name: agentSizeChecker},
+		}},
+	}
+	return entry
+}
+
+func TestListWorkNamedAgent(t *testing.T) {
+	waiting := waitingInspection()
+	fake := &fakeBoard{entries: map[string][]board.WorkEntry{
+		"inspector": {waiting},
+		"builder":   {builderEntry()},
+	}}
+	cs := connectBoard(t, fake, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"})
+
+	body := structured(t, callTool(t, cs, "list_work", map[string]any{"role": "inspector", "agent": agentFactChecker}))
+	work, _ := body["work"].([]any)
+	if len(work) != 1 || work[0].(map[string]any)["item"].(map[string]any)["id"] != itemFortyTwo {
+		t.Fatalf("%s", mustJSON(body))
+	}
+	if !strings.Contains(mustJSON(body), `"guidelines":"Check it."`) || !strings.Contains(mustJSON(body), `"version":2`) {
+		t.Fatalf("%s", mustJSON(body))
+	}
+	if len(fake.work) != 1 || fake.work[0].role != "inspector" || fake.work[0].userID != userID || fake.work[0].agent == nil || *fake.work[0].agent != agentFactChecker {
+		t.Fatalf("%+v", fake.work)
+	}
+
+	body = structured(t, callTool(t, cs, "list_work", map[string]any{
+		"role": "inspector", "agent": agentFactChecker, "stationId": stationID, "projectId": projectGoblinery,
+	}))
+	if fake.work[len(fake.work)-1].stationID != stationID || fake.work[len(fake.work)-1].projectID != projectGoblinery || fake.work[len(fake.work)-1].agent == nil || *fake.work[len(fake.work)-1].agent != agentFactChecker {
+		t.Fatalf("%+v", fake.work[len(fake.work)-1])
+	}
+}
+
+func TestListWorkOmitsAgentWhenMissingOrNull(t *testing.T) {
+	waiting := waitingInspection()
+	user := User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"}
+	for _, args := range []map[string]any{
+		{"role": "inspector"},
+		{"role": "inspector", "agent": nil},
+		{"role": "builder"},
+		{"role": "builder", "agent": nil},
+	} {
+		fake := &fakeBoard{entries: map[string][]board.WorkEntry{
+			"inspector": {waiting},
+			"builder":   {builderEntry()},
+		}}
+		cs := connectBoard(t, fake, user)
+		body := structured(t, callTool(t, cs, "list_work", args))
+		work, _ := body["work"].([]any)
+		if len(work) != 1 {
+			t.Fatalf("%v %s", args, mustJSON(body))
+		}
+		if len(fake.work) != 1 || fake.work[0].agent != nil || fake.work[0].role != args["role"] || fake.work[0].userID != userID {
+			t.Fatalf("%v %+v", args, fake.work)
+		}
+		raw := mustJSON(body)
+		if args["role"] == "inspector" && !strings.Contains(raw, `"guidelines":"Check it."`) {
+			t.Fatalf("%s", raw)
+		}
+		if args["role"] == "builder" && !strings.Contains(raw, `"guidelines":"Write it."`) {
+			t.Fatalf("%s", raw)
+		}
+	}
+}
+
+func TestListWorkAgentErrors(t *testing.T) {
+	user := User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"}
+	fake := &fakeBoard{}
+	cs := connectBoard(t, fake, user)
+
+	fake.err = &board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "agent is only allowed for inspector"}
+	assertToolText(t, callToolOK(t, cs, "list_work", map[string]any{"role": "builder", "agent": "Proposal writer"}), "invalid_request: agent is only allowed for inspector")
+	if len(fake.work) != 1 || fake.work[0].agent == nil || *fake.work[0].agent != "Proposal writer" || fake.work[0].role != "builder" {
+		t.Fatalf("%+v", fake.work)
+	}
+
+	fake.err = &board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "agent name is empty"}
+	assertToolText(t, callToolOK(t, cs, "list_work", map[string]any{"role": "inspector", "agent": ""}), "invalid_request: agent name is empty")
+	if fake.work[len(fake.work)-1].agent == nil || *fake.work[len(fake.work)-1].agent != "" {
+		t.Fatalf("%+v", fake.work)
+	}
+	assertToolText(t, callToolOK(t, cs, "list_work", map[string]any{"role": "inspector", "agent": "  "}), "invalid_request: agent name is empty")
+	if fake.work[len(fake.work)-1].agent == nil || *fake.work[len(fake.work)-1].agent != "  " {
+		t.Fatalf("%+v", fake.work)
+	}
+
+	fake.err = &board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "unknown agent"}
+	assertToolText(t, callToolOK(t, cs, "list_work", map[string]any{"role": "inspector", "agent": "Ghost"}), "invalid_request: unknown agent")
+	if fake.work[len(fake.work)-1].agent == nil || *fake.work[len(fake.work)-1].agent != "Ghost" {
+		t.Fatalf("%+v", fake.work)
+	}
+
+	fake.err = &board.APIError{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: "stations service is unavailable"}
+	assertToolText(t, callToolOK(t, cs, "list_work", map[string]any{"role": "inspector", "agent": agentFactChecker}), "unavailable: stations service is unavailable")
+}
+
+func TestListWorkAgentDescription(t *testing.T) {
+	cs := connectBoard(t, &fakeBoard{}, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"})
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var desc string
+	var inProps map[string]any
+	for _, tool := range res.Tools {
+		if tool.Name != "list_work" {
+			continue
+		}
+		desc = tool.Description
+		in, _ := tool.InputSchema.(map[string]any)
+		inProps, _ = in["properties"].(map[string]any)
+	}
+	if desc == "" {
+		t.Fatal("list_work description missing")
+	}
+	for _, want := range []string{
+		"Inspecting agents pass their name to list_work with role inspector and to submit_inspection.",
+		"list_work",
+		"submit_inspection",
+	} {
+		if !strings.Contains(desc, want) {
+			t.Fatalf("missing %q in %s", want, desc)
+		}
+	}
+	agent, _ := inProps["agent"].(map[string]any)
+	if agent == nil {
+		t.Fatalf("input missing agent: %s", mustJSON(inProps))
+	}
+	types, _ := agent["type"].([]any)
+	if len(types) != 2 {
+		t.Fatalf("agent type %v", agent["type"])
+	}
+}
+
+func TestListWorkRejectsNonStringAgent(t *testing.T) {
+	cs := connectBoard(t, &fakeBoard{}, User{ID: userID, Email: "ada@example.com", DisplayName: "Ada"})
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "list_work", Arguments: map[string]any{"role": "inspector", "agent": 7}})
+	if err != nil || res == nil || !res.IsError {
+		t.Fatalf("protocol %v text %q", err, toolText(res))
 	}
 }
