@@ -233,6 +233,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List lines, first line first.
+         * @description Cookie session or API key. lines is the first line, then the other
+         *     lines in the order they were added.
+         */
+        get: operations["listLines"];
+        put?: never;
+        /**
+         * Add a line.
+         * @description Cookie callers send `X-Requested-With: assemble`. API key callers do
+         *     not. name is required. A name that matches another line ignoring case
+         *     is 409 name_taken. Unknown fields and invalid JSON are 400.
+         */
+        post: operations["createLine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/lines/{lineId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change a line's name.
+         * @description Cookie callers send `X-Requested-With: assemble`. API key callers do
+         *     not. name is optional. An empty object changes nothing. An unknown
+         *     lineId is 404. A name taken by another line is 409 name_taken.
+         */
+        patch: operations["updateLine"];
+        trace?: never;
+    };
     "/api/stations": {
         parameters: {
             query?: never;
@@ -1552,6 +1601,30 @@ export interface components {
              */
             name: string;
         };
+        Line: {
+            /** @description Line id. Stable for the life of the line. */
+            id: string;
+            /** @description Trimmed line name, unique ignoring case. */
+            name: string;
+            /**
+             * Format: date-time
+             * @description RFC 3339 UTC timestamp.
+             */
+            createdAt: string;
+        };
+        LineList: {
+            /** @description The first line, then the other lines in the order they were added. */
+            lines: components["schemas"]["Line"][];
+        };
+        CreateLineRequest: {
+            /** @description Line name. Trimmed, 1 to 64 characters, unique ignoring case. */
+            name: string;
+        };
+        /** @description An empty object changes nothing. Null name is invalid. */
+        UpdateLineRequest: {
+            /** @description Optional. Trimmed, 1 to 64 characters, unique ignoring case. Null is invalid. */
+            name?: string;
+        };
         Station: {
             /** @description Station id (UUID), stable for the life of the station. */
             id: string;
@@ -2351,6 +2424,8 @@ export interface components {
         CSRF: "assemble";
         /** @description Required for cookie callers. Ignored for API key callers. */
         SessionCSRF: "assemble";
+        /** @description Line id from the lines list. */
+        LineId: string;
         /** @description Station id from the stations list. */
         StationId: string;
         /** @description Agent id from the agents list. */
@@ -2694,6 +2769,93 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             500: components["responses"]["Error"];
+        };
+    };
+    listLines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The lines. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LineList"];
+                };
+            };
+            401: components["responses"]["Error"];
+        };
+    };
+    createLine: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLineRequest"];
+            };
+        };
+        responses: {
+            /** @description The created line. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Line"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    updateLine: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for cookie callers. Ignored for API key callers. */
+                "X-Requested-With"?: components["parameters"]["SessionCSRF"];
+            };
+            path: {
+                /** @description Line id from the lines list. */
+                lineId: components["parameters"]["LineId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLineRequest"];
+            };
+        };
+        responses: {
+            /** @description The line after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Line"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     listStations: {

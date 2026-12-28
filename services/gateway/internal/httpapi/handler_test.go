@@ -566,4 +566,16 @@ func (f *fakeStations) UpdateAgent(_ context.Context, id, userID string, body []
 	return f.updateAgent, nil
 }
 
+func (f *fakeStations) ListLines(context.Context) ([]gwstations.Line, error) {
+	return []gwstations.Line{}, nil
+}
+
+func (f *fakeStations) CreateLine(context.Context, []byte) (gwstations.Line, error) {
+	return gwstations.Line{}, nil
+}
+
+func (f *fakeStations) UpdateLine(context.Context, string, []byte) (gwstations.Line, error) {
+	return gwstations.Line{}, nil
+}
+
 func (f *fakeStations) Ready(context.Context) error { return nil }
