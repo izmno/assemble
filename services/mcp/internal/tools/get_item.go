@@ -23,7 +23,8 @@ type getItemInput struct {
 }
 
 type getItemOutput struct {
-	Item      board.Item              `json:"item" jsonschema:"The item."`
+	Item      board.ProjectedItem     `json:"item" jsonschema:"The item, including the project it belongs to or null."`
+	Rules     string                  `json:"rules" jsonschema:"Current rules of the item's project, at most 10000 characters. Empty when the project has none or the item has no project."`
 	Artifacts []board.ArtifactSummary `json:"artifacts" jsonschema:"Artifact summaries from every station, newest first, without content. Empty when the item has none."`
 	Messages  []board.Message         `json:"messages" jsonschema:"Conversation at the item's current station, oldest first. The Inbox conversation when the item is in the Inbox. Empty when there are no messages."`
 }
@@ -51,6 +52,13 @@ func getItem(d Deps) Tool {
 			if err != nil {
 				return nil, getItemOutput{}, boardFailure(err)
 			}
+			rules := ""
+			if item.Project != nil {
+				rules, err = d.Board.GetProjectRules(ctx, item.Project.ID)
+				if err != nil {
+					return nil, getItemOutput{}, rulesFailure(err)
+				}
+			}
 			arts, err := d.Board.ListArtifacts(ctx, in.ItemID)
 			if err != nil {
 				return nil, getItemOutput{}, boardFailure(err)
@@ -59,7 +67,7 @@ func getItem(d Deps) Tool {
 			if err != nil {
 				return nil, getItemOutput{}, boardFailure(err)
 			}
-			return nil, getItemOutput{Item: item, Artifacts: nonempty(arts), Messages: nonempty(msgs)}, nil
+			return nil, getItemOutput{Item: item, Rules: rules, Artifacts: nonempty(arts), Messages: nonempty(msgs)}, nil
 		},
 	}.tool()
 }

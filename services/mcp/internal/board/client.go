@@ -51,7 +51,13 @@ type ProjectRef struct {
 // Project is null when the item has none.
 type ProjectedItem struct {
 	Item
-	Project *ProjectRef `json:"project"`
+	Project *ProjectRef `json:"project" jsonschema:"Project the item belongs to. Null when the item has none."`
+}
+
+// ProjectRules is a project's current rules text and revision.
+type ProjectRules struct {
+	Rules    string `json:"rules"`
+	Revision int    `json:"revision"`
 }
 
 // Project is one stored project. Description is null when the project has none.
@@ -290,14 +296,25 @@ func (c *Client) ListWork(ctx context.Context, role, stationID, userID, projectI
 	return out, nil
 }
 
-// GetItem returns one item.
-func (c *Client) GetItem(ctx context.Context, itemID string) (Item, error) {
-	var out Item
+// GetItem returns one item and the project the board stores with it.
+func (c *Client) GetItem(ctx context.Context, itemID string) (ProjectedItem, error) {
+	var out ProjectedItem
 	path := "/v1/items/" + url.PathEscape(itemID)
 	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
-		return Item{}, err
+		return ProjectedItem{}, err
 	}
 	return out, nil
+}
+
+// GetProjectRules returns projectID's current rules text.
+// A project with no saved rules returns "".
+func (c *Client) GetProjectRules(ctx context.Context, projectID string) (string, error) {
+	var out ProjectRules
+	path := "/v1/projects/" + url.PathEscape(projectID) + "/rules"
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return "", err
+	}
+	return out.Rules, nil
 }
 
 // ListItems returns the board's items, newest first.
