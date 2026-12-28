@@ -80,7 +80,7 @@ type decisionAPI interface {
 }
 
 type workAPI interface {
-	List(ctx context.Context, role, stationID, userID string, projectID *string) (work.Listed, error)
+	List(ctx context.Context, role, stationID, userID string, projectID *string, agent *string) (work.Listed, error)
 }
 
 type claimAPI interface {
@@ -308,7 +308,7 @@ func toChanges(in []changes.Entry) []Change {
 // ListWork implements ServerInterface.
 func (h *Server) ListWork(w http.ResponseWriter, r *http.Request, params ListWorkParams) {
 	q := r.URL.Query()
-	if len(q["role"]) > 1 || len(q["stationId"]) > 1 || len(q["userId"]) > 1 || len(q["projectId"]) > 1 {
+	if len(q["role"]) > 1 || len(q["stationId"]) > 1 || len(q["userId"]) > 1 || len(q["projectId"]) > 1 || len(q["agent"]) > 1 {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
@@ -317,7 +317,7 @@ func (h *Server) ListWork(w http.ResponseWriter, r *http.Request, params ListWor
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
-	listed, err := h.work.List(r.Context(), queryString(params.Role), queryString(params.StationId), queryString(params.UserId), params.ProjectId)
+	listed, err := h.work.List(r.Context(), queryString(params.Role), queryString(params.StationId), queryString(params.UserId), params.ProjectId, params.Agent)
 	if err != nil {
 		var invalid *work.Invalid
 		if errors.As(err, &invalid) && invalid != nil && invalid.Message != "" {
@@ -326,6 +326,10 @@ func (h *Server) ListWork(w http.ResponseWriter, r *http.Request, params ListWor
 		}
 		if errors.Is(err, artifacts.ErrStorageUnavailable) {
 			writeError(w, http.StatusServiceUnavailable, "storage_unavailable", "artifact storage is unavailable")
+			return
+		}
+		if errors.Is(err, work.ErrUnavailable) {
+			writeError(w, http.StatusServiceUnavailable, "unavailable", "stations service is unavailable")
 			return
 		}
 		h.log.Error("list work", "err", err)

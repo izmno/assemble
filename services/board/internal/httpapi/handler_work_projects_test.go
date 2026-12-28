@@ -214,6 +214,7 @@ type workRulesStore struct {
 	names      map[string]string
 	rules      map[string]string
 	rulesCalls int
+	agents     []stations.Agent
 }
 
 func (s *workRulesStore) add(it items.Record) { s.items = append(s.items, it) }
@@ -273,6 +274,9 @@ func (s *workRulesStore) RulesByProjectIDs(_ context.Context, ids []string) (map
 func (s *workRulesStore) Stations(context.Context) ([]stations.Station, error) { return s.line, nil }
 func (s *workRulesStore) Config(_ context.Context, id string) (stations.Config, error) {
 	return s.cfg[id], nil
+}
+func (s *workRulesStore) Agents(context.Context) ([]stations.Agent, error) {
+	return s.agents, nil
 }
 func (s *workRulesStore) DisplayNames(context.Context, []string) (map[string]string, error) {
 	return s.names, nil

@@ -22,7 +22,11 @@ const (
 	maxWork       = 200
 	maxFeedback   = 50
 	msgProject    = "projectId must be a project id or none"
+	msgAgentRole  = "agent is only allowed for inspector"
 )
+
+// ErrUnavailable means the stations service could not be reached to look up an agent.
+var ErrUnavailable = errors.New("stations service is unavailable")
 
 // Invalid is a parameter check the handler returns as 400.
 type Invalid struct{ Message string }
@@ -79,10 +83,11 @@ type Store interface {
 	RulesByProjectIDs(ctx context.Context, ids []string) (map[string]string, error)
 }
 
-// Stations reads the line and one station's configuration.
+// Stations reads the line, one station's configuration, and stored agents.
 type Stations interface {
 	Stations(ctx context.Context) ([]stations.Station, error)
 	Config(ctx context.Context, id string) (stations.Config, error)
+	Agents(ctx context.Context) ([]stations.Agent, error)
 }
 
 // Users resolves accounts user ids to display names. An unknown id is absent.
@@ -120,7 +125,9 @@ type candidate struct {
 }
 
 // List returns waiting items. An empty stationID means every station. Parameter errors are *Invalid.
-func (s *Service) List(ctx context.Context, role, stationID, userID string, projectID *string) (Listed, error) {
+// A nil agent keeps the inspector list for that user. A non-nil agent is resolved
+// for role inspector and rejected for role builder.
+func (s *Service) List(ctx context.Context, role, stationID, userID string, projectID *string, agent *string) (Listed, error) {
 	stationID, err := prepare(role, stationID, userID)
 	if err != nil {
 		return Listed{}, err
@@ -132,7 +139,11 @@ func (s *Service) List(ctx context.Context, role, stationID, userID string, proj
 	if s.line == nil {
 		return Listed{}, errors.New("stations client is not configured")
 	}
-	picked, err := s.pick(ctx, role, stationID, userID, project)
+	agentID, err := s.agentFilter(ctx, role, agent)
+	if err != nil {
+		return Listed{}, err
+	}
+	picked, err := s.pick(ctx, role, stationID, userID, project, agentID)
 	if err != nil {
 		return Listed{}, err
 	}
@@ -244,7 +255,34 @@ func matchProject(row items.Record, project projectFilter) bool {
 	return row.ProjectID != nil && strings.EqualFold(*row.ProjectID, project.id)
 }
 
-func (s *Service) pick(ctx context.Context, role, stationID, userID string, project projectFilter) ([]candidate, error) {
+func (s *Service) agentFilter(ctx context.Context, role string, agent *string) (string, error) {
+	if agent == nil {
+		return "", nil
+	}
+	if role != RoleInspector {
+		return "", &Invalid{Message: msgAgentRole}
+	}
+	return s.resolveAgent(ctx, *agent)
+}
+
+func (s *Service) resolveAgent(ctx context.Context, name string) (string, error) {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return "", &Invalid{Message: "agent name is empty"}
+	}
+	list, err := s.line.Agents(ctx)
+	if err != nil {
+		return "", ErrUnavailable
+	}
+	for _, agent := range list {
+		if strings.EqualFold(agent.Name, trimmed) {
+			return agent.ID, nil
+		}
+	}
+	return "", &Invalid{Message: "unknown agent"}
+}
+
+func (s *Service) pick(ctx context.Context, role, stationID, userID string, project projectFilter, agentID string) ([]candidate, error) {
 	line, err := s.line.Stations(ctx)
 	if err != nil {
 		return nil, err
@@ -296,7 +334,7 @@ func (s *Service) pick(ctx context.Context, role, stationID, userID string, proj
 				return nil, err
 			}
 		}
-		if role == RoleInspector && (!found || inspected(insps, userID)) {
+		if role == RoleInspector && (!found || inspected(insps, userID, agentID)) {
 			continue
 		}
 		_, fromInbox := inboxIDs[row.ID]
@@ -366,9 +404,15 @@ func placeInbox(rows, inbox []items.Record, first string) ([]items.Record, map[s
 	return out, ids
 }
 
-func inspected(rows []artifacts.InspectionRecord, userID string) bool {
+func inspected(rows []artifacts.InspectionRecord, userID, agentID string) bool {
 	for _, row := range rows {
-		if row.UserID == userID {
+		if row.UserID != userID {
+			continue
+		}
+		if agentID == "" {
+			return true
+		}
+		if row.AgentID != nil && *row.AgentID == agentID {
 			return true
 		}
 	}

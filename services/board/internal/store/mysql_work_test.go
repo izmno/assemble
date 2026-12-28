@@ -59,8 +59,18 @@ func TestMySQLWorkQueries(t *testing.T) {
 		t.Fatalf("missing %v %v", err, found)
 	}
 	ins, err := w.Inspections(ctx, "00000000-0000-4000-8000-000000000004", s1, 2)
-	if err != nil || len(ins) != 1 || ins[0].UserID != "user-grace" || ins[0].Kind != "agent" || len(ins[0].Findings) != 1 {
+	if err != nil || len(ins) != 1 || ins[0].UserID != "user-grace" || ins[0].Kind != "agent" || len(ins[0].Findings) != 1 || ins[0].AgentID != nil {
 		t.Fatalf("inspections %v %+v", err, ins)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO board_artifacts (id, item_id, station_id, version, type, status, created_by, created_at) VALUES ('10000000-0000-4000-8000-000000000021', '00000000-0000-4000-8000-000000000008', ?, 1, 'text', 'current', 'user-ada', ?)`, s1, t2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO board_inspections (id, item_id, station_id, artifact_version, created_by, agent_id, agent_name, kind, verdict, findings, major_findings, created_at) VALUES ('00000000-0000-4000-8000-000000000013', '00000000-0000-4000-8000-000000000008', ?, 1, 'user-ada', '51d0aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Size checker', 'agent', 'pass', '[]', 0, ?)`, s1, t2); err != nil {
+		t.Fatal(err)
+	}
+	named, err := w.Inspections(ctx, "00000000-0000-4000-8000-000000000008", s1, 1)
+	if err != nil || len(named) != 1 || named[0].UserID != "user-ada" || named[0].AgentID == nil || *named[0].AgentID != "51d0aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" || named[0].AgentName == nil || *named[0].AgentName != "Size checker" {
+		t.Fatalf("named %v %+v", err, named)
 	}
 }
 
