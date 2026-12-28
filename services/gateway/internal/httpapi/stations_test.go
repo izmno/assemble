@@ -654,7 +654,7 @@ func (b *lineBoard) GetArtifact(context.Context, string, int, string) (board.Art
 	return board.Artifact{}, nil
 }
 
-func (*lineBoard) ListWork(context.Context, string, string, string, string) (board.WorkList, error) {
+func (*lineBoard) ListWork(context.Context, string, string, string, string, *string) (board.WorkList, error) {
 	return board.WorkList{Work: []board.WorkEntry{}, Projects: []board.WorkProject{}}, nil
 }
 

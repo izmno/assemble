@@ -1032,7 +1032,9 @@ type ApiKeyList struct {
 
 // Artifact defines model for Artifact.
 type Artifact struct {
-	Content string `json:"content"`
+	// Agent Agent the version was submitted as, or null when the version has no agent. Always present in responses; a client should treat a missing value as null.
+	Agent   *AgentRef `json:"agent"`
+	Content string    `json:"content"`
 
 	// CreatedAt RFC3339 timestamp.
 	CreatedAt time.Time `json:"createdAt"`
@@ -1064,6 +1066,9 @@ type Artifact struct {
 
 // ArtifactSummary defines model for ArtifactSummary.
 type ArtifactSummary struct {
+	// Agent Agent the version was submitted as, or null when the version has no agent. Always present in responses; a client should treat a missing value as null.
+	Agent *AgentRef `json:"agent"`
+
 	// CreatedAt RFC3339 timestamp.
 	CreatedAt time.Time `json:"createdAt"`
 
@@ -1390,7 +1395,9 @@ type FindingSeverity string
 
 // Inspection defines model for Inspection.
 type Inspection struct {
-	At time.Time `json:"at"`
+	// Agent Agent the inspection was recorded as, or null when the inspection has no agent. Always present in responses; a client should treat a missing value as null.
+	Agent *AgentRef `json:"agent"`
+	At    time.Time `json:"at"`
 
 	// By Display name of the inspector, or an empty string when unknown.
 	By       string            `json:"by"`
@@ -1788,6 +1795,8 @@ type PutProjectRulesRequest struct {
 
 // RecordInspectionRequest defines model for RecordInspectionRequest.
 type RecordInspectionRequest struct {
+	// Agent Optional agent name. Omitted or null means no agent. A browser session that supplies a non-null agent is 400 invalid_request.
+	Agent    *string    `json:"agent"`
 	Findings *[]Finding `json:"findings"`
 	Kind     *string    `json:"kind"`
 	Summary  *string    `json:"summary"`
@@ -1913,6 +1922,9 @@ type StationList struct {
 
 // SubmitArtifactRequest defines model for SubmitArtifactRequest.
 type SubmitArtifactRequest struct {
+	// Agent Optional agent name. Omitted or null means no agent.
+	Agent *string `json:"agent"`
+
 	// Content Markdown text, 1 to 100000 characters.
 	Content string `json:"content"`
 
@@ -2516,6 +2528,11 @@ type ListWorkParams struct {
 	// ProjectId A project id, or none for items without a project. Omit the
 	// parameter to list waiting work across all projects.
 	ProjectId *string `form:"projectId,omitempty" json:"projectId,omitempty"`
+
+	// Agent Optional agent name for role inspector. Trimmed and matched
+	// ignoring case. Empty, unknown, or used with role builder is
+	// 400 invalid_request.
+	Agent *string `form:"agent,omitempty" json:"agent,omitempty"`
 }
 
 // ReleaseWorkParams defines parameters for ReleaseWork.
@@ -5852,6 +5869,19 @@ func (siw *ServerInterfaceWrapper) ListWork(w http.ResponseWriter, r *http.Reque
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "projectId"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "agent" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "agent", r.URL.Query(), &params.Agent, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "agent"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "agent", Err: err})
 		}
 		return
 	}

@@ -586,6 +586,7 @@ type fakeBoard struct {
 	workStation  string
 	workUser     string
 	workProject  string
+	workAgent    *string
 	workEntries  []board.WorkEntry
 	workProjects []board.WorkProject
 	workErr      error
@@ -1128,11 +1129,16 @@ func (f *fakeBoard) decisionPage(call decisionCall, cursor *string) (board.Decis
 	return page, nil
 }
 
-func (f *fakeBoard) ListWork(_ context.Context, role, stationID, userID, projectID string) (board.WorkList, error) {
+func (f *fakeBoard) ListWork(_ context.Context, role, stationID, userID, projectID string, agent *string) (board.WorkList, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.workN++
 	f.workRole, f.workStation, f.workUser, f.workProject = role, stationID, userID, projectID
+	f.workAgent = nil
+	if agent != nil {
+		copied := *agent
+		f.workAgent = &copied
+	}
 	if f.workErr != nil {
 		return board.WorkList{}, f.workErr
 	}

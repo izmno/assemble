@@ -42,7 +42,7 @@ func TestWorkClient(t *testing.T) {
 			"worker":{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","name":"Proposal writer"}
 		}]
 	}`
-	got, err := c.ListWork(context.Background(), "builder", "s 1", "user/ada", "")
+	got, err := c.ListWork(context.Background(), "builder", "s 1", "user/ada", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestWorkClient(t *testing.T) {
 	}
 
 	reply = `{"work":[{"item":{"id":"item-2","title":"Check","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","stationId":"s1","status":"inspecting","statusChangedAt":"2026-12-13T12:00:00Z","claim":null},"station":{"id":"s1","name":"Spec","artifact":"Spec page"},"instructions":{"guidelines":"Check it.","role":"inspector"},"currentArtifact":null,"feedback":[],"claim":null,"worker":null}],"projects":[{"id":"p1","name":"Assemble","rules":"Keep it short."}]}`
-	got, err = c.ListWork(context.Background(), "inspector", "", "user-ada", "p1")
+	got, err = c.ListWork(context.Background(), "inspector", "", "user-ada", "p1", nil)
 	if err != nil || method != http.MethodGet || rawQuery != "projectId=p1&role=inspector&userId=user-ada" || len(got.Work) != 1 || got.Work[0].CurrentArtifact != nil || got.Work[0].Claim != nil || got.Work[0].Item.Claim != nil || got.Work[0].Feedback == nil || got.Work[0].Worker != nil {
 		t.Fatalf("%v %s %+v", err, rawQuery, got)
 	}
@@ -72,7 +72,7 @@ func TestWorkClient(t *testing.T) {
 	}
 	for _, body := range []string{`{"work":null}`, `{}`, `{"work":[],"projects":null}`} {
 		reply = body
-		got, err = c.ListWork(context.Background(), "builder", "", "user-ada", "none")
+		got, err = c.ListWork(context.Background(), "builder", "", "user-ada", "none", nil)
 		if err != nil || got.Work == nil || len(got.Work) != 0 || got.Projects == nil || len(got.Projects) != 0 || rawQuery != "projectId=none&role=builder&userId=user-ada" {
 			t.Fatalf("%s %#v %v %s", body, got, err, rawQuery)
 		}
@@ -168,25 +168,25 @@ func TestWorkClientWorker(t *testing.T) {
 	entry := `"item":{"id":"item-1","title":"Rate limit","description":null,"source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00Z","stationId":"s1","status":"in_progress","statusChangedAt":"2026-12-13T12:00:00Z","claim":null},"station":{"id":"s1","name":"Spec","artifact":"Spec page"},"instructions":{"guidelines":"Write it.","role":"builder"},"currentArtifact":null,"feedback":[],"claim":null`
 
 	reply = `{"work":[{` + entry + `,"worker":{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","name":"Proposal writer"}}]}`
-	got, err := c.ListWork(context.Background(), "builder", "", "user-ada", "")
+	got, err := c.ListWork(context.Background(), "builder", "", "user-ada", "", nil)
 	if err != nil || len(got.Work) != 1 || got.Work[0].Worker == nil || got.Work[0].Worker.ID != "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1" || got.Work[0].Worker.Name != "Proposal writer" {
 		t.Fatalf("assigned %v %+v", err, got)
 	}
 
 	reply = `{"work":[{` + entry + `,"worker":null}]}`
-	got, err = c.ListWork(context.Background(), "builder", "", "user-ada", "")
+	got, err = c.ListWork(context.Background(), "builder", "", "user-ada", "", nil)
 	if err != nil || len(got.Work) != 1 || got.Work[0].Worker != nil {
 		t.Fatalf("null %v %+v", err, got)
 	}
 
 	reply = `{"work":[{` + entry + `}]}`
-	got, err = c.ListWork(context.Background(), "builder", "", "user-ada", "")
+	got, err = c.ListWork(context.Background(), "builder", "", "user-ada", "", nil)
 	if err != nil || len(got.Work) != 1 || got.Work[0].Worker != nil {
 		t.Fatalf("omitted %v %+v", err, got)
 	}
 
 	reply = `{"work":[{` + entry + `,"worker":null}]}`
-	got, err = c.ListWork(context.Background(), "inspector", "", "user-ada", "")
+	got, err = c.ListWork(context.Background(), "inspector", "", "user-ada", "", nil)
 	if err != nil || len(got.Work) != 1 || got.Work[0].Worker != nil {
 		t.Fatalf("inspector %v %+v", err, got)
 	}

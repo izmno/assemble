@@ -20,6 +20,12 @@ type ClaimAgent struct {
 	Name string `json:"name"`
 }
 
+// AgentRef is a named agent snapshot on a version or inspection.
+type AgentRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // Claim is an active work lease. By is the claimer's display name, or empty when unknown.
 // Agent is nil when the claim has no agent.
 type Claim struct {
@@ -133,12 +139,13 @@ type NewItem struct {
 
 // NewArtifact is the submission forwarded to the board.
 // UserID is the authenticated caller and is not taken from the request body.
-// Type and Note are omitted from the board body when nil.
+// Type, Note, and Agent are omitted from the board body when nil.
 type NewArtifact struct {
 	UserID  string
 	Content string
 	Type    *string
 	Note    *string
+	Agent   *string
 }
 
 // ArtifactSummary is one version of an item without its content.
@@ -150,6 +157,7 @@ type ArtifactSummary struct {
 	Note      *string   `json:"note"`
 	CreatedBy string    `json:"createdBy"`
 	CreatedAt time.Time `json:"createdAt"`
+	Agent     *AgentRef `json:"agent"`
 }
 
 // Artifact is one stored version of an item.
@@ -163,6 +171,7 @@ type Artifact struct {
 	CreatedBy   string       `json:"createdBy"`
 	CreatedAt   time.Time    `json:"createdAt"`
 	Inspections []Inspection `json:"inspections"`
+	Agent       *AgentRef    `json:"agent"`
 }
 
 // Inspection is one review of an artifact version.
@@ -174,6 +183,7 @@ type Inspection struct {
 	Findings []Finding `json:"findings"`
 	Summary  *string   `json:"summary"`
 	At       time.Time `json:"at"`
+	Agent    *AgentRef `json:"agent"`
 }
 
 // Finding is one point recorded by an inspection.
@@ -189,13 +199,14 @@ type FindingInput struct {
 }
 
 // NewInspection is an inspection forwarded to the board.
-// UserID is the authenticated caller. Nil Findings and Summary are omitted.
+// UserID is the authenticated caller. Nil Findings, Summary, and Agent are omitted.
 type NewInspection struct {
 	UserID   string
 	Kind     string
 	Verdict  string
 	Findings *[]FindingInput
 	Summary  *string
+	Agent    *string
 }
 
 // Message is one conversation entry. The board's item id and author id are
@@ -427,6 +438,9 @@ func (c *Client) SubmitArtifact(ctx context.Context, itemID string, in NewArtifa
 	if in.Note != nil {
 		body["note"] = *in.Note
 	}
+	if in.Agent != nil {
+		body["agent"] = *in.Agent
+	}
 	var out Artifact
 	path := "/v1/items/" + url.PathEscape(itemID) + "/artifacts"
 	if err := c.do(ctx, http.MethodPost, path, body, http.StatusCreated, &out); err != nil {
@@ -496,6 +510,9 @@ func (c *Client) RecordInspection(ctx context.Context, itemID string, version in
 	}
 	if in.Summary != nil {
 		body["summary"] = *in.Summary
+	}
+	if in.Agent != nil {
+		body["agent"] = *in.Agent
 	}
 	var out Artifact
 	path := "/v1/items/" + url.PathEscape(itemID) + "/artifacts/" + strconv.Itoa(version) + "/inspection"
@@ -713,7 +730,8 @@ func (c *Client) ListAtStation(ctx context.Context, stationID string) ([]Item, e
 
 // ListWork returns waiting items for role, oldest status change first.
 // stationID and projectID are omitted from the query when they are empty.
-func (c *Client) ListWork(ctx context.Context, role, stationID, userID, projectID string) (WorkList, error) {
+// A nil agent is omitted from the query.
+func (c *Client) ListWork(ctx context.Context, role, stationID, userID, projectID string, agent *string) (WorkList, error) {
 	q := url.Values{}
 	q.Set("role", role)
 	q.Set("userId", userID)
@@ -722,6 +740,9 @@ func (c *Client) ListWork(ctx context.Context, role, stationID, userID, projectI
 	}
 	if projectID != "" {
 		q.Set("projectId", projectID)
+	}
+	if agent != nil {
+		q.Set("agent", *agent)
 	}
 	var out struct {
 		Work     []WorkEntry   `json:"work"`
