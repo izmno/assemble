@@ -16,9 +16,12 @@ import type {
 } from "./types";
 
 export const stationsQueryKey = ["stations"] as const;
+export const allStationsQueryKey = ["stations", "all"] as const;
 
-export async function listStations(): Promise<StationList> {
-  const { data, error, response } = await api.GET("/api/stations");
+export async function listStations(lineId?: string): Promise<StationList> {
+  const { data, error, response } = await api.GET("/api/stations", {
+    params: lineId ? { query: { lineId } } : undefined,
+  });
   if (!response.ok || !data) throw toApiError(response.status, error);
   return data;
 }
@@ -26,13 +29,41 @@ export async function listStations(): Promise<StationList> {
 export function stationsQueryOptions() {
   return queryOptions({
     queryKey: stationsQueryKey,
-    queryFn: listStations,
+    queryFn: () => listStations(),
     retry: false,
   });
 }
 
 export function useStations() {
   return useQuery(stationsQueryOptions());
+}
+
+export function allStationsQueryOptions() {
+  return queryOptions({
+    queryKey: allStationsQueryKey,
+    queryFn: () => listStations("all"),
+    retry: false,
+  });
+}
+
+export function useAllStations() {
+  return useQuery(allStationsQueryOptions());
+}
+
+export function replaceStationInLists(
+  queryClient: ReturnType<typeof useQueryClient>,
+  saved: Station,
+) {
+  const replace = (current: StationList | undefined) => {
+    if (!current) return current;
+    return {
+      stations: current.stations.map((row) =>
+        row.id === saved.id ? saved : row,
+      ),
+    };
+  };
+  queryClient.setQueryData<StationList>(stationsQueryKey, replace);
+  queryClient.setQueryData<StationList>(allStationsQueryKey, replace);
 }
 
 export type CreateStationInput = {

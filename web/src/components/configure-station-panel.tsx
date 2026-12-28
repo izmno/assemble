@@ -21,18 +21,21 @@ import { Label } from "@/components/ui/label";
 import { WorkerRename } from "@/components/worker-rename-form";
 import { agentsQueryKey, useAgents } from "@/lib/api/agents";
 import { ApiError } from "@/lib/api/errors";
+import { useLines } from "@/lib/api/lines";
 import {
+  allStationsQueryKey,
   getStationConfig,
+  replaceStationInLists,
   stationConfigHistoryKey,
   stationConfigKey,
   stationsQueryKey,
   type UpdateStationInput,
   updateStation,
   updateStationConfig,
+  useAllStations,
   useStationConfig,
-  useStations,
 } from "@/lib/api/stations";
-import type { Station, StationConfig, StationList } from "@/lib/api/types";
+import type { Line, Station, StationConfig } from "@/lib/api/types";
 import { formatLastSaved } from "@/lib/format";
 
 const guidelinesLimit = 20000;
@@ -83,13 +86,16 @@ type ConfirmKind = null | "discard" | "replace";
 export function ConfigureStationPage({
   station,
   takes,
+  lineName = null,
 }: {
   station: Station;
   takes: string;
+  lineName?: string | null;
 }) {
   const queryClient = useQueryClient();
   const query = useStationConfig(station.id);
-  const stations = useStations();
+  const stations = useAllStations();
+  const lines = useLines();
   useAgents();
   const [agentOpen, setAgentOpen] = useState(false);
   const confirmId = useId();
@@ -351,14 +357,7 @@ export function ConfigureStationPage({
 
       if (savedStation) {
         const details = stationDetails(savedStation);
-        queryClient.setQueryData<StationList>(stationsQueryKey, (current) => {
-          if (!current) return current;
-          return {
-            stations: current.stations.map((row) =>
-              row.id === savedStation?.id ? savedStation : row,
-            ),
-          };
-        });
+        replaceStationInLists(queryClient, savedStation);
         setDraft((current) => {
           if (!current || current.id !== station.id) return current;
           return {
@@ -396,6 +395,9 @@ export function ConfigureStationPage({
         void queryClient.invalidateQueries({
           queryKey: stationsQueryKey,
           exact: true,
+        });
+        void queryClient.invalidateQueries({
+          queryKey: allStationsQueryKey,
         });
         await queryClient.invalidateQueries({ queryKey: agentsQueryKey });
       }
@@ -513,18 +515,28 @@ export function ConfigureStationPage({
         ) : null}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-4">
-          <h1 className="text-2xl font-medium tracking-tight">
-            {station.name}
-          </h1>
-          {ready ? (
-            <ConfigTabs
-              tab={tab}
-              onSelect={setTab}
-              settingsRef={settingsTabRef}
-              panelId={panelId}
-            />
+        <div className="flex min-w-0 flex-col gap-1">
+          {lineName ? (
+            <Link
+              to="/line"
+              className="w-fit text-sm text-muted-foreground underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              {lineName}
+            </Link>
           ) : null}
+          <div className="flex min-w-0 flex-wrap items-center gap-4">
+            <h1 className="text-2xl font-medium tracking-tight">
+              {station.name}
+            </h1>
+            {ready ? (
+              <ConfigTabs
+                tab={tab}
+                onSelect={setTab}
+                settingsRef={settingsTabRef}
+                panelId={panelId}
+              />
+            ) : null}
+          </div>
         </div>
         {ready ? (
           <div className="flex gap-2">
@@ -651,6 +663,7 @@ export function ConfigureStationPage({
                 <AgentBlock
                   station={station}
                   stations={stations.data?.stations ?? []}
+                  lines={lines.data?.lines ?? []}
                   dirty={dirty}
                   onChange={() => setAgentOpen(true)}
                 />
@@ -748,15 +761,17 @@ export function ConfigureStationPage({
 function AgentBlock({
   station,
   stations,
+  lines,
   dirty,
   onChange,
 }: {
   station: Station;
   stations: Station[];
+  lines: Line[];
   dirty: boolean;
   onChange: () => void;
 }) {
-  const notice = sharedWorkerNotice(station, stations);
+  const notice = sharedWorkerNotice(station, stations, lines);
   return (
     <div className="flex flex-col gap-2">
       <p className="text-sm font-medium">Agent</p>
@@ -770,7 +785,7 @@ function AgentBlock({
         >
           Change agent
         </Button>
-        <WorkerRename station={station} stations={stations} />
+        <WorkerRename station={station} stations={stations} lines={lines} />
       </div>
       {notice ? (
         <p className="text-sm text-muted-foreground">{notice}</p>
