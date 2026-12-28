@@ -185,7 +185,7 @@ func (f *kindFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	kind, body, contentType := "", "", ""
+	var kind, body, contentType string
 	switch id {
 	case kindMDID:
 		kind, body, contentType = "markdown", kindMD, "text/markdown; charset=utf-8"
