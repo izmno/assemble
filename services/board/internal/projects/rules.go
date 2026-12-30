@@ -73,6 +73,16 @@ func (s *Service) ListRulesHistory(ctx context.Context, id string) ([]ProjectRul
 	return list, nil
 }
 
+// GetRulesHistoryRevision returns the kept rules text of one revision,
+// exactly as it was saved. A malformed or unknown id, revision 0, a
+// negative revision, or a revision that was not kept is ErrNotFound.
+func (s *Service) GetRulesHistoryRevision(ctx context.Context, id string, revision int) (ProjectRules, error) {
+	if !canonicalUUID(id) {
+		return ProjectRules{}, ErrNotFound
+	}
+	return s.store.GetRulesHistoryRevision(ctx, strings.ToLower(id), revision)
+}
+
 func normalizeSavedBy(savedBy *string) *string {
 	if savedBy == nil {
 		return nil

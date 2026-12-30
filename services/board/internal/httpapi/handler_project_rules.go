@@ -74,6 +74,23 @@ func (h *Server) GetProjectRulesHistory(w http.ResponseWriter, r *http.Request, 
 	writeJSON(w, http.StatusOK, ProjectRulesRevisionList{Revisions: toProjectRulesRevisions(list)})
 }
 
+// GetProjectRulesHistoryRevision implements ServerInterface. A revision
+// that is not a whole number is rejected by parameter binding before this
+// handler runs.
+func (h *Server) GetProjectRulesHistoryRevision(w http.ResponseWriter, r *http.Request, projectID string, revision int) {
+	if h.projects == nil {
+		h.log.Error("get project rules history revision", "err", "projects are not configured")
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	got, err := h.projects.GetRulesHistoryRevision(r.Context(), projectID, revision)
+	if err != nil {
+		h.writeProjectRulesError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ProjectRules{Rules: got.Rules, Revision: got.Revision})
+}
+
 func toProjectRulesRevisions(list []projects.ProjectRulesRevision) []ProjectRulesRevision {
 	out := make([]ProjectRulesRevision, 0, len(list))
 	for _, rev := range list {

@@ -202,6 +202,8 @@ info:
     A project with no saved rules reads as rules "" and revision 0.
     GET /v1/projects/{projectId}/rules/history lists saved rules revisions
     newest first, at most 100, without the rules text.
+    GET /v1/projects/{projectId}/rules/history/{revision} returns the text
+    of one kept rules revision.
     An item may belong to one project. POST /v1/items takes an optional
     projectId; omitted or null means none. PATCH may set projectId to a
     stored project, or to null to clear it. Every item answer includes
@@ -1321,6 +1323,44 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProjectRulesRevisionList"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/projects/{projectId}/rules/history/{revision}:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        description: Project id.
+        schema:
+          type: string
+      - name: revision
+        in: path
+        required: true
+        description: Kept rules revision number.
+        schema:
+          type: integer
+    get:
+      operationId: getProjectRulesHistoryRevision
+      summary: Read one kept text of a project's rules.
+      description: |
+        Returns the rules text of one kept revision, exactly as it was
+        saved, including leading and trailing whitespace and newlines.
+        The current revision returns the same rules and revision as
+        GET /v1/projects/{projectId}/rules. A kept revision older than
+        the last 100 saves is still returned. A revision that is not a
+        whole number is 400 invalid_request, and that check runs before
+        the project lookup. An unknown or malformed projectId, revision
+        0, a negative revision, or a whole-number revision that was not
+        kept is 404.
+      responses:
+        "200":
+          description: The kept rules text and revision.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectRules"
+        "400":
+          $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/NotFound"
 components:
