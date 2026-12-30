@@ -155,11 +155,9 @@ function DocumentMenu({ item }: { item: Item }) {
 
 function DocumentPane({
   wide,
-  contained = false,
   children,
 }: {
   wide: boolean;
-  contained?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -167,10 +165,10 @@ function DocumentPane({
       data-slot="document-pane"
       aria-label="Document"
       tabIndex={wide ? 0 : undefined}
+      style={wide ? { overflowY: "auto" } : undefined}
       className={cn(
         "flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-4 text-card-foreground",
-        wide && "min-h-[400px] min-w-0 flex-1",
-        wide && (contained ? "min-h-0 overflow-hidden" : "overflow-y-auto"),
+        wide && "min-h-[400px] min-w-0 flex-1 overflow-y-auto",
       )}
     >
       {children}
@@ -419,7 +417,6 @@ export function ArtifactPane({
       <DocumentPane
         key={`${stationId ?? "inbox"}-${shown.version}`}
         wide={wide}
-        contained={html != null}
       >
         {panel && html && wide ? (
           <section

@@ -118,7 +118,8 @@ describe("HTML pages on the item page", () => {
     expect(frame.className).toContain("w-full");
     expect(frame.className).toContain("flex-1");
     expect(frame.className).toContain("min-h-[10rem]");
-    expect(pane).toHaveClass("overflow-hidden");
+    expect(pane).toHaveClass("overflow-y-auto");
+    expect(getComputedStyle(pane).overflowY).toBe("auto");
     expect(screen.queryByText("Pan the map")).not.toBeVisible();
   });
 
@@ -243,9 +244,7 @@ describe("HTML pages on the item page", () => {
     const textStyle = getComputedStyle(text);
     expect(textStyle.maxHeight).toMatch(/^\d+(\.\d+)?px$/);
     expect(Number.parseFloat(textStyle.maxHeight)).toBeGreaterThan(0);
-    expect(Number.parseFloat(textStyle.maxHeight)).toBeLessThan(
-      window.innerHeight,
-    );
+    expect(Number.parseFloat(textStyle.maxHeight)).toBeLessThanOrEqual(240);
     expect(textStyle.overflowY).toBe("auto");
     const disclosure = text.closest("details");
     expect(disclosure).toBeInstanceOf(HTMLDetailsElement);
@@ -260,7 +259,9 @@ describe("HTML pages on the item page", () => {
     expect(frame.className).toContain("min-h-[10rem]");
     expect(frame.className).toContain("flex-1");
     expect(documentPane()).toContainElement(frame);
-    expect(documentPane()).toHaveClass("overflow-hidden");
+    expect(documentPane()).toHaveClass("overflow-y-auto");
+    expect(getComputedStyle(documentPane()).overflowY).toBe("auto");
+    expect(documentPane().tabIndex).toBe(0);
   });
 
   it("WEB-HTM-04 lets the phone Document tab expand Show the text with the page", async () => {

@@ -118,11 +118,15 @@ export function HtmlPageView({
         <section
           aria-label="Document text"
           tabIndex={wide ? 0 : undefined}
-          style={wide ? { maxHeight: "40vh", overflowY: "auto" } : undefined}
+          style={
+            wide
+              ? { maxHeight: "min(40vh, 240px)", overflowY: "auto" }
+              : undefined
+          }
           className={cn(
             "mt-2",
             wide &&
-              "max-h-[40vh] overflow-y-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+              "max-h-[min(40vh,240px)] overflow-y-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
           )}
         >
           <pre className="whitespace-pre-wrap break-words font-sans text-sm">
