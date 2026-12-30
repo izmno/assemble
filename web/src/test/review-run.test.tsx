@@ -895,6 +895,7 @@ describe("review run", () => {
         id: assembleId,
         name: "Assemble",
         description: null,
+        lineId: null,
         createdAt,
       },
     ];

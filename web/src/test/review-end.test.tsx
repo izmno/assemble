@@ -625,6 +625,7 @@ describe("review end page", () => {
         id: assembleId,
         name: "Assemble",
         description: null,
+        lineId: null,
         createdAt,
       },
     ];

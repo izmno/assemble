@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 function project(id: string, name: string): Project {
-  return { id, name, description: null, createdAt };
+  return { id, name, description: null, lineId: null, createdAt };
 }
 
 function station(id: string, name: string, position: number): Station {
