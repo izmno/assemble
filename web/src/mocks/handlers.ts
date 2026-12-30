@@ -1000,6 +1000,77 @@ export const handlers = [
     return HttpResponse.json(toArtifact(row));
   }),
 
+  http.get(
+    "/api/artifacts/:artifactId/versions/:version/rendered",
+    ({ params }) => {
+      if (!db.authenticated) {
+        return error(401, "unauthenticated", "Sign in required");
+      }
+      const version = versionNumber(String(params.version));
+      if (version == null) {
+        return error(
+          400,
+          "invalid_request",
+          "version must be a positive integer",
+        );
+      }
+      const row = findStoredDocument(String(params.artifactId), version);
+      if (!row) return error(404, "not_found", "artifact not found");
+      if (row.mediaType === "application/pdf") {
+        return error(
+          400,
+          "unsupported_kind",
+          "PDF documents cannot be rendered",
+        );
+      }
+      const html =
+        row.documentHtml ??
+        `<!doctype html><html><body><p>${row.content}</p></body></html>`;
+      return new HttpResponse(html, {
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
+    },
+  ),
+
+  http.get(
+    "/api/artifacts/:artifactId/versions/:version/raw",
+    ({ params, request }) => {
+      if (!db.authenticated) {
+        return error(401, "unauthenticated", "Sign in required");
+      }
+      const version = versionNumber(String(params.version));
+      if (version == null) {
+        return error(
+          400,
+          "invalid_request",
+          "version must be a positive integer",
+        );
+      }
+      const download = new URL(request.url).searchParams.get("download");
+      if (download != null && download !== "true" && download !== "false") {
+        return error(400, "invalid_request", "download must be true or false");
+      }
+      const row = findStoredDocument(String(params.artifactId), version);
+      if (!row) return error(404, "not_found", "artifact not found");
+      const body =
+        row.mediaType === "text/html"
+          ? (row.documentHtml ?? row.content)
+          : row.content;
+      const headers: Record<string, string> = {
+        "content-type":
+          row.mediaType === "text/html"
+            ? "text/plain; charset=utf-8"
+            : "text/markdown; charset=utf-8",
+      };
+      if (download === "true") {
+        const ext = row.mediaType === "text/html" ? "html" : "md";
+        headers["content-disposition"] =
+          `attachment; filename="artifact-${params.artifactId}-v${version}.${ext}"`;
+      }
+      return new HttpResponse(body, { headers });
+    },
+  ),
+
   http.post(
     "/api/items/:itemId/artifacts/:version/inspection",
     async ({ params, request }) => {
@@ -2120,7 +2191,20 @@ function toArtifactSummary(row: MockArtifact) {
     createdBy: row.createdBy,
     createdAt: row.createdAt,
     agent: row.agent ?? null,
+    artifactId: row.artifactId ?? null,
+    artifactVersion: row.artifactVersion ?? null,
+    mediaType: row.mediaType ?? null,
   };
+}
+
+function findStoredDocument(artifactId: string, version: number) {
+  for (const rows of Object.values(db.artifacts)) {
+    const found = rows.find(
+      (row) => row.artifactId === artifactId && row.artifactVersion === version,
+    );
+    if (found) return found;
+  }
+  return undefined;
 }
 
 function toArtifact(row: MockArtifact) {

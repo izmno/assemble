@@ -2,6 +2,13 @@ import { cn } from "cn";
 import { type ReactNode, useId, useState } from "react";
 import { ExactTime } from "@/components/exact-time";
 import {
+  HtmlPageView,
+  htmlDocument,
+  isShortenedMarkdown,
+  ShortenedDocumentNotice,
+  storedDocument,
+} from "@/components/html-page-view";
+import {
   InspectorPanel,
   useInspectorReview,
 } from "@/components/inspector-panel";
@@ -148,9 +155,11 @@ function DocumentMenu({ item }: { item: Item }) {
 
 function DocumentPane({
   wide,
+  contained = false,
   children,
 }: {
   wide: boolean;
+  contained?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -160,7 +169,8 @@ function DocumentPane({
       tabIndex={wide ? 0 : undefined}
       className={cn(
         "flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-4 text-card-foreground",
-        wide && "min-h-[400px] min-w-0 flex-1 overflow-y-auto",
+        wide && "min-h-[400px] min-w-0 flex-1",
+        wide && (contained ? "min-h-0 overflow-hidden" : "overflow-y-auto"),
       )}
     >
       {children}
@@ -346,6 +356,8 @@ export function ArtifactPane({
   const day = found ? formatDayMonth(found.at) : null;
   const onCurrent = shown.version === current?.version;
   const outdated = shown.status === "outdated";
+  const html = htmlDocument(shown);
+  const stored = storedDocument(shown);
 
   return (
     <section aria-label="Artifact" className={paneShell(wide)}>
@@ -406,14 +418,26 @@ export function ArtifactPane({
       <DocumentPane
         key={`${stationId ?? "inbox"}-${shown.version}`}
         wide={wide}
+        contained={html != null}
       >
         {panel}
         {artifact.isLoading ? (
           <p role="status" className="text-sm text-muted-foreground">
             Loading artifact…
           </p>
+        ) : artifact.data && html ? (
+          <HtmlPageView
+            document={html}
+            content={artifact.data.content}
+            wide={wide}
+          />
         ) : artifact.data ? (
-          <MarkdownView source={artifact.data.content} document />
+          <>
+            {stored && isShortenedMarkdown(shown, artifact.data.content) ? (
+              <ShortenedDocumentNotice document={stored} />
+            ) : null}
+            <MarkdownView source={artifact.data.content} document />
+          </>
         ) : null}
       </DocumentPane>
     </section>

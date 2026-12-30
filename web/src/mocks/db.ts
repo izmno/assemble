@@ -37,6 +37,10 @@ export type MockArtifact = {
   createdAt: string;
   inspections?: Artifact["inspections"];
   agent?: Artifact["agent"];
+  artifactId?: string | null;
+  artifactVersion?: number | null;
+  mediaType?: string | null;
+  documentHtml?: string;
 };
 
 export type MockItemRevision = {
