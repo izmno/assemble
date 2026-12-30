@@ -118,7 +118,7 @@ func Router(h *Server) http.Handler {
 				h.ListLineSendBacks(w, r, ListLineSendBacksParams{})
 				return
 			}
-			if lineDaysRejected(r, err) {
+			if lineSummaryRejected(r, err) {
 				h.GetLineSummary(w, r, GetLineSummaryParams{})
 				return
 			}

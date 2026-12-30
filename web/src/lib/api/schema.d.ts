@@ -956,21 +956,24 @@ export interface paths {
          * Summarize items per station and recent send-backs.
          * @description Cookie session or API key. No CSRF header. days is optional, an
          *     integer from 1 to 30, and defaults to 7. The window starts at now
-         *     minus that many 24-hour periods. inbox.waiting is how many
-         *     non-rejected Inbox items have no active claim. When the line has
-         *     no stations, every non-rejected Inbox item is waiting. stations
-         *     follows the line and includes every current station. counts is how
+         *     minus that many 24-hour periods. lineId is optional. Omitted: the
+         *     first line. A stored line id: that line. An unknown line is 404
+         *     not_found. inbox.waiting is how many non-rejected Inbox items that
+         *     start on that line have no active claim. An item without a project
+         *     starts on the first line. When that line has no stations, every
+         *     non-rejected Inbox item that starts there is waiting. stations
+         *     follows that line and includes every current station. counts is how
          *     many items sit at that station in each status, over the newest 200
          *     items. A station with no items is included with every count 0.
          *     working lists active claims on items at that station, ordered by
          *     item number. Each working entry includes agent as {id, name} or
-         *     null. A claimed Inbox item appears in the first station's
-         *     working list and is not added to that station's counts. Items at
-         *     stations that are not on the line are omitted from counts and
-         *     working. Rejected items are omitted from counts. Any other status
-         *     other than the five known ones counts as
+         *     null. A claimed Inbox item appears in the working list of the first
+         *     station of its start line and is not added to that station's
+         *     counts. Items at stations that are not on the line are omitted from
+         *     counts and working. Rejected items are omitted from counts. Any
+         *     other status other than the five known ones counts as
          *     in_progress. sendBacks counts send-backs in the window whose two
-         *     stations are both on the line, ordered by the from station's
+         *     stations are both on that line, ordered by the from station's
          *     position, then the to station's position. Pairs with count 0 are
          *     omitted.
          */
@@ -3991,6 +3994,8 @@ export interface operations {
             query?: {
                 /** @description Window length in days, from 1 to 30. Defaults to 7. */
                 days?: string;
+                /** @description The line. Omitted means the first line. */
+                lineId?: string;
             };
             header?: never;
             path?: never;
@@ -4009,6 +4014,7 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };

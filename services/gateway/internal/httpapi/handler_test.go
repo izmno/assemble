@@ -457,8 +457,12 @@ type fakeStations struct {
 	putBody         []byte
 	putN            int
 	rows            []gwstations.Station
+	lines           []gwstations.Line
+	lineRows        map[string][]gwstations.Station
+	listLinesErr    error
 	listErr         error
 	listN           int
+	listLineIDs     []string
 	createStation   gwstations.Station
 	createErr       error
 	updateStation   gwstations.Station
@@ -483,15 +487,41 @@ func (f *fakeStations) List(ctx context.Context) ([]gwstations.Station, error) {
 	return f.ListLine(ctx, "")
 }
 
-func (f *fakeStations) ListLine(context.Context, string) ([]gwstations.Station, error) {
+func (f *fakeStations) ListLine(_ context.Context, lineID string) ([]gwstations.Station, error) {
 	f.listN++
+	f.listLineIDs = append(f.listLineIDs, lineID)
 	if f.listErr != nil {
 		return nil, f.listErr
+	}
+	if f.lineRows != nil {
+		id := lineID
+		if id == "" && len(f.lines) > 0 {
+			id = f.lines[0].ID
+		}
+		if rows, ok := f.lineRows[id]; ok {
+			if rows == nil {
+				return []gwstations.Station{}, nil
+			}
+			return rows, nil
+		}
+		if f.knownLine(id) {
+			return []gwstations.Station{}, nil
+		}
+		return nil, &gwstations.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "line not found"}
 	}
 	if f.rows == nil {
 		return []gwstations.Station{}, nil
 	}
 	return f.rows, nil
+}
+
+func (f *fakeStations) knownLine(id string) bool {
+	for _, line := range f.lines {
+		if line.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *fakeStations) Create(context.Context, []byte) (gwstations.Station, error) {
@@ -571,6 +601,12 @@ func (f *fakeStations) UpdateAgent(_ context.Context, id, userID string, body []
 }
 
 func (f *fakeStations) ListLines(context.Context) ([]gwstations.Line, error) {
+	if f.listLinesErr != nil {
+		return nil, f.listLinesErr
+	}
+	if f.lines != nil {
+		return f.lines, nil
+	}
 	return []gwstations.Line{}, nil
 }
 

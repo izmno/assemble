@@ -28,9 +28,8 @@ func (h *Server) GetLineSummary(w http.ResponseWriter, r *http.Request, _ GetLin
 		writeError(w, http.StatusBadRequest, "invalid_request", daysMessage)
 		return
 	}
-	rows, err := h.stations.List(r.Context())
-	if err != nil {
-		h.summaryFailed(w, "list stations", err)
+	targetID, firstID, rows, ok := h.summaryLine(w, r)
+	if !ok {
 		return
 	}
 	items, err := h.items.List(r.Context())
@@ -53,7 +52,92 @@ func (h *Server) GetLineSummary(w http.ResponseWriter, r *http.Request, _ GetLin
 		h.summaryFailed(w, "list decisions", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, summarizeLine(rows, items, backs, inbox, working, h.clock().UTC()))
+	projectLines, err := h.projectLineIDs(r.Context())
+	if err != nil {
+		h.summaryFailed(w, "list projects", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, summarizeLine(rows, items, backs, inbox, working, h.clock().UTC(), targetID, firstID, projectLines))
+}
+
+// summaryLine resolves the line of the summary. An omitted lineId is the
+// first line. An unknown line writes 404 and reports false.
+func (h *Server) summaryLine(w http.ResponseWriter, r *http.Request) (string, string, []stations.Station, bool) {
+	lines, err := h.stations.ListLines(r.Context())
+	if err != nil {
+		h.summaryFailed(w, "list lines", err)
+		return "", "", nil, false
+	}
+	firstID := ""
+	if len(lines) > 0 {
+		firstID = lines[0].ID
+	}
+	requested, specified, valid := summaryLineID(r)
+	if !valid {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return "", "", nil, false
+	}
+	query := ""
+	targetID := firstID
+	if specified {
+		if !knownSummaryLine(lines, requested) {
+			writeError(w, http.StatusNotFound, "not_found", "line not found")
+			return "", "", nil, false
+		}
+		query = requested
+		targetID = requested
+	}
+	rows, err := h.stations.ListLine(r.Context(), query)
+	if err != nil {
+		if stations.IsStatus(err, http.StatusNotFound) {
+			writeError(w, http.StatusNotFound, "not_found", "line not found")
+			return "", "", nil, false
+		}
+		h.summaryFailed(w, "list stations", err)
+		return "", "", nil, false
+	}
+	if firstID == "" && len(rows) > 0 {
+		firstID = rows[0].LineID
+		if !specified {
+			targetID = firstID
+		}
+	}
+	return targetID, firstID, rows, true
+}
+
+func knownSummaryLine(lines []stations.Line, id string) bool {
+	for _, line := range lines {
+		if line.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func summaryLineID(r *http.Request) (string, bool, bool) {
+	vals := r.URL.Query()["lineId"]
+	if len(vals) == 0 {
+		return "", false, true
+	}
+	if len(vals) != 1 {
+		return "", true, false
+	}
+	return vals[0], true, true
+}
+
+func (h *Server) projectLineIDs(ctx context.Context) (map[string]*string, error) {
+	out := map[string]*string{}
+	if h.projects == nil {
+		return out, nil
+	}
+	rows, err := h.projects.ListProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.ID] = row.LineID
+	}
+	return out, nil
 }
 
 func (h *Server) summaryFailed(w http.ResponseWriter, op string, err error) {
@@ -61,14 +145,17 @@ func (h *Server) summaryFailed(w http.ResponseWriter, op string, err error) {
 	writeError(w, http.StatusInternalServerError, "internal", "internal error")
 }
 
-// lineDaysRejected reports that the generated binder refused days on
-// GET /api/line/summary before the handler.
-func lineDaysRejected(r *http.Request, err error) bool {
+// lineSummaryRejected reports that the generated binder refused days or
+// lineId on GET /api/line/summary before the handler.
+func lineSummaryRejected(r *http.Request, err error) bool {
 	if r == nil || r.URL == nil || r.Method != http.MethodGet || r.URL.Path != "/api/line/summary" {
 		return false
 	}
 	var invalid *InvalidParamFormatError
-	return errors.As(err, &invalid) && invalid.ParamName == "days"
+	if !errors.As(err, &invalid) {
+		return false
+	}
+	return invalid.ParamName == "days" || invalid.ParamName == "lineId"
 }
 
 func summaryWindow(r *http.Request) (time.Time, bool) {
@@ -105,10 +192,10 @@ func decimalDays(s string) bool {
 	return true
 }
 
-func summarizeLine(rows []stations.Station, items []board.Item, decisions []board.Decision, inbox, working []board.Item, now time.Time) LineSummary {
+func summarizeLine(rows []stations.Station, items []board.Item, decisions []board.Decision, inbox, working []board.Item, now time.Time, targetID, firstID string, projectLines map[string]*string) LineSummary {
 	index := make(map[string]int, len(rows))
 	out := LineSummary{
-		Inbox:     LineInboxSummary{Waiting: waitingInbox(inbox, len(rows) > 0, now)},
+		Inbox:     LineInboxSummary{Waiting: waitingInbox(inbox, len(rows) > 0, now, targetID, firstID, projectLines)},
 		Stations:  make([]LineStationSummary, 0, len(rows)),
 		SendBacks: []SendBackCount{},
 	}
@@ -126,15 +213,18 @@ func summarizeLine(rows []stations.Station, items []board.Item, decisions []boar
 		}
 		addLineCount(&out.Stations[i].Counts, it.Status)
 	}
-	addWorking(out.Stations, index, rows, working, now)
+	addWorking(out.Stations, index, rows, working, now, targetID, firstID, projectLines)
 	out.SendBacks = sendBackCounts(index, decisions)
 	return out
 }
 
-func waitingInbox(items []board.Item, hasStations bool, now time.Time) int {
+func waitingInbox(items []board.Item, hasStations bool, now time.Time, targetID, firstID string, projectLines map[string]*string) int {
 	n := 0
 	for _, it := range items {
 		if it.StationID != nil || rejectedItem(it) {
+			continue
+		}
+		if itemStartLine(it, firstID, projectLines) != targetID {
 			continue
 		}
 		if hasStations && activeClaim(it.Claim, now) {
@@ -145,12 +235,12 @@ func waitingInbox(items []board.Item, hasStations bool, now time.Time) int {
 	return n
 }
 
-func addWorking(stations []LineStationSummary, index map[string]int, rows []stations.Station, items []board.Item, now time.Time) {
+func addWorking(stations []LineStationSummary, index map[string]int, rows []stations.Station, items []board.Item, now time.Time, targetID, firstID string, projectLines map[string]*string) {
 	for _, it := range items {
 		if rejectedItem(it) || !activeClaim(it.Claim, now) {
 			continue
 		}
-		stationID, ok := workingStation(it, rows)
+		stationID, ok := workingStation(it, rows, targetID, firstID, projectLines)
 		if !ok {
 			continue
 		}
@@ -177,14 +267,30 @@ func addWorking(stations []LineStationSummary, index map[string]int, rows []stat
 	}
 }
 
-func workingStation(it board.Item, rows []stations.Station) (string, bool) {
+func workingStation(it board.Item, rows []stations.Station, targetID, firstID string, projectLines map[string]*string) (string, bool) {
 	if it.StationID != nil {
 		return *it.StationID, true
+	}
+	if itemStartLine(it, firstID, projectLines) != targetID {
+		return "", false
 	}
 	if len(rows) == 0 {
 		return "", false
 	}
 	return rows[0].ID, true
+}
+
+// itemStartLine is the line an Inbox item will start on. An item without a
+// project, or whose project uses the first line, starts on the first line.
+func itemStartLine(it board.Item, firstID string, projectLines map[string]*string) string {
+	if it.Project == nil {
+		return firstID
+	}
+	lineID, ok := projectLines[it.Project.ID]
+	if !ok || lineID == nil || *lineID == "" {
+		return firstID
+	}
+	return *lineID
 }
 
 func rejectedItem(it board.Item) bool {
