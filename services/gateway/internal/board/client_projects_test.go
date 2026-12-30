@@ -12,11 +12,12 @@ import (
 )
 
 func TestProjectClient(t *testing.T) {
-	var method, path, body string
+	var method, path, body, user string
 	var status int
 	var reply string
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		method, path = r.Method, r.URL.Path
+		user = r.Header.Get("X-User-Id")
 		body = ""
 		if r.Body != nil {
 			raw, _ := io.ReadAll(r.Body)
@@ -105,9 +106,28 @@ func TestProjectClient(t *testing.T) {
 
 	status = http.StatusOK
 	reply = `{"rules":"Updated.","revision":3}`
-	saved, err := c.PutProjectRules(context.Background(), "p2", []byte(`{"rules":"Updated.","revision":2}`))
-	if err != nil || method != http.MethodPut || path != "/v1/projects/p2/rules" || body != `{"rules":"Updated.","revision":2}` || saved.Rules != "Updated." || saved.Revision != 3 {
-		t.Fatalf("put rules method %s path %s body %s saved %+v err %v", method, path, body, saved, err)
+	saved, err := c.PutProjectRules(context.Background(), "p2", "usr_1", []byte(`{"rules":"Updated.","revision":2}`))
+	if err != nil || method != http.MethodPut || path != "/v1/projects/p2/rules" || body != `{"rules":"Updated.","revision":2}` || user != "usr_1" || saved.Rules != "Updated." || saved.Revision != 3 {
+		t.Fatalf("put rules method %s path %s body %s user %q saved %+v err %v", method, path, body, user, saved, err)
+	}
+
+	status = http.StatusOK
+	reply = `{"revisions":[{"revision":2,"savedBy":"usr_1","savedAt":"2027-01-04T09:12:00Z"}]}`
+	history, err := c.ListProjectRulesHistory(context.Background(), "p2")
+	if err != nil || method != http.MethodGet || path != "/v1/projects/p2/rules/history" || len(history) != 1 || history[0].Revision != 2 || history[0].SavedBy == nil || *history[0].SavedBy != "usr_1" {
+		t.Fatalf("history method %s path %s history %+v err %v", method, path, history, err)
+	}
+
+	reply = `{"revisions":null}`
+	history, err = c.ListProjectRulesHistory(context.Background(), "p2")
+	if err != nil || history == nil || len(history) != 0 {
+		t.Fatalf("empty history %+v err %v", history, err)
+	}
+
+	reply = `{"rules":"Components: maps, printer.","revision":1}`
+	kept, err := c.GetProjectRulesHistoryRevision(context.Background(), "p2", 1)
+	if err != nil || method != http.MethodGet || path != "/v1/projects/p2/rules/history/1" || kept.Rules != "Components: maps, printer." || kept.Revision != 1 {
+		t.Fatalf("kept method %s path %s kept %+v err %v", method, path, kept, err)
 	}
 
 	status = http.StatusNotFound
@@ -116,21 +136,29 @@ func TestProjectClient(t *testing.T) {
 	if !board.IsStatus(err, http.StatusNotFound) {
 		t.Fatalf("missing get err %v", err)
 	}
-	_, err = c.PutProjectRules(context.Background(), "missing", []byte(`{"rules":"","revision":0}`))
+	_, err = c.PutProjectRules(context.Background(), "missing", "usr_1", []byte(`{"rules":"","revision":0}`))
 	if !board.IsStatus(err, http.StatusNotFound) {
 		t.Fatalf("missing put err %v", err)
+	}
+	_, err = c.ListProjectRulesHistory(context.Background(), "missing")
+	if !board.IsStatus(err, http.StatusNotFound) {
+		t.Fatalf("missing history err %v", err)
+	}
+	_, err = c.GetProjectRulesHistoryRevision(context.Background(), "missing", 1)
+	if !board.IsStatus(err, http.StatusNotFound) {
+		t.Fatalf("missing kept err %v", err)
 	}
 
 	status = http.StatusConflict
 	reply = `{"error":{"code":"stale_revision","message":"rules were changed by someone else"}}`
-	_, err = c.PutProjectRules(context.Background(), "p2", []byte(`{"rules":"Updated.","revision":1}`))
+	_, err = c.PutProjectRules(context.Background(), "p2", "usr_1", []byte(`{"rules":"Updated.","revision":1}`))
 	if !board.IsStatus(err, http.StatusConflict) || !strings.Contains(err.Error(), "stale_revision") {
 		t.Fatalf("stale err %v", err)
 	}
 
 	status = http.StatusBadRequest
 	reply = `{"error":{"code":"invalid_request","message":"invalid request"}}`
-	_, err = c.PutProjectRules(context.Background(), "p2", []byte(`{"rules":"`+strings.Repeat("a", 10001)+`","revision":2}`))
+	_, err = c.PutProjectRules(context.Background(), "p2", "usr_1", []byte(`{"rules":"`+strings.Repeat("a", 10001)+`","revision":2}`))
 	if !board.IsStatus(err, http.StatusBadRequest) {
 		t.Fatalf("too long err %v", err)
 	}

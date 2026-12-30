@@ -893,6 +893,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{projectId}/rules/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List saved revisions of a project's rules
+         * @description Cookie session or API key. At most 100 revisions, newest first.
+         *     `savedBy` is the saver's display name, or null when the saver is
+         *     unknown. A project whose rules have never been saved returns
+         *     revisions []. An unknown or malformed projectId is 404.
+         */
+        get: operations["listProjectRulesRevisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{projectId}/rules/history/{revision}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                /** @description Kept rules revision number. The first save is revision 1. */
+                revision: components["parameters"]["RulesRevision"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read the rules text of a kept revision
+         * @description Cookie session or API key. Returns the rules text of one kept
+         *     revision. A revision that is not a whole number is 400. An unknown
+         *     or malformed projectId, revision 0, a negative revision, or a
+         *     whole-number revision that was not kept is 404.
+         */
+        get: operations["getProjectRulesRevision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/line/summary": {
         parameters: {
             query?: never;
@@ -1845,6 +1897,20 @@ export interface components {
             /** @description Expected current revision. */
             revision: number;
         };
+        ProjectRulesRevision: {
+            /** @description Rules revision recorded by this save. */
+            revision: number;
+            /** @description Display name of the user who saved this revision, or null when that user is unknown. */
+            savedBy: string | null;
+            /**
+             * Format: date-time
+             * @description When this rules text was saved. RFC3339 UTC timestamp.
+             */
+            savedAt: string;
+        };
+        ProjectRulesRevisionList: {
+            revisions: components["schemas"]["ProjectRulesRevision"][];
+        };
         CreateStationRequest: {
             name: string;
             artifact: string;
@@ -2564,6 +2630,8 @@ export interface components {
         SessionId: string;
         /** @description Saved configuration revision. The first save is revision 1. */
         Revision: number;
+        /** @description Kept rules revision number. The first save is revision 1. */
+        RulesRevision: number;
         /** @description Version number at the station, starting at 1. */
         Version: number;
     };
@@ -3863,6 +3931,59 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             500: components["responses"]["Error"];
+        };
+    };
+    listProjectRulesRevisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Saved rules revisions, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRulesRevisionList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getProjectRulesRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                /** @description Kept rules revision number. The first save is revision 1. */
+                revision: components["parameters"]["RulesRevision"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The kept rules text and revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRules"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     getLineSummary: {

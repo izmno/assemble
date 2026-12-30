@@ -366,6 +366,14 @@ type ProjectRules struct {
 	Revision int    `json:"revision"`
 }
 
+// ProjectRulesRevision is one saved rules revision from the board.
+// SavedBy is a user id, or nil when the save recorded no caller.
+type ProjectRulesRevision struct {
+	Revision int       `json:"revision"`
+	SavedBy  *string   `json:"savedBy"`
+	SavedAt  time.Time `json:"savedAt"`
+}
+
 // WorkProject is one project referenced by waiting work, with its current rules.
 type WorkProject struct {
 	ID    string `json:"id"`
@@ -963,10 +971,38 @@ func (c *Client) GetProjectRules(ctx context.Context, projectID string) (Project
 }
 
 // PutProjectRules replaces projectID's rules. body is the raw JSON object from the public request.
-func (c *Client) PutProjectRules(ctx context.Context, projectID string, body []byte) (ProjectRules, error) {
+// A non-empty userID is sent as X-User-Id so the board can record who saved.
+// The header is omitted when userID is empty, and this client never copies an
+// X-User-Id header from the public request.
+func (c *Client) PutProjectRules(ctx context.Context, projectID, userID string, body []byte) (ProjectRules, error) {
 	var out ProjectRules
 	path := "/v1/projects/" + url.PathEscape(projectID) + "/rules"
-	if err := c.doRaw(ctx, http.MethodPut, path, body, http.StatusOK, &out); err != nil {
+	if err := c.doRawUser(ctx, http.MethodPut, path, body, userID, http.StatusOK, &out); err != nil {
+		return ProjectRules{}, err
+	}
+	return out, nil
+}
+
+// ListProjectRulesHistory returns projectID's saved rules revisions, newest first.
+func (c *Client) ListProjectRulesHistory(ctx context.Context, projectID string) ([]ProjectRulesRevision, error) {
+	var out struct {
+		Revisions []ProjectRulesRevision `json:"revisions"`
+	}
+	path := "/v1/projects/" + url.PathEscape(projectID) + "/rules/history"
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return nil, err
+	}
+	if out.Revisions == nil {
+		out.Revisions = []ProjectRulesRevision{}
+	}
+	return out.Revisions, nil
+}
+
+// GetProjectRulesHistoryRevision returns the kept rules text of one revision.
+func (c *Client) GetProjectRulesHistoryRevision(ctx context.Context, projectID string, revision int) (ProjectRules, error) {
+	var out ProjectRules
+	path := "/v1/projects/" + url.PathEscape(projectID) + "/rules/history/" + strconv.Itoa(revision)
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
 		return ProjectRules{}, err
 	}
 	return out, nil
@@ -1035,6 +1071,10 @@ func (c *Client) do(ctx context.Context, method, path string, body any, want int
 }
 
 func (c *Client) doRaw(ctx context.Context, method, path string, body []byte, want int, dst any) error {
+	return c.doRawUser(ctx, method, path, body, "", want, dst)
+}
+
+func (c *Client) doRawUser(ctx context.Context, method, path string, body []byte, userID string, want int, dst any) error {
 	var r io.Reader
 	if body != nil {
 		r = bytes.NewReader(body)
@@ -1045,6 +1085,9 @@ func (c *Client) doRaw(ctx context.Context, method, path string, body []byte, wa
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if userID != "" {
+		req.Header.Set("X-User-Id", userID)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
