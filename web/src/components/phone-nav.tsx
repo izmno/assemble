@@ -1,7 +1,7 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { MenuIcon, XIcon } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Logo } from "@/components/logo";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -11,7 +11,7 @@ import { useLogout } from "@/lib/api/me";
 import type { User } from "@/lib/api/types";
 import { initials } from "@/lib/initials";
 import { navLinks } from "@/lib/nav-links";
-import { reviewMenuLabel, reviewNavLabel } from "@/lib/review-queue";
+import { reviewMenuCount, reviewNavLabel } from "@/lib/review-queue";
 
 export function PhoneNav({
   user,
@@ -29,20 +29,17 @@ export function PhoneNav({
   const [open, setOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
+  const menuId = useId();
   const reviewLabel = reviewNavLabel(waitingCount);
-  const menuReviewLabel = reviewMenuLabel(waitingCount);
+  const menuCount = reviewMenuCount(waitingCount);
 
   useEffect(() => {
     if (pathname) setOpen(false);
   }, [pathname]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (wasOpen.current && !open) {
-      const frame = window.requestAnimationFrame(() => {
-        menuButtonRef.current?.focus();
-      });
-      wasOpen.current = open;
-      return () => window.cancelAnimationFrame(frame);
+      menuButtonRef.current?.focus();
     }
     wasOpen.current = open;
   }, [open]);
@@ -51,7 +48,7 @@ export function PhoneNav({
     <>
       <header
         data-slot="phone-top-bar"
-        className={`flex h-14 items-center gap-2 border-b border-sidebar-border bg-sidebar px-3 text-sidebar-foreground ${
+        className={`flex h-14 items-center gap-2 border-b border-sidebar-border bg-sidebar px-3 text-sidebar-foreground transition-none ${
           open ? "invisible" : ""
         }`}
       >
@@ -73,7 +70,8 @@ export function PhoneNav({
             aria-label="Menu"
             aria-expanded={open}
             aria-haspopup="dialog"
-            className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            aria-controls={menuId}
+            className="text-sidebar-foreground transition-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
             onClick={() => setOpen(true)}
           >
             <MenuIcon aria-hidden="true" />
@@ -87,6 +85,7 @@ export function PhoneNav({
             className="fixed inset-0 z-50 bg-black/40"
           />
           <DialogPrimitive.Content
+            id={menuId}
             data-slot="phone-menu"
             aria-describedby={undefined}
             className="fixed inset-y-0 right-0 z-50 flex h-dvh w-[min(20rem,calc(100%-3rem))] flex-col overflow-y-auto bg-sidebar text-sidebar-foreground ring-1 ring-foreground/10"
@@ -116,21 +115,25 @@ export function PhoneNav({
               {navLinks.map((link) => {
                 const current =
                   pathname === link.to || pathname.startsWith(`${link.to}/`);
-                const label =
-                  link.to === "/review" ? menuReviewLabel : link.label;
                 return (
                   <Link
                     key={link.to}
                     to={link.to}
                     aria-current={current ? "page" : undefined}
-                    className={`flex h-12 items-center rounded-md px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring ${
+                    className={`flex h-12 items-center justify-between gap-3 rounded-md px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring ${
                       current
                         ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
                         : "text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                     }`}
                     onClick={() => setOpen(false)}
                   >
-                    {label}
+                    <span>{link.label}</span>
+                    {link.to === "/review" && menuCount ? (
+                      <>
+                        {" "}
+                        <span>{menuCount}</span>
+                      </>
+                    ) : null}
                   </Link>
                 );
               })}

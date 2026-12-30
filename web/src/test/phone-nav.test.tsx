@@ -174,12 +174,19 @@ describe("phone navigation", () => {
       await screen.findByRole("link", { name: "Review (81)" }),
     ).toBeInTheDocument();
     const panel = await openMenu(user);
+    const reviewRow = within(panel).getByRole("link", {
+      name: "Review 81 waiting",
+    });
+    expect(reviewRow).toBeVisible();
+    expect(reviewRow).toHaveTextContent("Review");
+    expect(reviewRow).toHaveTextContent("81 waiting");
+    const reviewLabel = within(reviewRow).getByText("Review");
+    const waitingLabel = within(reviewRow).getByText("81 waiting");
     expect(
-      within(panel).getByRole("link", { name: "81 waiting" }),
-    ).toBeVisible();
-    expect(
-      within(panel).queryByRole("link", { name: "Review" }),
-    ).not.toBeInTheDocument();
+      reviewLabel.compareDocumentPosition(waitingLabel) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(reviewRow).toHaveClass("justify-between");
   });
 
   it("WEB-NAV-04 omits the number when nothing waits or the count is not known", async () => {
@@ -224,7 +231,7 @@ describe("phone navigation", () => {
       expect(topBar()).toHaveTextContent("Review (3)");
     });
     expect(
-      within(menu()).getByRole("link", { name: "3 waiting" }),
+      within(menu()).getByRole("link", { name: "Review 3 waiting" }),
     ).toBeVisible();
 
     cleanup();
@@ -297,6 +304,31 @@ describe("phone navigation", () => {
     expect(within(nav).getByRole("link", { name: "Line" })).not.toHaveAttribute(
       "aria-current",
     );
+  });
+
+  it("WEB-NAV-06 shows Review on the left and the waiting count on the right", async () => {
+    seedWaiting(81);
+    setViewportWidth(390);
+    const user = userEvent.setup();
+    renderApp("/board");
+
+    const panel = await openMenu(user);
+    const nav = within(panel).getByRole("navigation", { name: "Primary" });
+    const rows = within(nav).getAllByRole("link");
+    expect(rows.map((row) => row.querySelector("span")?.textContent)).toEqual([
+      "Review",
+      "Line",
+      "Board",
+      "Items",
+      "Projects",
+      "Settings",
+    ]);
+    const reviewRow = rows[0];
+    expect(reviewRow).toBeDefined();
+    if (!reviewRow) throw new Error("missing Review row");
+    expect(within(reviewRow).getByText("Review")).toBeVisible();
+    expect(within(reviewRow).getByText("81 waiting")).toBeVisible();
+    expect(reviewRow).toHaveClass("h-12", "justify-between");
   });
 
   it("WEB-NAV-07 shows the account, Log out, and the version without Assemble", async () => {
@@ -431,7 +463,56 @@ describe("phone navigation", () => {
         screen.queryByRole("dialog", { name: "Menu" }),
       ).not.toBeInTheDocument(),
     );
-    expect(screen.getByRole("button", { name: "Menu" })).toHaveFocus();
+    const menuButton = screen.getByRole("button", { name: "Menu" });
+    expect(document.activeElement).toBe(menuButton);
+
+    await user.click(menuButton);
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Menu" })).getByRole(
+        "button",
+        { name: "Close" },
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Menu" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Menu" }),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Menu" }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Menu" })).getByRole(
+        "link",
+        { name: "Board" },
+      ),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Board" }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Menu" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Menu" }),
+    );
+  });
+
+  it("points the menu button at the dialog with aria-controls", async () => {
+    seedWaiting(0);
+    setViewportWidth(390);
+    const user = userEvent.setup();
+    renderApp("/line");
+
+    const menuButton = await screen.findByRole("button", { name: "Menu" });
+    const controls = menuButton.getAttribute("aria-controls");
+    expect(controls).toBeTruthy();
+    const panel = await openMenu(user);
+    expect(panel).toHaveAttribute("id", controls);
   });
 
   it("WEB-NAV-12 keeps the pages in the menu between 480 and 767 px", async () => {

@@ -210,8 +210,8 @@ export function reviewNavLabel(count: number | undefined): string {
   return `Review (${count})`;
 }
 
-export function reviewMenuLabel(count: number | undefined): string {
-  if (count === undefined || count < 1) return "Review";
+export function reviewMenuCount(count: number | undefined): string | null {
+  if (count === undefined || count < 1) return null;
   return `${count} waiting`;
 }
 
