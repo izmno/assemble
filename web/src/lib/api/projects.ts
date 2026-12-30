@@ -10,6 +10,7 @@ import type {
   CreateProjectRequest,
   Project,
   ProjectRules,
+  ProjectRulesRevisionList,
   PutProjectRulesRequest,
   UpdateProjectRequest,
 } from "./types";
@@ -168,6 +169,74 @@ export function usePutProjectRules(projectId: string) {
       void queryClient.invalidateQueries({
         queryKey: projectRulesQueryKey(projectId),
       });
+      void queryClient.invalidateQueries({
+        queryKey: projectRulesHistoryQueryKey(projectId),
+      });
     },
+  });
+}
+
+export function projectRulesHistoryQueryKey(projectId: string) {
+  return ["projects", projectId, "rules", "history"] as const;
+}
+
+export function projectRulesRevisionQueryKey(
+  projectId: string,
+  revision: number,
+) {
+  return ["projects", projectId, "rules", "history", revision] as const;
+}
+
+export async function listProjectRulesRevisions(
+  projectId: string,
+): Promise<ProjectRulesRevisionList> {
+  try {
+    const { data, error, response } = await api.GET(
+      "/api/projects/{projectId}/rules/history",
+      { params: { path: { projectId } } },
+    );
+    if (!response.ok || !data) throw toApiError(response.status, error);
+    return data;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    throw new ApiError(0, "network", "Could not load the rules history.");
+  }
+}
+
+export function projectRulesHistoryQueryOptions(projectId: string) {
+  return queryOptions({
+    queryKey: projectRulesHistoryQueryKey(projectId),
+    queryFn: () => listProjectRulesRevisions(projectId),
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+export async function getProjectRulesRevision(
+  projectId: string,
+  revision: number,
+): Promise<ProjectRules> {
+  try {
+    const { data, error, response } = await api.GET(
+      "/api/projects/{projectId}/rules/history/{revision}",
+      { params: { path: { projectId, revision } } },
+    );
+    if (!response.ok || !data) throw toApiError(response.status, error);
+    return data;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    throw new ApiError(0, "network", "Could not load this revision.");
+  }
+}
+
+export function projectRulesRevisionQueryOptions(
+  projectId: string,
+  revision: number,
+) {
+  return queryOptions({
+    queryKey: projectRulesRevisionQueryKey(projectId, revision),
+    queryFn: () => getProjectRulesRevision(projectId, revision),
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
   });
 }

@@ -20,6 +20,10 @@ export type UpdateProjectRequest =
 export type ProjectRules = components["schemas"]["ProjectRules"];
 export type PutProjectRulesRequest =
   components["schemas"]["PutProjectRulesRequest"];
+export type ProjectRulesRevision =
+  components["schemas"]["ProjectRulesRevision"];
+export type ProjectRulesRevisionList =
+  components["schemas"]["ProjectRulesRevisionList"];
 export type StationConfig = components["schemas"]["StationConfig"];
 export type StationConfigUpdate = components["schemas"]["StationConfigUpdate"];
 export type ConfigRevision = components["schemas"]["ConfigRevision"];

@@ -26,6 +26,13 @@ export type MockRevision = {
   config: StationConfig;
 };
 
+export type MockProjectRulesRevision = {
+  revision: number;
+  savedBy: string | null;
+  savedAt: string;
+  rules: string;
+};
+
 export type MockStoredDocument = {
   id: string;
   version: number;
@@ -138,6 +145,7 @@ let memoryDecisions: MockDecision[] = [];
 let memoryLinks: MockLink[] = [];
 let memoryProjects: Project[] = [];
 let memoryProjectRules: Record<string, ProjectRules> = {};
+let memoryProjectRulesHistory: Record<string, MockProjectRulesRevision[]> = {};
 let memoryAgents: Agent[] = [];
 
 function storage(): Storage | undefined {
@@ -309,6 +317,22 @@ export const db = {
       Object.entries(value).map(([id, row]) => [id, { ...row }]),
     );
   },
+  get projectRulesHistory(): Record<string, MockProjectRulesRevision[]> {
+    return Object.fromEntries(
+      Object.entries(memoryProjectRulesHistory).map(([id, rows]) => [
+        id,
+        rows.map((row) => ({ ...row })),
+      ]),
+    );
+  },
+  set projectRulesHistory(value: Record<string, MockProjectRulesRevision[]>) {
+    memoryProjectRulesHistory = Object.fromEntries(
+      Object.entries(value).map(([id, rows]) => [
+        id,
+        rows.map((row) => ({ ...row })),
+      ]),
+    );
+  },
   get agents(): Agent[] {
     const raw = storage()?.getItem(AGENTS_KEY);
     if (!raw) return memoryAgents.map((agent) => ({ ...agent }));
@@ -345,6 +369,7 @@ export function resetMockDb() {
   memoryLinks = [];
   memoryProjects = [];
   memoryProjectRules = {};
+  memoryProjectRulesHistory = {};
   memoryAgents = [];
   const store = storage();
   store?.removeItem(SESSION_KEY);

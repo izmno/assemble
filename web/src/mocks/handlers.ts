@@ -1792,7 +1792,58 @@ export const handlers = [
       revision: current.revision + 1,
     };
     db.projectRules = { ...db.projectRules, [projectId]: saved };
+    const history = db.projectRulesHistory[projectId] ?? [];
+    db.projectRulesHistory = {
+      ...db.projectRulesHistory,
+      [projectId]: [
+        ...history,
+        {
+          revision: saved.revision,
+          savedBy: db.user.displayName,
+          savedAt: new Date().toISOString(),
+          rules: saved.rules,
+        },
+      ],
+    };
     return HttpResponse.json(saved);
+  }),
+
+  http.get("/api/projects/:projectId/rules/history", ({ params }) => {
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    const projectId = String(params.projectId);
+    if (!db.projects.some((row) => row.id === projectId)) {
+      return error(404, "not_found", "project not found");
+    }
+    const revisions = [...(db.projectRulesHistory[projectId] ?? [])]
+      .reverse()
+      .slice(0, 100)
+      .map((row) => ({
+        revision: row.revision,
+        savedBy: row.savedBy,
+        savedAt: row.savedAt,
+      }));
+    return HttpResponse.json({ revisions });
+  }),
+
+  http.get("/api/projects/:projectId/rules/history/:revision", ({ params }) => {
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    const projectId = String(params.projectId);
+    if (!db.projects.some((row) => row.id === projectId)) {
+      return error(404, "not_found", "project not found");
+    }
+    const revision = Number(params.revision);
+    if (!Number.isInteger(revision)) {
+      return error(400, "invalid_request", "invalid request");
+    }
+    const row = (db.projectRulesHistory[projectId] ?? []).find(
+      (item) => item.revision === revision,
+    );
+    if (!row) return error(404, "not_found", "revision not found");
+    return HttpResponse.json({ rules: row.rules, revision: row.revision });
   }),
 
   ...decisionHandlers,
