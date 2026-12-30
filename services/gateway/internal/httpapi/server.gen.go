@@ -1794,6 +1794,23 @@ type ProjectRules struct {
 	Rules string `json:"rules"`
 }
 
+// ProjectRulesRevision defines model for ProjectRulesRevision.
+type ProjectRulesRevision struct {
+	// Revision Rules revision recorded by this save.
+	Revision int `json:"revision"`
+
+	// SavedAt When this rules text was saved. RFC3339 UTC timestamp.
+	SavedAt time.Time `json:"savedAt"`
+
+	// SavedBy Display name of the user who saved this revision, or null when that user is unknown.
+	SavedBy *string `json:"savedBy"`
+}
+
+// ProjectRulesRevisionList defines model for ProjectRulesRevisionList.
+type ProjectRulesRevisionList struct {
+	Revisions []ProjectRulesRevision `json:"revisions"`
+}
+
 // PutItemPropertiesRequest defines model for PutItemPropertiesRequest.
 type PutItemPropertiesRequest struct {
 	// Properties Keys to set or remove. A null value removes that key. A string
@@ -2169,6 +2186,9 @@ type ProjectId = string
 
 // Revision defines model for Revision.
 type Revision = int
+
+// RulesRevision defines model for RulesRevision.
+type RulesRevision = int
 
 // SessionCSRF defines model for SessionCSRF.
 type SessionCSRF string
@@ -2857,6 +2877,12 @@ type ServerInterface interface {
 	// PutProjectRules Replace a project's rules.
 	// (PUT /api/projects/{projectId}/rules)
 	PutProjectRules(w http.ResponseWriter, r *http.Request, projectId ProjectId, params PutProjectRulesParams)
+	// ListProjectRulesRevisions List saved revisions of a project's rules
+	// (GET /api/projects/{projectId}/rules/history)
+	ListProjectRulesRevisions(w http.ResponseWriter, r *http.Request, projectId ProjectId)
+	// GetProjectRulesRevision Read the rules text of a kept revision
+	// (GET /api/projects/{projectId}/rules/history/{revision})
+	GetProjectRulesRevision(w http.ResponseWriter, r *http.Request, projectId ProjectId, revision RulesRevision)
 	// ListStations List stations, ordered by position.
 	// (GET /api/stations)
 	ListStations(w http.ResponseWriter, r *http.Request, params ListStationsParams)
@@ -3234,6 +3260,18 @@ func (_ Unimplemented) GetProjectRules(w http.ResponseWriter, r *http.Request, p
 // PutProjectRules Replace a project's rules.
 // (PUT /api/projects/{projectId}/rules)
 func (_ Unimplemented) PutProjectRules(w http.ResponseWriter, r *http.Request, projectId ProjectId, params PutProjectRulesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListProjectRulesRevisions List saved revisions of a project's rules
+// (GET /api/projects/{projectId}/rules/history)
+func (_ Unimplemented) ListProjectRulesRevisions(w http.ResponseWriter, r *http.Request, projectId ProjectId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetProjectRulesRevision Read the rules text of a kept revision
+// (GET /api/projects/{projectId}/rules/history/{revision})
+func (_ Unimplemented) GetProjectRulesRevision(w http.ResponseWriter, r *http.Request, projectId ProjectId, revision RulesRevision) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -5536,6 +5574,67 @@ func (siw *ServerInterfaceWrapper) PutProjectRules(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ListProjectRulesRevisions operation middleware
+func (siw *ServerInterfaceWrapper) ListProjectRulesRevisions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectId" -------------
+	var projectId ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectId", chi.URLParam(r, "projectId"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListProjectRulesRevisions(w, r, projectId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetProjectRulesRevision operation middleware
+func (siw *ServerInterfaceWrapper) GetProjectRulesRevision(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectId" -------------
+	var projectId ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectId", chi.URLParam(r, "projectId"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "revision" -------------
+	var revision RulesRevision
+
+	err = runtime.BindStyledParameterWithOptions("simple", "revision", chi.URLParam(r, "revision"), &revision, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "revision", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProjectRulesRevision(w, r, projectId, revision)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListStations operation middleware
 func (siw *ServerInterfaceWrapper) ListStations(w http.ResponseWriter, r *http.Request) {
 
@@ -6415,6 +6514,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/api/projects/{projectId}/rules", wrapper.PutProjectRules)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/projects/{projectId}/rules/history", wrapper.ListProjectRulesRevisions)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/projects/{projectId}/rules/history/{revision}", wrapper.GetProjectRulesRevision)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/line/summary", wrapper.GetLineSummary)

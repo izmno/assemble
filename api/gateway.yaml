@@ -1388,6 +1388,57 @@ paths:
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
+  /api/projects/{projectId}/rules/history:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: listProjectRulesRevisions
+      summary: List saved revisions of a project's rules
+      description: |
+        Cookie session or API key. At most 100 revisions, newest first.
+        `savedBy` is the saver's display name, or null when the saver is
+        unknown. A project whose rules have never been saved returns
+        revisions []. An unknown or malformed projectId is 404.
+      responses:
+        "200":
+          description: Saved rules revisions, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectRulesRevisionList"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/projects/{projectId}/rules/history/{revision}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/RulesRevision"
+    get:
+      operationId: getProjectRulesRevision
+      summary: Read the rules text of a kept revision
+      description: |
+        Cookie session or API key. Returns the rules text of one kept
+        revision. A revision that is not a whole number is 400. An unknown
+        or malformed projectId, revision 0, a negative revision, or a
+        whole-number revision that was not kept is 404.
+      responses:
+        "200":
+          description: The kept rules text and revision.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectRules"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
   /api/line/summary:
     get:
       operationId: getLineSummary
@@ -2456,6 +2507,13 @@ components:
       schema:
         type: integer
         minimum: 1
+    RulesRevision:
+      name: revision
+      in: path
+      required: true
+      description: Kept rules revision number. The first save is revision 1.
+      schema:
+        type: integer
     Version:
       name: version
       in: path
@@ -3146,6 +3204,38 @@ components:
           type: integer
           minimum: 0
           description: Expected current revision.
+    ProjectRulesRevision:
+      type: object
+      additionalProperties: false
+      required:
+        - revision
+        - savedBy
+        - savedAt
+      properties:
+        revision:
+          type: integer
+          minimum: 1
+          description: Rules revision recorded by this save.
+        savedBy:
+          description: Display name of the user who saved this revision, or null when that user is unknown.
+          type:
+            - string
+            - "null"
+        savedAt:
+          type: string
+          format: date-time
+          description: When this rules text was saved. RFC3339 UTC timestamp.
+    ProjectRulesRevisionList:
+      type: object
+      additionalProperties: false
+      required:
+        - revisions
+      properties:
+        revisions:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/ProjectRulesRevision"
     CreateStationRequest:
       type: object
       additionalProperties: false

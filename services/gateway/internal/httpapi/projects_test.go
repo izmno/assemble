@@ -415,31 +415,39 @@ func callProject(t *testing.T, srv *httptest.Server, method, path, body string, 
 }
 
 type fakeProjects struct {
-	mu          sync.Mutex
-	list        []board.Project
-	byID        map[string]board.Project
-	rules       map[string]board.ProjectRules
-	knownLines  map[string]bool
-	listErr     error
-	createErr   error
-	updateErr   error
-	ruleGetErr  error
-	rulePutErr  error
-	creates     int
-	updates     int
-	lists       int
-	ruleGets    int
-	rulePuts    int
-	lastCreate  []byte
-	lastUpdate  []byte
-	lastRules   []byte
-	lastRulesID string
+	mu             sync.Mutex
+	list           []board.Project
+	byID           map[string]board.Project
+	rules          map[string]board.ProjectRules
+	knownLines     map[string]bool
+	listErr        error
+	createErr      error
+	updateErr      error
+	ruleGetErr     error
+	rulePutErr     error
+	history        map[string][]board.ProjectRulesRevision
+	historyText    map[string]map[int]board.ProjectRules
+	historyErr     error
+	historyRevErr  error
+	creates        int
+	updates        int
+	lists          int
+	ruleGets       int
+	rulePuts       int
+	historyGets    int
+	historyRevGets int
+	lastCreate     []byte
+	lastUpdate     []byte
+	lastRules      []byte
+	lastRulesID    string
+	lastRulesUser  string
+	lastHistoryRev int
 }
 
 func (f *fakeProjects) calls() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.lists + f.creates + f.updates + f.ruleGets + f.rulePuts
+	return f.lists + f.creates + f.updates + f.ruleGets + f.rulePuts + f.historyGets + f.historyRevGets
 }
 
 func (f *fakeProjects) ListProjects(context.Context) ([]board.Project, error) {
@@ -497,11 +505,12 @@ func (f *fakeProjects) GetProjectRules(_ context.Context, id string) (board.Proj
 	return board.ProjectRules{}, &board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "project not found"}
 }
 
-func (f *fakeProjects) PutProjectRules(_ context.Context, id string, body []byte) (board.ProjectRules, error) {
+func (f *fakeProjects) PutProjectRules(_ context.Context, id, userID string, body []byte) (board.ProjectRules, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.rulePuts++
 	f.lastRulesID = id
+	f.lastRulesUser = userID
 	f.lastRules = append([]byte{}, body...)
 	if f.rulePutErr != nil {
 		return board.ProjectRules{}, f.rulePutErr
@@ -526,6 +535,57 @@ func (f *fakeProjects) PutProjectRules(_ context.Context, id string, body []byte
 	}
 	f.rules[id] = current
 	return current, nil
+}
+
+func (f *fakeProjects) ListProjectRulesHistory(_ context.Context, id string) ([]board.ProjectRulesRevision, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.historyGets++
+	f.lastRulesID = id
+	if f.historyErr != nil {
+		return nil, f.historyErr
+	}
+	if _, ok := f.byID[id]; !ok {
+		if _, known := f.rules[id]; !known {
+			if _, listed := f.history[id]; !listed {
+				return nil, &board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "project not found"}
+			}
+		}
+	}
+	list := f.history[id]
+	if list == nil {
+		return []board.ProjectRulesRevision{}, nil
+	}
+	return append([]board.ProjectRulesRevision{}, list...), nil
+}
+
+func (f *fakeProjects) GetProjectRulesHistoryRevision(_ context.Context, id string, revision int) (board.ProjectRules, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.historyRevGets++
+	f.lastRulesID = id
+	f.lastHistoryRev = revision
+	if f.historyRevErr != nil {
+		return board.ProjectRules{}, f.historyRevErr
+	}
+	if _, ok := f.byID[id]; !ok {
+		if _, known := f.rules[id]; !known {
+			if _, listed := f.history[id]; !listed {
+				if _, texts := f.historyText[id]; !texts {
+					return board.ProjectRules{}, &board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "project not found"}
+				}
+			}
+		}
+	}
+	if revision < 1 {
+		return board.ProjectRules{}, &board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "project not found"}
+	}
+	if texts, ok := f.historyText[id]; ok {
+		if got, found := texts[revision]; found {
+			return got, nil
+		}
+	}
+	return board.ProjectRules{}, &board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "project not found"}
 }
 
 func (f *fakeProjects) UpdateProject(_ context.Context, id string, body []byte) (board.Project, error) {
