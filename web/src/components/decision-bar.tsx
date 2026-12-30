@@ -15,8 +15,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api/errors";
 import { stationKey, useMessages } from "@/lib/api/messages";
 import { useReviewItem } from "@/lib/api/review";
-import { useStationConfig, useStations } from "@/lib/api/stations";
+import { useStationConfig } from "@/lib/api/stations";
 import type { Item, Station, StationConfig } from "@/lib/api/types";
+import { useItemStations } from "@/lib/item-line";
 import { setReviewDeciding } from "@/lib/review-session";
 
 const blockingFallback =
@@ -130,7 +131,7 @@ export function DecisionPlace({
   reasonsFirst?: boolean;
   onReasonClick?: () => void;
 }) {
-  const stations = useStations();
+  const stations = useItemStations(item);
   const messages = useMessages(item.id, stationKey(item));
   const review = useReviewItem(item.id);
   const reviewView = useReviewView();
@@ -148,7 +149,7 @@ export function DecisionPlace({
   const visible =
     showReview && item.status === "awaiting_review" && item.stationId != null;
   const copy = approveCopy(
-    stations.isSuccess ? stations.data.stations : undefined,
+    stations.stationsReady ? stations.lineStations : undefined,
     item.stationId ?? "",
   );
   const openQuestions = messages.isSuccess
@@ -474,7 +475,7 @@ export function SendBackDialog({
   onOpenChange: (open: boolean) => void;
   prefillReason?: string;
 }) {
-  const stations = useStations();
+  const stations = useItemStations(item);
   const review = useReviewItem(item.id);
   const reviewView = useReviewView();
   const drafts = useReviewDrafts(item.id);
@@ -496,7 +497,7 @@ export function SendBackDialog({
   const sending = pending && review.variables?.decision === "send_back";
   const trimmedReason = reason.trim();
   const targets = earlierTargets(
-    stations.isSuccess ? stations.data.stations : [],
+    stations.stationsReady ? stations.lineStations : [],
     item.stationId ?? "",
     config.isSuccess ? config.data.sendBack : null,
   );
@@ -550,7 +551,7 @@ export function SendBackDialog({
       error.status === 409 &&
       error.code === "send_back_not_allowed"
     ) {
-      void stations.refetch();
+      void stations.stationsQuery.refetch();
       void config.refetch();
     }
     setSendError(text);
@@ -694,17 +695,20 @@ export function SendBackDialog({
 }
 
 export function useSendBackTargets(item: Item, enabled: boolean) {
-  const stations = useStations();
+  const stations = useItemStations(item);
   const config = useStationConfig(enabled ? (item.stationId ?? null) : null);
   const targets = earlierTargets(
-    stations.isSuccess ? stations.data.stations : [],
+    stations.stationsReady ? stations.lineStations : [],
     item.stationId ?? "",
     config.isSuccess ? config.data.sendBack : null,
   );
   return {
-    ready: stations.isSuccess && config.isSuccess,
+    ready: stations.stationsReady && config.isSuccess,
     targets,
     show:
-      enabled && stations.isSuccess && config.isSuccess && targets.length > 0,
+      enabled &&
+      stations.stationsReady &&
+      config.isSuccess &&
+      targets.length > 0,
   };
 }

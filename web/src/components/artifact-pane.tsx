@@ -33,9 +33,9 @@ import {
   outdatedSendBackLabel,
   useItemSendBacks,
 } from "@/lib/api/send-backs";
-import { useStations } from "@/lib/api/stations";
 import type { Artifact, ArtifactSummary, Item } from "@/lib/api/types";
 import { formatDayMonth } from "@/lib/format";
+import { useItemStations } from "@/lib/item-line";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { useWideScreen } from "@/lib/use-wide-screen";
 import { documentHeaderAttribution } from "@/lib/version-attribution";
@@ -201,7 +201,7 @@ export function ArtifactPane({
     (row) => row.status === "outdated",
   );
   const sendBacks = useItemSendBacks(item.id, list.isSuccess && hasOutdated);
-  const stations = useStations();
+  const stations = useItemStations(item);
   const versions = (list.data?.artifacts ?? [])
     .filter((row) => row.stationId === stationId)
     .sort(byNewest);
@@ -240,7 +240,7 @@ export function ArtifactPane({
   const stationName =
     stationId == null
       ? "Inbox"
-      : (stations.data?.stations.find((station) => station.id === stationId)
+      : (stations.allStations.find((station) => station.id === stationId)
           ?.name ?? "this station");
 
   function pick(version: number | null) {
@@ -318,7 +318,7 @@ export function ArtifactPane({
   if (!item.stationId || versions.length === 0 || !shown) {
     const inbox = item.stationId == null;
     const taking = canTakeFromInbox(item);
-    const line = stations.isSuccess ? stations.data.stations : null;
+    const line = stations.stationsReady ? stations.lineStations : null;
     const first = line?.[0];
     const emptyLine = taking && line !== null && first == null;
     return (
@@ -335,17 +335,22 @@ export function ArtifactPane({
               Add a station on the Line first.
             </p>
           ) : null}
-          {emptyArtifactAction(item, taking, stations.isPending, first?.name)}
+          {emptyArtifactAction(
+            item,
+            taking,
+            stations.stationsQuery.isPending,
+            first?.name,
+          )}
         </DocumentPane>
       </section>
     );
   }
 
   const history =
-    shown.status === "outdated" && sendBacks.isSuccess && stations.isSuccess
+    shown.status === "outdated" && sendBacks.isSuccess && stations.stationsReady
       ? {
           rows: sendBacks.data.sendBacks,
-          stations: stations.data.stations,
+          stations: stations.lineStations,
         }
       : null;
   const found = history

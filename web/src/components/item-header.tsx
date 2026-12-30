@@ -29,8 +29,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { itemQueryKey, useArtifacts } from "@/lib/api/artifacts";
 import { useReopenItem } from "@/lib/api/item-actions";
-import { useStations } from "@/lib/api/stations";
+import { useAllStations } from "@/lib/api/stations";
 import type { ArtifactSummary, Item, ItemRevision } from "@/lib/api/types";
+import { useItemStations } from "@/lib/item-line";
 import { displayedProjectName, useProjectCatalog } from "@/lib/item-project";
 import { resultLabel } from "@/lib/review-session";
 import { useWideScreen } from "@/lib/use-wide-screen";
@@ -86,14 +87,15 @@ export function ItemHeader({
   const reviewEntry =
     inReview && reviewView?.entry?.itemId === item.id ? reviewView.entry : null;
   const handled = reviewEntry != null && reviewEntry.result !== "open";
-  const stations = useStations();
+  const stations = useAllStations();
+  const lineStations = useItemStations(item);
   const artifacts = useArtifacts(item.id);
   const catalog = useProjectCatalog();
-  const lineageShown = useLineageShown();
+  const lineageShown = useLineageShown(item);
   const stationName =
     item.stationId == null
       ? "Inbox"
-      : (stations.data?.stations.find(
+      : (lineStations.allStations.find(
           (station) => station.id === item.stationId,
         )?.name ?? null);
   const [actionError, setActionError] = useState<string | null>(null);

@@ -14,7 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useArtifacts } from "@/lib/api/artifacts";
 import { ApiError } from "@/lib/api/errors";
-import { useStationConfig, useStations } from "@/lib/api/stations";
+import { useStationConfig } from "@/lib/api/stations";
 import type { Item, MessageList, Station } from "@/lib/api/types";
 import {
   groupConversation,
@@ -23,6 +23,7 @@ import {
   versionsForStation,
 } from "@/lib/conversation-fold";
 import { conversationEntries } from "@/lib/conversation-messages";
+import { useItemStations } from "@/lib/item-line";
 
 function openCount(messages: MessageList["messages"] | undefined): number {
   return (messages ?? []).filter(
@@ -133,11 +134,11 @@ export function ConversationPane({
   messages: UseQueryResult<MessageList, Error>;
 }) {
   const endRef = useRef<HTMLDivElement>(null);
-  const stations = useStations();
+  const stations = useItemStations(item);
   const artifacts = useArtifacts(item.id);
   const currentKey = item.stationId ?? "inbox";
   const readOnly = station !== currentKey;
-  const viewed = stationName(stations.data?.stations, station);
+  const viewed = stationName(stations.allStations, station);
   const viewedStationId = station === "inbox" ? null : station;
   const config = useStationConfig(viewedStationId);
   const informOnly =
@@ -146,9 +147,17 @@ export function ConversationPane({
     config.data.inspector.blocksApproval === false;
   const title = viewed ? `Conversation - ${viewed}` : "Conversation";
   const currentName =
-    stationName(stations.data?.stations, currentKey) ?? "the current station";
-  const choices = choicesFor(item, stations.data?.stations, station);
-  const later = isLaterStation(stations.data?.stations, currentKey, station);
+    stationName(stations.allStations, currentKey) ?? "the current station";
+  const choices = choicesFor(
+    item,
+    stations.stationsReady ? stations.lineStations : undefined,
+    station,
+  );
+  const later = isLaterStation(
+    stations.stationsReady ? stations.lineStations : undefined,
+    currentKey,
+    station,
+  );
   const readOnlyNote = later
     ? `This is a later station. Switch to ${currentName} to write.`
     : `This is an earlier station. Switch to ${currentName} to write.`;
@@ -237,7 +246,7 @@ export function ConversationPane({
         <h2
           id="conversation-heading"
           tabIndex={-1}
-          className="text-lg font-medium tracking-tight outline-none"
+          className="min-w-0 text-lg font-medium tracking-tight break-words outline-none"
         >
           {title}
         </h2>
