@@ -42,6 +42,10 @@ export type ArtifactSummary = components["schemas"]["ArtifactSummary"];
 export type ArtifactSummaryList = components["schemas"]["ArtifactSummaryList"];
 export type SubmitArtifactRequest =
   components["schemas"]["SubmitArtifactRequest"];
+export type ArtifactType = components["schemas"]["ArtifactType"];
+export type ArtifactTypeList = components["schemas"]["ArtifactTypeList"];
+export type ArtifactVersion = components["schemas"]["ArtifactVersion"];
+export type CreateArtifact = components["schemas"]["CreateArtifact"];
 export type Message = components["schemas"]["Message"];
 export type MessageList = components["schemas"]["MessageList"];
 export type CreateMessageRequest =

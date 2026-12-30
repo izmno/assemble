@@ -2,7 +2,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, csrfHeader } from "./client";
 import { ApiError, toApiError } from "./errors";
 import { itemsQueryKey } from "./items";
-import type { Artifact, ArtifactSummaryList, Item } from "./types";
+import type {
+  Artifact,
+  ArtifactSummaryList,
+  ArtifactTypeList,
+  ArtifactVersion,
+  Item,
+} from "./types";
 
 export function itemQueryKey(itemId: string) {
   return ["items", itemId] as const;
@@ -137,10 +143,67 @@ export function useArtifact(
   });
 }
 
-export type SubmitArtifactInput = {
+export type SubmitArtifactInput =
+  | {
+      content: string;
+      note: string | null;
+    }
+  | {
+      artifactId: string;
+      artifactVersion: number;
+      note: string | null;
+    };
+
+export async function listArtifactTypes(): Promise<ArtifactTypeList> {
+  try {
+    const { data, error, response } = await api.GET("/api/artifact-types");
+    if (!response.ok || !data) throw toApiError(response.status, error);
+    return data;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    throw new ApiError(
+      0,
+      "network",
+      "Could not submit the artifact. Check your connection and try again.",
+    );
+  }
+}
+
+export async function createStoredArtifact(input: {
   content: string;
-  note: string | null;
-};
+  typeId: string;
+}): Promise<ArtifactVersion> {
+  try {
+    const { data, error, response } = await api.POST("/api/artifacts", {
+      params: { header: csrfHeader },
+      body: { content: input.content, typeId: input.typeId },
+    });
+    if (!response.ok || !data) throw toApiError(response.status, error);
+    return data;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    throw new ApiError(
+      0,
+      "network",
+      "Could not submit the artifact. Check your connection and try again.",
+    );
+  }
+}
+
+export async function htmlArtifactTypeId(): Promise<string> {
+  const listed = await listArtifactTypes();
+  const html =
+    listed.types.find((row) => row.kind === "html" && row.createdBy == null) ??
+    listed.types.find((row) => row.kind === "html");
+  if (!html) {
+    throw new ApiError(
+      404,
+      "not_found",
+      "The HTML artifact type is not available.",
+    );
+  }
+  return html.id;
+}
 
 export async function submitArtifact(
   itemId: string,
@@ -151,7 +214,14 @@ export async function submitArtifact(
       "/api/items/{itemId}/artifacts",
       {
         params: { path: { itemId }, header: csrfHeader },
-        body: { content: input.content, note: input.note },
+        body:
+          "content" in input
+            ? { content: input.content, note: input.note }
+            : {
+                artifactId: input.artifactId,
+                artifactVersion: input.artifactVersion,
+                note: input.note,
+              },
       },
     );
     if (!response.ok || !data) throw toApiError(response.status, error);

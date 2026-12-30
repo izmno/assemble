@@ -26,6 +26,17 @@ export type MockRevision = {
   config: StationConfig;
 };
 
+export type MockStoredDocument = {
+  id: string;
+  version: number;
+  typeId: string;
+  mediaType: "text/markdown" | "text/html" | "application/pdf";
+  content: string;
+  sizeBytes: number;
+  createdBy: string;
+  createdAt: string;
+};
+
 export type MockArtifact = {
   version: number;
   stationId: string;
@@ -117,6 +128,7 @@ let memoryHistory: Record<string, MockRevision[]> = {};
 let memoryItems: MockItem[] = [];
 let memoryPriorStatus: Record<string, string> = {};
 let memoryArtifacts: Record<string, MockArtifact[]> = {};
+let memoryDocuments: MockStoredDocument[] = [];
 let memoryItemRevisions: Record<string, MockItemRevision[]> = {};
 let memoryMessages: Record<string, MockMessage[]> = {};
 let memoryApiKeys: ApiKey[] = [];
@@ -233,6 +245,12 @@ export const db = {
   set artifacts(value: Record<string, MockArtifact[]>) {
     memoryArtifacts = value;
   },
+  get documents() {
+    return memoryDocuments;
+  },
+  set documents(value: MockStoredDocument[]) {
+    memoryDocuments = value;
+  },
   get itemRevisions() {
     return memoryItemRevisions;
   },
@@ -317,6 +335,7 @@ export function resetMockDb() {
   memoryItems = [];
   memoryPriorStatus = {};
   memoryArtifacts = {};
+  memoryDocuments = [];
   memoryItemRevisions = {};
   memoryMessages = {};
   memoryApiKeys = [];

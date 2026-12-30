@@ -19,6 +19,7 @@ import {
   type MockItem,
   type MockMcpSession,
   type MockMessage,
+  type MockStoredDocument,
 } from "./db";
 import { decisionHandlers, recordDecision } from "./decisions";
 import {
@@ -34,6 +35,10 @@ const maxProjects = 100;
 const maxAgents = 100;
 const maxAgentName = 80;
 const maxAgentInstructions = 10_000;
+const maxArtifactBytes = 10_485_760;
+const builtinMarkdownTypeId = "00000000-0000-4000-8000-000000000001";
+const builtinHtmlTypeId = "00000000-0000-4000-8000-000000000002";
+const builtinPdfTypeId = "00000000-0000-4000-8000-000000000003";
 const maxProjectName = 64;
 const maxProjectDescription = 500;
 const maxProjectRules = 10_000;
@@ -957,6 +962,115 @@ export const handlers = [
     return HttpResponse.json({ sendBacks });
   }),
 
+  http.get("/api/artifact-types", () => {
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    return HttpResponse.json({
+      types: [
+        {
+          id: builtinMarkdownTypeId,
+          name: "markdown",
+          kind: "markdown",
+          version: 1,
+          mediaType: "text/markdown",
+          maxBytes: null,
+          createdBy: null,
+          createdAt: "2026-01-01T00:00:00.000Z",
+        },
+        {
+          id: builtinHtmlTypeId,
+          name: "html",
+          kind: "html",
+          version: 1,
+          mediaType: "text/html",
+          maxBytes: null,
+          createdBy: null,
+          createdAt: "2026-01-01T00:00:00.000Z",
+        },
+        {
+          id: builtinPdfTypeId,
+          name: "pdf",
+          kind: "pdf",
+          version: 1,
+          mediaType: "application/pdf",
+          maxBytes: null,
+          createdBy: null,
+          createdAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    });
+  }),
+
+  http.post("/api/artifacts", async ({ request }) => {
+    if (!hasCsrf(request)) {
+      return error(403, "forbidden", "missing X-Requested-With header");
+    }
+    if (!db.authenticated) {
+      return error(401, "unauthenticated", "Sign in required");
+    }
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return error(400, "invalid_request", "invalid JSON body");
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return error(400, "invalid_request", "invalid request");
+    }
+    const record = body as Record<string, unknown>;
+    if (typeof record.content !== "string") {
+      return error(400, "invalid_request", "invalid request");
+    }
+    const sizeBytes = new TextEncoder().encode(record.content).length;
+    if (sizeBytes > maxArtifactBytes) {
+      return error(413, "too_large", `limit ${maxArtifactBytes} bytes`);
+    }
+    const typeId =
+      typeof record.typeId === "string" && record.typeId !== ""
+        ? record.typeId
+        : builtinMarkdownTypeId;
+    const mediaType =
+      typeId === builtinHtmlTypeId
+        ? "text/html"
+        : typeId === builtinPdfTypeId
+          ? "application/pdf"
+          : typeId === builtinMarkdownTypeId
+            ? "text/markdown"
+            : null;
+    if (mediaType == null) {
+      return error(404, "not_found", "artifact type not found");
+    }
+    if (mediaType === "application/pdf") {
+      return error(400, "unsupported_kind", "unsupported kind");
+    }
+    const stored: MockStoredDocument = {
+      id: crypto.randomUUID(),
+      version: 1,
+      typeId,
+      mediaType,
+      content: record.content,
+      sizeBytes,
+      createdBy: db.user.displayName,
+      createdAt: new Date().toISOString(),
+    };
+    db.documents = [...db.documents, stored];
+    return HttpResponse.json(
+      {
+        id: stored.id,
+        version: stored.version,
+        typeId: stored.typeId,
+        typeVersion: 1,
+        mediaType: stored.mediaType,
+        sizeBytes: stored.sizeBytes,
+        sha256: "0".repeat(64),
+        createdBy: stored.createdBy,
+        createdAt: stored.createdAt,
+      },
+      { status: 201 },
+    );
+  }),
+
   http.get("/api/items/:itemId/artifacts", ({ params }) => {
     if (!db.authenticated) {
       return error(401, "unauthenticated", "Sign in required");
@@ -1247,7 +1361,13 @@ export const handlers = [
       }
       place = first.id;
     }
-    const stored = storeArtifact(itemId, place, parsed.content, parsed.note);
+    const stored = storeArtifact(
+      itemId,
+      place,
+      parsed.content,
+      parsed.note,
+      parsed.document,
+    );
     db.items = db.items.map((row) =>
       row.id === itemId
         ? {
@@ -2205,7 +2325,24 @@ function findStoredDocument(artifactId: string, version: number) {
     );
     if (found) return found;
   }
-  return undefined;
+  const stored = db.documents.find(
+    (row) => row.id === artifactId && row.version === version,
+  );
+  if (!stored) return undefined;
+  return {
+    version: stored.version,
+    stationId: "",
+    type: "text",
+    status: "current",
+    content: stored.content,
+    note: null,
+    createdBy: stored.createdBy,
+    createdAt: stored.createdAt,
+    artifactId: stored.id,
+    artifactVersion: stored.version,
+    mediaType: stored.mediaType,
+    documentHtml: stored.mediaType === "text/html" ? stored.content : undefined,
+  } satisfies MockArtifact;
 }
 
 function toArtifact(row: MockArtifact) {
@@ -2223,15 +2360,77 @@ function versionNumber(raw: string): number | null {
   return value;
 }
 
-function parseArtifact(
-  body: unknown,
-):
-  | { ok: true; content: string; note: string | null }
+function parseNote(
+  record: Record<string, unknown>,
+): { ok: true; note: string | null } | { ok: false; message: string } {
+  if (record.note == null) return { ok: true, note: null };
+  if (typeof record.note !== "string") {
+    return { ok: false, message: "invalid request" };
+  }
+  const trimmed = record.note.trim();
+  if (trimmed === "") return { ok: true, note: null };
+  if ([...trimmed].length > 2000) {
+    return {
+      ok: false,
+      message: "note must be at most 2000 characters",
+    };
+  }
+  return { ok: true, note: trimmed };
+}
+
+function parseArtifact(body: unknown):
+  | {
+      ok: true;
+      content: string;
+      note: string | null;
+      document: MockStoredDocument | null;
+    }
   | { ok: false; message: string } {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return { ok: false, message: "invalid JSON body" };
   }
   const record = body as Record<string, unknown>;
+  const hasContent = record.content != null;
+  const hasReference =
+    record.artifactId != null || record.artifactVersion != null;
+  if (hasContent === hasReference) {
+    return {
+      ok: false,
+      message: "submit either content or artifactId with artifactVersion",
+    };
+  }
+  const parsedNote = parseNote(record);
+  if (!parsedNote.ok) return parsedNote;
+  if (record.type != null && record.type !== "text") {
+    return { ok: false, message: "type must be text" };
+  }
+  if (hasReference) {
+    if (
+      typeof record.artifactId !== "string" ||
+      record.artifactId === "" ||
+      typeof record.artifactVersion !== "number" ||
+      !Number.isInteger(record.artifactVersion) ||
+      record.artifactVersion < 1
+    ) {
+      return {
+        ok: false,
+        message: "artifactId and artifactVersion are required",
+      };
+    }
+    const document = db.documents.find(
+      (row) =>
+        row.id === record.artifactId && row.version === record.artifactVersion,
+    );
+    if (!document) {
+      return { ok: false, message: "invalid request" };
+    }
+    return {
+      ok: true,
+      content: document.content,
+      note: parsedNote.note,
+      document,
+    };
+  }
   if (record.content == null || record.content === "") {
     return { ok: false, message: "content is required" };
   }
@@ -2247,26 +2446,12 @@ function parseArtifact(
       message: "content must be at most 100000 characters",
     };
   }
-  let note: string | null = null;
-  if (record.note != null) {
-    if (typeof record.note !== "string") {
-      return { ok: false, message: "invalid request" };
-    }
-    const trimmed = record.note.trim();
-    if (trimmed !== "") {
-      if ([...trimmed].length > 2000) {
-        return {
-          ok: false,
-          message: "note must be at most 2000 characters",
-        };
-      }
-      note = trimmed;
-    }
-  }
-  if (record.type != null && record.type !== "text") {
-    return { ok: false, message: "type must be text" };
-  }
-  return { ok: true, content: record.content, note };
+  return {
+    ok: true,
+    content: record.content,
+    note: parsedNote.note,
+    document: null,
+  };
 }
 
 function storeArtifact(
@@ -2274,6 +2459,7 @@ function storeArtifact(
   stationId: string,
   content: string,
   note: string | null,
+  document: MockStoredDocument | null = null,
 ): MockArtifact {
   const existing = db.artifacts[itemId] ?? [];
   const latest = existing.reduce(
@@ -2291,6 +2477,11 @@ function storeArtifact(
     createdBy: db.user.displayName,
     createdAt: new Date().toISOString(),
     inspections: [],
+    artifactId: document?.id ?? null,
+    artifactVersion: document?.version ?? null,
+    mediaType: document?.mediaType ?? null,
+    documentHtml:
+      document?.mediaType === "text/html" ? document.content : undefined,
   };
   db.artifacts = {
     ...db.artifacts,
