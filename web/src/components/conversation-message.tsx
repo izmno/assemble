@@ -18,6 +18,9 @@ import {
   decisionLabel,
   findingCounts,
   type Inspection,
+  inspectingAccountHint,
+  inspectingAgentName,
+  matchActiveInspectionByTime,
   matchInspection,
   orderedFindings,
   parseDecision,
@@ -65,13 +68,43 @@ function BuilderLabel({ name }: { name: string }) {
   );
 }
 
+function InspectingAgentLabel({ name, by }: { name: string; by: string }) {
+  const hint = inspectingAccountHint(by);
+  const [open, setOpen] = useState(false);
+  if (!hint) {
+    return <span className="min-w-0 max-w-full break-words">{name}</span>;
+  }
+  return (
+    <button
+      type="button"
+      className="relative min-w-0 max-w-full break-words rounded-sm text-left outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+      onFocus={() => setOpen(true)}
+      onBlur={() => setOpen(false)}
+    >
+      {name}
+      {open ? (
+        <span
+          role="tooltip"
+          className="pointer-events-none absolute right-0 bottom-full z-10 mb-1 max-w-full rounded-md bg-foreground px-2 py-1 text-xs break-words text-background"
+        >
+          {hint}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
 export function AuthorLine({
   message,
   inspection,
+  activeInspections = null,
   asks = false,
 }: {
   message: Message;
   inspection: Inspection | null;
+  activeInspections?: Inspection[] | null;
   asks?: boolean;
 }) {
   if (message.role === "builder") {
@@ -85,9 +118,17 @@ export function AuthorLine({
   }
   if (message.role === "inspector") {
     const header = parseInspectionHeader(message);
+    const matched =
+      header?.kind === "agent"
+        ? matchActiveInspectionByTime(message, activeInspections ?? undefined)
+        : null;
+    const agentName =
+      header?.kind === "agent" && matched?.kind === "agent"
+        ? inspectingAgentName(matched)
+        : null;
     const extra =
       header?.kind === "agent"
-        ? "agent"
+        ? (agentName ?? "agent")
         : header?.kind === "human"
           ? message.author || inspection?.by || ""
           : message.author;
@@ -96,7 +137,11 @@ export function AuthorLine({
         <AuthorMark shape="square" label="I" />
         <span className="font-medium">Inspector</span>
         {asks ? <span> asks</span> : null}
-        {extra ? <span>{extra}</span> : null}
+        {agentName ? (
+          <InspectingAgentLabel name={agentName} by={matched?.by ?? ""} />
+        ) : extra ? (
+          <span className="min-w-0 max-w-full break-words">{extra}</span>
+        ) : null}
       </>
     );
   }
@@ -360,10 +405,11 @@ export function ConversationMessage({
     header && stationId ? stationId : null,
     header && stationId ? header.version : null,
   );
-  const inspection =
-    header && artifact.isSuccess
-      ? matchInspection(message, artifact.data.inspections)
-      : null;
+  const activeInspections =
+    header && artifact.isSuccess ? artifact.data.inspections : null;
+  const inspection = activeInspections
+    ? matchInspection(message, activeInspections)
+    : null;
   const refreshed = useRef(false);
   useEffect(() => {
     if (!header || !artifact.isSuccess || inspection || refreshed.current) {
@@ -375,9 +421,13 @@ export function ConversationMessage({
   const decision = parseDecision(message);
 
   return (
-    <article className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-        <AuthorLine message={message} inspection={inspection} />
+    <article className="flex min-w-0 flex-col gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+        <AuthorLine
+          message={message}
+          inspection={inspection}
+          activeInspections={activeInspections}
+        />
         <MessageTime createdAt={message.createdAt} />
         {message.kind === "answer" ? <span>Answer</span> : null}
       </div>

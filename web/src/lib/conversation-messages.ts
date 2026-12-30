@@ -114,6 +114,42 @@ export function matchInspection(
   return null;
 }
 
+export function sameRecordedTimestamp(left: string, right: string): boolean {
+  const a = Date.parse(left);
+  const b = Date.parse(right);
+  if (Number.isFinite(a) && Number.isFinite(b)) return a === b;
+  return left === right;
+}
+
+// Agent names come only from the active inspection recorded at this entry's
+// time. Verdict or summary text is not enough, and a missing unique match
+// stays unmatched so the conversation can fall back to "agent".
+export function matchActiveInspectionByTime(
+  message: Message,
+  inspections: Inspection[] | undefined,
+): Inspection | null {
+  if (!inspections) return null;
+  const matched = inspections.filter((inspection) =>
+    sameRecordedTimestamp(inspection.at, message.createdAt),
+  );
+  if (matched.length !== 1) return null;
+  return matched[0] ?? null;
+}
+
+export function inspectingAgentName(
+  inspection: Inspection | null | undefined,
+): string | null {
+  const name = inspection?.agent?.name.trim() ?? "";
+  return name === "" ? null : name;
+}
+
+export function inspectingAccountHint(
+  by: string | null | undefined,
+): string | null {
+  const account = by?.trim() ?? "";
+  return account === "" ? null : `for ${account}`;
+}
+
 export function orderedFindings(findings: Finding[]): Finding[] {
   return [
     ...findings.filter((finding) => finding.severity === "major"),
