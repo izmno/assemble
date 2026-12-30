@@ -2,6 +2,13 @@ import { cn } from "cn";
 import { type ReactNode, useId, useState } from "react";
 import { ExactTime } from "@/components/exact-time";
 import {
+  HtmlPageView,
+  htmlDocument,
+  isShortenedMarkdown,
+  ShortenedDocumentNotice,
+  storedDocument,
+} from "@/components/html-page-view";
+import {
   InspectorPanel,
   useInspectorReview,
 } from "@/components/inspector-panel";
@@ -158,6 +165,7 @@ function DocumentPane({
       data-slot="document-pane"
       aria-label="Document"
       tabIndex={wide ? 0 : undefined}
+      style={wide ? { overflowY: "auto" } : undefined}
       className={cn(
         "flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-4 text-card-foreground",
         wide && "min-h-[400px] min-w-0 flex-1 overflow-y-auto",
@@ -238,7 +246,8 @@ export function ArtifactPane({
     onVersionChange(version);
   }
 
-  const panel = viewingCurrent ? (
+  const inspectorVisible = viewingCurrent && review.waiting;
+  const panel = inspectorVisible ? (
     <InspectorPanel review={review} showFindings={false} />
   ) : null;
   const backToStation = viewingCurrent ? null : (
@@ -346,6 +355,8 @@ export function ArtifactPane({
   const day = found ? formatDayMonth(found.at) : null;
   const onCurrent = shown.version === current?.version;
   const outdated = shown.status === "outdated";
+  const html = htmlDocument(shown);
+  const stored = storedDocument(shown);
 
   return (
     <section aria-label="Artifact" className={paneShell(wide)}>
@@ -407,13 +418,35 @@ export function ArtifactPane({
         key={`${stationId ?? "inbox"}-${shown.version}`}
         wide={wide}
       >
-        {panel}
+        {panel && html && wide ? (
+          <section
+            data-slot="html-inspector"
+            aria-label="Inspector"
+            tabIndex={wide ? 0 : undefined}
+            className="max-h-[30%] min-h-0 shrink-0 overflow-y-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {panel}
+          </section>
+        ) : (
+          panel
+        )}
         {artifact.isLoading ? (
           <p role="status" className="text-sm text-muted-foreground">
             Loading artifact…
           </p>
+        ) : artifact.data && html ? (
+          <HtmlPageView
+            document={html}
+            content={artifact.data.content}
+            wide={wide}
+          />
         ) : artifact.data ? (
-          <MarkdownView source={artifact.data.content} document />
+          <>
+            {stored && isShortenedMarkdown(shown, artifact.data.content) ? (
+              <ShortenedDocumentNotice document={stored} />
+            ) : null}
+            <MarkdownView source={artifact.data.content} document />
+          </>
         ) : null}
       </DocumentPane>
     </section>
