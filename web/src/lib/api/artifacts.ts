@@ -205,6 +205,48 @@ export async function htmlArtifactTypeId(): Promise<string> {
   return html.id;
 }
 
+export function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof DOMException && error.name === "AbortError") ||
+    (error instanceof Error && error.name === "AbortError")
+  );
+}
+
+export async function createPdfArtifact(
+  file: Blob,
+  signal?: AbortSignal,
+): Promise<ArtifactVersion> {
+  try {
+    const response = await fetch("/api/artifacts", {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        ...csrfHeader,
+        "Content-Type": "application/pdf",
+      },
+      body: file,
+      signal,
+    });
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = undefined;
+    }
+    if (!response.ok) throw toApiError(response.status, payload);
+    return payload as ArtifactVersion;
+  } catch (err) {
+    if (err instanceof ApiError || isAbortError(err) || signal?.aborted) {
+      throw err;
+    }
+    throw new ApiError(
+      0,
+      "network",
+      "Could not submit the artifact. Check your connection and try again.",
+    );
+  }
+}
+
 export async function submitArtifact(
   itemId: string,
   input: SubmitArtifactInput,

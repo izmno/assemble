@@ -13,26 +13,38 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  createPdfArtifact,
   createStoredArtifact,
   htmlArtifactTypeId,
+  isAbortError,
   useSubmitArtifact,
 } from "@/lib/api/artifacts";
+import { ApiError } from "@/lib/api/errors";
 import type { Item } from "@/lib/api/types";
 
 const markdownLimit = 100_000;
 const htmlNotice =
   "Scripts do not run, and only styles and images inside the file are shown.";
-const rejectedFileMessage = "Choose an HTML or Markdown file.";
+const rejectedFileMessage = "Choose an HTML, PDF or Markdown file.";
+const notPdfMessage = "This file is not a PDF.";
+const defaultPdfLimitBytes = 10_485_760;
 
 type SubmitMode = "write" | "file";
-type FileKind = "html" | "markdown";
+type FileKind = "html" | "markdown" | "pdf";
 
-type SelectedFile = {
-  name: string;
-  kind: FileKind;
-  size: number;
-  text: string;
-};
+type SelectedFile =
+  | {
+      name: string;
+      kind: "html" | "markdown";
+      size: number;
+      text: string;
+    }
+  | {
+      name: string;
+      kind: "pdf";
+      size: number;
+      file: File;
+    };
 
 type StoredUpload = {
   artifactId: string;
@@ -59,6 +71,7 @@ export function fileKindFromName(name: string): FileKind | null {
   const lower = name.toLowerCase();
   if (lower.endsWith(".html") || lower.endsWith(".htm")) return "html";
   if (lower.endsWith(".md")) return "markdown";
+  if (lower.endsWith(".pdf")) return "pdf";
   return null;
 }
 
@@ -82,6 +95,32 @@ function submitErrorMessage(error: unknown): string {
   return error instanceof Error
     ? error.message
     : "Could not submit the artifact. Check your connection and try again.";
+}
+
+function pdfLimitLabel(bytes: number): string {
+  const mib = bytes / (1024 * 1024);
+  if (Number.isInteger(mib) && mib > 0) return `${mib} MiB`;
+  return `${bytes} bytes`;
+}
+
+export function pdfUploadErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 413 || error.code === "too_large") {
+      const match = /^limit (\d+) bytes$/.exec(error.message);
+      const limit = match ? Number(match[1]) : defaultPdfLimitBytes;
+      return `This file is too large. The limit is ${pdfLimitLabel(limit)}.`;
+    }
+    if (error.status === 400 && error.code === "invalid_request") {
+      return notPdfMessage;
+    }
+  }
+  return submitErrorMessage(error);
+}
+
+function selectedFileKindLabel(kind: FileKind): string {
+  if (kind === "html") return "HTML page";
+  if (kind === "pdf") return "PDF";
+  return "Markdown";
 }
 
 export function SubmitArtifactDialog({
@@ -122,6 +161,9 @@ export function SubmitArtifactDialog({
   const writePanelId = useId();
   const filePanelId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const closedRef = useRef(false);
+  const submittingRef = useRef(false);
   const reason = artifactSubmitReason(item, allowInbox);
   const title = hasVersion ? "Submit new version" : "Submit artifact";
   const label = buttonLabel ?? title;
@@ -132,6 +174,7 @@ export function SubmitArtifactDialog({
   const pending = submit.isPending || uploading || readingFile;
   const submitDisabled =
     pending || (mode === "write" ? contentMissing : fileMissing);
+  const pdfUploading = uploading && selectedFile?.kind === "pdf";
 
   function reset() {
     setMode("write");
@@ -143,11 +186,23 @@ export function SubmitArtifactDialog({
     setStoredUpload(null);
     setReadingFile(false);
     setUploading(false);
+    submittingRef.current = false;
     submit.reset();
   }
 
+  function stopPdfUpload() {
+    uploadAbortRef.current?.abort();
+    uploadAbortRef.current = null;
+  }
+
   function handleOpenChange(next: boolean) {
-    if (!next) reset();
+    if (!next) {
+      closedRef.current = true;
+      stopPdfUpload();
+      reset();
+    } else {
+      closedRef.current = false;
+    }
     if (openProp === undefined) setUncontrolledOpen(next);
     onOpenChange?.(next);
   }
@@ -157,6 +212,7 @@ export function SubmitArtifactDialog({
     setStoredUpload(null);
     setFileError(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
+    queueMicrotask(() => fileInputRef.current?.focus());
   }
 
   async function takeFile(file: File | undefined) {
@@ -169,6 +225,17 @@ export function SubmitArtifactDialog({
     setReadingFile(true);
     setFileError(null);
     try {
+      if (kind === "pdf") {
+        setSelectedFile({
+          name: file.name,
+          kind,
+          size: file.size,
+          file,
+        });
+        setStoredUpload(null);
+        setFormError(null);
+        return;
+      }
       const text = await file.text();
       if (kind === "markdown" && characterCount(text) > markdownLimit) {
         setSelectedFile(null);
@@ -200,6 +267,45 @@ export function SubmitArtifactDialog({
     if (selectedFile.kind === "markdown") {
       await submit.mutateAsync({
         content: selectedFile.text,
+        note: trimmedNote,
+      });
+      return;
+    }
+    if (selectedFile.kind === "pdf") {
+      let stored = storedUpload;
+      if (!stored) {
+        const controller = new AbortController();
+        uploadAbortRef.current = controller;
+        setUploading(true);
+        try {
+          const created = await createPdfArtifact(
+            selectedFile.file,
+            controller.signal,
+          );
+          if (closedRef.current || controller.signal.aborted) {
+            throw new DOMException("Aborted", "AbortError");
+          }
+          stored = {
+            artifactId: created.id,
+            artifactVersion: created.version,
+          };
+          setStoredUpload(stored);
+        } catch (error) {
+          if (isAbortError(error) || closedRef.current) throw error;
+          throw new Error(pdfUploadErrorMessage(error));
+        } finally {
+          if (uploadAbortRef.current === controller) {
+            uploadAbortRef.current = null;
+          }
+          setUploading(false);
+        }
+      }
+      if (closedRef.current) {
+        throw new DOMException("Aborted", "AbortError");
+      }
+      await submit.mutateAsync({
+        artifactId: stored.artifactId,
+        artifactVersion: stored.artifactVersion,
         note: trimmedNote,
       });
       return;
@@ -264,7 +370,8 @@ export function SubmitArtifactDialog({
             className="mt-4 flex flex-col gap-4"
             onSubmit={(event) => {
               event.preventDefault();
-              if (submitDisabled) return;
+              if (submitDisabled || submittingRef.current) return;
+              submittingRef.current = true;
               setFormError(null);
               const work =
                 mode === "write"
@@ -274,8 +381,13 @@ export function SubmitArtifactDialog({
                     })
                   : submitSelectedFile();
               void work.then(
-                () => handleOpenChange(false),
+                () => {
+                  submittingRef.current = false;
+                  if (!closedRef.current) handleOpenChange(false);
+                },
                 (error: unknown) => {
+                  submittingRef.current = false;
+                  if (closedRef.current || isAbortError(error)) return;
                   setFormError(submitErrorMessage(error));
                 },
               );
@@ -324,8 +436,10 @@ export function SubmitArtifactDialog({
                 <input
                   ref={fileInputRef}
                   id={fileInputId}
-                  className="sr-only"
+                  className="peer sr-only"
                   type="file"
+                  accept=".html,.htm,.md,.pdf,text/html,text/markdown,application/pdf"
+                  aria-label="Choose a file"
                   onChange={(event) => {
                     void takeFile(event.target.files?.[0]);
                   }}
@@ -338,9 +452,7 @@ export function SubmitArtifactDialog({
                           {selectedFile.name}
                         </p>
                         <p className="text-sm text-muted-foreground">
-                          {selectedFile.kind === "html"
-                            ? "HTML page"
-                            : "Markdown"}
+                          {selectedFileKindLabel(selectedFile.kind)}
                           {" · "}
                           {formatFileSize(selectedFile.size)}
                         </p>
@@ -362,7 +474,7 @@ export function SubmitArtifactDialog({
                 ) : (
                   <label
                     htmlFor={fileInputId}
-                    className="flex min-h-24 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-input px-3 py-4 text-center text-sm text-muted-foreground"
+                    className="flex min-h-24 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-input px-3 py-4 text-center text-sm text-muted-foreground peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring"
                     onDragOver={(event) => {
                       event.preventDefault();
                     }}
@@ -371,7 +483,7 @@ export function SubmitArtifactDialog({
                       void takeFile(event.dataTransfer.files[0]);
                     }}
                   >
-                    Drop an HTML or Markdown file here, or choose a file
+                    Drop an HTML, PDF or Markdown file here, or choose a file
                   </label>
                 )}
                 {fileError ? (
@@ -404,7 +516,7 @@ export function SubmitArtifactDialog({
                 Cancel
               </Button>
               <Button type="submit" disabled={submitDisabled}>
-                Submit
+                {pdfUploading ? "Uploading…" : "Submit"}
               </Button>
             </DialogFooter>
           </form>
