@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { MarkdownField } from "@/components/markdown-view";
 import { Button } from "@/components/ui/button";
 import {
@@ -162,7 +162,7 @@ export function SubmitArtifactDialog({
   const filePanelId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
-  const closedRef = useRef(false);
+  const attemptRef = useRef(0);
   const submittingRef = useRef(false);
   const reason = artifactSubmitReason(item, allowInbox);
   const title = hasVersion ? "Submit new version" : "Submit artifact";
@@ -190,18 +190,37 @@ export function SubmitArtifactDialog({
     submit.reset();
   }
 
-  function stopPdfUpload() {
+  function startAttempt() {
+    attemptRef.current += 1;
+    return attemptRef.current;
+  }
+
+  function attemptIsCurrent(attempt: number) {
+    return attempt === attemptRef.current;
+  }
+
+  function cancelAttempt() {
+    attemptRef.current += 1;
     uploadAbortRef.current?.abort();
     uploadAbortRef.current = null;
   }
 
+  function throwIfCancelled(attempt: number, signal?: AbortSignal) {
+    if (!attemptIsCurrent(attempt) || signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    // Controlled reopen sets the open prop without calling handleOpenChange(true).
+    submittingRef.current = false;
+  }, [open]);
+
   function handleOpenChange(next: boolean) {
     if (!next) {
-      closedRef.current = true;
-      stopPdfUpload();
+      cancelAttempt();
       reset();
-    } else {
-      closedRef.current = false;
     }
     if (openProp === undefined) setUncontrolledOpen(next);
     onOpenChange?.(next);
@@ -261,10 +280,11 @@ export function SubmitArtifactDialog({
     }
   }
 
-  async function submitSelectedFile() {
+  async function submitSelectedFile(attempt: number) {
     if (!selectedFile) return;
     const trimmedNote = note.trim() === "" ? null : note;
     if (selectedFile.kind === "markdown") {
+      throwIfCancelled(attempt);
       await submit.mutateAsync({
         content: selectedFile.text,
         note: trimmedNote,
@@ -282,16 +302,14 @@ export function SubmitArtifactDialog({
             selectedFile.file,
             controller.signal,
           );
-          if (closedRef.current || controller.signal.aborted) {
-            throw new DOMException("Aborted", "AbortError");
-          }
+          throwIfCancelled(attempt, controller.signal);
           stored = {
             artifactId: created.id,
             artifactVersion: created.version,
           };
           setStoredUpload(stored);
         } catch (error) {
-          if (isAbortError(error) || closedRef.current) throw error;
+          if (isAbortError(error) || !attemptIsCurrent(attempt)) throw error;
           throw new Error(pdfUploadErrorMessage(error));
         } finally {
           if (uploadAbortRef.current === controller) {
@@ -300,9 +318,7 @@ export function SubmitArtifactDialog({
           setUploading(false);
         }
       }
-      if (closedRef.current) {
-        throw new DOMException("Aborted", "AbortError");
-      }
+      throwIfCancelled(attempt);
       await submit.mutateAsync({
         artifactId: stored.artifactId,
         artifactVersion: stored.artifactVersion,
@@ -319,6 +335,7 @@ export function SubmitArtifactDialog({
           content: selectedFile.text,
           typeId,
         });
+        throwIfCancelled(attempt);
         stored = {
           artifactId: created.id,
           artifactVersion: created.version,
@@ -328,6 +345,7 @@ export function SubmitArtifactDialog({
         setUploading(false);
       }
     }
+    throwIfCancelled(attempt);
     await submit.mutateAsync({
       artifactId: stored.artifactId,
       artifactVersion: stored.artifactVersion,
@@ -371,6 +389,7 @@ export function SubmitArtifactDialog({
             onSubmit={(event) => {
               event.preventDefault();
               if (submitDisabled || submittingRef.current) return;
+              const attempt = startAttempt();
               submittingRef.current = true;
               setFormError(null);
               const work =
@@ -379,15 +398,17 @@ export function SubmitArtifactDialog({
                       content,
                       note: note.trim() === "" ? null : note,
                     })
-                  : submitSelectedFile();
+                  : submitSelectedFile(attempt);
               void work.then(
                 () => {
+                  if (!attemptIsCurrent(attempt)) return;
                   submittingRef.current = false;
-                  if (!closedRef.current) handleOpenChange(false);
+                  handleOpenChange(false);
                 },
                 (error: unknown) => {
+                  if (!attemptIsCurrent(attempt)) return;
                   submittingRef.current = false;
-                  if (closedRef.current || isAbortError(error)) return;
+                  if (isAbortError(error)) return;
                   setFormError(submitErrorMessage(error));
                 },
               );
