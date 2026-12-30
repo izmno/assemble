@@ -2448,6 +2448,9 @@ type ListLineSendBacksParams struct {
 type GetLineSummaryParams struct {
 	// Days Window length in days, from 1 to 30. Defaults to 7.
 	Days *string `form:"days,omitempty" json:"days,omitempty"`
+
+	// LineId The line. Omitted means the first line.
+	LineId *string `form:"lineId,omitempty" json:"lineId,omitempty"`
 }
 
 // CreateLineParams defines parameters for CreateLine.
@@ -5049,6 +5052,19 @@ func (siw *ServerInterfaceWrapper) GetLineSummary(w http.ResponseWriter, r *http
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "days"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "days", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "lineId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "lineId", r.URL.Query(), &params.LineId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "lineId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lineId", Err: err})
 		}
 		return
 	}
