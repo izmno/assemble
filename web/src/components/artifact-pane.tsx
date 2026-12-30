@@ -25,10 +25,11 @@ import {
   useItemSendBacks,
 } from "@/lib/api/send-backs";
 import { useStations } from "@/lib/api/stations";
-import type { ArtifactSummary, Item } from "@/lib/api/types";
+import type { Artifact, ArtifactSummary, Item } from "@/lib/api/types";
 import { formatDayMonth } from "@/lib/format";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { useWideScreen } from "@/lib/use-wide-screen";
+import { documentHeaderAttribution } from "@/lib/version-attribution";
 
 function byNewest(a: ArtifactSummary, b: ArtifactSummary) {
   if (a.createdAt === b.createdAt) return b.version - a.version;
@@ -69,17 +70,20 @@ function versionOptionLabel(row: ArtifactSummary, item: Item): string {
 function SubmittedStamp({
   createdBy,
   createdAt,
+  agent,
 }: {
   createdBy: string;
   createdAt: string;
+  agent?: Artifact["agent"];
 }) {
   const tipId = useId();
   const [open, setOpen] = useState(false);
+  const attribution = documentHeaderAttribution(agent, createdBy);
   return (
-    <span className="relative inline-flex items-center gap-2">
+    <span className="relative inline-flex min-w-0 max-w-full flex-wrap items-center gap-2">
       <button
         type="button"
-        aria-describedby={tipId}
+        aria-describedby={attribution ? undefined : tipId}
         className="rounded-sm text-sm text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         onMouseEnter={() => setOpen(true)}
         onMouseLeave={() => setOpen(false)}
@@ -88,7 +92,11 @@ function SubmittedStamp({
       >
         {`Submitted ${formatRelativeTime(createdAt)}`}
       </button>
-      {open ? (
+      {attribution ? (
+        <span className="min-w-0 max-w-full break-words text-sm text-foreground">
+          {attribution}
+        </span>
+      ) : open ? (
         <span id={tipId} className="text-sm text-foreground">
           {createdBy}
         </span>
@@ -258,7 +266,7 @@ export function ArtifactPane({
         {backToStation ? (
           <div
             data-slot="version-row"
-            className="flex flex-wrap items-center gap-2"
+            className="flex min-w-0 flex-wrap items-center gap-2"
           >
             <p className="text-sm font-medium">{stationName}</p>
             {backToStation}
@@ -282,7 +290,7 @@ export function ArtifactPane({
       <section aria-label="Artifact" className={paneShell(wide)}>
         <div
           data-slot="version-row"
-          className="flex flex-wrap items-center gap-2"
+          className="flex min-w-0 flex-wrap items-center gap-2"
         >
           <p className="text-sm font-medium">{stationName}</p>
           {backToStation}
@@ -343,7 +351,7 @@ export function ArtifactPane({
     <section aria-label="Artifact" className={paneShell(wide)}>
       <div
         data-slot="version-row"
-        className="flex flex-wrap items-center gap-2"
+        className="flex min-w-0 flex-wrap items-center gap-2"
       >
         <p className="text-sm font-medium">{stationName}</p>
         <div className="flex items-center gap-2 text-sm">
@@ -370,6 +378,7 @@ export function ArtifactPane({
           <SubmittedStamp
             createdBy={artifact.data.createdBy}
             createdAt={artifact.data.createdAt}
+            agent={artifact.data.agent}
           />
         ) : null}
         {outdated ? (

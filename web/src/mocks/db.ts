@@ -36,6 +36,7 @@ export type MockArtifact = {
   createdBy: string;
   createdAt: string;
   inspections?: Artifact["inspections"];
+  agent?: Artifact["agent"];
 };
 
 export type MockItemRevision = {

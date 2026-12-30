@@ -5,6 +5,7 @@ import { useItemDecisions } from "@/lib/api/decisions";
 import { useStations } from "@/lib/api/stations";
 import type { ArtifactSummary, Item, ItemDecision } from "@/lib/api/types";
 import { formatLastSaved } from "@/lib/format";
+import { historySubmissionText } from "@/lib/version-attribution";
 
 const pageSize = 20;
 
@@ -34,7 +35,7 @@ function decisionText(row: ItemDecision, station: (id: string) => string) {
 }
 
 function versionText(row: ArtifactSummary, station: (id: string) => string) {
-  return `${person(row.createdBy)} submitted v${row.version} at ${station(row.stationId)}`;
+  return historySubmissionText(row, station(row.stationId), person);
 }
 
 function newestFirst(a: Entry, b: Entry) {
@@ -121,7 +122,7 @@ export function ItemHistory({ item }: { item: Item }) {
           {ready.slice(0, limit).map((entry) => (
             <li
               key={entry.key}
-              className="flex gap-3 border-b border-border py-2 text-sm last:border-b-0"
+              className="flex min-w-0 gap-3 border-b border-border py-2 text-sm last:border-b-0"
             >
               <time
                 dateTime={entry.at}
@@ -129,7 +130,9 @@ export function ItemHistory({ item }: { item: Item }) {
               >
                 {formatLastSaved(entry.at)}
               </time>
-              <span className="min-w-0 break-words">{entry.text}</span>
+              <span className="min-w-0 max-w-full break-words">
+                {entry.text}
+              </span>
             </li>
           ))}
         </ol>
