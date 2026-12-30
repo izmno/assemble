@@ -372,7 +372,7 @@ test("WEB-ROW-01 stacks twenty stations vertically in a narrow window", async ({
   await page.setViewportSize({ width: 600, height: 800 });
   await page.goto("/");
   await page.getByRole("link", { name: "Sign in" }).click();
-  await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Menu" })).toBeVisible();
   await page.evaluate(async () => {
     for (let index = 1; index <= 20; index += 1) {
       const response = await fetch("/api/stations", {

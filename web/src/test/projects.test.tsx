@@ -48,8 +48,8 @@ describe("projects page", () => {
     setViewportWidth(390);
     const user = userEvent.setup();
     const { router } = renderApp("/board");
+    await user.click(await screen.findByRole("button", { name: "Menu" }));
     const nav = await screen.findByRole("navigation", { name: "Primary" });
-    expect(nav.className).toContain("overflow-x-auto");
     expect(
       within(nav)
         .getAllByRole("link")

@@ -10,6 +10,7 @@ import {
   notOnALineId,
   notOnALineName,
   otherProjectsLine,
+  reviewMenuLabel,
   reviewNavLabel,
   statusesHideWaiting,
   waitingCountLine,
@@ -156,6 +157,9 @@ describe("review queue", () => {
     expect(reviewNavLabel(undefined)).toBe("Review");
     expect(reviewNavLabel(0)).toBe("Review");
     expect(reviewNavLabel(17)).toBe("Review (17)");
+    expect(reviewMenuLabel(undefined)).toBe("Review");
+    expect(reviewMenuLabel(0)).toBe("Review");
+    expect(reviewMenuLabel(17)).toBe("17 waiting");
     expect(waitingCountLine(1)).toBe("1 item waits for a decision.");
     expect(waitingCountLine(4)).toBe("4 items wait for a decision.");
     expect(otherProjectsLine(1)).toBe("1 item waits in other projects.");
