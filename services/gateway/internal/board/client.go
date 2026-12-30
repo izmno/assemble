@@ -356,6 +356,7 @@ type Project struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
 	Description *string   `json:"description"`
+	LineID      *string   `json:"lineId"`
 	CreatedAt   time.Time `json:"createdAt"`
 }
 

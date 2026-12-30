@@ -1290,7 +1290,11 @@ type CreateMessageRequestRole string
 // CreateProjectRequest defines model for CreateProjectRequest.
 type CreateProjectRequest struct {
 	Description *string `json:"description"`
-	Name        string  `json:"name"`
+
+	// LineId Line this project uses. Omit it, or send null, to store null,
+	// which means the first line. A string must name a stored line.
+	LineId *string `json:"lineId"`
+	Name   string  `json:"name"`
 }
 
 // CreateStationRequest defines model for CreateStationRequest.
@@ -1768,7 +1772,12 @@ type Project struct {
 	CreatedAt   time.Time `json:"createdAt"`
 	Description *string   `json:"description"`
 	Id          string    `json:"id"`
-	Name        string    `json:"name"`
+
+	// LineId Line this project uses. Null means the first line. Always
+	// present in responses; a client should treat a missing value
+	// as null.
+	LineId *string `json:"lineId"`
+	Name   string  `json:"name"`
 }
 
 // ProjectList defines model for ProjectList.
@@ -2001,7 +2010,12 @@ type UpdateMeRequest struct {
 // UpdateProjectRequest defines model for UpdateProjectRequest.
 type UpdateProjectRequest struct {
 	Description *string `json:"description"`
-	Name        *string `json:"name,omitempty"`
+
+	// LineId Replaces the line. Null stores null, which means the first
+	// line. Omit it to keep the current line. A string must name a
+	// stored line.
+	LineId *string `json:"lineId"`
+	Name   *string `json:"name,omitempty"`
 }
 
 // UpdateStationRequest defines model for UpdateStationRequest.
@@ -2834,7 +2848,7 @@ type ServerInterface interface {
 	// CreateProject Add a project.
 	// (POST /api/projects)
 	CreateProject(w http.ResponseWriter, r *http.Request, params CreateProjectParams)
-	// UpdateProject Change a project's name or description.
+	// UpdateProject Change a project's name, description, or line.
 	// (PATCH /api/projects/{projectId})
 	UpdateProject(w http.ResponseWriter, r *http.Request, projectId ProjectId, params UpdateProjectParams)
 	// GetProjectRules Read a project's rules.
@@ -3205,7 +3219,7 @@ func (_ Unimplemented) CreateProject(w http.ResponseWriter, r *http.Request, par
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateProject Change a project's name or description.
+// UpdateProject Change a project's name, description, or line.
 // (PATCH /api/projects/{projectId})
 func (_ Unimplemented) UpdateProject(w http.ResponseWriter, r *http.Request, projectId ProjectId, params UpdateProjectParams) {
 	w.WriteHeader(http.StatusNotImplemented)

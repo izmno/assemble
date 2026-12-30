@@ -101,7 +101,7 @@ func (h *Server) UpdateProject(w http.ResponseWriter, r *http.Request, projectID
 }
 
 // validProjectBody reports whether body is a JSON object whose keys are
-// only name and description. The bytes are forwarded unchanged.
+// only name, description, and lineId. The bytes are forwarded unchanged.
 func validProjectBody(body []byte) bool {
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
@@ -114,7 +114,7 @@ func validProjectBody(body []byte) bool {
 	}
 	for key := range fields {
 		switch key {
-		case "name", "description":
+		case "name", "description", "lineId":
 		default:
 			return false
 		}
@@ -153,6 +153,7 @@ func toProject(p board.Project) Project {
 		Id:          p.ID,
 		Name:        p.Name,
 		Description: p.Description,
+		LineId:      p.LineID,
 		CreatedAt:   p.CreatedAt,
 	}
 }
