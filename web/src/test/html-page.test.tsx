@@ -237,13 +237,25 @@ describe("HTML pages on the item page", () => {
     const text = screen.getByRole("region", { name: "Document text" });
     expect(text).toHaveTextContent("Line 1 of the map notes.");
     expect(text).toHaveTextContent("Line 80 of the map notes.");
-    expect(text.className).toContain("overflow-y-auto");
     expect(text.tabIndex).toBe(0);
     text.focus();
     expect(text).toHaveFocus();
+    const textStyle = getComputedStyle(text);
+    expect(textStyle.maxHeight).toMatch(/^\d+(\.\d+)?px$/);
+    expect(Number.parseFloat(textStyle.maxHeight)).toBeGreaterThan(0);
+    expect(Number.parseFloat(textStyle.maxHeight)).toBeLessThan(
+      window.innerHeight,
+    );
+    expect(textStyle.overflowY).toBe("auto");
     const disclosure = text.closest("details");
-    expect(disclosure?.className).toContain("max-h-[min(12rem,40%)]");
-    expect(disclosure?.className).toContain("overflow-hidden");
+    expect(disclosure).toBeInstanceOf(HTMLDetailsElement);
+    if (disclosure instanceof HTMLDetailsElement) {
+      const detailsStyle = getComputedStyle(disclosure);
+      expect(detailsStyle.overflowY === "hidden").toBe(false);
+      expect(
+        detailsStyle.maxHeight === "none" || detailsStyle.maxHeight === "",
+      ).toBe(true);
+    }
     const frame = htmlFrame();
     expect(frame.className).toContain("min-h-[10rem]");
     expect(frame.className).toContain("flex-1");
@@ -270,8 +282,11 @@ describe("HTML pages on the item page", () => {
     const text = screen.getByRole("region", { name: "Document text" });
     expect(text).toHaveTextContent("Phone line 1.");
     expect(text).toHaveTextContent("Phone line 40.");
-    expect(text.className).not.toContain("overflow-y-auto");
-    expect(text.closest("details")?.className).not.toContain("max-h-");
+    const phoneStyle = getComputedStyle(text);
+    expect(phoneStyle.maxHeight === "none" || phoneStyle.maxHeight === "").toBe(
+      true,
+    );
+    expect(phoneStyle.overflowY === "auto").toBe(false);
     expect(htmlFrame().className).toContain("min-h-[70vh]");
   });
 
@@ -388,5 +403,17 @@ describe("HTML pages on the item page", () => {
       ),
     ).toBeVisible();
     expect(htmlFrame().className).toContain("min-h-[10rem]");
+  });
+
+  it("does not add an empty inspector tab stop on a desktop HTML page", async () => {
+    seed();
+    renderApp(`/items/${itemId}`);
+    await findVersionMenu();
+    const pane = documentPane();
+    expect(
+      within(pane).queryByRole("region", { name: "Inspector" }),
+    ).not.toBeInTheDocument();
+    expect(pane.querySelector("[data-slot='html-inspector']")).toBeNull();
+    expect(htmlFrame()).toBeInstanceOf(HTMLIFrameElement);
   });
 });

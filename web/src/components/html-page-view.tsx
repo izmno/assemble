@@ -111,23 +111,18 @@ export function HtmlPageView({
           wide ? "min-h-[10rem]" : "min-h-[70vh]",
         )}
       />
-      <details
-        className={cn(
-          "shrink-0",
-          wide &&
-            "flex max-h-[min(12rem,40%)] min-h-0 flex-col overflow-hidden",
-        )}
-      >
+      <details className="shrink-0">
         <summary className="cursor-pointer rounded-sm text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
           Show the text
         </summary>
         <section
           aria-label="Document text"
           tabIndex={wide ? 0 : undefined}
+          style={wide ? { maxHeight: "40vh", overflowY: "auto" } : undefined}
           className={cn(
             "mt-2",
             wide &&
-              "min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+              "max-h-[40vh] overflow-y-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
           )}
         >
           <pre className="whitespace-pre-wrap break-words font-sans text-sm">

@@ -248,7 +248,8 @@ export function ArtifactPane({
     onVersionChange(version);
   }
 
-  const panel = viewingCurrent ? (
+  const inspectorVisible = viewingCurrent && review.waiting;
+  const panel = inspectorVisible ? (
     <InspectorPanel review={review} showFindings={false} />
   ) : null;
   const backToStation = viewingCurrent ? null : (
