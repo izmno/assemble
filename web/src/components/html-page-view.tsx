@@ -108,16 +108,32 @@ export function HtmlPageView({
         sandbox=""
         className={cn(
           "w-full min-w-0 flex-1 border-0 bg-background",
-          wide ? "min-h-0" : "min-h-[70vh]",
+          wide ? "min-h-[10rem]" : "min-h-[70vh]",
         )}
       />
-      <details className="shrink-0">
+      <details
+        className={cn(
+          "shrink-0",
+          wide &&
+            "flex max-h-[min(12rem,40%)] min-h-0 flex-col overflow-hidden",
+        )}
+      >
         <summary className="cursor-pointer rounded-sm text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
           Show the text
         </summary>
-        <pre className="mt-2 whitespace-pre-wrap break-words font-sans text-sm">
-          {content}
-        </pre>
+        <section
+          aria-label="Document text"
+          tabIndex={wide ? 0 : undefined}
+          className={cn(
+            "mt-2",
+            wide &&
+              "min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+          )}
+        >
+          <pre className="whitespace-pre-wrap break-words font-sans text-sm">
+            {content}
+          </pre>
+        </section>
       </details>
     </div>
   );

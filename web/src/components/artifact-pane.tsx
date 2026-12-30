@@ -420,7 +420,18 @@ export function ArtifactPane({
         wide={wide}
         contained={html != null}
       >
-        {panel}
+        {panel && html && wide ? (
+          <section
+            data-slot="html-inspector"
+            aria-label="Inspector"
+            tabIndex={wide ? 0 : undefined}
+            className="max-h-[30%] min-h-0 shrink-0 overflow-y-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {panel}
+          </section>
+        ) : (
+          panel
+        )}
         {artifact.isLoading ? (
           <p role="status" className="text-sm text-muted-foreground">
             Loading artifact…

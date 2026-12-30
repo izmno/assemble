@@ -117,6 +117,7 @@ describe("HTML pages on the item page", () => {
     expect(pane).toContainElement(frame);
     expect(frame.className).toContain("w-full");
     expect(frame.className).toContain("flex-1");
+    expect(frame.className).toContain("min-h-[10rem]");
     expect(pane).toHaveClass("overflow-hidden");
     expect(screen.queryByText("Pan the map")).not.toBeVisible();
   });
@@ -221,6 +222,59 @@ describe("HTML pages on the item page", () => {
     expect(screen.getByText("Pan the map")).toBeInTheDocument();
   });
 
+  it("WEB-HTM-04 keeps the desktop iframe visible and scrolls a long text section", async () => {
+    const longText = Array.from(
+      { length: 80 },
+      (_, index) => `Line ${index + 1} of the map notes.`,
+    ).join("\n");
+    seed({
+      artifacts: [htmlVersion(3, "current", { content: longText })],
+    });
+    const user = userEvent.setup();
+    renderApp(`/items/${itemId}`);
+    await findVersionMenu();
+    await user.click(screen.getByText("Show the text"));
+    const text = screen.getByRole("region", { name: "Document text" });
+    expect(text).toHaveTextContent("Line 1 of the map notes.");
+    expect(text).toHaveTextContent("Line 80 of the map notes.");
+    expect(text.className).toContain("overflow-y-auto");
+    expect(text.tabIndex).toBe(0);
+    text.focus();
+    expect(text).toHaveFocus();
+    const disclosure = text.closest("details");
+    expect(disclosure?.className).toContain("max-h-[min(12rem,40%)]");
+    expect(disclosure?.className).toContain("overflow-hidden");
+    const frame = htmlFrame();
+    expect(frame.className).toContain("min-h-[10rem]");
+    expect(frame.className).toContain("flex-1");
+    expect(documentPane()).toContainElement(frame);
+    expect(documentPane()).toHaveClass("overflow-hidden");
+  });
+
+  it("WEB-HTM-04 lets the phone Document tab expand Show the text with the page", async () => {
+    setViewportWidth(390);
+    const longText = Array.from(
+      { length: 40 },
+      (_, index) => `Phone line ${index + 1}.`,
+    ).join("\n");
+    seed({
+      artifacts: [htmlVersion(3, "current", { content: longText })],
+    });
+    const user = userEvent.setup();
+    renderApp(`/items/${itemId}`);
+    expect(
+      await screen.findByRole("tab", { name: "Document" }),
+    ).toHaveAttribute("aria-selected", "true");
+    await findVersionMenu();
+    await user.click(screen.getByText("Show the text"));
+    const text = screen.getByRole("region", { name: "Document text" });
+    expect(text).toHaveTextContent("Phone line 1.");
+    expect(text).toHaveTextContent("Phone line 40.");
+    expect(text.className).not.toContain("overflow-y-auto");
+    expect(text.closest("details")?.className).not.toContain("max-h-");
+    expect(htmlFrame().className).toContain("min-h-[70vh]");
+  });
+
   it("WEB-HTM-04 keeps Open, Download, and Show the text when the iframe fails", async () => {
     seed();
     const user = userEvent.setup();
@@ -309,5 +363,30 @@ describe("HTML pages on the item page", () => {
     expect(
       screen.getByRole("button", { name: "Request changes" }),
     ).toBeVisible();
+  });
+
+  it("keeps a long inspector notice reachable in the desktop HTML pane", async () => {
+    seed({
+      status: "inspecting",
+      artifacts: [htmlVersion(3, "current")],
+    });
+    renderApp(`/items/${itemId}`);
+    await findVersionMenu();
+    const pane = documentPane();
+    const inspector = within(pane).getByRole("region", { name: "Inspector" });
+    if (!(inspector instanceof HTMLElement)) {
+      throw new Error("missing HTML inspector slot");
+    }
+    expect(inspector.className).toContain("overflow-y-auto");
+    expect(inspector.className).toContain("max-h-[30%]");
+    expect(inspector.tabIndex).toBe(0);
+    inspector.focus();
+    expect(inspector).toHaveFocus();
+    expect(
+      within(inspector).getByText(
+        "Waiting for the inspector. Review opens after it.",
+      ),
+    ).toBeVisible();
+    expect(htmlFrame().className).toContain("min-h-[10rem]");
   });
 });
