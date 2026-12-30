@@ -49,14 +49,18 @@ info:
     artifacts service is unreachable the response is 503
     storage_unavailable and the item is unchanged. The same stored
     version may be submitted on more than one item. When the item is in
-    the Inbox, that submit stores version 1 at the first station on the
-    line and moves the item there. Messages that had no station move with
-    it. The previous current version at a station becomes superseded.
+    the Inbox, that submit stores version 1 at the start station of the
+    item's start line and moves the item there. The start line is the
+    line stored on the item's project. When the item has no project, or
+    its project has lineId null, the start line is the first line. The
+    start station is the station at position 1 of the start line.
+    Messages that had no station move with it. The previous current
+    version at a station becomes superseded.
     When that station's inspector is enabled the item status becomes
     inspecting; otherwise it becomes awaiting_review. The item accepts an
     artifact while it is at a station and its status is in_progress or
     changes_requested, or while it is in the Inbox with status
-    in_progress. An empty line is 409 no_stations.
+    in_progress. A start line with no stations is 409 no_stations.
     An optional agent name, trimmed and matched ignoring case against
     agents stored by the stations service, is snapshotted on the version
     as {"id","name"} with the name at submit time. Omitted or null means
@@ -92,8 +96,8 @@ info:
 
     GET /v1/work lists items waiting for a builder (in_progress or
     changes_requested at a station of any line, plus Inbox items in progress
-    reported at the first station of the first line, after that station's
-    own items) or one inspector (inspecting or awaiting_review, inspector
+    reported at the start station of the item's start line, after that
+    station's own items) or one inspector (inspecting or awaiting_review, inspector
     enabled, current artifact not yet inspected by that user; a new version
     lists it again). When
     role is inspector and agent is given, the name is trimmed and matched
@@ -101,10 +105,11 @@ info:
     active inspection from that user as that agent. An inspection with no
     agent does not count for a named agent. An empty or unknown agent
     name is 400 invalid_request. agent with role builder is 400
-    invalid_request. A builder list for any other station omits Inbox
-    items. An empty line lists none of them. Entries include the station,
+    invalid_request. A builder list for one station includes the Inbox
+    items whose start station is that station. A start line without
+    stations: its Inbox items are not listed. Entries include the station,
     role instructions, current artifact, open feedback, and worker. A
-    builder entry names the station's worker, or the first station's
+    builder entry names the station's worker, or the start station's
     worker for an Inbox item, or null when that station has none. An
     inspector entry always has worker null. Oldest first, at most 200;
     feedback keeps the newest 50. The response also includes projects:
@@ -113,7 +118,7 @@ info:
     not add an entry. projects is [] when none of the returned items
     has a project.
 
-    POST /v1/work/{itemId}/claim leases an item to one accounts user as a builder or an inspector for 30 minutes. An optional agent name, trimmed and matched ignoring case against agents stored by the stations service, records the claim as that agent. Omitted or null means no agent. An empty or unknown name is 400 invalid_request. A builder may claim an Inbox item; the claim is for the first station on the line and the item stays in the Inbox until the first artifact is submitted. An empty line is 409 no_stations. An inspector cannot claim an Inbox item. The claimer renews the lease by claiming the same role again as the same agent, or again with no agent when the claim has none. A different agent, or adding or removing an agent, is 409 already_claimed. DELETE releases it. While the lease is active, only the claimer may submit an artifact or record an inspection. Item and work responses include that claim, or null. Every claim includes agent: {"id","name"} with the name recorded at claim time, or null.
+    POST /v1/work/{itemId}/claim leases an item to one accounts user as a builder or an inspector for 30 minutes. An optional agent name, trimmed and matched ignoring case against agents stored by the stations service, records the claim as that agent. Omitted or null means no agent. An empty or unknown name is 400 invalid_request. A builder may claim an Inbox item; the claim is for the start station of the item's start line and the item stays in the Inbox until the first artifact is submitted. A start line with no stations is 409 no_stations. An inspector cannot claim an Inbox item. The claimer renews the lease by claiming the same role again as the same agent, or again with no agent when the claim has none. A different agent, or adding or removing an agent, is 409 already_claimed. DELETE releases it. While the lease is active, only the claimer may submit an artifact or record an inspection. Item and work responses include that claim, or null. Every claim includes agent: {"id","name"} with the name recorded at claim time, or null.
 
     GET /v1/changes lists ids of item and message writes after a cursor, in commit order. Entries are kept for 24 hours. A cursor that points into a deleted entry is 410. after=latest returns an empty page whose next is the current end of the feed.
 
@@ -199,7 +204,7 @@ info:
     stored project, or to null to clear it. Every item answer includes
     project: {"id","name"} with the project's current name, or null.
     Item numbers stay shared across projects.
-    no_stations means the line has no stations.
+    no_stations means the line, or an Inbox item's start line, has no stations.
     stale_revision means the item or the project's rules were changed by someone else.
     has_history means the item has an artifact version, a decision, or an
     inspection, so it can be rejected instead of deleted.
@@ -778,13 +783,16 @@ paths:
       summary: Submit the next artifact version for an item.
       description: |
         Stores the next version on the item's current station. An Inbox
-        item in progress is stored as version 1 at the first station and
-        the item moves there. The item status becomes inspecting when that
-        station's inspector is enabled, and awaiting_review otherwise. An
-        unknown item is 404. An unknown user is 400. A station item whose
-        status is not in_progress or changes_requested, or an Inbox item
-        that is not in_progress, is 409 not_accepting_artifact. An empty
-        line is 409 no_stations. While a builder claim for the destination
+        item in progress is stored as version 1 at the start station of
+        its start line and the item moves there. The start line is the
+        line stored on the item's project, or the first line when the
+        item has no project or that lineId is null. The item status
+        becomes inspecting when that station's inspector is enabled, and
+        awaiting_review otherwise. An unknown item is 404. An unknown
+        user is 400. A station item whose status is not in_progress or
+        changes_requested, or an Inbox item that is not in_progress, is
+        409 not_accepting_artifact. A start line with no stations is 409
+        no_stations. While a builder claim for the destination
         station is active, a different user is 409 already_claimed. When
         that claim names an agent, the same user submitting as a different
         named agent is also 409 already_claimed. The same user submitting
@@ -1011,7 +1019,7 @@ paths:
     get:
       operationId: listWork
       summary: List items waiting for a builder or one inspector.
-      description: role is builder or inspector. stationId is optional. userId is required for an inspector and ignored for a builder. agent is an optional agent name for role inspector, trimmed and matched ignoring case. Omitted means the inspector list for that user. An empty or unknown name is 400 invalid_request. agent with role builder is 400 invalid_request. When agent is given, the list keeps items in inspecting or awaiting_review whose current version has no active inspection from that user as that agent, even if another agent of the same user or another user has already inspected it. An inspection with no agent does not exclude a named agent. An unknown station id is an empty list. Without stationId the list includes waiting work at stations of every line. stationId still narrows the list to that station, including a station of a later line. A builder list with no station, or with the first station of the first line, includes Inbox items in progress, reported at the first station after that station's items. A builder list for any other station, the inspector list, and an empty first line do not include them. Each builder entry includes worker, the assigned worker of that station (the first station for an Inbox item), or null when none is assigned. Each inspector entry has worker null. Worker id and name are read from stations on every call. projects lists each distinct project on the returned work once, with its current rules, sorted by name ignoring case.
+      description: role is builder or inspector. stationId is optional. userId is required for an inspector and ignored for a builder. agent is an optional agent name for role inspector, trimmed and matched ignoring case. Omitted means the inspector list for that user. An empty or unknown name is 400 invalid_request. agent with role builder is 400 invalid_request. When agent is given, the list keeps items in inspecting or awaiting_review whose current version has no active inspection from that user as that agent, even if another agent of the same user or another user has already inspected it. An inspection with no agent does not exclude a named agent. An unknown station id is an empty list. Without stationId the list includes waiting work at stations of every line. stationId still narrows the list to that station, including a station of a later line. A builder list reports each Inbox item in progress at the start station of its start line, after that station's own items. The start line is the line stored on the item's project, or the first line when the item has no project or that lineId is null. A builder list for one station includes the Inbox items whose start station is that station. The inspector list does not include Inbox items. A start line without stations lists none of its Inbox items. Each builder entry includes worker, the assigned worker of that station (the start station for an Inbox item), or null when none is assigned. Each inspector entry has worker null. Worker id and name are read from stations on every call. projects lists each distinct project on the returned work once, with its current rules, sorted by name ignoring case.
       parameters:
         - name: role
           in: query
@@ -1065,7 +1073,7 @@ paths:
     post:
       operationId: claimWork
       summary: Lease an item to one user for one role.
-      description: role is builder or inspector. agent is an optional agent name, trimmed and matched ignoring case. Omitted or null means no agent. An empty or unknown name is 400 invalid_request. The lease is 30 minutes and claiming the same role again as the same agent, or again with no agent when the claim has none, renews it. A different agent, or adding or removing an agent on an active claim, is 409 already_claimed. A builder claim on an Inbox item is recorded for the first station and leaves the item in the Inbox. Unknown item is 404. Unknown user is 400. already_claimed, not_claimable, and no_stations are 409. An inspector claim on an Inbox item is not_claimable. no_stations means the line has no stations. When agent is a non-null string and the stations service does not answer, the response is 503 unavailable.
+      description: role is builder or inspector. agent is an optional agent name, trimmed and matched ignoring case. Omitted or null means no agent. An empty or unknown name is 400 invalid_request. The lease is 30 minutes and claiming the same role again as the same agent, or again with no agent when the claim has none, renews it. A different agent, or adding or removing an agent on an active claim, is 409 already_claimed. A builder claim on an Inbox item is recorded for the start station of the item's start line and leaves the item in the Inbox. The start line is the line stored on the item's project, or the first line when the item has no project or that lineId is null. Unknown item is 404. Unknown user is 400. already_claimed, not_claimable, and no_stations are 409. An inspector claim on an Inbox item is not_claimable. no_stations means the start line has no stations. When agent is a non-null string and the stations service does not answer, the response is 503 unavailable.
       requestBody:
         required: true
         content:
@@ -2243,7 +2251,7 @@ components:
         worker:
           description: |
             Assigned worker of the station this entry is reported at, or
-            null. For a builder, an Inbox item uses the first station's
+            null. For a builder, an Inbox item uses the start station's
             worker. Always null for an inspector.
           oneOf:
             - $ref: "#/components/schemas/WorkerRef"

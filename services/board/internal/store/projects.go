@@ -74,6 +74,11 @@ func (p *Projects) List(ctx context.Context) ([]projects.Project, error) {
 	return out, rows.Err()
 }
 
+// LineIDs implements claims.ProjectLines and artifacts project-line lookup.
+func (p *Projects) LineIDs(ctx context.Context, ids []string) (map[string]*string, error) {
+	return ProjectLineIDs(ctx, p.db, ids)
+}
+
 // Get implements projects.Store.
 func (p *Projects) Get(ctx context.Context, id string) (projects.Project, error) {
 	rec, err := scanProject(p.db.QueryRowContext(ctx, `SELECT id, name, description, line_id, created_at FROM board_projects WHERE id = ?`, id))

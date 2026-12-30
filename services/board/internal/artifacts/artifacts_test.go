@@ -287,6 +287,9 @@ type mem struct {
 	bodies         []string
 	failNamesAfter int
 	line           []string
+	stations       []stations.Station
+	projectID      map[string]*string
+	projectLine    map[string]*string
 	lineErr        error
 	claim          *claims.Row
 	msgs           []conv
@@ -307,7 +310,7 @@ type keptInspection struct {
 }
 
 func newMem() *mem {
-	return &mem{items: map[string]ItemState{}, names: map[string]string{}}
+	return &mem{items: map[string]ItemState{}, names: map[string]string{}, projectID: map[string]*string{}, projectLine: map[string]*string{}}
 }
 
 func (m *mem) add(id string, stationID *string, status string) {
@@ -437,6 +440,24 @@ func (m *mem) Line(context.Context) ([]string, error) {
 		return nil, m.lineErr
 	}
 	return append([]string(nil), m.line...), nil
+}
+
+func (m *mem) Stations(context.Context) ([]stations.Station, error) {
+	if m.lineErr != nil {
+		return nil, m.lineErr
+	}
+	if len(m.stations) > 0 {
+		return append([]stations.Station(nil), m.stations...), nil
+	}
+	out := make([]stations.Station, len(m.line))
+	for i, id := range m.line {
+		out[i] = stations.Station{ID: id, Position: i + 1}
+	}
+	return out, nil
+}
+
+func (m *mem) ItemProject(_ context.Context, id string) (*string, *string, error) {
+	return m.projectID[id], m.projectLine[id], nil
 }
 
 func (m *mem) Inspect(_ context.Context, itemID string, version int, build func(Locked) (Plan, error)) (Record, []InspectionRecord, error) {

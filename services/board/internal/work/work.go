@@ -84,8 +84,8 @@ type Store interface {
 }
 
 // Stations reads every line's stations, the first line, one station's
-// configuration, and stored agents. Line is the first line, used to place
-// Inbox items. Stations returns stations of every stored line.
+// configuration, and stored agents. Line is the first line, used when an
+// Inbox item has no project line. Stations returns stations of every stored line.
 type Stations interface {
 	Stations(ctx context.Context) ([]stations.Station, error)
 	Line(ctx context.Context) ([]string, error)
@@ -298,11 +298,7 @@ func (s *Service) pick(ctx context.Context, role, stationID, userID string, proj
 	if err != nil {
 		return nil, err
 	}
-	var first string
-	if len(firstIDs) > 0 {
-		first = firstIDs[0]
-	}
-	rows, inboxIDs, err := s.waiting(ctx, role, stationID, first, project)
+	rows, inboxIDs, err := s.waiting(ctx, role, stationID, firstIDs, line, project)
 	if err != nil {
 		return nil, err
 	}
@@ -354,7 +350,7 @@ func (s *Service) pick(ctx context.Context, role, stationID, userID string, proj
 	return out, nil
 }
 
-func (s *Service) waiting(ctx context.Context, role, stationID, first string, project projectFilter) ([]items.Record, map[string]struct{}, error) {
+func (s *Service) waiting(ctx context.Context, role, stationID string, firstIDs []string, all []stations.Station, project projectFilter) ([]items.Record, map[string]struct{}, error) {
 	var rows []items.Record
 	var err error
 	if role == RoleBuilder {
@@ -366,7 +362,7 @@ func (s *Service) waiting(ctx context.Context, role, stationID, first string, pr
 		return nil, nil, err
 	}
 	rows = keepProject(rows, project)
-	if role != RoleBuilder || first == "" || (stationID != "" && !strings.EqualFold(stationID, first)) {
+	if role != RoleBuilder {
 		return rows, nil, nil
 	}
 	inbox, err := s.store.ListInbox(ctx)
@@ -377,37 +373,73 @@ func (s *Service) waiting(ctx context.Context, role, stationID, first string, pr
 	if len(inbox) == 0 {
 		return rows, nil, nil
 	}
-	placed, ids := placeInbox(rows, inbox, first)
+	starts := inboxStarts(inbox, all, firstIDs, stationID)
+	if len(starts) == 0 {
+		return rows, nil, nil
+	}
+	placed, ids := placeInbox(rows, inbox, starts)
 	return placed, ids, nil
 }
 
-// placeInbox reports Inbox items at the first station, after that station's own items.
-// The returned set is those Inbox item ids. Their station is rewritten for the
-// list, and the conversation is still the Inbox until the first artifact lands.
-func placeInbox(rows, inbox []items.Record, first string) ([]items.Record, map[string]struct{}) {
-	placed := make([]items.Record, len(inbox))
-	ids := make(map[string]struct{}, len(inbox))
-	for i, row := range inbox {
-		ids[row.ID] = struct{}{}
-		row.StationID = new(string)
-		*row.StationID = first
-		placed[i] = row
+func inboxStarts(inbox []items.Record, all []stations.Station, firstIDs []string, stationID string) map[string]string {
+	out := make(map[string]string, len(inbox))
+	for _, row := range inbox {
+		id, ok := stations.StartStation(all, firstIDs, row.ProjectLineID)
+		if !ok {
+			continue
+		}
+		if stationID != "" && !strings.EqualFold(stationID, id) {
+			continue
+		}
+		out[row.ID] = id
 	}
-	at := 0
+	return out
+}
+
+// placeInbox reports Inbox items at their start station, after that station's
+// own items. The returned set is those Inbox item ids. Their station is
+// rewritten for the list, and the conversation is still the Inbox until the
+// first artifact lands. A start station with no own items in the list puts
+// those Inbox items first, matching the earlier first-line placement.
+func placeInbox(rows, inbox []items.Record, starts map[string]string) ([]items.Record, map[string]struct{}) {
+	groups := map[string][]items.Record{}
+	order := make([]string, 0)
+	ids := make(map[string]struct{}, len(starts))
+	for _, row := range inbox {
+		start, ok := starts[row.ID]
+		if !ok {
+			continue
+		}
+		ids[row.ID] = struct{}{}
+		if _, seen := groups[start]; !seen {
+			order = append(order, start)
+		}
+		placed := row
+		placed.StationID = new(string)
+		*placed.StationID = start
+		groups[start] = append(groups[start], placed)
+	}
 	kept := make([]items.Record, 0, len(rows))
+	last := map[string]int{}
 	for _, row := range rows {
 		if row.StationID == nil {
 			continue
 		}
 		kept = append(kept, row)
-		if *row.StationID == first {
-			at = len(kept)
+		last[*row.StationID] = len(kept)
+	}
+	out := make([]items.Record, 0, len(kept)+len(ids))
+	for _, start := range order {
+		if last[start] == 0 {
+			out = append(out, groups[start]...)
 		}
 	}
-	out := make([]items.Record, 0, len(kept)+len(placed))
-	out = append(out, kept[:at]...)
-	out = append(out, placed...)
-	out = append(out, kept[at:]...)
+	for i, row := range kept {
+		out = append(out, row)
+		if row.StationID != nil && last[*row.StationID] == i+1 {
+			out = append(out, groups[*row.StationID]...)
+		}
+	}
 	return out, ids
 }
 

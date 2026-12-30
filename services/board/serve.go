@@ -155,6 +155,8 @@ func setup(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, co
 	arts := artifacts.New(store.NewArtifacts(db), users)
 	arts.SetDocs(docs)
 	line := stationsClient(cfg, deps, log)
+	projStore := store.NewProjects(db)
+	arts.SetProjectLines(projStore)
 	if line != nil {
 		svc.SetStations(allStationIDs{line})
 		arts.SetStations(line)
@@ -170,7 +172,7 @@ func setup(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, co
 	jobs.SetDocs(docs)
 	feed := changes.New(store.NewChangeFeed(db))
 	edges := links.New(store.NewMySQL(db), users)
-	proj := projects.New(store.NewProjects(db))
+	proj := projects.New(projStore)
 	if src, ok := line.(projects.Lines); ok {
 		proj.SetLines(src)
 	}
@@ -202,7 +204,8 @@ func stationsClient(cfg config.Config, deps runtime.Deps, log *slog.Logger) revi
 }
 
 // allStationIDs lets item create accept a station of any stored line.
-// Inbox submit and claims still read the first line through Line.
+// Inbox submit and claims read the item's start line, which is the first
+// line when the item has no project line.
 type allStationIDs struct{ src review.Line }
 
 func (a allStationIDs) Line(ctx context.Context) ([]string, error) {
@@ -223,7 +226,9 @@ func newClaims(db *sql.DB, users *accounts.Client, line review.Line) *claims.Ser
 	if src, ok := line.(claims.Stations); ok {
 		gates = src
 	}
-	return claims.New(store.NewClaims(db), users, gates)
+	svc := claims.New(store.NewClaims(db), users, gates)
+	svc.SetProjectLines(store.NewProjects(db))
+	return svc
 }
 
 // artifactsDocs prefers a lazy in-process lookup. assemble all mounts board

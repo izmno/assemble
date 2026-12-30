@@ -415,3 +415,11 @@ func (artLine) Inspector(context.Context, string) (stations.Inspector, error) {
 }
 
 func (a artLine) Line(context.Context) ([]string, error) { return a.ids, nil }
+
+func (a artLine) Stations(context.Context) ([]stations.Station, error) {
+	out := make([]stations.Station, len(a.ids))
+	for i, id := range a.ids {
+		out[i] = stations.Station{ID: id, Position: i + 1}
+	}
+	return out, nil
+}

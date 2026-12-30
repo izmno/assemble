@@ -238,6 +238,10 @@ func (onStations) Line(context.Context) ([]string, error) {
 	return []string{"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}, nil
 }
 
+func (onStations) Stations(context.Context) ([]stations.Station, error) {
+	return []stations.Station{{ID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", Position: 1}}, nil
+}
+
 func (onStations) Inspector(context.Context, string) (stations.Inspector, error) {
 	return stations.Inspector{Enabled: true}, nil
 }
@@ -252,6 +256,10 @@ type namedStations struct {
 
 func (n namedStations) Line(context.Context) ([]string, error) {
 	return []string{"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}, nil
+}
+
+func (n namedStations) Stations(context.Context) ([]stations.Station, error) {
+	return []stations.Station{{ID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", Position: 1}}, nil
 }
 
 func (n namedStations) Inspector(context.Context, string) (stations.Inspector, error) {

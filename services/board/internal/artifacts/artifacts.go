@@ -5,8 +5,8 @@
 // inspecting when that station's inspector is enabled, and awaiting_review
 // otherwise. The item accepts a version while it is at a station and its
 // status is in_progress or changes_requested. An Inbox item with status
-// in_progress is accepted as well: version 1 is stored at the first station
-// on the line, and the item moves there.
+// in_progress is accepted as well: version 1 is stored at the start station
+// of the item's start line, and the item moves there.
 package artifacts
 
 import (
@@ -157,7 +157,7 @@ type Record struct {
 }
 
 // Submission is the station read before the submit lock and the status to store.
-// Take is the first station when the item was in the Inbox. The store writes
+// Take is the start station when the item was in the Inbox. The store writes
 // version 1 there, moves the item, and moves Inbox messages in that transaction.
 type Submission struct {
 	StationID *string
@@ -193,11 +193,23 @@ type Store interface {
 }
 
 // inspectors is the stations client. A nil client means the inspector is off.
-// Line returns station ids in position order. Callers must not store a typed
-// nil *stations.Client in this interface.
+// Line returns the first line's station ids in position order. Stations
+// returns every stored line. Callers must not store a typed nil
+// *stations.Client in this interface.
 type inspectors interface {
 	Inspector(ctx context.Context, stationID string) (stations.Inspector, error)
 	Line(ctx context.Context) ([]string, error)
+	Stations(ctx context.Context) ([]stations.Station, error)
+}
+
+// projectLines reads the line stored on a project. A nil line means the first line.
+type projectLines interface {
+	LineIDs(ctx context.Context, projectIDs []string) (map[string]*string, error)
+}
+
+// itemProjects reads the project and project line of one item.
+type itemProjects interface {
+	ItemProject(ctx context.Context, itemID string) (projectID, lineID *string, err error)
 }
 
 // agents lists named agents stored by the stations service.
@@ -223,6 +235,7 @@ type Service struct {
 	users    items.Users
 	stations inspectors
 	agents   agents
+	projects projectLines
 	docs     Docs
 	now      func() time.Time
 }
@@ -259,11 +272,17 @@ func (s *Service) SetDocs(docs Docs) {
 	s.docs = docs
 }
 
+// SetProjectLines sets the project-line lookup used when an Inbox item is
+// submitted. A nil value leaves Inbox submits on the first line.
+func (s *Service) SetProjectLines(lines projectLines) {
+	s.projects = lines
+}
+
 // Create stores the next artifact version. Checks run in order: fields, the
 // item exists, the user exists, then the item's station and status under the
 // row lock. An unknown item is ErrItemNotFound. An unknown user is
 // ErrUnknownUser. An item that is not accepting a version is ErrNotAccepting.
-// An Inbox item on an empty line is ErrNoStations. A bad field is *item.Invalid.
+// An Inbox item whose start line has no stations is ErrNoStations. A bad field is *item.Invalid.
 func (s *Service) Create(ctx context.Context, itemID string, in Input) (Artifact, error) {
 	norm, err := normalize(in)
 	if err != nil {
@@ -288,7 +307,7 @@ func (s *Service) Create(ctx context.Context, itemID string, in Input) (Artifact
 	place := stationID
 	var take *string
 	if stationID == nil {
-		first, err := s.firstStation(ctx)
+		first, err := s.startStation(ctx, itemID)
 		if err != nil {
 			return Artifact{}, err
 		}
@@ -440,18 +459,55 @@ func hexDigit(c byte) bool {
 	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
 }
 
-func (s *Service) firstStation(ctx context.Context) (string, error) {
+func (s *Service) startStation(ctx context.Context, itemID string) (string, error) {
 	if s.stations == nil {
 		return "", errors.New("stations client is not configured")
 	}
-	ids, err := s.stations.Line(ctx)
+	lineID, err := s.inboxLine(ctx, itemID)
 	if err != nil {
 		return "", err
 	}
-	if len(ids) == 0 {
+	first, err := s.stations.Line(ctx)
+	if err != nil {
+		return "", err
+	}
+	var all []stations.Station
+	if lineID != nil {
+		all, err = s.stations.Stations(ctx)
+		if err != nil {
+			return "", err
+		}
+	}
+	id, ok := stations.StartStation(all, first, lineID)
+	if !ok {
 		return "", ErrNoStations
 	}
-	return ids[0], nil
+	return id, nil
+}
+
+func (s *Service) inboxLine(ctx context.Context, itemID string) (*string, error) {
+	if itemID == "" {
+		return nil, nil
+	}
+	src, ok := s.store.(itemProjects)
+	if !ok {
+		return nil, nil
+	}
+	projectID, lineID, err := src.ItemProject(ctx, itemID)
+	if err != nil {
+		return nil, err
+	}
+	if lineID != nil {
+		return lineID, nil
+	}
+	if projectID == nil || s.projects == nil {
+		return nil, nil
+	}
+	lines, err := s.projects.LineIDs(ctx, []string{*projectID})
+	if err != nil {
+		return nil, err
+	}
+	return lines[*projectID], nil
 }
 
 func (s *Service) storeMarkdown(ctx context.Context, userID, content string) (string, int, error) {

@@ -196,7 +196,7 @@ func (c *Client) Agents(ctx context.Context) ([]Agent, error) {
 }
 
 // Line returns the first line's station ids in ascending position order.
-// Inbox placement and claims still use this first line.
+// An Inbox item with no project line still starts on this first line.
 func (c *Client) Line(ctx context.Context) ([]string, error) {
 	rows, err := c.listStations(ctx, false)
 	if err != nil {
@@ -208,6 +208,37 @@ func (c *Client) Line(ctx context.Context) ([]string, error) {
 		ids[i] = station.ID
 	}
 	return ids, nil
+}
+
+// FirstOnLine returns the station with the lowest position on lineID.
+// ok is false when that line has no stations in all.
+func FirstOnLine(all []Station, lineID string) (string, bool) {
+	var best *Station
+	for i := range all {
+		if all[i].LineID != lineID {
+			continue
+		}
+		if best == nil || all[i].Position < best.Position {
+			best = &all[i]
+		}
+	}
+	if best == nil {
+		return "", false
+	}
+	return best.ID, true
+}
+
+// StartStation returns the first station of an Inbox item's start line.
+// A nil or empty lineID means the first line, whose station ids are firstIDs
+// in position order. ok is false when that start line has no stations.
+func StartStation(all []Station, firstIDs []string, lineID *string) (string, bool) {
+	if lineID == nil || *lineID == "" {
+		if len(firstIDs) == 0 {
+			return "", false
+		}
+		return firstIDs[0], true
+	}
+	return FirstOnLine(all, *lineID)
 }
 
 // SendBack returns the station's send-back rule.

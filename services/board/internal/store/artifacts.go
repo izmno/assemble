@@ -48,6 +48,16 @@ func (a *Artifacts) ItemStation(ctx context.Context, id string) (bool, *string, 
 	return true, stringPtr(row.StationID), nil
 }
 
+// ItemProject implements the artifacts project lookup. A missing item returns
+// nil ids. A nil line means no project, or the project uses the first line.
+func (a *Artifacts) ItemProject(ctx context.Context, itemID string) (*string, *string, error) {
+	found, projectID, lineID, err := ItemProjectLine(ctx, a.db, itemID)
+	if err != nil || !found {
+		return nil, nil, err
+	}
+	return projectID, lineID, nil
+}
+
 // List implements artifacts.Store. Rows are newest first. Content is empty.
 func (a *Artifacts) List(ctx context.Context, itemID string) ([]artifacts.Record, error) {
 	rows, err := a.q.ListItemArtifacts(ctx, itemID)
