@@ -404,7 +404,7 @@ type Artifact struct {
 	// Inspections Active inspections of this version, oldest first. Empty when there are none.
 	Inspections []Inspection `json:"inspections"`
 
-	// MediaType Media type of the stored document, such as text/markdown or text/html.
+	// MediaType Media type of the stored document, such as text/markdown, text/html, or application/pdf.
 	MediaType *string `json:"mediaType,omitempty"`
 
 	// Note Optional note. Always present; null when the version has none.
@@ -443,7 +443,7 @@ type ArtifactSummary struct {
 	// accounts.
 	CreatedBy string `json:"createdBy"`
 
-	// MediaType Media type of the stored document (e.g. text/markdown), or null for a legacy version.
+	// MediaType Media type of the stored document (e.g. text/markdown, text/html, or application/pdf), or null for a legacy version.
 	MediaType *string `json:"mediaType"`
 
 	// Note Optional note. Always present; null when the version has none.

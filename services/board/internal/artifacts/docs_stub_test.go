@@ -11,19 +11,20 @@ import (
 )
 
 type stubDocs struct {
-	mu      sync.Mutex
-	calls   int
-	userID  string
-	content string
-	err     error
-	rawErr  error
-	id      string
-	bodies  map[string]string
-	media   map[string]string
-	plain   map[string]string
-	raws    int
-	missing bool
-	down    bool
+	mu         sync.Mutex
+	calls      int
+	userID     string
+	content    string
+	err        error
+	rawErr     error
+	id         string
+	bodies     map[string]string
+	media      map[string]string
+	plain      map[string]string
+	raws       int
+	missing    bool
+	down       bool
+	unreadable map[string]bool
 }
 
 func (d *stubDocs) StoreMarkdown(_ context.Context, userID, content string) (string, int, error) {
@@ -90,15 +91,30 @@ func (d *stubDocs) Version(_ context.Context, artifactID string, artifactVersion
 
 func (d *stubDocs) OpenPlain(_ context.Context, artifactID string, artifactVersion int, mediaType string) (io.ReadCloser, error) {
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	d.raws++
 	if d.down || d.err != nil || d.rawErr != nil {
+		d.mu.Unlock()
 		return nil, ErrStorageUnavailable
 	}
 	key := fmt.Sprintf("%s/%d", artifactID, artifactVersion)
 	if d.missing {
+		d.mu.Unlock()
 		return nil, ErrDocumentMissing
 	}
+	if mediaType == MediaTypePDF {
+		if d.unreadable[key] {
+			d.mu.Unlock()
+			return nil, ErrUnreadable
+		}
+		if _, ok := d.media[key]; !ok {
+			d.mu.Unlock()
+			return nil, ErrDocumentMissing
+		}
+		text := d.plain[key]
+		d.mu.Unlock()
+		return io.NopCloser(strings.NewReader(text)), nil
+	}
+	defer d.mu.Unlock()
 	if mediaType == MediaTypeHTML {
 		if body, ok := d.plain[key]; ok {
 			return io.NopCloser(strings.NewReader(body)), nil
@@ -134,9 +150,18 @@ func (d *stubDocs) putDoc(id string, version int, media, stored, plain string) {
 	}
 	d.media[key] = media
 	d.bodies[key] = stored
-	if plain != "" {
+	if media == MediaTypePDF || plain != "" {
 		d.plain[key] = plain
 	}
+}
+
+func (d *stubDocs) markUnreadable(id string, version int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.unreadable == nil {
+		d.unreadable = map[string]bool{}
+	}
+	d.unreadable[fmt.Sprintf("%s/%d", id, version)] = true
 }
 
 func ready(store Store, users items.Users) *Service {

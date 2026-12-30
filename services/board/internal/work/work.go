@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Izmno/assemble/services/board/internal/artifacts" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/board/internal/items"     // pragma: allowlist secret
@@ -23,6 +24,8 @@ const (
 	maxFeedback   = 50
 	msgProject    = "projectId must be a project id or none"
 	msgAgentRole  = "agent is only allowed for inspector"
+	// PDFWordsBudget is the total time GET /v1/work spends reading PDF words.
+	PDFWordsBudget = 5 * time.Second
 )
 
 // ErrUnavailable means the stations service could not be reached to look up an agent.
@@ -100,21 +103,32 @@ type Users interface {
 
 // Service lists waiting work. A nil stations client fails the list.
 type Service struct {
-	store Store
-	line  Stations
-	users Users
-	docs  artifacts.Docs
+	store     Store
+	line      Stations
+	users     Users
+	docs      artifacts.Docs
+	pdfBudget time.Duration
 }
 
 // New returns a work list. line may be nil when no stations client is configured.
 func New(store Store, line Stations, users Users) *Service {
-	return &Service{store: store, line: line, users: users}
+	return &Service{store: store, line: line, users: users, pdfBudget: PDFWordsBudget}
 }
 
 // SetDocs sets the artifacts client used to fill currentArtifact content.
 // A nil client makes a referenced current version fail the list.
 func (s *Service) SetDocs(docs artifacts.Docs) {
 	s.docs = docs
+}
+
+// SetPDFWordsBudget overrides the waiting-work PDF time limit. Tests use it
+// to keep the list budget short. A non-positive duration restores the default.
+func (s *Service) SetPDFWordsBudget(d time.Duration) {
+	if d <= 0 {
+		s.pdfBudget = PDFWordsBudget
+		return
+	}
+	s.pdfBudget = d
 }
 
 type candidate struct {
@@ -515,22 +529,54 @@ func workerOf(role string, st stations.Station) *WorkerRef {
 }
 
 func (s *Service) fillCurrent(ctx context.Context, picked []candidate) error {
+	var spent time.Duration
 	for i := range picked {
-		if picked[i].art == nil {
-			continue
+		if err := s.fillOne(ctx, &picked[i], &spent); err != nil {
+			return err
 		}
-		if picked[i].art.ArtifactID == "" || picked[i].art.ArtifactVersion < 1 {
-			continue
-		}
-		if s.docs == nil {
-			return artifacts.ErrStorageUnavailable
-		}
-		content, err := artifacts.ReadPlain(ctx, s.docs, *picked[i].art)
-		if err != nil {
-			return artifacts.ErrStorageUnavailable
-		}
-		picked[i].art.Content = content
 	}
+	return nil
+}
+
+func (s *Service) fillOne(ctx context.Context, picked *candidate, spent *time.Duration) error {
+	if picked.art == nil {
+		return nil
+	}
+	if picked.art.ArtifactID == "" || picked.art.ArtifactVersion < 1 {
+		return nil
+	}
+	if s.docs == nil {
+		return artifacts.ErrStorageUnavailable
+	}
+	media := picked.art.MediaType
+	if media == "" {
+		media = artifacts.MediaTypeMarkdown
+	}
+	readCtx := ctx
+	var cancel context.CancelFunc
+	if media == artifacts.MediaTypePDF {
+		remain := s.pdfBudget - *spent
+		if remain <= 0 {
+			picked.art.Content = ""
+			return nil
+		}
+		readCtx, cancel = context.WithTimeout(ctx, remain)
+	}
+	start := time.Now()
+	content, err := artifacts.ReadPlain(readCtx, s.docs, *picked.art)
+	if cancel != nil {
+		timedOut := ctx.Err() == nil && readCtx.Err() != nil
+		cancel()
+		*spent += time.Since(start)
+		if timedOut {
+			picked.art.Content = ""
+			return nil
+		}
+	}
+	if err != nil {
+		return artifacts.ErrStorageUnavailable
+	}
+	picked.art.Content = content
 	return nil
 }
 

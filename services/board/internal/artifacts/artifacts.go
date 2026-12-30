@@ -88,6 +88,9 @@ var ErrStorageUnavailable = errors.New("artifact storage is unavailable")
 // ErrDocumentMissing means the artifacts service has no such document version.
 var ErrDocumentMissing = errors.New("stored document not found")
 
+// ErrUnreadable means the artifacts service could not read the words of a PDF.
+var ErrUnreadable = errors.New("pdf words cannot be read")
+
 // Agent is the named agent a version was submitted as. Name is the name at submit time.
 type Agent struct {
 	ID, Name string
@@ -220,8 +223,9 @@ type agents interface {
 // Docs stores Markdown in the artifacts service and reads a pinned version.
 // StoreMarkdown returns the new artifact id. Raw returns the exact stored
 // bytes. Version returns the media type of one stored version. OpenPlain
-// streams the plain text of a Markdown or HTML version: stored Markdown
-// bytes, or the HTML /text extraction. None of these methods log content.
+// streams the plain text of a Markdown, HTML, or PDF version: stored
+// Markdown bytes, or the HTML or PDF /text extraction. A PDF whose words
+// cannot be read is ErrUnreadable. None of these methods log content.
 type Docs interface {
 	StoreMarkdown(ctx context.Context, userID, content string) (id string, version int, err error)
 	Raw(ctx context.Context, artifactID string, artifactVersion int) (string, error)
@@ -548,20 +552,16 @@ func (s *Service) referenceText(ctx context.Context, artifactID string, artifact
 		return "", "", documentError(err)
 	}
 	switch media {
-	case MediaTypeMarkdown, MediaTypeHTML:
-	case MediaTypePDF:
-		return "", "", &item.Invalid{Message: "pdf documents cannot be submitted"}
+	case MediaTypeMarkdown, MediaTypeHTML, MediaTypePDF:
 	default:
-		return "", "", &item.Invalid{Message: "stored document must be Markdown or HTML"}
+		return "", "", &item.Invalid{Message: "stored document must be Markdown, HTML, or PDF"}
 	}
-	body, err := s.docs.OpenPlain(ctx, artifactID, artifactVersion, media)
+	text, err := readDocument(ctx, s.docs, artifactID, artifactVersion, media)
 	if err != nil {
+		if media == MediaTypePDF && errors.Is(err, ErrUnreadable) {
+			return "", media, nil
+		}
 		return "", "", documentError(err)
-	}
-	defer body.Close()
-	text, err := readPreview(body)
-	if err != nil {
-		return "", "", ErrStorageUnavailable
 	}
 	return text, media, nil
 }
@@ -586,9 +586,10 @@ func (s *Service) withPlain(ctx context.Context, art Artifact, rec Record) (Arti
 	return art, nil
 }
 
-// ReadPlain returns the plain text of a pinned document. HTML uses the
-// artifacts /text extraction. Markdown uses the stored text. The result is
-// at most MaxContent characters and is read with a bounded stream.
+// ReadPlain returns the plain text of a pinned document. HTML and PDF use
+// the artifacts /text extraction. Markdown uses the stored text. The result
+// is at most MaxContent characters and is read with a bounded stream. A PDF
+// whose words cannot be read returns empty content.
 func ReadPlain(ctx context.Context, docs Docs, rec Record) (string, error) {
 	if docs == nil {
 		return "", ErrStorageUnavailable
@@ -597,17 +598,28 @@ func ReadPlain(ctx context.Context, docs Docs, rec Record) (string, error) {
 	if media == "" {
 		media = MediaTypeMarkdown
 	}
-	if media != MediaTypeMarkdown && media != MediaTypeHTML {
+	if media != MediaTypeMarkdown && media != MediaTypeHTML && media != MediaTypePDF {
 		return "", ErrStorageUnavailable
 	}
-	body, err := docs.OpenPlain(ctx, rec.ArtifactID, rec.ArtifactVersion, media)
+	text, err := readDocument(ctx, docs, rec.ArtifactID, rec.ArtifactVersion, media)
 	if err != nil {
+		if media == MediaTypePDF && errors.Is(err, ErrUnreadable) {
+			return "", nil
+		}
 		return "", ErrStorageUnavailable
+	}
+	return text, nil
+}
+
+func readDocument(ctx context.Context, docs Docs, artifactID string, artifactVersion int, media string) (string, error) {
+	body, err := docs.OpenPlain(ctx, artifactID, artifactVersion, media)
+	if err != nil {
+		return "", err
 	}
 	defer body.Close()
 	text, err := readPreview(body)
 	if err != nil {
-		return "", ErrStorageUnavailable
+		return "", err
 	}
 	return text, nil
 }

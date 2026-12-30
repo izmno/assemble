@@ -2,7 +2,7 @@
 //
 // Submit stores Markdown through POST /v1/artifacts. Reads fetch the raw
 // bytes of a pinned version, the version facts, and the plain text of a
-// Markdown or HTML document. All-in-one mode looks up the in-process
+// Markdown, HTML, or PDF document. All-in-one mode looks up the in-process
 // artifacts handler on first use, because board is mounted before artifacts.
 package artifactstore
 
@@ -32,6 +32,9 @@ var ErrUnavailable = errors.New("artifact storage is unavailable")
 
 // ErrMissing means the artifacts service has no such document version.
 var ErrMissing = artifacts.ErrDocumentMissing
+
+// ErrUnreadable means the artifacts service could not read the words of a PDF.
+var ErrUnreadable = artifacts.ErrUnreadable
 
 // maxRaw is the most bytes a raw read accepts.
 const maxRaw = 8 << 20
@@ -230,14 +233,14 @@ func (c *Client) Version(ctx context.Context, artifactID string, artifactVersion
 	return out.MediaType, nil
 }
 
-// OpenPlain streams the plain text of one Markdown or HTML version.
-// Markdown uses the stored bytes. HTML uses the /text extraction. The
-// caller closes the body. A 400 or 404 is ErrMissing. A timeout, a 5xx,
-// or an unreachable service is ErrUnavailable. Content is never written
-// to the log.
+// OpenPlain streams the plain text of one Markdown, HTML, or PDF version.
+// Markdown uses the stored bytes. HTML and PDF use the /text extraction.
+// The caller closes the body. A 400 or 404 is ErrMissing. A PDF 422 is
+// ErrUnreadable. A timeout, a 5xx, or an unreachable service is
+// ErrUnavailable. Content is never written to the log.
 func (c *Client) OpenPlain(ctx context.Context, artifactID string, artifactVersion int, mediaType string) (io.ReadCloser, error) {
 	suffix := "/raw"
-	if mediaType == artifacts.MediaTypeHTML {
+	if mediaType == artifacts.MediaTypeHTML || mediaType == artifacts.MediaTypePDF {
 		suffix = "/text"
 	}
 	path := c.base + "/v1/artifacts/" + url.PathEscape(artifactID) + "/versions/" + strconv.Itoa(artifactVersion) + suffix
@@ -254,6 +257,10 @@ func (c *Client) OpenPlain(ctx context.Context, artifactID string, artifactVersi
 	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusBadRequest {
 		resp.Body.Close()
 		return nil, ErrMissing
+	}
+	if mediaType == artifacts.MediaTypePDF && resp.StatusCode == http.StatusUnprocessableEntity {
+		resp.Body.Close()
+		return nil, ErrUnreadable
 	}
 	if resp.StatusCode != http.StatusOK {
 		c.log.Error("artifacts text", "status", resp.StatusCode)
