@@ -2119,6 +2119,7 @@ function toArtifactSummary(row: MockArtifact) {
     note: row.note,
     createdBy: row.createdBy,
     createdAt: row.createdAt,
+    agent: row.agent ?? null,
   };
 }
 
