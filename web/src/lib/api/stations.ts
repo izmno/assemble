@@ -46,8 +46,8 @@ export function allStationsQueryOptions() {
   });
 }
 
-export function useAllStations() {
-  return useQuery(allStationsQueryOptions());
+export function useAllStations(enabled = true) {
+  return useQuery({ ...allStationsQueryOptions(), enabled });
 }
 
 export function replaceStationInLists(

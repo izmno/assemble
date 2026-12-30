@@ -20,6 +20,7 @@ afterEach(() => {
   document.documentElement.style.overflow = "";
   try {
     localStorage.removeItem("assemble.projectFilter");
+    localStorage.removeItem("assemble.board.line");
   } catch {
     // Storage can be blocked in some environments.
   }

@@ -7,6 +7,10 @@ export type ItemSearchParams = {
   project?: string;
 };
 
+export type BoardSearchParams = ItemSearchParams & {
+  line?: string;
+};
+
 function text(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
@@ -37,5 +41,15 @@ export function parseItemSearch(
     status: joinStatuses(parseStatuses(search.status)),
     stationId: text(search.stationId),
     ...(project ? { project } : {}),
+  };
+}
+
+export function parseBoardSearch(
+  search: Record<string, unknown>,
+): BoardSearchParams {
+  const line = text(search.line);
+  return {
+    ...parseItemSearch(search),
+    ...(line ? { line } : {}),
   };
 }

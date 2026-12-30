@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AddItemDialog } from "@/components/add-item-dialog";
 import { BoardColumn } from "@/components/board-column";
 import { ItemSearch } from "@/components/item-search";
@@ -13,17 +13,32 @@ import { useReviewView } from "@/components/review-session";
 import { statusOptions } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
 import { useItems, useWaitingItems } from "@/lib/api/items";
-import { useStations } from "@/lib/api/stations";
-import type { Item, Station } from "@/lib/api/types";
+import { useLines } from "@/lib/api/lines";
+import { useAllStations, useStations } from "@/lib/api/stations";
+import type { Item, Line, Station } from "@/lib/api/types";
 import { buildColumns } from "@/lib/board-columns";
 import {
-  type ItemSearchParams,
+  activeCardCount,
+  awaitingReviewCount,
+  type BoardLineChoice,
+  inboxBoardChoice,
+  itemsForBoardChoice,
+  lineAfterEmptyProject,
+  readRememberedBoardLine,
+  rememberBoardLine,
+  resolveBoardLineChoice,
+  switcherTabLabel,
+} from "@/lib/board-line";
+import {
+  type BoardSearchParams,
   joinStatuses,
-  parseItemSearch,
+  parseBoardSearch,
   parseStatuses,
 } from "@/lib/item-search";
+import { isSingleProjectFilter } from "@/lib/project-filter";
 import { groupWaitingByStation, statusesHideWaiting } from "@/lib/review-queue";
 import type { ReviewBoardStart } from "@/lib/review-session";
+import { stationsOnLine } from "@/lib/station-label";
 import { useBoardFillHeight } from "@/lib/use-board-fill-height";
 import { useBoardWideScreen } from "@/lib/use-board-wide-screen";
 import { useProjectFilter } from "@/lib/use-project-filter";
@@ -52,7 +67,7 @@ function withoutRejected(items: Item[], showRejected: boolean): Item[] {
   return items.filter((item) => item.status !== "rejected");
 }
 
-type BoardSearch = ItemSearchParams;
+type BoardSearch = BoardSearchParams;
 
 type BoardColumnModel = {
   key: string;
@@ -103,7 +118,7 @@ function inboxColumn(items: Item[]): BoardColumnModel {
 export const Route = createFileRoute("/_authenticated/board")({
   staticData: { title: "Board" },
   validateSearch: (search: Record<string, unknown>): BoardSearch =>
-    parseItemSearch(search),
+    parseBoardSearch(search),
   component: BoardPage,
 });
 
@@ -112,13 +127,14 @@ function columnsFor(
   list: Item[],
   stationId: string | undefined,
   allProjects: Item[] | null,
+  includeInbox: boolean,
 ): BoardColumnModel[] {
+  if (stationId === "inbox") return [inboxColumn(inboxItems(list))];
   if (stationRows.length === 0) return [];
   const wipTotalFor = (station: Station) =>
     allProjects && typeof station.wipLimit === "number"
       ? wipCount(atStation(allProjects, station.id))
       : undefined;
-  if (stationId === "inbox") return [inboxColumn(inboxItems(list))];
   const station = stationId
     ? stationRows.find((row) => row.id === stationId)
     : undefined;
@@ -128,6 +144,7 @@ function columnsFor(
   const columns = buildColumns(stationRows, list).map((column) =>
     stationColumn(column.station, column.items, wipTotalFor(column.station)),
   );
+  if (!includeInbox) return columns;
   const inbox = inboxItems(list);
   if (inbox.length === 0) return columns;
   return [inboxColumn(inbox), ...columns];
@@ -180,10 +197,70 @@ function StatusChips({
   );
 }
 
+function LineSwitcher({
+  lines,
+  choice,
+  counts,
+  onSelect,
+}: {
+  lines: Line[];
+  choice: BoardLineChoice;
+  counts: Map<string, { cards: number; review: number }>;
+  onSelect: (choice: BoardLineChoice) => void;
+}) {
+  const tabs: { id: BoardLineChoice; name: string; review: boolean }[] = [
+    { id: inboxBoardChoice, name: "Inbox", review: false },
+    ...lines.map((line) => ({ id: line.id, name: line.name, review: true })),
+  ];
+  return (
+    <nav
+      aria-label="Lines"
+      className="flex min-w-0 max-w-full gap-2 overflow-x-auto pb-1"
+    >
+      {tabs.map((tab) => {
+        const count = counts.get(tab.id) ?? { cards: 0, review: 0 };
+        const selected = choice === tab.id;
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            aria-pressed={selected}
+            onClick={() => onSelect(tab.id)}
+            className={`shrink-0 rounded-full px-3 py-1 text-sm font-medium ring-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
+              selected
+                ? "bg-primary text-primary-foreground ring-primary"
+                : "bg-background text-muted-foreground ring-foreground/15 hover:bg-muted"
+            }`}
+          >
+            {switcherTabLabel(
+              tab.name,
+              count.cards,
+              tab.review ? count.review : 0,
+            )}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+function UnknownLineNotice({ onOpenFirst }: { onOpenFirst: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <p role="alert" className="text-sm text-destructive">
+        This line does not exist
+      </p>
+      <Button type="button" variant="outline" size="sm" onClick={onOpenFirst}>
+        Open the first line
+      </Button>
+    </div>
+  );
+}
+
 function BoardPage() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  const { stationId, q, status } = search;
+  const { stationId, q, status, line: urlLine } = search;
   const statuses = parseStatuses(status);
   const projectFilter = useProjectFilter(search, navigate);
   const review = useReviewView();
@@ -212,7 +289,14 @@ function BoardPage() {
         projectFilter.singleProject,
     },
   );
-  const stations = useStations();
+  const linesQuery = useLines();
+  const firstLineStations = useStations();
+  const lineRows = linesQuery.isSuccess ? linesQuery.data.lines : null;
+  const multiLine = (lineRows?.length ?? 0) > 1;
+  const allStations = useAllStations(multiLine);
+  // Keep the one-line Board on the first-line stations request, matching
+  // the previous load path. All stations are only required for the switcher.
+  const stations = multiLine ? allStations : firstLineStations;
   const [addOpen, setAddOpen] = useState(false);
   const [showRejected, setShowRejected] = useState(readShowRejected);
   const filtered = Boolean(q || status);
@@ -228,18 +312,97 @@ function BoardPage() {
     !allProjectItems.isPlaceholderData
       ? withoutRejected(allProjectItems.data, showRejectedItems)
       : null;
-  const stationRows = stations.isSuccess ? stations.data.stations : null;
+  const allStationRows = stations.isSuccess ? stations.data.stations : null;
+  const resolved =
+    lineRows && allStationRows
+      ? resolveBoardLineChoice({
+          urlLine,
+          storedLine: readRememberedBoardLine(),
+          stationId,
+          stations: allStationRows,
+          lines: lineRows,
+        })
+      : null;
+  const unknownLine = Boolean(multiLine && resolved?.unknown);
+  const choice = resolved?.choice;
+  const stationRows =
+    allStationRows === null
+      ? null
+      : multiLine && choice && choice !== inboxBoardChoice
+        ? stationsOnLine(allStationRows, choice)
+        : multiLine && choice === inboxBoardChoice
+          ? []
+          : allStationRows;
+  const viewStationId =
+    stationId &&
+    multiLine &&
+    choice &&
+    choice !== inboxBoardChoice &&
+    stationId !== "inbox" &&
+    stationRows &&
+    !stationRows.some((row) => row.id === stationId)
+      ? undefined
+      : stationId;
   const ready =
     projectFilter.ready &&
     !projectFilter.unknown &&
     !items.isPending &&
-    !stations.isPending;
+    !stations.isPending &&
+    (!multiLine || !linesQuery.isPending);
+  const includeInbox = !multiLine;
   const columns =
-    list !== null && stationRows !== null
-      ? columnsFor(stationRows, list, stationId, allProjectsList)
+    !unknownLine && list !== null && stationRows !== null
+      ? multiLine && choice === inboxBoardChoice
+        ? [inboxColumn(inboxItems(list))]
+        : columnsFor(
+            stationRows,
+            list,
+            viewStationId,
+            allProjectsList,
+            includeInbox,
+          )
       : [];
-  const showInbox = ready && list !== null && columns.length === 0;
-  const chip = filterLabel(stationRows, stationId);
+  const showInbox =
+    ready &&
+    list !== null &&
+    columns.length === 0 &&
+    !unknownLine &&
+    (!multiLine || choice === inboxBoardChoice);
+  const emptyLine =
+    ready &&
+    multiLine &&
+    !unknownLine &&
+    choice !== inboxBoardChoice &&
+    stationRows !== null &&
+    stationRows.length === 0;
+  const chip = unknownLine ? null : filterLabel(allStationRows, viewStationId);
+  const switcherCounts = useMemo(() => {
+    const counts = new Map<string, { cards: number; review: number }>();
+    if (!list || !allStationRows || !lineRows) return counts;
+    const inbox = itemsForBoardChoice(
+      list,
+      allStationRows,
+      lineRows,
+      inboxBoardChoice,
+    );
+    counts.set(inboxBoardChoice, {
+      cards: activeCardCount(inbox),
+      review: 0,
+    });
+    for (const line of lineRows) {
+      const lineItems = itemsForBoardChoice(
+        list,
+        allStationRows,
+        lineRows,
+        line.id,
+      );
+      counts.set(line.id, {
+        cards: activeCardCount(lineItems),
+        review: awaitingReviewCount(lineItems),
+      });
+    }
+    return counts;
+  }, [allStationRows, lineRows, list]);
   const waitingGroups = useMemo(() => {
     if (
       hideWaiting ||
@@ -263,14 +426,90 @@ function BoardPage() {
     ...(q ? { q } : {}),
     ...(search.project ? { project: search.project } : {}),
     ...(status ? { status } : {}),
-    ...(stationId ? { stationId } : {}),
+    ...(viewStationId ? { stationId: viewStationId } : {}),
+    ...(multiLine && choice ? { line: choice } : {}),
   };
   const wide = useBoardWideScreen();
   const columnsRef = useRef<HTMLDivElement>(null);
-  const columnsReady = (showInbox && list !== null) || columns.length > 0;
+  const columnsReady =
+    (showInbox && list !== null) || columns.length > 0 || emptyLine;
   const boardFill = useBoardFillHeight(wide, columnsRef, columnsReady);
   const columnRegionStyle =
     boardFill.height != null ? { height: boardFill.height } : undefined;
+  const lastProject = useRef<string | undefined>(undefined);
+  const skipProjectSwitch = useRef(Boolean(urlLine));
+  const projectPicked = useRef(false);
+
+  const selectChoice = (next: BoardLineChoice, clearStation: boolean) => {
+    rememberBoardLine(next);
+    void navigate({
+      search: (prev) => ({
+        ...prev,
+        line: next,
+        ...(clearStation ? { stationId: undefined } : {}),
+      }),
+      replace: true,
+    });
+  };
+
+  useEffect(() => {
+    if (!multiLine || !resolved || resolved.unknown) return;
+    rememberBoardLine(resolved.choice);
+    if (urlLine === resolved.choice) return;
+    void navigate({
+      search: (prev) => ({ ...prev, line: resolved.choice }),
+      replace: true,
+    });
+  }, [multiLine, navigate, resolved, urlLine]);
+
+  useEffect(() => {
+    if (!multiLine || unknownLine || !choice || list === null || !ready) {
+      return;
+    }
+    if (!isSingleProjectFilter(projectFilter.value)) {
+      lastProject.current = projectFilter.value;
+      return;
+    }
+    if (lastProject.current === projectFilter.value && !projectPicked.current) {
+      return;
+    }
+    const first = lastProject.current === undefined;
+    lastProject.current = projectFilter.value;
+    const picked = projectPicked.current;
+    projectPicked.current = false;
+    if (first && skipProjectSwitch.current && !picked) return;
+    skipProjectSwitch.current = false;
+    if (!lineRows || !allStationRows) return;
+    const next = lineAfterEmptyProject({
+      current: choice,
+      inboxCount: switcherCounts.get(inboxBoardChoice)?.cards ?? 0,
+      lines: lineRows.map((line) => ({
+        id: line.id,
+        count: switcherCounts.get(line.id)?.cards ?? 0,
+      })),
+    });
+    if (next === choice) return;
+    rememberBoardLine(next);
+    void navigate({
+      search: (prev) => ({
+        ...prev,
+        line: next,
+        stationId: undefined,
+      }),
+      replace: true,
+    });
+  }, [
+    allStationRows,
+    choice,
+    lineRows,
+    list,
+    multiLine,
+    navigate,
+    projectFilter.value,
+    ready,
+    switcherCounts,
+    unknownLine,
+  ]);
 
   return (
     <div
@@ -313,11 +552,26 @@ function BoardPage() {
             : "Could not load the stations."}
         </p>
       ) : null}
+      {ready && linesQuery.isError && !items.isError && !stations.isError ? (
+        <p role="alert" className="text-sm text-destructive">
+          {linesQuery.error instanceof Error
+            ? linesQuery.error.message
+            : "Could not load the lines."}
+        </p>
+      ) : null}
       {projectFilter.projectsFailed ? (
         <ProjectsLoadError onRetry={projectFilter.retryProjects} />
       ) : null}
       {projectFilter.unknown ? (
         <UnknownProjectNotice onShowAll={projectFilter.showAll} />
+      ) : null}
+      {unknownLine ? (
+        <UnknownLineNotice
+          onOpenFirst={() => {
+            const first = lineRows?.[0]?.id;
+            if (first) selectChoice(first, true);
+          }}
+        />
       ) : null}
       <div className="flex flex-wrap items-center gap-4">
         <ItemSearch
@@ -333,7 +587,11 @@ function BoardPage() {
           <ProjectFilterMenu
             value={projectFilter.value}
             projects={projectFilter.projects}
-            onChange={projectFilter.select}
+            onChange={(next) => {
+              projectPicked.current = true;
+              skipProjectSwitch.current = false;
+              projectFilter.select(next);
+            }}
           />
         ) : null}
         <StatusChips
@@ -346,6 +604,14 @@ function BoardPage() {
           }
         />
       </div>
+      {multiLine && lineRows && list ? (
+        <LineSwitcher
+          lines={lineRows}
+          choice={unknownLine ? "" : (choice ?? lineRows[0]?.id ?? "")}
+          counts={switcherCounts}
+          onSelect={(next) => selectChoice(next, true)}
+        />
+      ) : null}
       {chip ? (
         <div className="flex w-fit flex-wrap items-center gap-3 rounded-full bg-muted px-3 py-1 text-sm">
           <span>{chip}</span>
@@ -358,9 +624,14 @@ function BoardPage() {
           </Link>
         </div>
       ) : null}
+      {emptyLine ? (
+        <p className="text-sm text-muted-foreground">
+          Add a station on the Line to start moving items.
+        </p>
+      ) : null}
       {showInbox && list ? (
         <>
-          {stations.isSuccess ? (
+          {stations.isSuccess && !multiLine ? (
             <p className="text-sm text-muted-foreground">
               Add a station on the Line to start moving items.
             </p>
@@ -373,9 +644,13 @@ function BoardPage() {
             <BoardColumn
               headingId="inbox-heading"
               title="Inbox"
-              items={list}
+              items={multiLine ? inboxItems(list) : list}
               emptyText={
-                filtered ? "No items match" : "No items yet. Add the first one."
+                filtered
+                  ? "No items match"
+                  : multiLine
+                    ? "No items"
+                    : "No items yet. Add the first one."
               }
             />
           </div>

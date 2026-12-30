@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { parseItemSearch } from "@/lib/item-search";
+import { parseBoardSearch, parseItemSearch } from "@/lib/item-search";
 import {
   addItemProjectDefault,
   apiProjectId,
@@ -24,6 +24,9 @@ describe("project filter helpers", () => {
   it("parses project from the item search params", () => {
     expect(parseItemSearch({ project: "none" })).toMatchObject({
       project: "none",
+    });
+    expect(parseBoardSearch({ line: "inbox" })).toMatchObject({
+      line: "inbox",
     });
     expect(parseItemSearch({ project: "  " })).not.toHaveProperty("project");
     expect(parseProjectParam("all")).toBe("all");

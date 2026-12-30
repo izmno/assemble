@@ -46,6 +46,7 @@ export type ReviewBoardStart = {
   project?: string;
   status?: string;
   stationId?: string;
+  line?: string;
 };
 
 export type ReviewStartPage = ReviewPageStart | ReviewBoardStart;
@@ -474,12 +475,14 @@ export function boardStartSearch(start: ReviewBoardStart): {
   project?: string;
   status?: string;
   stationId?: string;
+  line?: string;
 } {
   return {
     ...(start.q ? { q: start.q } : {}),
     ...(start.project ? { project: start.project } : {}),
     ...(start.status ? { status: start.status } : {}),
     ...(start.stationId ? { stationId: start.stationId } : {}),
+    ...(start.line ? { line: start.line } : {}),
   };
 }
 

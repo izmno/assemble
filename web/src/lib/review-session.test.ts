@@ -323,6 +323,13 @@ describe("review session helpers", () => {
         project: "all",
       }),
     ).toEqual({ q: "login", project: "all" });
+    expect(
+      boardStartSearch({
+        kind: "board",
+        line: "line-ground",
+        stationId: "build",
+      }),
+    ).toEqual({ line: "line-ground", stationId: "build" });
     resetReviewSession();
   });
 });

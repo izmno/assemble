@@ -8,7 +8,7 @@ import { InboxChip, StatusChip } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
 import { WipMarker } from "@/components/wip-marker";
 import { useItemSendBacks } from "@/lib/api/send-backs";
-import { useStations } from "@/lib/api/stations";
+import { useAllStations, useStations } from "@/lib/api/stations";
 import type { Item } from "@/lib/api/types";
 import { columnFades } from "@/lib/board-column-fades";
 import { formatRelativeTime } from "@/lib/relative-time";
@@ -197,12 +197,21 @@ function ColumnCardList({
 function SentBackLine({ item }: { item: Item }) {
   const history = useItemSendBacks(item.id);
   const stations = useStations();
+  const newest = history.data?.sendBacks[0];
+  const onFirstLine = Boolean(
+    newest &&
+      stations.data?.stations.some(
+        (station) => station.id === newest.targetStationId,
+      ),
+  );
+  const allStations = useAllStations(
+    Boolean(newest && stations.isSuccess && !onFirstLine),
+  );
   if (!history.isSuccess || !stations.isSuccess) return null;
-  const newest = history.data.sendBacks[0];
   if (!newest || newest.targetStationId !== item.stationId) return null;
-  const name = stations.data.stations.find(
-    (station) => station.id === newest.targetStationId,
-  )?.name;
+  const name = (
+    onFirstLine ? stations.data.stations : allStations.data?.stations
+  )?.find((station) => station.id === newest.targetStationId)?.name;
   if (!name) return null;
   return (
     <span className="text-sm text-muted-foreground">

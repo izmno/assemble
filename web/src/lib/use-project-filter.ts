@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { useProjects } from "@/lib/api/projects";
-import type { ItemSearchParams } from "@/lib/item-search";
+import type { BoardSearchParams } from "@/lib/item-search";
 import {
   addItemProjectDefault,
   apiProjectId,
@@ -15,12 +15,12 @@ import {
 } from "@/lib/project-filter";
 
 type NavigateSearch = (opts: {
-  search: (prev: ItemSearchParams) => ItemSearchParams;
+  search: (prev: BoardSearchParams) => BoardSearchParams;
   replace?: boolean;
 }) => unknown;
 
 export function useProjectFilter(
-  search: ItemSearchParams,
+  search: BoardSearchParams,
   navigate: NavigateSearch,
 ) {
   const projectsQuery = useProjects();
