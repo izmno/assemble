@@ -1248,6 +1248,9 @@ type CreateItemRequest struct {
 
 // CreateLineRequest defines model for CreateLineRequest.
 type CreateLineRequest struct {
+	// CopyFrom Line to copy. Omitted or null stores an empty line. A stored line id copies that line's stations.
+	CopyFrom *string `json:"copyFrom"`
+
 	// Name Line name. Trimmed, 1 to 64 characters, unique ignoring case.
 	Name string `json:"name"`
 }
