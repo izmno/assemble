@@ -272,6 +272,20 @@ func (s *workRulesStore) RulesByProjectIDs(_ context.Context, ids []string) (map
 	return out, nil
 }
 func (s *workRulesStore) Stations(context.Context) ([]stations.Station, error) { return s.line, nil }
+
+func (s *workRulesStore) Line(context.Context) ([]string, error) {
+	if len(s.line) == 0 {
+		return nil, nil
+	}
+	first := s.line[0].LineID
+	ids := make([]string, 0, len(s.line))
+	for _, st := range s.line {
+		if st.LineID == first {
+			ids = append(ids, st.ID)
+		}
+	}
+	return ids, nil
+}
 func (s *workRulesStore) Config(_ context.Context, id string) (stations.Config, error) {
 	return s.cfg[id], nil
 }

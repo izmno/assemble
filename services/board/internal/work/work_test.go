@@ -422,6 +422,23 @@ func (b *box) Stations(context.Context) ([]stations.Station, error) {
 	return b.line, nil
 }
 
+func (b *box) Line(context.Context) ([]string, error) {
+	if b.lineErr != nil {
+		return nil, b.lineErr
+	}
+	if len(b.line) == 0 {
+		return nil, nil
+	}
+	first := b.line[0].LineID
+	ids := make([]string, 0, len(b.line))
+	for _, st := range b.line {
+		if st.LineID == first {
+			ids = append(ids, st.ID)
+		}
+	}
+	return ids, nil
+}
+
 func (b *box) Config(_ context.Context, id string) (stations.Config, error) {
 	b.configs[id]++
 	if err := b.cfgErr[id]; err != nil {

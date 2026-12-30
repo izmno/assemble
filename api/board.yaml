@@ -12,7 +12,7 @@ info:
 
     Every item has a current station and a status. stationId is null while
     the item is in the Inbox. A new item starts in the Inbox, or at a
-    station on the line when the request names one, with status
+    station of any stored line when the request names one, with status
     in_progress and statusChangedAt set to createdAt. status is one of
     in_progress, inspecting, awaiting_review, changes_requested, done, and
     rejected.
@@ -77,10 +77,11 @@ info:
 
     POST /v1/items/{itemId}/review records an approve, request_changes, or
     send_back decision on the current artifact version. approve moves the item
-    to the next station, or sets it done on the last station. request_changes
-    keeps the station. send_back moves the item to an earlier station and
-    marks current artifacts at later stations outdated. The comment is not
-    part of the item response.
+    to the next station on its current station's line, or sets it done on the
+    last station of that line. request_changes keeps the station. send_back
+    moves the item to an earlier station on the same line and marks current
+    artifacts at later stations of that line outdated. A target on another
+    line is send_back_not_allowed. The comment is not part of the item response.
 
     GET /v1/decisions lists recorded decisions, newest first, at most 100
     per page. It is read-only. Each record carries the artifact version it
@@ -90,10 +91,11 @@ info:
     continues the previous page. An itemId that names no item lists none.
 
     GET /v1/work lists items waiting for a builder (in_progress or
-    changes_requested at a station, plus Inbox items in progress reported
-    at the first station, after that station's own items) or one inspector
-    (inspecting or awaiting_review, inspector enabled, current artifact
-    not yet inspected by that user; a new version lists it again). When
+    changes_requested at a station of any line, plus Inbox items in progress
+    reported at the first station of the first line, after that station's
+    own items) or one inspector (inspecting or awaiting_review, inspector
+    enabled, current artifact not yet inspected by that user; a new version
+    lists it again). When
     role is inspector and agent is given, the name is trimmed and matched
     ignoring case, and the list keeps items whose current version has no
     active inspection from that user as that agent. An inspection with no
@@ -304,9 +306,9 @@ paths:
       summary: Store a board item for a user.
       description: |
         Omit stationId, or send null, to leave the item in the Inbox. A
-        stationId that names a station on the line starts the item there
-        with status in_progress and no artifact. Any other stationId is
-        400 invalid_request. Omit projectId, or send null, to store no
+        stationId that names a station of any stored line starts the item
+        there with status in_progress and no artifact. Any other stationId
+        is 400 invalid_request. Omit projectId, or send null, to store no
         project. A projectId that does not name a stored project is 400.
       requestBody:
         required: true
@@ -1009,7 +1011,7 @@ paths:
     get:
       operationId: listWork
       summary: List items waiting for a builder or one inspector.
-      description: role is builder or inspector. stationId is optional. userId is required for an inspector and ignored for a builder. agent is an optional agent name for role inspector, trimmed and matched ignoring case. Omitted means the inspector list for that user. An empty or unknown name is 400 invalid_request. agent with role builder is 400 invalid_request. When agent is given, the list keeps items in inspecting or awaiting_review whose current version has no active inspection from that user as that agent, even if another agent of the same user or another user has already inspected it. An inspection with no agent does not exclude a named agent. An unknown station id is an empty list. A builder list with no station, or with the first station, includes Inbox items in progress, reported at the first station after that station's items. A builder list for any other station, the inspector list, and an empty line do not include them. Each builder entry includes worker, the assigned worker of that station (the first station for an Inbox item), or null when none is assigned. Each inspector entry has worker null. Worker id and name are read from stations on every call. projects lists each distinct project on the returned work once, with its current rules, sorted by name ignoring case.
+      description: role is builder or inspector. stationId is optional. userId is required for an inspector and ignored for a builder. agent is an optional agent name for role inspector, trimmed and matched ignoring case. Omitted means the inspector list for that user. An empty or unknown name is 400 invalid_request. agent with role builder is 400 invalid_request. When agent is given, the list keeps items in inspecting or awaiting_review whose current version has no active inspection from that user as that agent, even if another agent of the same user or another user has already inspected it. An inspection with no agent does not exclude a named agent. An unknown station id is an empty list. Without stationId the list includes waiting work at stations of every line. stationId still narrows the list to that station, including a station of a later line. A builder list with no station, or with the first station of the first line, includes Inbox items in progress, reported at the first station after that station's items. A builder list for any other station, the inspector list, and an empty first line do not include them. Each builder entry includes worker, the assigned worker of that station (the first station for an Inbox item), or null when none is assigned. Each inspector entry has worker null. Worker id and name are read from stations on every call. projects lists each distinct project on the returned work once, with its current rules, sorted by name ignoring case.
       parameters:
         - name: role
           in: query

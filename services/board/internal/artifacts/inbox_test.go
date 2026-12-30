@@ -41,6 +41,20 @@ func TestInboxSubmit(t *testing.T) {
 	}
 }
 
+func TestInboxSubmitEntersFirstStationOfFirstLine(t *testing.T) {
+	m := newMem()
+	m.names[userAda] = "Ada"
+	m.add(itemID, nil, statusInProgress)
+	m.line = []string{station, otherStation}
+	svc := ready(m, m)
+	svc.SetStations(m)
+	got, err := svc.Create(context.Background(), itemID, Input{UserID: userAda, Content: "draft"})
+	st := m.items[itemID]
+	if err != nil || got.StationID != station || st.StationID == nil || *st.StationID != station {
+		t.Fatalf("%v %+v item %+v", err, got, st)
+	}
+}
+
 func TestInboxEmptyLine(t *testing.T) {
 	m := newMem()
 	m.names[userAda] = "Ada"
@@ -211,6 +225,14 @@ func openAt(m *mem, stationID *string) int {
 type gate struct{ ids []string }
 
 func (g gate) Line(context.Context) ([]string, error) { return g.ids, nil }
+
+func (g gate) Stations(context.Context) ([]stations.Station, error) {
+	out := make([]stations.Station, len(g.ids))
+	for i, id := range g.ids {
+		out[i] = stations.Station{ID: id, Position: i + 1}
+	}
+	return out, nil
+}
 
 func (g gate) SendBack(context.Context, string) (string, error) { return "any_earlier", nil }
 

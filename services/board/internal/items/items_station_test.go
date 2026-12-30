@@ -52,6 +52,20 @@ func TestCreateAtStation(t *testing.T) {
 	}
 }
 
+func TestCreateAtStationOnLaterLine(t *testing.T) {
+	store := newMem()
+	store.setUser("user-ada", "Ada Lovelace")
+	build := "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+	line := &stationList{ids: []string{stationS1, stationS2, build}}
+	svc := New(store, store.users)
+	svc.SetStations(line)
+
+	got, err := svc.Create(context.Background(), "user-ada", item.Input{Title: "Groundwork"}, &build)
+	if err != nil || got.StationID == nil || *got.StationID != build || got.Status != StatusInProgress {
+		t.Fatalf("%v %+v", err, got)
+	}
+}
+
 func TestCreateWithoutStationStaysInInbox(t *testing.T) {
 	store := newMem()
 	store.setUser("user-ada", "Ada")

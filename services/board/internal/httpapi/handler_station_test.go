@@ -14,17 +14,18 @@ import (
 )
 
 const (
-	createUser = "user-ada"
-	createS1   = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-	createS2   = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
-	createR    = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+	createUser  = "user-ada"
+	createS1    = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	createS2    = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	createR     = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+	createBuild = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
 )
 
 func TestCreateItemAtStation(t *testing.T) {
 	store := newAPIStore()
 	store.users[createUser] = "Ada Lovelace"
 	svc := items.New(store, store)
-	svc.SetStations(stationIDs{createS1, createS2})
+	svc.SetStations(stationIDs{createS1, createS2, createBuild})
 	srv := httptest.NewServer(httpapi.Router(httpapi.New(svc, nil, nil, nil, nil, nil, nil)))
 	t.Cleanup(srv.Close)
 
@@ -32,12 +33,16 @@ func TestCreateItemAtStation(t *testing.T) {
 	if status != http.StatusCreated || !strings.Contains(raw, `"stationId":"`+createS2+`"`) || !strings.Contains(raw, `"status":"in_progress"`) || !strings.Contains(raw, `"createdBy":"Ada Lovelace"`) {
 		t.Fatalf("create %d %s", status, raw)
 	}
+	status, raw = postRaw(t, srv.URL+"/v1/items", `{"title":"Build","userId":"`+createUser+`","stationId":"`+createBuild+`"}`)
+	if status != http.StatusCreated || !strings.Contains(raw, `"stationId":"`+createBuild+`"`) || !strings.Contains(raw, `"status":"in_progress"`) {
+		t.Fatalf("later line %d %s", status, raw)
+	}
 	status, raw = postRaw(t, srv.URL+"/v1/items", `{"title":"T","userId":"`+createUser+`","stationId":"`+createR+`"}`)
 	if status != http.StatusBadRequest || !strings.Contains(raw, `"invalid_request"`) || !strings.Contains(raw, "stationId must be a station on the line") {
 		t.Fatalf("removed %d %s", status, raw)
 	}
 	status, raw = getRaw(t, srv.URL+"/v1/items")
-	if status != http.StatusOK || strings.Count(raw, `"title"`) != 1 {
+	if status != http.StatusOK || strings.Count(raw, `"title"`) != 2 {
 		t.Fatalf("stored %d %s", status, raw)
 	}
 	status, raw = postRaw(t, srv.URL+"/v1/items", `{"title":"Inbox","userId":"`+createUser+`"}`)
@@ -65,8 +70,9 @@ func TestCreateItemAtStation(t *testing.T) {
 	upperAt := strings.Index(raw, `"title":"Upper"`)
 	nullAt := strings.Index(raw, `"title":"Null"`)
 	inboxAt := strings.Index(raw, `"title":"Inbox"`)
+	buildAt := strings.Index(raw, `"title":"Build"`)
 	firstAt := strings.Index(raw, `"title":"T"`)
-	if status != http.StatusOK || strings.Count(raw, `"title"`) != 4 || upperAt < 0 || upperAt >= nullAt || nullAt >= inboxAt || inboxAt >= firstAt {
+	if status != http.StatusOK || strings.Count(raw, `"title"`) != 5 || upperAt < 0 || upperAt >= nullAt || nullAt >= inboxAt || inboxAt >= buildAt || buildAt >= firstAt {
 		t.Fatalf("order %d %s", status, raw)
 	}
 }

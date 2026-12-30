@@ -15,7 +15,7 @@ import (
 func TestLineSortsAndRejects(t *testing.T) {
 	var mode string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/stations" || r.Method != http.MethodGet {
+		if r.URL.Path != "/v1/stations" || r.Method != http.MethodGet || r.URL.Query().Get("lineId") != "" {
 			http.NotFound(w, r)
 			return
 		}
@@ -215,7 +215,7 @@ func TestStationsWorker(t *testing.T) {
 	const writer = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
 	var mode string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/stations" || r.Method != http.MethodGet {
+		if r.URL.Path != "/v1/stations" || r.Method != http.MethodGet || r.URL.Query().Get("lineId") != "all" {
 			http.NotFound(w, r)
 			return
 		}
@@ -243,5 +243,33 @@ func TestStationsWorker(t *testing.T) {
 	list, err = c.Stations(context.Background())
 	if err != nil || len(list) != 1 || list[0].Worker != nil {
 		t.Fatalf("omitted %v %+v", err, list)
+	}
+}
+
+func TestStationsReadsEveryLine(t *testing.T) {
+	var gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/stations" || r.Method != http.MethodGet {
+			http.NotFound(w, r)
+			return
+		}
+		gotQuery = r.URL.Query().Get("lineId")
+		_, _ = io.WriteString(w, `{"stations":[
+			{"id":"build","lineId":"ground","position":1,"name":"Build","artifact":"Code"},
+			{"id":"spec","lineId":"main","position":1,"name":"Spec","artifact":"Page"},
+			{"id":"release","lineId":"ground","position":2,"name":"Release","artifact":"Ship"},
+			{"id":"proposal","lineId":"main","position":2,"name":"Change proposal","artifact":"Note"}
+		]}`)
+	}))
+	t.Cleanup(srv.Close)
+	list, err := stations.New(srv.URL).Stations(context.Background())
+	if err != nil || gotQuery != "all" || len(list) != 4 {
+		t.Fatalf("%v query %q %+v", err, gotQuery, list)
+	}
+	if list[0].ID != "build" || list[1].ID != "release" || list[2].ID != "spec" || list[3].ID != "proposal" {
+		t.Fatalf("order %+v", list)
+	}
+	if list[0].LineID != "ground" || list[2].LineID != "main" || list[1].Position != 2 {
+		t.Fatalf("line %+v", list)
 	}
 }

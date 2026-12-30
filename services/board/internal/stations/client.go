@@ -57,11 +57,13 @@ type Agent struct {
 	Name string `json:"name"`
 }
 
-// Station is one station on the line.
+// Station is one station on a line.
 type Station struct {
 	ID       string
+	LineID   string
 	Name     string
 	Artifact string
+	Position int
 	Worker   *WorkerRef
 }
 
@@ -73,9 +75,32 @@ type Config struct {
 	InspectorEnabled      bool
 }
 
-// Stations returns the stations on the line, in ascending position order.
+// Stations returns the stations of every stored line. Lines keep the order
+// of GET /v1/stations?lineId=all, and stations on one line are in ascending
+// position order.
 func (c *Client) Stations(ctx context.Context) ([]Station, error) {
-	payload, status, err := c.get(ctx, c.base+"/v1/stations")
+	rows, err := c.listStations(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	return orderStations(rows), nil
+}
+
+type stationRow struct {
+	ID       string     `json:"id"`
+	LineID   string     `json:"lineId"`
+	Name     string     `json:"name"`
+	Artifact string     `json:"artifact"`
+	Position int        `json:"position"`
+	Worker   *WorkerRef `json:"worker"`
+}
+
+func (c *Client) listStations(ctx context.Context, all bool) ([]stationRow, error) {
+	rawURL := c.base + "/v1/stations"
+	if all {
+		rawURL += "?lineId=all"
+	}
+	payload, status, err := c.get(ctx, rawURL)
 	if err != nil {
 		return nil, err
 	}
@@ -83,23 +108,32 @@ func (c *Client) Stations(ctx context.Context) ([]Station, error) {
 		return nil, fmt.Errorf("stations %d", status)
 	}
 	var out struct {
-		Stations []struct {
-			ID       string     `json:"id"`
-			Name     string     `json:"name"`
-			Artifact string     `json:"artifact"`
-			Position int        `json:"position"`
-			Worker   *WorkerRef `json:"worker"`
-		} `json:"stations"`
+		Stations []stationRow `json:"stations"`
 	}
 	if err := json.Unmarshal(payload, &out); err != nil {
 		return nil, fmt.Errorf("decode stations response: %w", err)
 	}
-	sort.SliceStable(out.Stations, func(i, j int) bool { return out.Stations[i].Position < out.Stations[j].Position })
-	list := make([]Station, len(out.Stations))
-	for i, station := range out.Stations {
-		list[i] = Station{ID: station.ID, Name: station.Name, Artifact: station.Artifact, Worker: station.Worker}
+	return out.Stations, nil
+}
+
+func orderStations(rows []stationRow) []Station {
+	order := make([]string, 0)
+	grouped := map[string][]stationRow{}
+	for _, row := range rows {
+		if _, seen := grouped[row.LineID]; !seen {
+			order = append(order, row.LineID)
+		}
+		grouped[row.LineID] = append(grouped[row.LineID], row)
 	}
-	return list, nil
+	list := make([]Station, 0, len(rows))
+	for _, lineID := range order {
+		group := grouped[lineID]
+		sort.SliceStable(group, func(i, j int) bool { return group[i].Position < group[j].Position })
+		for _, station := range group {
+			list = append(list, Station(station))
+		}
+	}
+	return list
 }
 
 // Config returns the station configuration. A missing station is ErrNotFound.
@@ -161,27 +195,16 @@ func (c *Client) Agents(ctx context.Context) ([]Agent, error) {
 	return out.Agents, nil
 }
 
-// Line returns station ids in ascending position order.
+// Line returns the first line's station ids in ascending position order.
+// Inbox placement and claims still use this first line.
 func (c *Client) Line(ctx context.Context) ([]string, error) {
-	payload, status, err := c.get(ctx, c.base+"/v1/stations")
+	rows, err := c.listStations(ctx, false)
 	if err != nil {
 		return nil, err
 	}
-	if status != http.StatusOK {
-		return nil, fmt.Errorf("stations %d", status)
-	}
-	var out struct {
-		Stations []struct {
-			ID       string `json:"id"`
-			Position int    `json:"position"`
-		} `json:"stations"`
-	}
-	if err := json.Unmarshal(payload, &out); err != nil {
-		return nil, fmt.Errorf("decode stations response: %w", err)
-	}
-	sort.SliceStable(out.Stations, func(i, j int) bool { return out.Stations[i].Position < out.Stations[j].Position })
-	ids := make([]string, len(out.Stations))
-	for i, station := range out.Stations {
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Position < rows[j].Position })
+	ids := make([]string, len(rows))
+	for i, station := range rows {
 		ids[i] = station.ID
 	}
 	return ids, nil
