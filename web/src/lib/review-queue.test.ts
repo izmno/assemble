@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
-import type { Item, Station } from "@/lib/api/types";
+import type { Item, Line, Station } from "@/lib/api/types";
 import {
   columnReviewLabel,
   columnReviewName,
   compareWaitingItems,
+  flattenReviewLineGroups,
+  groupWaitingByLineAndStation,
   groupWaitingByStation,
+  notOnALineId,
+  notOnALineName,
   otherProjectsLine,
   reviewNavLabel,
   statusesHideWaiting,
@@ -33,8 +37,17 @@ function item(
   };
 }
 
-function station(id: string, name: string, position: number): Station {
-  return { id, name, artifact: name, position, createdAt };
+function station(
+  id: string,
+  name: string,
+  position: number,
+  lineId?: string,
+): Station {
+  return { id, name, artifact: name, position, createdAt, lineId };
+}
+
+function line(id: string, name: string): Line {
+  return { id, name, createdAt };
 }
 
 describe("review queue", () => {
@@ -193,5 +206,122 @@ describe("review queue", () => {
     expect(columnReviewName(5, "Change proposal")).toBe(
       "Review 5 at Change proposal",
     );
+  });
+
+  it("WEB-REV-01 groups waiting items by line then station and omits empty lines", () => {
+    const main = line("main", "Main line");
+    const empty = line("empty", "Empty line");
+    const ground = line("ground", "Groundwork line");
+    const groups = groupWaitingByLineAndStation(
+      [
+        item("i110", {
+          number: 110,
+          title: "Proposal wait",
+          stationId: "proposal",
+        }),
+        item("i108", {
+          number: 108,
+          title: "Spec wait",
+          stationId: "spec",
+        }),
+        item("i120", {
+          number: 120,
+          title: "Build wait",
+          stationId: "build",
+        }),
+      ],
+      [
+        station("spec", "Spec", 2, main.id),
+        station("proposal", "Change proposal", 1, main.id),
+        station("idle", "Idle", 1, empty.id),
+        station("build", "Build", 1, ground.id),
+      ],
+      [main, empty, ground],
+      "all",
+    );
+    expect(groups.map((group) => group.name)).toEqual([
+      "Main line",
+      "Groundwork line",
+    ]);
+    expect(groups[0]?.stations.map((row) => row.station.name)).toEqual([
+      "Change proposal",
+      "Spec",
+    ]);
+    expect(
+      flattenReviewLineGroups(groups).flatMap((group) =>
+        group.items.map((row) => row.number),
+      ),
+    ).toEqual([110, 108, 120]);
+  });
+
+  it("WEB-REV-02 places unknown stations last under Not on a line", () => {
+    const main = line("main", "Main line");
+    const groups = groupWaitingByLineAndStation(
+      [
+        item("a", { number: 1, title: "One", stationId: "proposal" }),
+        item("b", { number: 2, title: "Two", stationId: "spec" }),
+        item("orphan", {
+          number: 3,
+          title: "Orphan",
+          stationId: "missing-station",
+        }),
+      ],
+      [
+        station("proposal", "Change proposal", 1, main.id),
+        station("spec", "Spec", 2, main.id),
+      ],
+      [main],
+      "all",
+    );
+    expect(groups.map((group) => group.name)).toEqual([
+      "Main line",
+      notOnALineName,
+    ]);
+    expect(groups[1]?.id).toBe(notOnALineId);
+    expect(groups[1]?.stations[0]?.items.map((row) => row.id)).toEqual([
+      "orphan",
+    ]);
+    expect(
+      flattenReviewLineGroups(groups).reduce(
+        (count, group) => count + group.items.length,
+        0,
+      ),
+    ).toBe(3);
+  });
+
+  it("WEB-REV-03 flattens sequential review order as line then station", () => {
+    const main = line("main", "Main line");
+    const ground = line("ground", "Groundwork line");
+    const groups = flattenReviewLineGroups(
+      groupWaitingByLineAndStation(
+        [
+          item("i120", {
+            number: 120,
+            title: "Build wait",
+            stationId: "build",
+          }),
+          item("i108", {
+            number: 108,
+            title: "Spec wait",
+            stationId: "spec",
+          }),
+          item("i110", {
+            number: 110,
+            title: "Proposal wait",
+            stationId: "proposal",
+          }),
+        ],
+        [
+          station("build", "Build", 1, ground.id),
+          station("spec", "Spec", 2, main.id),
+          station("proposal", "Change proposal", 1, main.id),
+        ],
+        [main, ground],
+        "all",
+      ),
+    );
+    expect(
+      groups.flatMap((group) => group.items.map((row) => row.number)),
+    ).toEqual([110, 108, 120]);
   });
 });

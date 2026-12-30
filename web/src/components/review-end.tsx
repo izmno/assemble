@@ -4,8 +4,14 @@ import { itemHeadingText } from "@/components/item-number";
 import { useReviewView } from "@/components/review-session";
 import { Button } from "@/components/ui/button";
 import { itemListsQueryKey, useWaitingItems } from "@/lib/api/items";
-import { useStations } from "@/lib/api/stations";
-import { groupWaitingByStation, waitingNowItems } from "@/lib/review-queue";
+import { useLines } from "@/lib/api/lines";
+import { useAllStations, useStations } from "@/lib/api/stations";
+import {
+  flattenReviewLineGroups,
+  groupWaitingByLineAndStation,
+  notOnALineId,
+  waitingNowItems,
+} from "@/lib/review-queue";
 import {
   approvedEndEntries,
   backToStartLabel,
@@ -52,7 +58,12 @@ export function ReviewEndPage() {
   const view = useReviewView();
   const queryClient = useQueryClient();
   const waiting = useWaitingItems();
-  const stations = useStations();
+  const lines = useLines();
+  const lineRows = lines.data?.lines;
+  const multiLine = (lineRows?.length ?? 0) > 1;
+  const firstLineStations = useStations();
+  const allStations = useAllStations(lines.isSuccess && multiLine);
+  const stations = multiLine ? allStations : firstLineStations;
   const [approvedOpen, setApprovedOpen] = useState(false);
   const session = view?.session ?? null;
 
@@ -63,7 +74,7 @@ export function ReviewEndPage() {
   const skipped = session ? skippedEntries(session.entries) : [];
   const waitingNow = useMemo(() => {
     if (!session || !waiting.isSuccess || !waiting.data) return [];
-    return waitingNowItems(waiting.data, {
+    const rows = waitingNowItems(waiting.data, {
       startProject: session.startProject,
       startStationId: session.startStationId,
       startQuery: reviewStartQuery(session),
@@ -71,7 +82,14 @@ export function ReviewEndPage() {
         (entry) => entry.itemId,
       ),
     });
-  }, [session, waiting.data, waiting.isSuccess]);
+    if (session.startStationId !== notOnALineId) return rows;
+    const known = new Set(
+      (stations.data?.stations ?? []).map((station) => station.id),
+    );
+    return rows.filter(
+      (item) => item.stationId == null || !known.has(item.stationId),
+    );
+  }, [session, stations.data, waiting.data, waiting.isSuccess]);
 
   if (!view?.onEndPage || !session || !reviewIsFinished(session.entries)) {
     return null;
@@ -81,7 +99,10 @@ export function ReviewEndPage() {
   const handled = handledEndEntries(session.entries);
   const approved = approvedEndEntries(session.entries);
   const showWaitingNow =
-    waiting.isSuccess && stations.isSuccess && waitingNow.length >= 1;
+    waiting.isSuccess &&
+    lines.isSuccess &&
+    stations.isSuccess &&
+    waitingNow.length >= 1;
 
   const openEntry = (itemId: string) => {
     const index = session.entries.findIndex((entry) => entry.itemId === itemId);
@@ -90,11 +111,14 @@ export function ReviewEndPage() {
   };
 
   const reviewWaitingNow = () => {
-    if (!stations.data || waitingNow.length === 0) return;
-    const groups = groupWaitingByStation(
-      waitingNow,
-      stations.data.stations,
-      session.startProject ?? "all",
+    if (!stations.data || !lineRows || waitingNow.length === 0) return;
+    const groups = flattenReviewLineGroups(
+      groupWaitingByLineAndStation(
+        waitingNow,
+        stations.data.stations,
+        lineRows,
+        session.startProject ?? "all",
+      ),
     );
     void view.startReview(
       groups,

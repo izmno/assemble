@@ -1,8 +1,25 @@
-import type { Item, Station } from "@/lib/api/types";
+import type { Item, Line, Station } from "@/lib/api/types";
 
 export type ReviewStationGroup = {
   station: Station;
   items: Item[];
+};
+
+export type ReviewLineGroup = {
+  id: string;
+  name: string;
+  stations: ReviewStationGroup[];
+};
+
+export const notOnALineId = "not-on-a-line";
+export const notOnALineName = "Not on a line";
+
+const notOnALineStation: Station = {
+  id: notOnALineId,
+  name: notOnALineName,
+  artifact: notOnALineName,
+  position: Number.MAX_SAFE_INTEGER,
+  createdAt: "",
 };
 
 export function waitingSince(
@@ -58,7 +75,11 @@ export function waitingNowItems(
   return waiting.filter((item) => {
     if (skipped.has(item.id)) return false;
     if ((item.status ?? "in_progress") !== "awaiting_review") return false;
-    if (options.startStationId && item.stationId !== options.startStationId) {
+    if (
+      options.startStationId &&
+      options.startStationId !== notOnALineId &&
+      item.stationId !== options.startStationId
+    ) {
       return false;
     }
     if (!itemInChosenProject(item, chosen)) return false;
@@ -99,6 +120,89 @@ export function groupWaitingByStation(
         .sort(compareWaitingItems),
     }))
     .filter((group) => group.items.length > 0);
+}
+
+function stationBelongsToLine(
+  station: Station,
+  line: Line,
+  lines: Line[],
+): boolean {
+  return (station.lineId ?? lines[0]?.id) === line.id;
+}
+
+function stationIsOnKnownLine(station: Station, lines: Line[]): boolean {
+  const lineId = station.lineId ?? lines[0]?.id;
+  return Boolean(lineId && lines.some((line) => line.id === lineId));
+}
+
+// Lines follow GET /api/lines (Line-page order). Stations inside a line
+// follow ascending position. Waiting items whose station is missing, or
+// whose station is not on a known line, collect at the end.
+export function groupWaitingByLineAndStation(
+  items: Item[],
+  stations: Station[],
+  lines: Line[],
+  chosen: string,
+): ReviewLineGroup[] {
+  const waiting = waitingItemsForProject(items, chosen);
+  const knownStations = new Map(
+    stations.map((station) => [station.id, station]),
+  );
+  const groups: ReviewLineGroup[] = [];
+
+  for (const line of lines) {
+    const stationGroups = stations
+      .filter((station) => stationBelongsToLine(station, line, lines))
+      .sort((a, b) => a.position - b.position)
+      .map((station) => ({
+        station,
+        items: waiting
+          .filter((item) => item.stationId === station.id)
+          .sort(compareWaitingItems),
+      }))
+      .filter((group) => group.items.length > 0);
+    if (stationGroups.length > 0) {
+      groups.push({
+        id: line.id,
+        name: line.name,
+        stations: stationGroups,
+      });
+    }
+  }
+
+  const orphanItems = waiting
+    .filter((item) => {
+      if (item.stationId == null || item.stationId === "") return true;
+      const station = knownStations.get(item.stationId);
+      return !station || !stationIsOnKnownLine(station, lines);
+    })
+    .sort(compareWaitingItems);
+  if (orphanItems.length > 0) {
+    groups.push({
+      id: notOnALineId,
+      name: notOnALineName,
+      stations: [{ station: notOnALineStation, items: orphanItems }],
+    });
+  }
+
+  return groups;
+}
+
+export function flattenReviewLineGroups(
+  groups: ReviewLineGroup[],
+): ReviewStationGroup[] {
+  return groups.flatMap((group) => group.stations);
+}
+
+export function reviewItemStationId(
+  item: Pick<Item, "stationId">,
+  groupStationId: string,
+): string {
+  if (typeof item.stationId === "string" && item.stationId !== "") {
+    return item.stationId;
+  }
+  if (groupStationId === notOnALineId) return "";
+  return groupStationId;
 }
 
 export function reviewNavLabel(count: number | undefined): string {

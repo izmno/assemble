@@ -1,5 +1,8 @@
 import type { Item } from "@/lib/api/types";
-import type { ReviewStationGroup } from "@/lib/review-queue";
+import {
+  type ReviewStationGroup,
+  reviewItemStationId,
+} from "@/lib/review-queue";
 
 export type ReviewResult =
   | "open"
@@ -311,7 +314,7 @@ export function reviewEntriesFromGroups(
       itemId: item.id,
       number: item.number ?? null,
       title: item.title,
-      stationId: group.station.id,
+      stationId: reviewItemStationId(item, group.station.id),
       result: "open" as const,
     })),
   );
@@ -323,7 +326,7 @@ export function stillWaiting(
 ): boolean {
   return (
     (item.status ?? "in_progress") === "awaiting_review" &&
-    item.stationId === stationId
+    (item.stationId ?? "") === stationId
   );
 }
 
