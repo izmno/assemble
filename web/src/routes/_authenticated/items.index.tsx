@@ -34,7 +34,7 @@ export const Route = createFileRoute("/_authenticated/items/")({
 });
 
 const selectClass =
-  "h-8 rounded-lg border border-input bg-transparent px-2 text-sm focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none dark:bg-input/30";
+  "h-8 max-w-full min-w-0 rounded-lg border border-input bg-transparent px-2 text-sm focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none dark:bg-input/30";
 
 function stationName(item: Item, stations: Station[], lines: Line[]): string {
   if (item.stationId == null) return "Inbox";
@@ -54,7 +54,7 @@ function FilterSelect({
   onChange: (value: string | undefined) => void;
 }) {
   return (
-    <label className="flex items-center gap-2 text-sm">
+    <label className="flex min-w-0 max-w-full items-center gap-2 text-sm">
       {label}
       <select
         className={selectClass}

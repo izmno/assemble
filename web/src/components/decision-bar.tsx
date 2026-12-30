@@ -628,7 +628,7 @@ export function SendBackDialog({
             <Label htmlFor={returnId}>Return to</Label>
             <select
               id={returnId}
-              className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm"
+              className="h-8 max-w-full min-w-0 rounded-lg border border-input bg-transparent px-2 text-sm"
               value={selected?.id ?? ""}
               onChange={(event) => {
                 setTargetId(event.target.value);
