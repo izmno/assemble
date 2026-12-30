@@ -111,25 +111,26 @@ func TestBRDPDF04UnreadablePDFHTTP(t *testing.T) {
 func TestBRDPDF05And06WorkListTimeoutThenSingleReadHTTP(t *testing.T) {
 	at := time.Date(2026, 12, 13, 8, 0, 0, 0, time.UTC)
 	store := newWorkRulesStore()
-	docs := &stubDocs{}
+	docs := &stubDocs{ignoreCancel: true}
 	ids := []string{"p1", "p2", "p3", "p4"}
 	for i, id := range ids {
 		itemID := fmt.Sprintf("item-%d", i+1)
 		store.add(items.Record{ID: itemID, Title: itemID, UserID: workAda, CreatedAt: at.Add(time.Duration(i) * time.Minute), StationID: strPtr(workStation), Status: "in_progress", StatusChangedAt: at.Add(time.Duration(i) * time.Minute)})
 		docs.putDoc(id, 1, "application/pdf", "%PDF", "words-"+id)
-		if i > 0 {
-			docs.setDelay(id, 1, 200*time.Millisecond)
-		}
+		docs.setDelay(id, 1, 2*time.Second)
 		store.art[itemID+"/"+workStation] = artifacts.Record{ItemID: itemID, StationID: workStation, Version: 1, Type: "text", Status: "current", UserID: workAda, CreatedAt: at, ArtifactID: id, ArtifactVersion: 1, MediaType: "application/pdf"}
 	}
 	jobs := work.New(store, store, store)
 	jobs.SetDocs(docs)
-	jobs.SetPDFWordsBudget(80 * time.Millisecond)
 	h := httpapi.Router(httpapi.New(nil, nil, nil, nil, nil, nil, nil).WithWork(jobs))
+	start := time.Now()
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/work?role=builder", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	if elapsed := time.Since(start); elapsed > 5500*time.Millisecond {
+		t.Fatalf("list took %s", elapsed)
 	}
 	var listed struct {
 		Work []struct {

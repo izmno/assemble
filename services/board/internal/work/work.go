@@ -121,16 +121,6 @@ func (s *Service) SetDocs(docs artifacts.Docs) {
 	s.docs = docs
 }
 
-// SetPDFWordsBudget overrides the waiting-work PDF time limit. Tests use it
-// to keep the list budget short. A non-positive duration restores the default.
-func (s *Service) SetPDFWordsBudget(d time.Duration) {
-	if d <= 0 {
-		s.pdfBudget = PDFWordsBudget
-		return
-	}
-	s.pdfBudget = d
-}
-
 type candidate struct {
 	row     items.Record
 	station stations.Station
@@ -552,31 +542,64 @@ func (s *Service) fillOne(ctx context.Context, picked *candidate, spent *time.Du
 	if media == "" {
 		media = artifacts.MediaTypeMarkdown
 	}
-	readCtx := ctx
-	var cancel context.CancelFunc
-	if media == artifacts.MediaTypePDF {
-		remain := s.pdfBudget - *spent
-		if remain <= 0 {
-			picked.art.Content = ""
-			return nil
+	if media != artifacts.MediaTypePDF {
+		content, err := artifacts.ReadPlain(ctx, s.docs, *picked.art)
+		if err != nil {
+			return artifacts.ErrStorageUnavailable
 		}
-		readCtx, cancel = context.WithTimeout(ctx, remain)
+		picked.art.Content = content
+		return nil
 	}
+	return s.fillPDF(ctx, picked, spent)
+}
+
+type pdfRead struct {
+	content string
+	err     error
+}
+
+func (s *Service) fillPDF(ctx context.Context, picked *candidate, spent *time.Duration) error {
+	remain := s.pdfBudget - *spent
+	if remain <= 0 {
+		picked.art.Content = ""
+		return nil
+	}
+	readCtx, cancel := context.WithTimeout(ctx, remain)
+	defer cancel()
 	start := time.Now()
-	content, err := artifacts.ReadPlain(readCtx, s.docs, *picked.art)
-	if cancel != nil {
-		timedOut := ctx.Err() == nil && readCtx.Err() != nil
-		cancel()
+	done := make(chan pdfRead, 1)
+	rec := *picked.art
+	go func() {
+		content, err := artifacts.ReadPlain(readCtx, s.docs, rec)
+		done <- pdfRead{content: content, err: err}
+	}()
+	select {
+	case got := <-done:
 		*spent += time.Since(start)
-		if timedOut {
+		return applyPDFRead(ctx, readCtx, picked, got)
+	case <-readCtx.Done():
+		*spent += time.Since(start)
+		select {
+		case got := <-done:
+			return applyPDFRead(ctx, readCtx, picked, got)
+		default:
+			if ctx.Err() != nil {
+				return artifacts.ErrStorageUnavailable
+			}
 			picked.art.Content = ""
 			return nil
 		}
 	}
-	if err != nil {
+}
+
+func applyPDFRead(ctx, readCtx context.Context, picked *candidate, got pdfRead) error {
+	if got.err != nil && (ctx.Err() != nil || readCtx.Err() == nil) {
 		return artifacts.ErrStorageUnavailable
 	}
-	picked.art.Content = content
+	if got.err != nil {
+		got.content = ""
+	}
+	picked.art.Content = got.content
 	return nil
 }
 

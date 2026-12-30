@@ -28,8 +28,9 @@ func TestBRDPDF05WorkListPDFTimeLimit(t *testing.T) {
 		t.Fatalf("budget %s", work.PDFWordsBudget)
 	}
 	docs := pdfWorkDocs{
-		words: map[string]string{"p1": "one", "p2": "two", "p3": "three", "p4": "four"},
-		delay: map[string]time.Duration{"p1": 2 * time.Second, "p2": 2 * time.Second, "p3": 2 * time.Second, "p4": 2 * time.Second},
+		words:        map[string]string{"p1": "one", "p2": "two", "p3": "three", "p4": "four"},
+		delay:        map[string]time.Duration{"p1": 2 * time.Second, "p2": 2 * time.Second, "p3": 2 * time.Second, "p4": 2 * time.Second},
+		ignoreCancel: true,
 	}
 	start := time.Now()
 	listed := listPDFWork(t, docs, []pdfWorkItem{
@@ -39,7 +40,7 @@ func TestBRDPDF05WorkListPDFTimeLimit(t *testing.T) {
 		{id: "d", art: "p4", media: artifacts.MediaTypePDF},
 	})
 	elapsed := time.Since(start)
-	if elapsed > 6*time.Second {
+	if elapsed > 5500*time.Millisecond {
 		t.Fatalf("list took %s", elapsed)
 	}
 	empty := 0
@@ -120,10 +121,11 @@ func pdfWorkBox(rows []pdfWorkItem) *box {
 }
 
 type pdfWorkDocs struct {
-	words      map[string]string
-	delay      map[string]time.Duration
-	unreadable map[string]bool
-	err        error
+	words        map[string]string
+	delay        map[string]time.Duration
+	unreadable   map[string]bool
+	ignoreCancel bool
+	err          error
 }
 
 func (d pdfWorkDocs) StoreMarkdown(context.Context, string, string) (string, int, error) {
@@ -152,12 +154,16 @@ func (d pdfWorkDocs) OpenPlain(ctx context.Context, artifactID string, _ int, me
 		return nil, artifacts.ErrUnreadable
 	}
 	if wait := d.delay[artifactID]; wait > 0 {
-		timer := time.NewTimer(wait)
-		defer timer.Stop()
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-timer.C:
+		if d.ignoreCancel {
+			time.Sleep(wait)
+		} else {
+			timer := time.NewTimer(wait)
+			defer timer.Stop()
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-timer.C:
+			}
 		}
 	}
 	return io.NopCloser(strings.NewReader(d.words[artifactID])), nil

@@ -12,16 +12,17 @@ import (
 )
 
 type stubDocs struct {
-	mu         sync.Mutex
-	calls      int
-	bodies     map[string]string
-	rawErr     error
-	raws       int
-	media      map[string]string
-	plain      map[string]string
-	down       bool
-	unreadable map[string]bool
-	delay      map[string]time.Duration
+	mu           sync.Mutex
+	calls        int
+	bodies       map[string]string
+	rawErr       error
+	raws         int
+	media        map[string]string
+	plain        map[string]string
+	down         bool
+	unreadable   map[string]bool
+	delay        map[string]time.Duration
+	ignoreCancel bool
 }
 
 func (d *stubDocs) StoreMarkdown(_ context.Context, _, content string) (string, int, error) {
@@ -100,7 +101,7 @@ func (d *stubDocs) OpenPlain(ctx context.Context, artifactID string, artifactVer
 		wait := d.delay[key]
 		text := d.plain[key]
 		d.mu.Unlock()
-		if err := waitFor(ctx, wait); err != nil {
+		if err := waitFor(ctx, wait, d.ignoreCancel); err != nil {
 			return nil, err
 		}
 		return io.NopCloser(strings.NewReader(text)), nil
@@ -117,8 +118,12 @@ func (d *stubDocs) OpenPlain(ctx context.Context, artifactID string, artifactVer
 	return nil, artifacts.ErrDocumentMissing
 }
 
-func waitFor(ctx context.Context, wait time.Duration) error {
+func waitFor(ctx context.Context, wait time.Duration, ignoreCancel bool) error {
 	if wait <= 0 {
+		return nil
+	}
+	if ignoreCancel {
+		time.Sleep(wait)
 		return nil
 	}
 	timer := time.NewTimer(wait)
