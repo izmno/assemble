@@ -39,12 +39,13 @@ info:
     item's current station. The request supplies either inline content or
     a stored document reference (artifactId and artifactVersion), not both
     and not neither. Inline content is stored as a new Markdown document.
-    A reference pins that exact stored Markdown or HTML version; content
-    in the response is the document's plain text, at most 100,000
-    characters. HTML uses the artifacts service /text extraction. Text
-    longer than 100,000 characters is shortened and ends with
+    A reference pins that exact stored Markdown, HTML, or PDF version;
+    content in the response is the document's plain text, at most 100,000
+    characters. HTML and PDF use the artifacts service /text extraction.
+    A PDF whose words cannot be read has empty content. Text longer than
+    100,000 characters is shortened and ends with
     [Shortened to 100,000 characters.]. A missing document, a missing
-    version, a PDF, both content and a reference, neither, or only one of
+    version, both content and a reference, neither, or only one of
     artifactId and artifactVersion is 400 invalid_request. When the
     artifacts service is unreachable the response is 503
     storage_unavailable and the item is unchanged. The same stored
@@ -799,8 +800,10 @@ paths:
         with no agent is accepted, and a claim with no agent accepts any
         named agent of that user. Supply either content or artifactId with
         artifactVersion. Both, neither, only one of artifactId and
-        artifactVersion, artifactVersion below 1, a missing stored
-        document or version, or a PDF document is 400 invalid_request.
+        artifactVersion, artifactVersion below 1, or a missing stored
+        document or version is 400 invalid_request. A stored PDF is
+        accepted; content is its words, or empty when those words cannot
+        be read.
       requestBody:
         required: true
         content:
@@ -844,9 +847,10 @@ paths:
       description: |
         stationId is required and names the station whose version this is.
         Any status is returned, including superseded and outdated. content
-        is the document's plain text, at most 100,000 characters. HTML uses
-        the artifacts service /text extraction. Markdown uses the stored
-        text. Text longer than 100,000 characters ends with
+        is the document's plain text, at most 100,000 characters. HTML and
+        PDF use the artifacts service /text extraction. Markdown uses the
+        stored text. A PDF whose words cannot be read has empty content.
+        Text longer than 100,000 characters ends with
         [Shortened to 100,000 characters.]. An unknown item is 404. A
         missing version at that station is 404. A legacy item version
         without a reference is 404.
@@ -1053,7 +1057,7 @@ paths:
           schema: {type: string}
       responses:
         "200":
-          description: Waiting items, oldest status change first.
+          description: Waiting items, oldest status change first. currentArtifact content of a PDF is its words, or empty when those words cannot be read or were not read within 5 seconds.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/WorkList"}
@@ -1942,7 +1946,7 @@ components:
           description: Version number in the artifacts service.
         mediaType:
           type: string
-          description: Media type of the stored document, such as text/markdown or text/html.
+          description: Media type of the stored document, such as text/markdown, text/html, or application/pdf.
     Finding:
       type: object
       additionalProperties: false
@@ -2067,7 +2071,7 @@ components:
           description: Version number in the artifacts service, or null for a legacy version.
         mediaType:
           type: [string, "null"]
-          description: Media type of the stored document (e.g. text/markdown), or null for a legacy version.
+          description: Media type of the stored document (e.g. text/markdown, text/html, or application/pdf), or null for a legacy version.
     ArtifactSummaryList:
       type: object
       additionalProperties: false

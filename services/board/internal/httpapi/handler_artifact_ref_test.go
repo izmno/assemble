@@ -76,7 +76,7 @@ func TestSubmitReferenceValidationHTTP(t *testing.T) {
 		`{"userId":"user-ada","artifactId":"` + htmlID + `","artifactVersion":0}`,
 		`{"userId":"user-ada","artifactId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","artifactVersion":1}`,
 		`{"userId":"user-ada","artifactId":"` + htmlID + `","artifactVersion":9}`,
-		`{"userId":"user-ada","artifactId":"` + pdfID + `","artifactVersion":1}`,
+		`{"userId":"user-ada","artifactId":"` + pdfID + `","artifactVersion":9}`,
 	}
 	for _, body := range cases {
 		status, raw := postArt(t, h, artItem, body)

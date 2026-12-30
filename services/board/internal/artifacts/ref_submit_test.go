@@ -79,19 +79,15 @@ func TestSubmitReferenceRejectsBothNeitherAndPartial(t *testing.T) {
 	}
 }
 
-func TestSubmitReferenceMissingPDFAndDown(t *testing.T) {
+func TestSubmitReferenceMissingAndDown(t *testing.T) {
 	m := newMem()
 	m.names[userAda] = "Ada"
 	m.add(itemID, &station, statusInProgress)
 	docs := &stubDocs{}
-	docs.putDoc(pdfDoc, 1, MediaTypePDF, "%PDF", "")
 	svc := New(m, m)
 	svc.SetDocs(docs)
-	id, ver, missingVer := pdfDoc, 1, 9
-	if _, err := svc.Create(context.Background(), itemID, Input{UserID: userAda, ArtifactID: &id, ArtifactVersion: &ver}); invalidMessage(err) == "" || len(m.rows) != 0 {
-		t.Fatalf("pdf %v rows %d", err, len(m.rows))
-	}
 	unknown := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	ver, missingVer := 1, 9
 	if _, err := svc.Create(context.Background(), itemID, Input{UserID: userAda, ArtifactID: &unknown, ArtifactVersion: &ver}); invalidMessage(err) == "" || len(m.rows) != 0 {
 		t.Fatalf("missing doc %v", err)
 	}
@@ -99,6 +95,11 @@ func TestSubmitReferenceMissingPDFAndDown(t *testing.T) {
 	html := htmlDoc
 	if _, err := svc.Create(context.Background(), itemID, Input{UserID: userAda, ArtifactID: &html, ArtifactVersion: &missingVer}); invalidMessage(err) == "" || len(m.rows) != 0 {
 		t.Fatalf("missing version %v", err)
+	}
+	docs.putDoc(pdfDoc, 1, MediaTypePDF, "%PDF", "words")
+	pdf := pdfDoc
+	if _, err := svc.Create(context.Background(), itemID, Input{UserID: userAda, ArtifactID: &pdf, ArtifactVersion: &missingVer}); invalidMessage(err) == "" || len(m.rows) != 0 {
+		t.Fatalf("missing pdf version %v", err)
 	}
 	docs.down = true
 	if _, err := svc.Create(context.Background(), itemID, Input{UserID: userAda, ArtifactID: &html, ArtifactVersion: &ver}); !errors.Is(err, ErrStorageUnavailable) || len(m.rows) != 0 {
