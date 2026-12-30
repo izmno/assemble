@@ -9,7 +9,7 @@ import {
 import type { ItemPhoneTab } from "@/components/item-phone-tabs";
 import { useReviewView } from "@/components/review-session";
 import { useArtifacts } from "@/lib/api/artifacts";
-import { useStations } from "@/lib/api/stations";
+import { useAllStations } from "@/lib/api/stations";
 import type { Item } from "@/lib/api/types";
 
 export function PhoneBottomBar({
@@ -31,7 +31,7 @@ export function PhoneBottomBar({
   onOpenConversation: () => void;
   onHeight: (height: number) => void;
 }) {
-  const stations = useStations();
+  const stations = useAllStations();
   const artifacts = useArtifacts(item.id);
   const barRef = useRef<HTMLDivElement>(null);
   const currentVersion = currentStationVersion(

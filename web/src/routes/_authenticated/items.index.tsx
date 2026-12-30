@@ -9,8 +9,10 @@ import {
 import { StatusChip, statusOptions } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
 import { useItemPages } from "@/lib/api/items";
-import { useStations } from "@/lib/api/stations";
-import type { Item, Station } from "@/lib/api/types";
+import { useLines } from "@/lib/api/lines";
+import { useAllStations } from "@/lib/api/stations";
+import type { Item, Line, Station } from "@/lib/api/types";
+import { listStationLabel } from "@/lib/item-line";
 import { displayedProjectName, useProjectCatalog } from "@/lib/item-project";
 import {
   type ItemSearchParams,
@@ -18,6 +20,7 @@ import {
   parseStatuses,
 } from "@/lib/item-search";
 import { formatRelativeTime } from "@/lib/relative-time";
+import { compareStationsAcrossLines } from "@/lib/station-label";
 import { useProjectFilter } from "@/lib/use-project-filter";
 
 export const Route = createFileRoute("/_authenticated/items/")({
@@ -31,11 +34,12 @@ export const Route = createFileRoute("/_authenticated/items/")({
 });
 
 const selectClass =
-  "h-8 rounded-lg border border-input bg-transparent px-2 text-sm focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none dark:bg-input/30";
+  "h-8 max-w-full min-w-0 rounded-lg border border-input bg-transparent px-2 text-sm focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none dark:bg-input/30";
 
-function stationName(item: Item, stations: Station[]): string {
+function stationName(item: Item, stations: Station[], lines: Line[]): string {
   if (item.stationId == null) return "Inbox";
-  return stations.find((row) => row.id === item.stationId)?.name ?? "";
+  const station = stations.find((row) => row.id === item.stationId);
+  return station ? listStationLabel(station, lines) : "";
 }
 
 function FilterSelect({
@@ -50,7 +54,7 @@ function FilterSelect({
   onChange: (value: string | undefined) => void;
 }) {
   return (
-    <label className="flex items-center gap-2 text-sm">
+    <label className="flex min-w-0 max-w-full items-center gap-2 text-sm">
       {label}
       <select
         className={selectClass}
@@ -83,9 +87,15 @@ function ItemsPage() {
     },
     { enabled: projectFilter.ready && !projectFilter.unknown },
   );
-  const stations = useStations();
+  const stations = useAllStations();
+  const linesQuery = useLines();
   const catalog = useProjectCatalog();
-  const stationRows = stations.isSuccess ? stations.data.stations : [];
+  const lineRows = linesQuery.data?.lines ?? [];
+  const stationRows = stations.isSuccess
+    ? [...stations.data.stations].sort((a, b) =>
+        compareStationsAcrossLines(a, b, lineRows),
+      )
+    : [];
   const rows =
     projectFilter.unknown ||
     !projectFilter.ready ||
@@ -121,7 +131,10 @@ function ItemsPage() {
           value={search.stationId ?? ""}
           options={[
             { value: "inbox", label: "Inbox" },
-            ...stationRows.map((row) => ({ value: row.id, label: row.name })),
+            ...stationRows.map((row) => ({
+              value: row.id,
+              label: listStationLabel(row, lineRows),
+            })),
           ]}
           onChange={(stationId) => update({ stationId })}
         />
@@ -193,8 +206,8 @@ function ItemsPage() {
                         "No project"}
                     </td>
                   ) : null}
-                  <td className="px-3 py-2">
-                    {stationName(item, stationRows)}
+                  <td className="px-3 py-2 break-words [overflow-wrap:anywhere]">
+                    {stationName(item, stationRows, lineRows)}
                   </td>
                   <td className="px-3 py-2">
                     <StatusChip status={item.status} />

@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useArtifacts } from "@/lib/api/artifacts";
 import { useItemDecisions } from "@/lib/api/decisions";
-import { useStations } from "@/lib/api/stations";
+import { useAllStations } from "@/lib/api/stations";
 import type { ArtifactSummary, Item, ItemDecision } from "@/lib/api/types";
 import { formatLastSaved } from "@/lib/format";
 import { historySubmissionText } from "@/lib/version-attribution";
@@ -47,7 +47,7 @@ function newestFirst(a: Entry, b: Entry) {
 export function ItemHistory({ item }: { item: Item }) {
   const decisions = useItemDecisions(item.id);
   const artifacts = useArtifacts(item.id);
-  const stations = useStations();
+  const stations = useAllStations();
   const [limit, setLimit] = useState(pageSize);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = decisions;
 
@@ -130,7 +130,7 @@ export function ItemHistory({ item }: { item: Item }) {
               >
                 {formatLastSaved(entry.at)}
               </time>
-              <span className="min-w-0 max-w-full break-words">
+              <span className="min-w-0 max-w-full break-words [overflow-wrap:anywhere]">
                 {entry.text}
               </span>
             </li>

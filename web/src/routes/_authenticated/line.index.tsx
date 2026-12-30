@@ -510,7 +510,10 @@ function StationRow({
           <p className="font-mono text-xs text-muted-foreground">
             {station.position}
           </p>
-          <h2 id={titleId} className="text-base font-medium">
+          <h2
+            id={titleId}
+            className="min-w-0 text-base font-medium break-words [overflow-wrap:anywhere]"
+          >
             {station.name}
           </h2>
           {openWork === null ? null : (

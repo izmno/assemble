@@ -24,7 +24,7 @@ import { useArtifacts } from "@/lib/api/artifacts";
 import { ApiError } from "@/lib/api/errors";
 import { stationKey, useCreateMessage, useMessages } from "@/lib/api/messages";
 import { useReviewItem } from "@/lib/api/review";
-import { useStations } from "@/lib/api/stations";
+import { useAllStations } from "@/lib/api/stations";
 import type { ArtifactSummary, Item } from "@/lib/api/types";
 import { patchItemDraft, setReviewDeciding } from "@/lib/review-session";
 
@@ -104,7 +104,7 @@ export function DecisionBox({
   const reviewView = useReviewView();
   const drafts = useReviewDrafts(item.id);
   const saved = drafts.draft;
-  const stations = useStations();
+  const stations = useAllStations();
   const artifacts = useArtifacts(item.id);
   const messages = useMessages(item.id, stationKey(item));
   const create = useCreateMessage(item.id);

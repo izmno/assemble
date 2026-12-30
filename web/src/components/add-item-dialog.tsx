@@ -16,8 +16,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCreateItem } from "@/lib/api/items";
-import { useStations } from "@/lib/api/stations";
+import { useLines } from "@/lib/api/lines";
+import { useAllStations } from "@/lib/api/stations";
+import { projectLineId } from "@/lib/item-line";
 import { noProjectValue, useProjectCatalog } from "@/lib/item-project";
+import { stationsOnLine } from "@/lib/station-label";
 
 export function AddItemDialog({
   open,
@@ -29,7 +32,8 @@ export function AddItemDialog({
   defaultProjectId?: string;
 }) {
   const create = useCreateItem();
-  const stations = useStations();
+  const stations = useAllStations();
+  const lines = useLines();
   const catalog = useProjectCatalog();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -40,7 +44,21 @@ export function AddItemDialog({
   const startAtId = useId();
   const projectFieldId = useId();
   const titleMissing = title.trim() === "";
-  const line = stations.data?.stations ?? [];
+  const lineRows = lines.data?.lines ?? [];
+  const startLineId = projectLineId(
+    catalog.exists && projectId !== noProjectValue ? projectId : null,
+    catalog.projects,
+    lineRows,
+  );
+  const startReady =
+    stations.isSuccess &&
+    lines.isSuccess &&
+    (projectId === noProjectValue ||
+      catalog.query.isSuccess ||
+      catalog.query.isError);
+  const line = startReady
+    ? stationsOnLine(stations.data.stations, startLineId)
+    : [];
 
   function reset() {
     setTitle("");
@@ -118,7 +136,10 @@ export function AddItemDialog({
               id={projectFieldId}
               value={projectId}
               projects={catalog.projects}
-              onChange={setProjectId}
+              onChange={(next) => {
+                setProjectId(next);
+                setStartAt("inbox");
+              }}
             />
           ) : null}
           {catalog.failed ? <ProjectsUnavailableNote /> : null}
@@ -144,7 +165,7 @@ export function AddItemDialog({
             <select
               id={startAtId}
               name="startAt"
-              className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm"
+              className="h-8 w-full max-w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 text-sm"
               value={startAt}
               onChange={(event) => setStartAt(event.target.value)}
             >

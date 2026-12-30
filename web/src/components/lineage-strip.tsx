@@ -4,9 +4,9 @@ import { useState } from "react";
 import { statusLabel } from "@/components/status-chip";
 import { useArtifacts } from "@/lib/api/artifacts";
 import { useItemSendBacks } from "@/lib/api/send-backs";
-import { useStations } from "@/lib/api/stations";
 import type { ArtifactSummary, Item } from "@/lib/api/types";
 import { formatDayMonth } from "@/lib/format";
+import { useItemStations } from "@/lib/item-line";
 import { useWideScreen } from "@/lib/use-wide-screen";
 
 export function versionState(
@@ -21,9 +21,9 @@ export function versionState(
   return "approved";
 }
 
-export function useLineageShown() {
-  const stations = useStations();
-  return stations.isSuccess && stations.data.stations.length > 0;
+export function useLineageShown(item: Item) {
+  const stations = useItemStations(item);
+  return stations.stationsReady && stations.lineStations.length > 0;
 }
 
 function latestTime(values: string[]): number | null {
@@ -78,13 +78,11 @@ export function LineageStrip({
   onSelectStation: (stationId: string) => void;
 }) {
   const wide = useWideScreen();
-  const stations = useStations();
+  const stations = useItemStations(item);
   const list = useArtifacts(item.id);
-  const history = useItemSendBacks(item.id, stations.isSuccess);
+  const history = useItemSendBacks(item.id, stations.stationsReady);
   const [expanded, setExpanded] = useState(false);
-  const line = stations.isSuccess
-    ? [...stations.data.stations].sort((a, b) => a.position - b.position)
-    : [];
+  const line = stations.lineStations;
 
   if (line.length === 0) return null;
 
@@ -136,14 +134,14 @@ export function LineageStrip({
           const choosable = !documentsKnown || current || hasDocument;
           const label = current ? `${station.name}, ${words}` : station.name;
           return (
-            <li key={station.id} className="shrink-0">
+            <li key={station.id} className="min-w-0 max-w-full">
               <button
                 type="button"
                 aria-label={label}
                 aria-current={reading ? "true" : undefined}
                 disabled={!choosable}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-sm",
+                  "inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-sm",
                   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                   reading && "underline underline-offset-4",
                   !choosable && "cursor-not-allowed opacity-60",
@@ -166,7 +164,9 @@ export function LineageStrip({
                     className="size-2.5 rounded-full border border-muted-foreground"
                   />
                 )}
-                <span className="font-medium">{station.name}</span>
+                <span className="min-w-0 font-medium break-words [overflow-wrap:anywhere]">
+                  {station.name}
+                </span>
                 {current ? <span>{words}</span> : null}
               </button>
             </li>
@@ -200,7 +200,9 @@ export function LineageStrip({
                 className="size-2.5 rounded-full bg-foreground"
               />
             )}
-            <span>{shortName}</span>
+            <span className="break-words [overflow-wrap:anywhere]">
+              {shortName}
+            </span>
             {shortCount ? (
               <span className="font-normal text-muted-foreground">
                 {shortCount}

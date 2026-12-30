@@ -13,7 +13,7 @@ import {
   useLinkedItems,
   useRemoveItemLink,
 } from "@/lib/api/links";
-import { useStations } from "@/lib/api/stations";
+import { useAllStations } from "@/lib/api/stations";
 import type { Item, ItemLinkType } from "@/lib/api/types";
 
 const linkClass =
@@ -41,7 +41,7 @@ export function ItemLinks({ item }: { item: Item }) {
   const { board, found, failed } = useLinkedItems([
     ...new Set(Object.values(links).flat()),
   ]);
-  const stations = useStations();
+  const stations = useAllStations();
   const remove = useRemoveItemLink(item.id);
   const [picker, setPicker] = useState<ItemLinkType | null>(null);
   // The action button to focus once the picker that replaced it closes.
@@ -69,7 +69,7 @@ export function ItemLinks({ item }: { item: Item }) {
               <ItemNumber number={row.number} />
               {row.title}
             </Link>
-            <span className="text-muted-foreground">
+            <span className="min-w-0 break-words [overflow-wrap:anywhere] text-muted-foreground">
               {place} · {statusLabel(row.status)}
             </span>
           </>
