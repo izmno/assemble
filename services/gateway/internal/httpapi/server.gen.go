@@ -1069,12 +1069,21 @@ type ArtifactSummary struct {
 	// Agent Agent the version was submitted as, or null when the version has no agent. Always present in responses; a client should treat a missing value as null.
 	Agent *AgentRef `json:"agent"`
 
+	// ArtifactId Id of the stored document, or null for a version without a stored document.
+	ArtifactId *string `json:"artifactId"`
+
+	// ArtifactVersion Version number of the stored document, or null for a version without a stored document.
+	ArtifactVersion *int `json:"artifactVersion"`
+
 	// CreatedAt RFC3339 timestamp.
 	CreatedAt time.Time `json:"createdAt"`
 
 	// CreatedBy Display name of the user who submitted the version, read from
 	// accounts.
 	CreatedBy string `json:"createdBy"`
+
+	// MediaType Media type of the stored document, such as text/markdown or text/html, or null for a version without a stored document.
+	MediaType *string `json:"mediaType"`
 
 	// Note Optional note. Always present; null when the version has none.
 	Note *string `json:"note"`
@@ -1928,8 +1937,18 @@ type SubmitArtifactRequest struct {
 	// Agent Optional agent name. Omitted or null means no agent.
 	Agent *string `json:"agent"`
 
-	// Content Markdown text, 1 to 100000 characters.
-	Content string `json:"content"`
+	// ArtifactId Id of a stored document. Required with artifactVersion when
+	// content is omitted.
+	ArtifactId *string `json:"artifactId,omitempty"`
+
+	// ArtifactVersion Version of the stored document. Required with artifactId when
+	// content is omitted. A value below 1 is 400 invalid_request.
+	ArtifactVersion *int `json:"artifactVersion,omitempty"`
+
+	// Content Inline Markdown, 1 to 100000 characters. Supply either content
+	// or artifactId with artifactVersion. Both or neither is 400
+	// invalid_request.
+	Content *string `json:"content,omitempty"`
 
 	// Note Optional note, at most 2000 characters. Null and whitespace are stored as absent.
 	Note *string `json:"note"`

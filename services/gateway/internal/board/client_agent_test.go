@@ -27,7 +27,7 @@ func TestSubmitArtifactClientAgent(t *testing.T) {
 	})
 	c := board.NewWithClient(inproc.BaseURL, inproc.Client(h))
 	agent := "Proposal writer"
-	got, err := c.SubmitArtifact(context.Background(), "item-1", board.NewArtifact{UserID: "user-ada", Content: "# Draft", Agent: &agent})
+	got, err := c.SubmitArtifact(context.Background(), "item-1", board.NewArtifact{UserID: "user-ada", Content: "# Draft", ContentSet: true, Agent: &agent})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestSubmitArtifactClientAgent(t *testing.T) {
 		t.Fatalf("agent %+v", got.Agent)
 	}
 
-	_, err = c.SubmitArtifact(context.Background(), "item-1", board.NewArtifact{UserID: "user-ada", Content: "# Draft"})
+	_, err = c.SubmitArtifact(context.Background(), "item-1", board.NewArtifact{UserID: "user-ada", Content: "# Draft", ContentSet: true})
 	if err != nil {
 		t.Fatal(err)
 	}

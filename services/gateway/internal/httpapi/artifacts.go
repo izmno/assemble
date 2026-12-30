@@ -23,13 +23,19 @@ func (h *Server) SubmitArtifact(w http.ResponseWriter, r *http.Request, itemID s
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
 		return
 	}
-	created, err := h.items.SubmitArtifact(r.Context(), itemID, board.NewArtifact{
-		UserID:  user.ID,
-		Content: body.Content,
-		Type:    body.Type,
-		Note:    body.Note,
-		Agent:   body.Agent,
-	})
+	in := board.NewArtifact{
+		UserID:          user.ID,
+		ArtifactID:      body.ArtifactId,
+		ArtifactVersion: body.ArtifactVersion,
+		Type:            body.Type,
+		Note:            body.Note,
+		Agent:           body.Agent,
+	}
+	if body.Content != nil {
+		in.Content = *body.Content
+		in.ContentSet = true
+	}
+	created, err := h.items.SubmitArtifact(r.Context(), itemID, in)
 	if err != nil {
 		h.writeArtifactError(w, err)
 		return
@@ -69,6 +75,15 @@ func (h *Server) writeArtifactError(w http.ResponseWriter, err error) {
 				return
 			case "already_claimed":
 				writeError(w, http.StatusConflict, "already_claimed", api.Message)
+				return
+			}
+		case http.StatusServiceUnavailable:
+			if api.Code == "storage_unavailable" {
+				message := api.Message
+				if message == "" {
+					message = "artifact storage is unavailable"
+				}
+				writeError(w, http.StatusServiceUnavailable, "storage_unavailable", message)
 				return
 			}
 		}

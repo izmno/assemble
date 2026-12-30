@@ -42,7 +42,7 @@ func TestSubmitArtifactClient(t *testing.T) {
 	typ := "text"
 	note := "  keep  "
 	got, err := c.SubmitArtifact(context.Background(), "item-1", board.NewArtifact{
-		UserID: "user-ada", Content: "# hello", Type: &typ, Note: &note,
+		UserID: "user-ada", Content: "# hello", ContentSet: true, Type: &typ, Note: &note,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +72,7 @@ func TestSubmitArtifactClient(t *testing.T) {
 	}
 
 	reply = `{"version":1,"stationId":"s","type":"text","status":"current","content":"# hello","note":null,"createdBy":"Ada","createdAt":"2026-12-12T08:00:00Z","inspections":null}`
-	got, err = c.SubmitArtifact(context.Background(), "item-1", board.NewArtifact{UserID: "user-ada", Content: "# hello"})
+	got, err = c.SubmitArtifact(context.Background(), "item-1", board.NewArtifact{UserID: "user-ada", Content: "# hello", ContentSet: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestSubmitArtifactClient(t *testing.T) {
 
 	status = http.StatusNotFound
 	reply = `{"error":{"code":"not_found","message":"item not found"}}`
-	_, err = c.SubmitArtifact(context.Background(), "a/b", board.NewArtifact{UserID: "user-ada", Content: "x"})
+	_, err = c.SubmitArtifact(context.Background(), "a/b", board.NewArtifact{UserID: "user-ada", Content: "x", ContentSet: true})
 	if path != "/v1/items/a%2Fb/artifacts" || !board.IsStatus(err, http.StatusNotFound) || !strings.Contains(err.Error(), "item not found") {
 		t.Fatalf("path %s err %v", path, err)
 	}
@@ -123,23 +123,23 @@ func TestSubmitArtifactClientErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		status, reply = tc.status, tc.body
-		_, err := c.SubmitArtifact(context.Background(), "item-1", board.NewArtifact{UserID: "user-ada", Content: "x"})
+		_, err := c.SubmitArtifact(context.Background(), "item-1", board.NewArtifact{UserID: "user-ada", Content: "x", ContentSet: true})
 		if !board.IsStatus(err, tc.want) || !strings.Contains(err.Error(), tc.msg) {
 			t.Fatalf("status %d err %v", tc.status, err)
 		}
 	}
 	status, reply = http.StatusCreated, `not-json`
-	_, err := c.SubmitArtifact(context.Background(), "item-1", board.NewArtifact{UserID: "user-ada", Content: "x"})
+	_, err := c.SubmitArtifact(context.Background(), "item-1", board.NewArtifact{UserID: "user-ada", Content: "x", ContentSet: true})
 	if err == nil || board.IsStatus(err, http.StatusCreated) || !strings.Contains(err.Error(), "decode") {
 		t.Fatal(err)
 	}
 
 	down := board.NewWithClient(inproc.BaseURL, &http.Client{Transport: errTrip{errors.New("connection refused")}})
-	if _, err := down.SubmitArtifact(context.Background(), "item-1", board.NewArtifact{Content: "x"}); err == nil || !strings.Contains(err.Error(), "connection refused") {
+	if _, err := down.SubmitArtifact(context.Background(), "item-1", board.NewArtifact{Content: "x", ContentSet: true}); err == nil || !strings.Contains(err.Error(), "connection refused") {
 		t.Fatal(err)
 	}
 	slow := board.NewWithClient(inproc.BaseURL, &http.Client{Transport: errTrip{context.DeadlineExceeded}})
-	if _, err := slow.SubmitArtifact(context.Background(), "item-1", board.NewArtifact{Content: "x"}); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := slow.SubmitArtifact(context.Background(), "item-1", board.NewArtifact{Content: "x", ContentSet: true}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
 	}
 }

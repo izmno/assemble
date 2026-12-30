@@ -1395,8 +1395,10 @@ export interface paths {
         };
         /**
          * List artifact versions for an item, newest first, at most 500.
-         * @description Versions from every station, newest first, without content. An
-         *     unknown item is 404. An item with no versions returns an empty list.
+         * @description Versions from every station, newest first, without content. Each
+         *     entry includes artifactId, artifactVersion, and mediaType for the
+         *     stored document, or null for a version without a stored document.
+         *     An unknown item is 404. An item with no versions returns an empty list.
          */
         get: operations["listArtifacts"];
         put?: never;
@@ -1404,14 +1406,21 @@ export interface paths {
          * Submit the next artifact version for an item.
          * @description Stores the next version on the item's current station. An Inbox item
          *     in progress is stored as version 1 at the first station and the item
-         *     moves there. Cookie callers send `X-Requested-With: assemble`. API
-         *     key callers do not. agent is optional: a name, or null. Omitted or
-         *     null means no agent. An unknown or empty agent is 400
-         *     invalid_request. An unknown item is 404. An item whose status is
-         *     not in_progress or changes_requested, or an Inbox item that is not
-         *     in_progress, is 409 not_accepting_artifact. An empty line is 409
-         *     no_stations. While another person or agent holds the builder claim,
-         *     the response is 409 already_claimed.
+         *     moves there. Supply either inline content or a stored document
+         *     reference (artifactId and artifactVersion), not both and not
+         *     neither. Any authenticated caller may submit any stored Markdown or
+         *     HTML document by reference. Cookie callers send
+         *     `X-Requested-With: assemble`. API key callers do not. agent is
+         *     optional: a name, or null. Omitted or null means no agent. An
+         *     unknown or empty agent is 400 invalid_request. Both content and a
+         *     reference, neither, an incomplete reference, an unknown document or
+         *     version, or an unsupported kind is 400 invalid_request. An unknown
+         *     item is 404. An item whose status is not in_progress or
+         *     changes_requested, or an Inbox item that is not in_progress, is 409
+         *     not_accepting_artifact. An empty line is 409 no_stations. While
+         *     another person or agent holds the builder claim, the response is
+         *     409 already_claimed. When stored document bytes cannot be read, the
+         *     response is 503 storage_unavailable.
          */
         post: operations["submitArtifact"];
         delete?: never;
@@ -2247,8 +2256,22 @@ export interface components {
             messages: components["schemas"]["Message"][];
         };
         SubmitArtifactRequest: {
-            /** @description Markdown text, 1 to 100000 characters. */
-            content: string;
+            /**
+             * @description Inline Markdown, 1 to 100000 characters. Supply either content
+             *     or artifactId with artifactVersion. Both or neither is 400
+             *     invalid_request.
+             */
+            content?: string;
+            /**
+             * @description Id of a stored document. Required with artifactVersion when
+             *     content is omitted.
+             */
+            artifactId?: string;
+            /**
+             * @description Version of the stored document. Required with artifactId when
+             *     content is omitted. A value below 1 is 400 invalid_request.
+             */
+            artifactVersion?: number;
             /** @description Optional. Omitted means text. Any other value is a 400. */
             type?: string;
             /** @description Optional note, at most 2000 characters. Null and whitespace are stored as absent. */
@@ -2314,6 +2337,12 @@ export interface components {
             createdAt: string;
             /** @description Agent the version was submitted as, or null when the version has no agent. Always present in responses; a client should treat a missing value as null. */
             agent?: components["schemas"]["AgentRef"] | null;
+            /** @description Id of the stored document, or null for a version without a stored document. */
+            artifactId?: string | null;
+            /** @description Version number of the stored document, or null for a version without a stored document. */
+            artifactVersion?: number | null;
+            /** @description Media type of the stored document, such as text/markdown or text/html, or null for a version without a stored document. */
+            mediaType?: string | null;
         };
         ArtifactSummaryList: {
             artifacts: components["schemas"]["ArtifactSummary"][];
@@ -4572,6 +4601,7 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     getArtifact: {

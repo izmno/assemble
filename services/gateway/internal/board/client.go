@@ -139,25 +139,35 @@ type NewItem struct {
 
 // NewArtifact is the submission forwarded to the board.
 // UserID is the authenticated caller and is not taken from the request body.
-// Type, Note, and Agent are omitted from the board body when nil.
+// Content is sent only when ContentSet is true. ArtifactID and
+// ArtifactVersion are omitted when nil. Type, Note, and Agent are omitted
+// from the board body when nil.
 type NewArtifact struct {
-	UserID  string
-	Content string
-	Type    *string
-	Note    *string
-	Agent   *string
+	UserID          string
+	Content         string
+	ContentSet      bool
+	ArtifactID      *string
+	ArtifactVersion *int
+	Type            *string
+	Note            *string
+	Agent           *string
 }
 
 // ArtifactSummary is one version of an item without its content.
+// ArtifactID, ArtifactVersion, and MediaType are nil for a version without
+// a stored document.
 type ArtifactSummary struct {
-	Version   int       `json:"version"`
-	StationID string    `json:"stationId"`
-	Type      string    `json:"type"`
-	Status    string    `json:"status"`
-	Note      *string   `json:"note"`
-	CreatedBy string    `json:"createdBy"`
-	CreatedAt time.Time `json:"createdAt"`
-	Agent     *AgentRef `json:"agent"`
+	Version         int       `json:"version"`
+	StationID       string    `json:"stationId"`
+	Type            string    `json:"type"`
+	Status          string    `json:"status"`
+	Note            *string   `json:"note"`
+	CreatedBy       string    `json:"createdBy"`
+	CreatedAt       time.Time `json:"createdAt"`
+	Agent           *AgentRef `json:"agent"`
+	ArtifactID      *string   `json:"artifactId"`
+	ArtifactVersion *int      `json:"artifactVersion"`
+	MediaType       *string   `json:"mediaType"`
 }
 
 // Artifact is one stored version of an item.
@@ -429,8 +439,16 @@ func (c *Client) Create(ctx context.Context, in NewItem) (Item, error) {
 // SubmitArtifact posts the next version of itemID and returns the stored artifact.
 func (c *Client) SubmitArtifact(ctx context.Context, itemID string, in NewArtifact) (Artifact, error) {
 	body := map[string]any{
-		"userId":  in.UserID,
-		"content": in.Content,
+		"userId": in.UserID,
+	}
+	if in.ContentSet {
+		body["content"] = in.Content
+	}
+	if in.ArtifactID != nil {
+		body["artifactId"] = *in.ArtifactID
+	}
+	if in.ArtifactVersion != nil {
+		body["artifactVersion"] = *in.ArtifactVersion
 	}
 	if in.Type != nil {
 		body["type"] = *in.Type
