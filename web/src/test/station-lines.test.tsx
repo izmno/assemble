@@ -203,7 +203,7 @@ describe("station page across lines", () => {
     const { user, router } = await openStationPage("/line/a1c9");
     const heading = screen.getByRole("heading", { level: 1, name: "Build" });
     const lineLink = screen.getByRole("link", { name: "Groundwork line" });
-    expect(lineLink).toHaveAttribute("href", "/line");
+    expect(lineLink).toHaveAttribute("href", `/line?line=${groundLine.id}`);
     expect(
       heading.compareDocumentPosition(lineLink) &
         Node.DOCUMENT_POSITION_PRECEDING,

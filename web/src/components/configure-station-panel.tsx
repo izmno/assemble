@@ -37,6 +37,7 @@ import {
 } from "@/lib/api/stations";
 import type { Line, Station, StationConfig } from "@/lib/api/types";
 import { formatLastSaved } from "@/lib/format";
+import { linePageSearchFor } from "@/lib/line-page";
 
 const guidelinesLimit = 20000;
 const instructionsLimit = 10000;
@@ -87,15 +88,20 @@ export function ConfigureStationPage({
   station,
   takes,
   lineName = null,
+  lineId,
+  lineCount = 1,
 }: {
   station: Station;
   takes: string;
   lineName?: string | null;
+  lineId?: string;
+  lineCount?: number;
 }) {
   const queryClient = useQueryClient();
   const query = useStationConfig(station.id);
   const stations = useAllStations();
   const lines = useLines();
+  const lineSearch = linePageSearchFor(lineId, lineCount);
   useAgents();
   const [agentOpen, setAgentOpen] = useState(false);
   const confirmId = useId();
@@ -499,6 +505,7 @@ export function ConfigureStationPage({
         <nav aria-label="Breadcrumb" className="text-sm text-muted-foreground">
           <Link
             to="/line"
+            search={lineSearch}
             className="underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             Line
@@ -519,6 +526,7 @@ export function ConfigureStationPage({
           {lineName ? (
             <Link
               to="/line"
+              search={lineSearch}
               className="w-fit text-sm text-muted-foreground underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               {lineName}

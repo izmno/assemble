@@ -26,6 +26,7 @@ afterEach(() => {
   try {
     localStorage.removeItem("assemble.projectFilter");
     localStorage.removeItem("assemble.board.line");
+    localStorage.removeItem("assemble.line.page");
   } catch {
     // Storage can be blocked in some environments.
   }

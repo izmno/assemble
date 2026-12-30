@@ -85,6 +85,12 @@ function StationConfigRoute() {
       : null;
 
   return (
-    <ConfigureStationPage station={station} takes={takes} lineName={lineName} />
+    <ConfigureStationPage
+      station={station}
+      takes={takes}
+      lineName={lineName}
+      lineId={currentLineId}
+      lineCount={lineRows.length}
+    />
   );
 }

@@ -3,24 +3,38 @@ import { api } from "./client";
 import { toApiError } from "./errors";
 import type { LineSummary, SendBackList } from "./types";
 
-export function lineSummaryQueryKey(days: number) {
-  return ["line", "summary", days] as const;
+export function lineSummaryQueryKey(days: number, lineId?: string) {
+  return ["line", "summary", lineId ?? "", days] as const;
 }
 
-export async function getLineSummary(days: number): Promise<LineSummary> {
+export async function getLineSummary(
+  days: number,
+  lineId?: string,
+): Promise<LineSummary> {
   const { data, error, response } = await api.GET("/api/line/summary", {
-    params: { query: { days: String(days) } },
+    params: {
+      query: {
+        days: String(days),
+        ...(lineId ? { lineId } : {}),
+      },
+    },
   });
   if (!response.ok || !data) throw toApiError(response.status, error);
   return data;
 }
 
-export function useLineSummary(days: number) {
+export function useLineSummary(days: number, lineId?: string, enabled = true) {
   return useQuery({
-    queryKey: lineSummaryQueryKey(days),
-    queryFn: () => getLineSummary(days),
+    queryKey: lineSummaryQueryKey(days, lineId),
+    queryFn: () => getLineSummary(days, lineId),
     retry: false,
-    placeholderData: keepPreviousData,
+    enabled,
+    placeholderData: (previousData, previousQuery) => {
+      if (!previousQuery) return undefined;
+      const previousLine = previousQuery.queryKey[2];
+      if (previousLine !== (lineId ?? "")) return undefined;
+      return keepPreviousData(previousData);
+    },
   });
 }
 
