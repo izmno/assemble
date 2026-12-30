@@ -19,7 +19,7 @@ func TestMigrateBackfillsArtifactMediaType(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Steps(testDSN, -1); err != nil {
+	if err := store.Steps(testDSN, -2); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 27 || dirty || artifactMediaTypeColumn(ctx, t, db) != 0 {
@@ -40,7 +40,7 @@ func TestMigrateBackfillsArtifactMediaType(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 28 || dirty || artifactMediaTypeColumn(ctx, t, db) != 1 {
+	if version, dirty := migrationVersion(ctx, t, db); version != 29 || dirty || artifactMediaTypeColumn(ctx, t, db) != 1 {
 		t.Fatalf("up %d dirty %v cols %d", version, dirty, artifactMediaTypeColumn(ctx, t, db))
 	}
 	var media sql.NullString
@@ -60,7 +60,7 @@ func TestMigrateBackfillsArtifactMediaType(t *testing.T) {
 	if listed[1].Version != 1 || listed[1].ArtifactID != "" || listed[1].ArtifactVersion != 0 || listed[1].MediaType != "" {
 		t.Fatalf("legacy list %+v", listed[1])
 	}
-	if err := store.Steps(testDSN, -1); err != nil {
+	if err := store.Steps(testDSN, -2); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 27 || dirty || artifactMediaTypeColumn(ctx, t, db) != 0 {

@@ -18,7 +18,7 @@ func TestBD_PRL_MySQLMigrationAndDefault(t *testing.T) {
 	if err := store.Migrate(testDSN); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty := migrationVersion(ctx, t, db); version != 28 || dirty {
+	if version, dirty := migrationVersion(ctx, t, db); version != 29 || dirty {
 		t.Fatalf("version %d dirty %v", version, dirty)
 	}
 	if schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'board_project_rules'`) != 1 {
@@ -36,7 +36,7 @@ func TestBD_PRL_MySQLMigrationAndDefault(t *testing.T) {
 	if n := schemaCount(ctx, t, db, `SELECT COUNT(*) FROM board_project_rules`); n != 0 {
 		t.Fatalf("backfill %d", n)
 	}
-	if err := store.Steps(testDSN, -8); err != nil {
+	if err := store.Steps(testDSN, -9); err != nil {
 		t.Fatal(err)
 	}
 	if version, dirty := migrationVersion(ctx, t, db); version != 20 || dirty || schemaCount(ctx, t, db, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'board_project_rules'`) != 0 {
@@ -57,7 +57,7 @@ func TestBD_PRL_MySQLWriteClearNoopAndStale(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := store.NewProjects(db)
-	got, err := st.PutRules(ctx, created.ID, "", 0)
+	got, err := st.PutRules(ctx, created.ID, "", 0, nil)
 	if err != nil || got.Rules != "" || got.Revision != 0 {
 		t.Fatalf("initial noop %v %+v", err, got)
 	}
@@ -65,19 +65,19 @@ func TestBD_PRL_MySQLWriteClearNoopAndStale(t *testing.T) {
 		t.Fatalf("noop wrote %d", n)
 	}
 	text := "  keep\nspaces  "
-	got, err = st.PutRules(ctx, created.ID, text, 0)
+	got, err = st.PutRules(ctx, created.ID, text, 0, nil)
 	if err != nil || got.Rules != text || got.Revision != 1 {
 		t.Fatalf("create %v %+v", err, got)
 	}
-	got, err = st.PutRules(ctx, created.ID, text, 1)
+	got, err = st.PutRules(ctx, created.ID, text, 1, nil)
 	if err != nil || got.Rules != text || got.Revision != 1 {
 		t.Fatalf("noop %v %+v", err, got)
 	}
-	_, err = st.PutRules(ctx, created.ID, text, 0)
+	_, err = st.PutRules(ctx, created.ID, text, 0, nil)
 	if !errors.Is(err, projects.ErrStaleRevision) {
 		t.Fatalf("stale same text %v", err)
 	}
-	_, err = st.PutRules(ctx, created.ID, "other", 2)
+	_, err = st.PutRules(ctx, created.ID, "other", 2, nil)
 	if !errors.Is(err, projects.ErrStaleRevision) {
 		t.Fatalf("future %v", err)
 	}
@@ -85,7 +85,7 @@ func TestBD_PRL_MySQLWriteClearNoopAndStale(t *testing.T) {
 	if err != nil || got.Rules != text || got.Revision != 1 {
 		t.Fatalf("unchanged %v %+v", err, got)
 	}
-	got, err = st.PutRules(ctx, created.ID, "", 1)
+	got, err = st.PutRules(ctx, created.ID, "", 1, nil)
 	if err != nil || got.Rules != "" || got.Revision != 2 {
 		t.Fatalf("clear %v %+v", err, got)
 	}
@@ -93,7 +93,7 @@ func TestBD_PRL_MySQLWriteClearNoopAndStale(t *testing.T) {
 	if !errors.Is(err, projects.ErrNotFound) {
 		t.Fatalf("missing get %v", err)
 	}
-	_, err = st.PutRules(ctx, "55555555-5555-4555-8555-555555555555", "x", 0)
+	_, err = st.PutRules(ctx, "55555555-5555-4555-8555-555555555555", "x", 0, nil)
 	if !errors.Is(err, projects.ErrNotFound) {
 		t.Fatalf("missing put %v", err)
 	}
@@ -121,7 +121,7 @@ func TestBD_PRL_MySQLConcurrentPutRules(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			<-start
-			_, errs[i] = st.PutRules(ctx, created.ID, texts[i], 0)
+			_, errs[i] = st.PutRules(ctx, created.ID, texts[i], 0, nil)
 		}(i)
 	}
 	close(start)

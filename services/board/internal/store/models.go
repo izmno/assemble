@@ -90,6 +90,14 @@ type BoardProjectRule struct {
 	UpdatedAt time.Time
 }
 
+type BoardProjectRulesRevision struct {
+	ProjectID string
+	Revision  int32
+	Rules     string
+	SavedBy   sql.NullString
+	SavedAt   time.Time
+}
+
 type Decision struct {
 	ID              string
 	ItemID          string

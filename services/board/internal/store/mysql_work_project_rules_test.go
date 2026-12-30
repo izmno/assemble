@@ -34,16 +34,16 @@ func TestRulesByProjectIDsBatchMixedAndEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := store.NewProjects(db)
-	if _, err := st.PutRules(ctx, withRules.ID, "keep this", 0); err != nil {
+	if _, err := st.PutRules(ctx, withRules.ID, "keep this", 0, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.PutRules(ctx, cleared.ID, "gone", 0); err != nil {
+	if _, err := st.PutRules(ctx, cleared.ID, "gone", 0, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.PutRules(ctx, cleared.ID, "", 1); err != nil {
+	if _, err := st.PutRules(ctx, cleared.ID, "", 1, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.PutRules(ctx, unrelated.ID, "other project", 0); err != nil {
+	if _, err := st.PutRules(ctx, unrelated.ID, "other project", 0, nil); err != nil {
 		t.Fatal(err)
 	}
 

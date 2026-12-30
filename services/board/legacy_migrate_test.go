@@ -318,7 +318,7 @@ func freshBoardDB(t *testing.T) string {
 	t.Helper()
 	requireBoardDB(t)
 	db := openBoard(t, boardDSN)
-	if _, err := db.Exec(`DROP TABLE IF EXISTS board_project_rules, board_project_lock, board_projects, board_item_flags, board_item_links, board_item_properties, board_item_revisions, board_changes, board_change_log, board_claims, board_inspections, board_decisions, board_artifacts, board_messages, board_items, items, board_schema_migrations, users`); err != nil {
+	if _, err := db.Exec(`DROP TABLE IF EXISTS board_project_rules_revisions, board_project_rules, board_project_lock, board_projects, board_item_flags, board_item_links, board_item_properties, board_item_revisions, board_changes, board_change_log, board_claims, board_inspections, board_decisions, board_artifacts, board_messages, board_items, items, board_schema_migrations, users`); err != nil {
 		t.Fatal(err)
 	}
 	return boardDSN

@@ -492,12 +492,15 @@ func projectSrv(t *testing.T) *httptest.Server {
 }
 
 type projectMem struct {
-	mu    sync.Mutex
-	rows  []projects.Project
-	rules map[string]projects.ProjectRules
+	mu      sync.Mutex
+	rows    []projects.Project
+	rules   map[string]projects.ProjectRules
+	history map[string][]projects.ProjectRulesRevision
 }
 
-func newProjectMem() *projectMem { return &projectMem{rules: map[string]projects.ProjectRules{}} }
+func newProjectMem() *projectMem {
+	return &projectMem{rules: map[string]projects.ProjectRules{}, history: map[string][]projects.ProjectRulesRevision{}}
+}
 
 func (m *projectMem) Create(_ context.Context, p projects.Project) error {
 	m.mu.Lock()
@@ -584,7 +587,7 @@ func (m *projectMem) GetRules(_ context.Context, id string) (projects.ProjectRul
 	return m.rules[id], nil
 }
 
-func (m *projectMem) PutRules(_ context.Context, id, rules string, revision int) (projects.ProjectRules, error) {
+func (m *projectMem) PutRules(_ context.Context, id, rules string, revision int, savedBy *string) (projects.ProjectRules, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !m.hasProject(id) {
@@ -599,7 +602,29 @@ func (m *projectMem) PutRules(_ context.Context, id, rules string, revision int)
 	}
 	next := projects.ProjectRules{Rules: rules, Revision: cur.Revision + 1}
 	m.rules[id] = next
+	entry := projects.ProjectRulesRevision{
+		Revision: next.Revision,
+		SavedBy:  savedBy,
+		SavedAt:  time.Now().UTC().Truncate(time.Microsecond),
+		Rules:    rules,
+	}
+	m.history[id] = append([]projects.ProjectRulesRevision{entry}, m.history[id]...)
 	return next, nil
+}
+
+func (m *projectMem) ListRulesHistory(_ context.Context, id string) ([]projects.ProjectRulesRevision, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.hasProject(id) {
+		return nil, projects.ErrNotFound
+	}
+	src := m.history[id]
+	if len(src) > projects.MaxRulesHistory {
+		src = src[:projects.MaxRulesHistory]
+	}
+	out := make([]projects.ProjectRulesRevision, len(src))
+	copy(out, src)
+	return out, nil
 }
 
 func (m *projectMem) hasProject(id string) bool {
