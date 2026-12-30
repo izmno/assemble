@@ -1369,6 +1369,9 @@ type ServerInterface interface {
 	// GetProjectRulesHistory List a project's saved rules revisions.
 	// (GET /v1/projects/{projectId}/rules/history)
 	GetProjectRulesHistory(w http.ResponseWriter, r *http.Request, projectId string)
+	// GetProjectRulesHistoryRevision Read one kept text of a project's rules.
+	// (GET /v1/projects/{projectId}/rules/history/{revision})
+	GetProjectRulesHistoryRevision(w http.ResponseWriter, r *http.Request, projectId string, revision int)
 	// ListWork List items waiting for a builder or one inspector.
 	// (GET /v1/work)
 	ListWork(w http.ResponseWriter, r *http.Request, params ListWorkParams)
@@ -1554,6 +1557,12 @@ func (_ Unimplemented) PutProjectRules(w http.ResponseWriter, r *http.Request, p
 // GetProjectRulesHistory List a project's saved rules revisions.
 // (GET /v1/projects/{projectId}/rules/history)
 func (_ Unimplemented) GetProjectRulesHistory(w http.ResponseWriter, r *http.Request, projectId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetProjectRulesHistoryRevision Read one kept text of a project's rules.
+// (GET /v1/projects/{projectId}/rules/history/{revision})
+func (_ Unimplemented) GetProjectRulesHistoryRevision(w http.ResponseWriter, r *http.Request, projectId string, revision int) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2565,6 +2574,41 @@ func (siw *ServerInterfaceWrapper) GetProjectRulesHistory(w http.ResponseWriter,
 	handler.ServeHTTP(w, r)
 }
 
+// GetProjectRulesHistoryRevision operation middleware
+func (siw *ServerInterfaceWrapper) GetProjectRulesHistoryRevision(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectId" -------------
+	var projectId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectId", chi.URLParam(r, "projectId"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "revision" -------------
+	var revision int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "revision", chi.URLParam(r, "revision"), &revision, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "revision", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProjectRulesHistoryRevision(w, r, projectId, revision)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListWork operation middleware
 func (siw *ServerInterfaceWrapper) ListWork(w http.ResponseWriter, r *http.Request) {
 
@@ -2927,6 +2971,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/projects/{projectId}/rules/history", wrapper.GetProjectRulesHistory)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/projects/{projectId}/rules/history/{revision}", wrapper.GetProjectRulesHistoryRevision)
 	})
 
 	return r

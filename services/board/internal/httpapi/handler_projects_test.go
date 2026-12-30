@@ -627,6 +627,23 @@ func (m *projectMem) ListRulesHistory(_ context.Context, id string) ([]projects.
 	return out, nil
 }
 
+func (m *projectMem) GetRulesHistoryRevision(_ context.Context, id string, revision int) (projects.ProjectRules, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.hasProject(id) {
+		return projects.ProjectRules{}, projects.ErrNotFound
+	}
+	if revision < 1 {
+		return projects.ProjectRules{}, projects.ErrNotFound
+	}
+	for _, entry := range m.history[id] {
+		if entry.Revision == revision {
+			return projects.ProjectRules{Rules: entry.Rules, Revision: entry.Revision}, nil
+		}
+	}
+	return projects.ProjectRules{}, projects.ErrNotFound
+}
+
 func (m *projectMem) hasProject(id string) bool {
 	for _, row := range m.rows {
 		if row.ID == id {

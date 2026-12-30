@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"strings"
 	"time"
 
@@ -168,4 +169,33 @@ func (p *Projects) ListRulesHistory(ctx context.Context, id string) ([]projects.
 		out = append(out, rec)
 	}
 	return out, rows.Err()
+}
+
+// GetRulesHistoryRevision implements projects.Store. The project must
+// exist. A revision that was not kept, including 0 and a negative
+// number, is ErrNotFound. The stored text is returned verbatim.
+func (p *Projects) GetRulesHistoryRevision(ctx context.Context, id string, revision int) (projects.ProjectRules, error) {
+	var locked string
+	err := p.db.QueryRowContext(ctx, `SELECT id FROM board_projects WHERE id = ?`, id).Scan(&locked)
+	if errors.Is(err, sql.ErrNoRows) {
+		return projects.ProjectRules{}, projects.ErrNotFound
+	}
+	if err != nil {
+		return projects.ProjectRules{}, err
+	}
+	if revision < 1 || revision > math.MaxInt32 {
+		return projects.ProjectRules{}, projects.ErrNotFound
+	}
+	var rec projects.ProjectRules
+	err = p.db.QueryRowContext(ctx, `
+		SELECT rules, revision
+		FROM board_project_rules_revisions
+		WHERE project_id = ? AND revision = ?`, id, revision).Scan(&rec.Rules, &rec.Revision)
+	if errors.Is(err, sql.ErrNoRows) {
+		return projects.ProjectRules{}, projects.ErrNotFound
+	}
+	if err != nil {
+		return projects.ProjectRules{}, err
+	}
+	return rec, nil
 }

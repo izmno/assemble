@@ -240,6 +240,65 @@ func TestBD_RUL_MySQLNoopStaleAndMissingDoNotWriteHistory(t *testing.T) {
 	}
 }
 
+func TestBRD_RHIST_MySQLReadsKeptRulesText(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	db := emptyDB(ctx, t)
+	if err := store.Migrate(testDSN); err != nil {
+		t.Fatal(err)
+	}
+	svc := projects.New(store.NewProjects(db))
+	created, err := svc.Create(ctx, "ReadKept", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := store.NewProjects(db)
+	spaced := "  keep spaces\nand newlines  "
+	if _, err := st.PutRules(ctx, created.ID, spaced, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.PutRules(ctx, created.ID, "", 1, nil); err != nil {
+		t.Fatal(err)
+	}
+	for i := 3; i <= 130; i++ {
+		if _, err := st.PutRules(ctx, created.ID, fmt.Sprintf("rev-%d", i), i-1, nil); err != nil {
+			t.Fatalf("save %d %v", i, err)
+		}
+	}
+	got, err := st.GetRulesHistoryRevision(ctx, created.ID, 1)
+	if err != nil || got.Rules != spaced || got.Revision != 1 {
+		t.Fatalf("rev1 %v %+v", err, got)
+	}
+	got, err = st.GetRulesHistoryRevision(ctx, created.ID, 2)
+	if err != nil || got.Rules != "" || got.Revision != 2 {
+		t.Fatalf("empty %v %+v", err, got)
+	}
+	got, err = st.GetRulesHistoryRevision(ctx, created.ID, 130)
+	if err != nil || got.Rules != "rev-130" || got.Revision != 130 {
+		t.Fatalf("current %v %+v", err, got)
+	}
+	for _, revision := range []int{0, -1, 131} {
+		if _, err := st.GetRulesHistoryRevision(ctx, created.ID, revision); !errors.Is(err, projects.ErrNotFound) {
+			t.Fatalf("revision %d %v", revision, err)
+		}
+	}
+	if _, err := st.GetRulesHistoryRevision(ctx, "00000000-0000-4000-8000-000000000099", 1); !errors.Is(err, projects.ErrNotFound) {
+		t.Fatalf("missing project %v", err)
+	}
+
+	users := &directory{names: map[string]string{}}
+	srv := httptest.NewServer(httpapi.Router(httpapi.New(items.New(store.NewMySQL(db), users), nil, nil, nil, nil, nil, nil).WithProjects(projects.New(st))))
+	t.Cleanup(srv.Close)
+	status, raw := callBoard(t, srv, http.MethodGet, "/v1/projects/"+created.ID+"/rules/history/1")
+	var body struct {
+		Rules    string `json:"rules"`
+		Revision int    `json:"revision"`
+	}
+	if status != http.StatusOK || json.Unmarshal([]byte(raw), &body) != nil || body.Rules != spaced || body.Revision != 1 {
+		t.Fatalf("http %d %s", status, raw)
+	}
+}
+
 func callBoard(t *testing.T, srv *httptest.Server, method, path string) (int, string) {
 	t.Helper()
 	req, err := http.NewRequest(method, srv.URL+path, nil)

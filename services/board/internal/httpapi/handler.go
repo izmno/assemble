@@ -111,6 +111,7 @@ type projectAPI interface {
 	GetRules(ctx context.Context, id string) (projects.ProjectRules, error)
 	PutRules(ctx context.Context, id, rules string, revision int, savedBy *string) (projects.ProjectRules, error)
 	ListRulesHistory(ctx context.Context, id string) ([]projects.ProjectRulesRevision, error)
+	GetRulesHistoryRevision(ctx context.Context, id string, revision int) (projects.ProjectRules, error)
 }
 
 // New builds the handler. ready reports whether the process should take

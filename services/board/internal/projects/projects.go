@@ -100,6 +100,9 @@ type Store interface {
 	// ListRulesHistory returns saved rules revisions newest first, at most
 	// 100, without the rules text. A missing project is ErrNotFound.
 	ListRulesHistory(ctx context.Context, id string) ([]ProjectRulesRevision, error)
+	// GetRulesHistoryRevision returns the kept rules text of one revision.
+	// A missing project or a revision that was not kept is ErrNotFound.
+	GetRulesHistoryRevision(ctx context.Context, id string, revision int) (ProjectRules, error)
 }
 
 // Service creates, lists, and changes projects.
