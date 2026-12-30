@@ -2188,8 +2188,10 @@ paths:
       operationId: listArtifacts
       summary: List artifact versions for an item, newest first, at most 500.
       description: |
-        Versions from every station, newest first, without content. An
-        unknown item is 404. An item with no versions returns an empty list.
+        Versions from every station, newest first, without content. Each
+        entry includes artifactId, artifactVersion, and mediaType for the
+        stored document, or null for a version without a stored document.
+        An unknown item is 404. An item with no versions returns an empty list.
       responses:
         "200":
           description: The versions, newest first, without content.
@@ -2207,14 +2209,21 @@ paths:
       description: |
         Stores the next version on the item's current station. An Inbox item
         in progress is stored as version 1 at the first station and the item
-        moves there. Cookie callers send `X-Requested-With: assemble`. API
-        key callers do not. agent is optional: a name, or null. Omitted or
-        null means no agent. An unknown or empty agent is 400
-        invalid_request. An unknown item is 404. An item whose status is
-        not in_progress or changes_requested, or an Inbox item that is not
-        in_progress, is 409 not_accepting_artifact. An empty line is 409
-        no_stations. While another person or agent holds the builder claim,
-        the response is 409 already_claimed.
+        moves there. Supply either inline content or a stored document
+        reference (artifactId and artifactVersion), not both and not
+        neither. Any authenticated caller may submit any stored Markdown or
+        HTML document by reference. Cookie callers send
+        `X-Requested-With: assemble`. API key callers do not. agent is
+        optional: a name, or null. Omitted or null means no agent. An
+        unknown or empty agent is 400 invalid_request. Both content and a
+        reference, neither, an incomplete reference, an unknown document or
+        version, or an unsupported kind is 400 invalid_request. An unknown
+        item is 404. An item whose status is not in_progress or
+        changes_requested, or an Inbox item that is not in_progress, is 409
+        not_accepting_artifact. An empty line is 409 no_stations. While
+        another person or agent holds the builder claim, the response is
+        409 already_claimed. When stored document bytes cannot be read, the
+        response is 503 storage_unavailable.
       parameters:
         - $ref: "#/components/parameters/SessionCSRF"
       requestBody:
@@ -2239,6 +2248,8 @@ paths:
         "404":
           $ref: "#/components/responses/Error"
         "409":
+          $ref: "#/components/responses/Error"
+        "503":
           $ref: "#/components/responses/Error"
   /api/items/{itemId}/artifacts/{version}:
     parameters:
@@ -3975,12 +3986,24 @@ components:
     SubmitArtifactRequest:
       type: object
       additionalProperties: false
-      required:
-        - content
       properties:
         content:
           type: string
-          description: Markdown text, 1 to 100000 characters.
+          description: |
+            Inline Markdown, 1 to 100000 characters. Supply either content
+            or artifactId with artifactVersion. Both or neither is 400
+            invalid_request.
+        artifactId:
+          type: string
+          description: |
+            Id of a stored document. Required with artifactVersion when
+            content is omitted.
+        artifactVersion:
+          type: integer
+          minimum: 1
+          description: |
+            Version of the stored document. Required with artifactId when
+            content is omitted. A value below 1 is 400 invalid_request.
         type:
           type: string
           description: Optional. Omitted means text. Any other value is a 400.
@@ -4100,6 +4123,19 @@ components:
           oneOf:
             - $ref: "#/components/schemas/AgentRef"
             - type: "null"
+          x-omitempty: false
+        artifactId:
+          type: [string, "null"]
+          description: Id of the stored document, or null for a version without a stored document.
+          x-omitempty: false
+        artifactVersion:
+          type: [integer, "null"]
+          minimum: 1
+          description: Version number of the stored document, or null for a version without a stored document.
+          x-omitempty: false
+        mediaType:
+          type: [string, "null"]
+          description: Media type of the stored document, such as text/markdown or text/html, or null for a version without a stored document.
           x-omitempty: false
     ArtifactSummaryList:
       type: object

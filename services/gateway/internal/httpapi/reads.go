@@ -92,14 +92,17 @@ func toArtifactSummaries(list []board.ArtifactSummary) ArtifactSummaryList {
 	out := make([]ArtifactSummary, 0, len(list))
 	for _, art := range list {
 		out = append(out, ArtifactSummary{
-			Version:   art.Version,
-			StationId: art.StationID,
-			Type:      art.Type,
-			Status:    art.Status,
-			Note:      art.Note,
-			CreatedBy: art.CreatedBy,
-			CreatedAt: art.CreatedAt,
-			Agent:     toAgentRef(art.Agent),
+			Version:         art.Version,
+			StationId:       art.StationID,
+			Type:            art.Type,
+			Status:          art.Status,
+			Note:            art.Note,
+			CreatedBy:       art.CreatedBy,
+			CreatedAt:       art.CreatedAt,
+			Agent:           toAgentRef(art.Agent),
+			ArtifactId:      art.ArtifactID,
+			ArtifactVersion: art.ArtifactVersion,
+			MediaType:       art.MediaType,
 		})
 	}
 	return ArtifactSummaryList{Artifacts: out}
