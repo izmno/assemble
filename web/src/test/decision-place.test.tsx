@@ -556,7 +556,13 @@ describe("item decision place", () => {
       project: { id: projectId, name: "Example" },
     });
     db.projects = [
-      { id: projectId, name: "Example", description: null, createdAt: created },
+      {
+        id: projectId,
+        name: "Example",
+        description: null,
+        lineId: null,
+        createdAt: created,
+      },
     ];
     const withProject = renderApp(`/items/${itemId}`);
     await waitFor(() =>

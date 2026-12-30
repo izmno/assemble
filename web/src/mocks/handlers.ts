@@ -1605,6 +1605,7 @@ export const handlers = [
       id: crypto.randomUUID(),
       name: parsed.name,
       description: parsed.description ?? null,
+      lineId: null,
       createdAt: new Date().toISOString(),
     };
     db.projects = [...projects, created];

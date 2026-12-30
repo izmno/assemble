@@ -16,7 +16,7 @@ function project(
   name: string,
   description: string | null,
 ): Project {
-  return { id, name, description, createdAt };
+  return { id, name, description, lineId: null, createdAt };
 }
 
 function manyProjects(count: number): Project[] {
