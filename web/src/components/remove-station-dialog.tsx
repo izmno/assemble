@@ -40,6 +40,10 @@ export function RemoveStationDialog({
     if (error instanceof ApiError && error.code === "not_found") {
       toast.error("That station no longer exists.");
       void queryClient.invalidateQueries({ queryKey: stationsQueryKey });
+      void queryClient.invalidateQueries({
+        predicate: (query) =>
+          query.queryKey[0] === "stations" && query.queryKey[1] === "of-line",
+      });
       onOpenChange(false);
       return;
     }

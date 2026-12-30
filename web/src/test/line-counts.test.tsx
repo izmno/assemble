@@ -2,7 +2,6 @@ import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw/http";
 import { describe, expect, it } from "vitest";
-import { lineSummaryQueryKey } from "@/lib/api/line";
 import type { Station, StationConfig } from "@/lib/api/types";
 import { db, type MockItem } from "@/mocks/db";
 import { server } from "@/mocks/node";
@@ -526,9 +525,13 @@ describe("line counts", () => {
     expect(
       await screen.findByRole("link", { name: "1 building at Spec" }),
     ).toBeInTheDocument();
+    const summary = queryClient
+      .getQueryCache()
+      .findAll({ queryKey: ["line", "summary"] })[0];
+    if (!summary) throw new Error("summary query missing");
     queryClient.setQueryData(
-      lineSummaryQueryKey(7),
-      queryClient.getQueryData(lineSummaryQueryKey(7)),
+      summary.queryKey,
+      queryClient.getQueryData(summary.queryKey),
       { updatedAt: Date.now() - 31_000 },
     );
     db.items = [

@@ -14,6 +14,7 @@ import {
   WorkOnTheLine,
 } from "@/components/line-counts";
 import { InboxRow } from "@/components/line-inbox";
+import { LineMenu, UnknownLineNotice } from "@/components/line-menu";
 import {
   LineSendBackDialog,
   LineStationSendBacks,
@@ -26,19 +27,72 @@ import { StationCardMenu } from "@/components/station-card-menu";
 import { Button } from "@/components/ui/button";
 import { WipMarker } from "@/components/wip-marker";
 import { ApiError } from "@/lib/api/errors";
-import { useStations, useUpdateStation } from "@/lib/api/stations";
-import type { SendBackCount, Station } from "@/lib/api/types";
+import { useLines } from "@/lib/api/lines";
+import {
+  useStations,
+  useStationsForLine,
+  useUpdateStation,
+} from "@/lib/api/stations";
+import type { Line, SendBackCount, Station } from "@/lib/api/types";
+import {
+  linePageSearchFor,
+  parseLinePageSearch,
+  readRememberedLinePage,
+  rememberLinePage,
+  resolveLinePageChoice,
+} from "@/lib/line-page";
 import { wipFromLineCounts, wipState } from "@/lib/wip";
 
 export const Route = createFileRoute("/_authenticated/line/")({
   staticData: { title: "Line" },
+  validateSearch: (search: Record<string, unknown>) =>
+    parseLinePageSearch(search),
   component: LinePage,
 });
 
+function LineHeading({
+  lines,
+  chosenId,
+  onChoose,
+}: {
+  lines: Line[];
+  chosenId: string;
+  onChoose: (lineId: string) => void;
+}) {
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <h1 className="text-2xl font-medium tracking-tight">Line</h1>
+      {lines.length > 1 ? (
+        <LineMenu lines={lines} chosenId={chosenId} onChoose={onChoose} />
+      ) : null}
+    </div>
+  );
+}
+
 function LinePage() {
-  const stations = useStations();
+  const search = Route.useSearch();
+  const linesQuery = useLines();
+  const lineRows = linesQuery.data?.lines ?? [];
+  const resolved = linesQuery.isSuccess
+    ? resolveLinePageChoice({
+        urlLine: search.line,
+        storedLine: readRememberedLinePage(),
+        lines: lineRows,
+      })
+    : null;
+  const unknownLine = Boolean(resolved?.unknown);
+  const chosenId = unknownLine ? null : (resolved?.lineId ?? null);
+  const firstId = lineRows[0]?.id ?? null;
+  const viewingFirst = Boolean(chosenId && firstId && chosenId === firstId);
+  const firstStations = useStations(viewingFirst);
+  const otherStations = useStationsForLine(
+    chosenId,
+    Boolean(chosenId) && !viewingFirst,
+  );
+  const stations = viewingFirst ? firstStations : otherStations;
   const update = useUpdateStation();
   const navigate = useNavigate();
+  const routeNavigate = Route.useNavigate();
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState(1);
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -49,7 +103,35 @@ function LinePage() {
   const rows = stations.data?.stations ?? [];
   const [days, setDays] = useState(7);
   const [sendBack, setSendBack] = useState<SendBackSelection | null>(null);
-  const line = useLineCounts(rows, days);
+  const line = useLineCounts(
+    rows,
+    days,
+    viewingFirst ? undefined : (chosenId ?? undefined),
+    Boolean(chosenId) && stations.isSuccess,
+  );
+  const firstLine = lineRows[0];
+  const multiLine = lineRows.length > 1;
+  const resolvedLineId = resolved?.lineId ?? null;
+  const resolvedUnknown = Boolean(resolved?.unknown);
+
+  useEffect(() => {
+    if (resolvedUnknown || !resolvedLineId) return;
+    rememberLinePage(resolvedLineId);
+    if (!multiLine) return;
+    if (search.line === resolvedLineId) return;
+    void routeNavigate({
+      search: { line: resolvedLineId },
+      replace: true,
+    });
+  }, [multiLine, resolvedLineId, resolvedUnknown, routeNavigate, search.line]);
+
+  useEffect(() => {
+    if (!chosenId) return;
+    setSendBack(null);
+    setOpen(false);
+    setEditing(null);
+    setRemoving(null);
+  }, [chosenId]);
 
   useEffect(() => {
     if (!focusId) return;
@@ -119,6 +201,39 @@ function LinePage() {
     actionsId.current = station.id;
   }
 
+  function chooseLine(next: string) {
+    rememberLinePage(next);
+    void routeNavigate({
+      search: linePageSearchFor(next, lineRows.length),
+      replace: true,
+    });
+  }
+
+  if (linesQuery.isPending) {
+    return (
+      <p className="text-sm text-muted-foreground" role="status">
+        Loading stations…
+      </p>
+    );
+  }
+  if (linesQuery.isError) {
+    return (
+      <ErrorState
+        error={linesQuery.error}
+        onRetry={() => {
+          void linesQuery.refetch();
+        }}
+      />
+    );
+  }
+  if (unknownLine && firstLine) {
+    return (
+      <UnknownLineNotice
+        firstLineName={firstLine.name}
+        onOpenFirst={() => chooseLine(firstLine.id)}
+      />
+    );
+  }
   if (stations.isPending) {
     return (
       <p className="text-sm text-muted-foreground" role="status">
@@ -138,26 +253,55 @@ function LinePage() {
   }
 
   const count = rows.length;
+  const heading =
+    chosenId != null ? (
+      <LineHeading lines={lineRows} chosenId={chosenId} onChoose={chooseLine} />
+    ) : (
+      <h1 className="text-2xl font-medium tracking-tight">Line</h1>
+    );
 
   return (
     <>
       {count === 0 ? (
-        <EmptyState
-          kicker="Stations"
-          title="Line"
-          description="No stations yet. The assembly line will appear here once a pipeline is configured."
-        >
-          <InboxRow waiting={line.waiting} takes={null} />
-          <div className="self-end">
-            <Button
-              type="button"
-              id="add-first-station"
-              onClick={() => openAt(1)}
-            >
-              Add your first station
-            </Button>
+        multiLine ? (
+          <div className="mx-auto flex w-full max-w-lg flex-col items-start gap-3 py-10">
+            <p className="font-mono text-xs tracking-[0.16em] text-muted-foreground uppercase">
+              Stations
+            </p>
+            {heading}
+            <p className="text-sm leading-6 text-muted-foreground">
+              No stations yet. The assembly line will appear here once a
+              pipeline is configured.
+            </p>
+            <InboxRow waiting={line.waiting} takes={null} />
+            <div className="self-end">
+              <Button
+                type="button"
+                id="add-first-station"
+                onClick={() => openAt(1)}
+              >
+                Add your first station
+              </Button>
+            </div>
           </div>
-        </EmptyState>
+        ) : (
+          <EmptyState
+            kicker="Stations"
+            title="Line"
+            description="No stations yet. The assembly line will appear here once a pipeline is configured."
+          >
+            <InboxRow waiting={line.waiting} takes={null} />
+            <div className="self-end">
+              <Button
+                type="button"
+                id="add-first-station"
+                onClick={() => openAt(1)}
+              >
+                Add your first station
+              </Button>
+            </div>
+          </EmptyState>
+        )
       ) : (
         <div className="flex flex-col gap-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
@@ -165,7 +309,7 @@ function LinePage() {
               <p className="font-mono text-xs tracking-[0.16em] text-muted-foreground uppercase">
                 Stations
               </p>
-              <h1 className="text-2xl font-medium tracking-tight">Line</h1>
+              {heading}
             </div>
             <Button type="button" onClick={() => openAt(count + 1)}>
               <span aria-hidden="true">+</span>
@@ -234,6 +378,7 @@ function LinePage() {
         open={open}
         position={position}
         stationCount={count}
+        lineId={viewingFirst ? undefined : (chosenId ?? undefined)}
         restoreFocus={focusId === null}
         onOpenChange={setOpen}
         onCreated={(station) => setFocusId(station.id)}
@@ -243,6 +388,7 @@ function LinePage() {
         station={editing ?? undefined}
         position={editing?.position ?? 1}
         stationCount={count}
+        lineId={viewingFirst ? undefined : (chosenId ?? undefined)}
         restoreFocus={focusId === null}
         onOpenChange={(next) => {
           if (!next) setEditing(null);

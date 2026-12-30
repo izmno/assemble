@@ -7,8 +7,10 @@ import {
 import { agentsQueryKey } from "./agents";
 import { api, csrfHeader } from "./client";
 import { toApiError } from "./errors";
+import { linesQueryKey } from "./lines";
 import type {
   ConfigRevisionList,
+  LineList,
   Station,
   StationConfig,
   StationConfigUpdate,
@@ -17,6 +19,51 @@ import type {
 
 export const stationsQueryKey = ["stations"] as const;
 export const allStationsQueryKey = ["stations", "all"] as const;
+
+export function lineStationsQueryKey(lineId: string) {
+  return ["stations", "of-line", lineId] as const;
+}
+
+function isStationListKey(queryKey: readonly unknown[]) {
+  if (queryKey[0] !== "stations") return false;
+  if (queryKey.length === 1) return true;
+  if (queryKey.length === 2 && queryKey[1] === "all") return true;
+  return queryKey.length === 3 && queryKey[1] === "of-line";
+}
+
+function mapStationLists(
+  queryClient: ReturnType<typeof useQueryClient>,
+  update: (
+    current: StationList | undefined,
+    key: readonly unknown[],
+  ) => StationList | undefined,
+) {
+  const entries = queryClient.getQueriesData<StationList>({
+    predicate: (query) => isStationListKey(query.queryKey),
+  });
+  for (const [key, current] of entries) {
+    queryClient.setQueryData<StationList>(key, update(current, key));
+  }
+}
+
+function firstLineId(queryClient: ReturnType<typeof useQueryClient>) {
+  return queryClient.getQueryData<LineList>(linesQueryKey)?.lines[0]?.id;
+}
+
+function listBelongsToLine(
+  current: StationList | undefined,
+  key: readonly unknown[],
+  lineId: string | undefined,
+  firstId: string | undefined,
+) {
+  if (key.length === 3 && key[1] === "of-line") return key[2] === lineId;
+  if (key.length === 2 && key[1] === "all") return true;
+  if (!lineId || !firstId) {
+    const cached = current?.stations[0]?.lineId;
+    return !cached || cached === lineId;
+  }
+  return lineId === firstId;
+}
 
 export async function listStations(lineId?: string): Promise<StationList> {
   const { data, error, response } = await api.GET("/api/stations", {
@@ -34,8 +81,8 @@ export function stationsQueryOptions() {
   });
 }
 
-export function useStations() {
-  return useQuery(stationsQueryOptions());
+export function useStations(enabled = true) {
+  return useQuery({ ...stationsQueryOptions(), enabled });
 }
 
 export function allStationsQueryOptions() {
@@ -50,6 +97,21 @@ export function useAllStations(enabled = true) {
   return useQuery({ ...allStationsQueryOptions(), enabled });
 }
 
+export function lineStationsQueryOptions(lineId: string) {
+  return queryOptions({
+    queryKey: lineStationsQueryKey(lineId),
+    queryFn: () => listStations(lineId),
+    retry: false,
+  });
+}
+
+export function useStationsForLine(lineId: string | null, enabled = true) {
+  return useQuery({
+    ...lineStationsQueryOptions(lineId ?? ""),
+    enabled: enabled && Boolean(lineId),
+  });
+}
+
 export function replaceStationInLists(
   queryClient: ReturnType<typeof useQueryClient>,
   saved: Station,
@@ -62,8 +124,7 @@ export function replaceStationInLists(
       ),
     };
   };
-  queryClient.setQueryData<StationList>(stationsQueryKey, replace);
-  queryClient.setQueryData<StationList>(allStationsQueryKey, replace);
+  mapStationLists(queryClient, (current) => replace(current));
 }
 
 export type CreateStationInput = {
@@ -71,6 +132,7 @@ export type CreateStationInput = {
   artifact: string;
   position: number;
   wipLimit?: number | null;
+  lineId?: string;
 };
 
 export async function createStation(
@@ -191,9 +253,12 @@ export function useCreateStation() {
   return useMutation({
     mutationFn: createStation,
     onSuccess: (created) => {
-      queryClient.setQueryData<StationList>(stationsQueryKey, (current) =>
-        placeStation(current, created),
-      );
+      const firstId = firstLineId(queryClient);
+      const lineId = created.lineId ?? firstId;
+      mapStationLists(queryClient, (current, key) => {
+        if (!listBelongsToLine(current, key, lineId, firstId)) return current;
+        return placeStation(current, created);
+      });
     },
   });
 }
@@ -217,7 +282,9 @@ export function invalidateStationWorkerQueries(
   queryClient: ReturnType<typeof useQueryClient>,
   stationId: string,
 ) {
-  void queryClient.invalidateQueries({ queryKey: stationsQueryKey });
+  void queryClient.invalidateQueries({
+    predicate: (query) => isStationListKey(query.queryKey),
+  });
   void queryClient.invalidateQueries({ queryKey: stationConfigKey(stationId) });
   void queryClient.invalidateQueries({ queryKey: agentsQueryKey });
 }
@@ -297,20 +364,30 @@ export function useUpdateStation() {
     onMutate: async ({ id, input }) => {
       const position = input.position;
       if (position === undefined) return;
-      await queryClient.cancelQueries({ queryKey: stationsQueryKey });
-      const previous = queryClient.getQueryData<StationList>(stationsQueryKey);
-      queryClient.setQueryData<StationList>(stationsQueryKey, (current) =>
-        moveStation(current, id, position),
-      );
+      await queryClient.cancelQueries({
+        predicate: (query) => isStationListKey(query.queryKey),
+      });
+      const previous = queryClient.getQueriesData<StationList>({
+        predicate: (query) => isStationListKey(query.queryKey),
+      });
+      mapStationLists(queryClient, (current) => {
+        if (!current?.stations.some((station) => station.id === id)) {
+          return current;
+        }
+        return moveStation(current, id, position);
+      });
       return { previous };
     },
     onError: (_error, _variables, context) => {
-      if (context?.previous !== undefined) {
-        queryClient.setQueryData(stationsQueryKey, context.previous);
+      if (!context?.previous) return;
+      for (const [key, data] of context.previous) {
+        queryClient.setQueryData(key, data);
       }
     },
     onSettled: (_result, _error, variables) => {
-      void queryClient.invalidateQueries({ queryKey: stationsQueryKey });
+      void queryClient.invalidateQueries({
+        predicate: (query) => isStationListKey(query.queryKey),
+      });
       if (variables.input.workerId !== undefined) {
         invalidateStationWorkerQueries(queryClient, variables.id);
       }
@@ -334,11 +411,16 @@ export function useDeleteStation() {
   return useMutation({
     mutationFn: deleteStation,
     onSuccess: (_result, id) => {
-      queryClient.setQueryData<StationList>(stationsQueryKey, (current) =>
-        removeStation(current, id),
-      );
+      mapStationLists(queryClient, (current) => {
+        if (!current?.stations.some((station) => station.id === id)) {
+          return current;
+        }
+        return removeStation(current, id);
+      });
       queryClient.removeQueries({ queryKey: stationConfigKey(id) });
-      void queryClient.invalidateQueries({ queryKey: stationsQueryKey });
+      void queryClient.invalidateQueries({
+        predicate: (query) => isStationListKey(query.queryKey),
+      });
     },
   });
 }

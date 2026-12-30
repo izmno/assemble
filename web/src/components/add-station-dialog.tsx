@@ -30,6 +30,7 @@ export function AddStationDialog({
   position,
   stationCount,
   station,
+  lineId,
   restoreFocus = true,
   onOpenChange,
   onCreated,
@@ -40,6 +41,7 @@ export function AddStationDialog({
   position: number;
   stationCount: number;
   station?: Station;
+  lineId?: string;
   restoreFocus?: boolean;
   onOpenChange: (open: boolean) => void;
   onCreated?: (station: Station) => void;
@@ -97,6 +99,10 @@ export function AddStationDialog({
     ) {
       toast.error("That station no longer exists.");
       void queryClient.invalidateQueries({ queryKey: stationsQueryKey });
+      void queryClient.invalidateQueries({
+        predicate: (query) =>
+          query.queryKey[0] === "stations" && query.queryKey[1] === "of-line",
+      });
       onOpenChange(false);
       return;
     }
@@ -173,6 +179,7 @@ export function AddStationDialog({
                   artifact,
                   position: selected,
                   ...(limit === null ? {} : { wipLimit: limit }),
+                  ...(lineId ? { lineId } : {}),
                 },
                 {
                   onSuccess: (created) => {

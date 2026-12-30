@@ -80,8 +80,13 @@ export function workerLabel(entry: LineWorker) {
   return lineClaimLabel(entry);
 }
 
-export function useLineCounts(stations: Station[], days: number) {
-  const summary = useLineSummary(days);
+export function useLineCounts(
+  stations: Station[],
+  days: number,
+  lineId?: string,
+  enabled = true,
+) {
+  const summary = useLineSummary(days, lineId, enabled);
   const queryClient = useQueryClient();
   const [now, setNow] = useState(() => Date.now());
   const configs = useQueries({
@@ -121,14 +126,14 @@ export function useLineCounts(stations: Station[], days: number) {
       : null;
 
   const refreshSummary = useCallback(() => {
-    void getLineSummary(days)
+    void getLineSummary(days, lineId)
       .then((data) => {
-        queryClient.setQueryData(lineSummaryQueryKey(days), data);
+        queryClient.setQueryData(lineSummaryQueryKey(days, lineId), data);
       })
       .catch(() => {
         // Keep the last successful counts. Expired names are already hidden.
       });
-  }, [days, queryClient]);
+  }, [days, lineId, queryClient]);
 
   const expiryKey = (summary.data?.stations ?? [])
     .flatMap((station) =>

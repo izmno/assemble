@@ -332,7 +332,20 @@ export const handlers = [
     }
     const parsed = parseCreate(body);
     if (!parsed.ok) return error(400, "invalid_request", parsed.message);
-    const stations = [...db.stations].sort((a, b) => a.position - b.position);
+    const lines = listedLines();
+    const firstId = lines[0]?.id;
+    const lineId =
+      parsed.lineId === undefined || parsed.lineId === null
+        ? firstId
+        : parsed.lineId;
+    if (!lineId || !lines.some((line) => line.id === lineId)) {
+      return error(400, "invalid_request", "invalid request");
+    }
+    const all = [...db.stations].map(withStationDefaults);
+    const stations = all
+      .filter((station) => station.lineId === lineId)
+      .sort((a, b) => a.position - b.position);
+    const others = all.filter((station) => station.lineId !== lineId);
     const name = parsed.name.trim();
     const artifact = parsed.artifact.trim();
     if (
@@ -374,6 +387,7 @@ export const handlers = [
       name,
       artifact,
       position,
+      lineId,
       wipLimit: parsed.wipLimit ?? null,
       worker: null,
       createdAt: new Date().toISOString(),
@@ -385,7 +399,7 @@ export const handlers = [
     );
     next.push(created);
     next.sort((a, b) => a.position - b.position);
-    db.stations = next;
+    db.stations = [...others, ...next];
     return HttpResponse.json(withStationDefaults(created), { status: 201 });
   }),
 
@@ -404,9 +418,14 @@ export const handlers = [
     const artifact =
       parsed.artifact === undefined ? undefined : parsed.artifact.trim();
     const stationId = String(params.stationId);
-    const stations = [...db.stations].sort((a, b) => a.position - b.position);
-    const current = stations.find((station) => station.id === stationId);
+    const all = [...db.stations].map(withStationDefaults);
+    const current = all.find((station) => station.id === stationId);
     if (!current) return error(404, "not_found", "station not found");
+    const lineId = current.lineId;
+    const stations = all
+      .filter((station) => station.lineId === lineId)
+      .sort((a, b) => a.position - b.position);
+    const others = all.filter((station) => station.lineId !== lineId);
     if (
       name !== undefined &&
       stations.some(
@@ -440,9 +459,9 @@ export const handlers = [
     if (parsed.workerId !== undefined) {
       const assigned = assignWorker(moved, stationId, parsed.workerId);
       if (!assigned.ok) return error(400, "invalid_request", assigned.message);
-      db.stations = assigned.stations;
+      db.stations = [...others, ...assigned.stations];
     } else {
-      db.stations = moved;
+      db.stations = [...others, ...moved];
     }
     const saved = db.stations.find((station) => station.id === stationId);
     if (!saved) return error(404, "not_found", "station not found");
@@ -453,10 +472,19 @@ export const handlers = [
     const denied = gate(request);
     if (denied) return denied;
     const stationId = String(params.stationId);
-    if (!db.stations.some((station) => station.id === stationId)) {
+    const all = [...db.stations].map(withStationDefaults);
+    const current = all.find((station) => station.id === stationId);
+    if (!current) {
       return error(404, "not_found", "station not found");
     }
-    db.stations = removeStation({ stations: db.stations }, stationId).stations;
+    const lineStations = all.filter(
+      (station) => station.lineId === current.lineId,
+    );
+    const others = all.filter((station) => station.lineId !== current.lineId);
+    db.stations = [
+      ...others,
+      ...removeStation({ stations: lineStations }, stationId).stations,
+    ];
     const configs = db.configs;
     delete configs[stationId];
     db.configs = configs;
@@ -1604,7 +1632,8 @@ export const handlers = [
     if (!db.authenticated) {
       return error(401, "unauthenticated", "Sign in required");
     }
-    const days = new URL(request.url).searchParams.get("days");
+    const params = new URL(request.url).searchParams;
+    const days = params.get("days");
     if (days !== null && !validDays(days)) {
       return error(
         400,
@@ -1612,7 +1641,14 @@ export const handlers = [
         "days must be an integer from 1 to 30",
       );
     }
-    return HttpResponse.json(lineSummary(days === null ? 7 : Number(days)));
+    const lineId = params.get("lineId");
+    const lines = listedLines();
+    if (lineId && !lines.some((line) => line.id === lineId)) {
+      return error(404, "not_found", "line not found");
+    }
+    return HttpResponse.json(
+      lineSummary(days === null ? 7 : Number(days), lineId ?? lines[0]?.id),
+    );
   }),
 
   http.get("/api/line/send-backs", ({ request }) => {
@@ -2030,8 +2066,19 @@ function workingStatus(status: string | undefined) {
   return value !== "done" && value !== "rejected";
 }
 
-function lineSummary(days: number) {
-  const stations = [...db.stations].sort((a, b) => a.position - b.position);
+function itemStartLineId(item: MockItem): string | undefined {
+  const first = listedLines()[0]?.id;
+  const projectId = item.project?.id;
+  if (!projectId) return first;
+  const project = db.projects.find((row) => row.id === projectId);
+  return project?.lineId ?? first;
+}
+
+function lineSummary(days: number, lineId?: string) {
+  const stations = [...db.stations]
+    .map(withStationDefaults)
+    .filter((station) => !lineId || station.lineId === lineId)
+    .sort((a, b) => a.position - b.position);
   const counts = new Map(
     stations.map((station) => [station.id, emptyCounts()]),
   );
@@ -2043,7 +2090,7 @@ function lineSummary(days: number) {
   for (const item of db.items) {
     const stationId = item.stationId;
     if (!stationId) {
-      if (!rejectedItem(item)) {
+      if (!rejectedItem(item) && itemStartLineId(item) === lineId) {
         if (stations.length === 0 || !activeClaim(item, now)) waiting += 1;
       }
       continue;
@@ -2059,6 +2106,7 @@ function lineSummary(days: number) {
     if (!claim) continue;
     let stationId = item.stationId ?? null;
     if (stationId == null) {
+      if (itemStartLineId(item) !== lineId) continue;
       const first = stations[0];
       if (!first) continue;
       stationId = first.id;
@@ -3290,6 +3338,7 @@ function parseCreate(body: unknown):
       artifact: string;
       position?: number;
       wipLimit?: number | null;
+      lineId?: string | null;
     }
   | { ok: false; message: string } {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -3301,10 +3350,18 @@ function parseCreate(body: unknown):
       key !== "name" &&
       key !== "artifact" &&
       key !== "position" &&
-      key !== "wipLimit"
+      key !== "wipLimit" &&
+      key !== "lineId"
     ) {
       return { ok: false, message: "invalid request" };
     }
+  }
+  if (
+    "lineId" in record &&
+    record.lineId !== null &&
+    typeof record.lineId !== "string"
+  ) {
+    return { ok: false, message: "invalid request" };
   }
   if (typeof record.name !== "string" || typeof record.artifact !== "string") {
     return { ok: false, message: "invalid request" };
@@ -3324,5 +3381,6 @@ function parseCreate(body: unknown):
     artifact: record.artifact,
     position: "position" in record ? (record.position as number) : undefined,
     ...("wipLimit" in record ? { wipLimit } : {}),
+    ...("lineId" in record ? { lineId: record.lineId as string | null } : {}),
   };
 }
