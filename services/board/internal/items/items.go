@@ -98,6 +98,10 @@ type Record struct {
 	Properties      Properties
 	ProjectID       *string
 	Project         *ProjectRef
+	// ProjectLineID is the line stored on the item's project. Nil means the
+	// item has no project, or the project uses the first line. It is not
+	// part of an item answer.
+	ProjectLineID *string
 }
 
 // Note is the comment stored when an item is rejected. Body is the full

@@ -1053,7 +1053,7 @@ type WorkEntry struct {
 	Station      WorkStation      `json:"station"`
 
 	// Worker Assigned worker of the station this entry is reported at, or
-	// null. For a builder, an Inbox item uses the first station's
+	// null. For a builder, an Inbox item uses the start station's
 	// worker. Always null for an inspector.
 	Worker *WorkerRef `json:"worker"`
 }

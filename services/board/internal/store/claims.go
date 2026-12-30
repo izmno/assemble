@@ -53,7 +53,11 @@ func (c *Claims) Mutate(ctx context.Context, itemID string, apply func(claims.St
 	if err != nil {
 		return err
 	}
-	next, err := apply(claims.State{ID: item.ID, Status: item.Status, StationID: stringPtr(item.StationID)}, cur)
+	_, projectID, lineID, err := ItemProjectLine(ctx, tx, itemID)
+	if err != nil {
+		return err
+	}
+	next, err := apply(claims.State{ID: item.ID, Status: item.Status, StationID: stringPtr(item.StationID), ProjectID: projectID, ProjectLineID: lineID}, cur)
 	if err != nil {
 		return err
 	}

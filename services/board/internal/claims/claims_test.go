@@ -238,6 +238,7 @@ func (n *names) DisplayNames(_ context.Context, ids []string) (map[string]string
 type line struct {
 	on        map[string]bool
 	ids       []string
+	stations  []stations.Station
 	miss      bool
 	err       error
 	lineErr   error
@@ -250,6 +251,20 @@ func (l *line) Line(context.Context) ([]string, error) {
 		return nil, l.lineErr
 	}
 	return append([]string(nil), l.ids...), nil
+}
+
+func (l *line) Stations(context.Context) ([]stations.Station, error) {
+	if l.lineErr != nil {
+		return nil, l.lineErr
+	}
+	if len(l.stations) > 0 {
+		return append([]stations.Station(nil), l.stations...), nil
+	}
+	out := make([]stations.Station, len(l.ids))
+	for i, id := range l.ids {
+		out[i] = stations.Station{ID: id, Position: i + 1}
+	}
+	return out, nil
 }
 
 func (l *line) Agents(context.Context) ([]stations.Agent, error) {

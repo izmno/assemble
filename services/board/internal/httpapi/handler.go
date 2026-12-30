@@ -1343,6 +1343,14 @@ func toProperties(p items.Properties) map[string]any {
 	return out
 }
 
+func projectIDOf(it items.Item) *string {
+	if it.Project == nil || it.Project.ID == "" {
+		return nil
+	}
+	id := it.Project.ID
+	return &id
+}
+
 func claimFor(owned map[string]*Claim, id string) *Claim {
 	if owned == nil {
 		return nil
@@ -1356,7 +1364,7 @@ func (h *Server) itemClaims(ctx context.Context, list []items.Item) (map[string]
 	}
 	states := make([]claims.State, len(list))
 	for i, it := range list {
-		states[i] = claims.State{ID: it.ID, Status: it.Status, StationID: it.StationID}
+		states[i] = claims.State{ID: it.ID, Status: it.Status, StationID: it.StationID, ProjectID: projectIDOf(it)}
 	}
 	return h.claimsOf(ctx, states)
 }
@@ -1367,7 +1375,7 @@ func (h *Server) workClaims(ctx context.Context, list []work.Entry) (map[string]
 	}
 	states := make([]claims.State, len(list))
 	for i, entry := range list {
-		states[i] = claims.State{ID: entry.Item.ID, Status: entry.Item.Status, StationID: entry.Item.StationID}
+		states[i] = claims.State{ID: entry.Item.ID, Status: entry.Item.Status, StationID: entry.Item.StationID, ProjectID: projectIDOf(entry.Item)}
 	}
 	return h.claimsOf(ctx, states)
 }

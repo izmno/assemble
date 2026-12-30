@@ -53,9 +53,13 @@ type Claim struct {
 }
 
 // State is the item row a claim is judged against. StationID is nil in the Inbox.
+// ProjectID is the item's project, or nil. ProjectLineID is that project's
+// stored line; nil means no project, or the project uses the first line.
 type State struct {
-	ID, Status string
-	StationID  *string
+	ID, Status    string
+	StationID     *string
+	ProjectID     *string
+	ProjectLineID *string
 }
 
 // Row is a stored claim. UserID is the accounts user id. AgentID and AgentName
@@ -79,20 +83,30 @@ type Users interface {
 }
 
 // Stations reads the assembly line and whether a station's inspector is enabled.
-// Line returns station ids in position order. The first id is the first station.
+// Line returns the first line's station ids in position order. The first id is
+// the first station of that line. Stations returns every stored line.
 // Agents lists named agents stored by the stations service.
 type Stations interface {
 	Line(ctx context.Context) ([]string, error)
+	Stations(ctx context.Context) ([]stations.Station, error)
 	Inspector(ctx context.Context, stationID string) (stations.Inspector, error)
 	Agents(ctx context.Context) ([]stations.Agent, error)
 }
 
+// ProjectLines reads the line stored on each project. A missing or null line
+// means the first line. A nil value skips the lookup and treats every Inbox
+// item as starting on the first line.
+type ProjectLines interface {
+	LineIDs(ctx context.Context, projectIDs []string) (map[string]*string, error)
+}
+
 // Service claims, releases, and reads active claims. line may be nil.
 type Service struct {
-	store Store
-	users Users
-	line  Stations
-	now   func() time.Time
+	store    Store
+	users    Users
+	line     Stations
+	projects ProjectLines
+	now      func() time.Time
 }
 
 // New returns a service. line may be nil; an inspector claim then fails.
@@ -105,6 +119,12 @@ func (s *Service) SetClock(now func() time.Time) {
 	if now != nil {
 		s.now = now
 	}
+}
+
+// SetProjectLines sets the project-line lookup used for Inbox claims.
+// A nil value leaves Inbox claims on the first line.
+func (s *Service) SetProjectLines(lines ProjectLines) {
+	s.projects = lines
 }
 
 // Claim stores or renews a lease. An unknown item is ErrNotFound.
@@ -179,7 +199,7 @@ func (s *Service) Active(ctx context.Context, states []State) (map[string]Claim,
 	if err != nil {
 		return nil, err
 	}
-	first, err := s.inboxFirst(ctx, states)
+	starts, err := s.inboxStarts(ctx, states)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +207,7 @@ func (s *Service) Active(ctx context.Context, states []State) (map[string]Claim,
 	var users []string
 	var live []Row
 	for _, row := range rows {
-		if !active(&row, claimView(byID[row.ItemID], first), now) {
+		if !active(&row, claimView(byID[row.ItemID], starts[row.ItemID]), now) {
 			continue
 		}
 		live = append(live, row)
@@ -267,71 +287,159 @@ func (s *Service) decide(ctx context.Context, st State, cur *Row, role, userID s
 	return newRow(st.ID, *st.StationID, role, userID, agent, now), nil
 }
 
-// decideInbox leases a builder claim for the current first station.
+// decideInbox leases a builder claim for the current start station.
 // The item stays in the Inbox. An inspector claim is not claimable.
 func (s *Service) decideInbox(ctx context.Context, st State, cur *Row, role, userID string, agent *Agent) (*Row, error) {
 	if role != RoleBuilder || (st.Status != "in_progress" && st.Status != "changes_requested") {
 		return nil, ErrNotClaimable
 	}
-	first, err := s.firstStation(ctx)
+	start, err := s.startStation(ctx, st)
 	if err != nil {
 		return nil, err
 	}
 	now := s.now().UTC().Truncate(time.Microsecond)
-	if cur != nil && active(cur, claimView(st, first), now) {
+	if cur != nil && active(cur, claimView(st, start), now) {
 		if cur.UserID != userID || cur.Role != role || !sameAgent(cur, agent) {
 			return nil, ErrAlreadyClaimed
 		}
 		return renew(cur, now), nil
 	}
-	return newRow(st.ID, first, role, userID, agent, now), nil
+	return newRow(st.ID, start, role, userID, agent, now), nil
 }
 
-func (s *Service) firstStation(ctx context.Context) (string, error) {
+func (s *Service) startStation(ctx context.Context, st State) (string, error) {
 	if s.line == nil {
 		return "", errors.New("stations client is not configured")
 	}
-	ids, err := s.line.Line(ctx)
+	lineID, err := s.lineOf(ctx, st)
 	if err != nil {
 		return "", err
 	}
-	if len(ids) == 0 {
+	first, err := s.line.Line(ctx)
+	if err != nil {
+		return "", err
+	}
+	var all []stations.Station
+	if lineID != nil {
+		all, err = s.line.Stations(ctx)
+		if err != nil {
+			return "", err
+		}
+	}
+	id, ok := stations.StartStation(all, first, lineID)
+	if !ok {
 		return "", ErrNoStations
 	}
-	return ids[0], nil
+	return id, nil
+}
+
+func (s *Service) lineOf(ctx context.Context, st State) (*string, error) {
+	if st.ProjectLineID != nil {
+		return st.ProjectLineID, nil
+	}
+	if st.ProjectID == nil || s.projects == nil {
+		return nil, nil
+	}
+	lines, err := s.projects.LineIDs(ctx, []string{*st.ProjectID})
+	if err != nil {
+		return nil, err
+	}
+	return lines[*st.ProjectID], nil
 }
 
 // claimHome is the station a claim is judged against. An Inbox item uses the
-// current first station. An empty line leaves the item unclaimed.
+// current start station. An empty start line leaves the item unclaimed.
 func (s *Service) claimHome(ctx context.Context, st State) (State, error) {
 	if st.StationID != nil || (st.Status != "in_progress" && st.Status != "changes_requested") {
 		return st, nil
 	}
-	first, err := s.firstStation(ctx)
+	start, err := s.startStation(ctx, st)
 	if errors.Is(err, ErrNoStations) {
 		return st, nil
 	}
 	if err != nil {
 		return State{}, err
 	}
-	return claimView(st, first), nil
+	return claimView(st, start), nil
 }
 
-func (s *Service) inboxFirst(ctx context.Context, states []State) (string, error) {
+func (s *Service) inboxStarts(ctx context.Context, states []State) (map[string]string, error) {
+	out := map[string]string{}
+	need := false
 	for _, st := range states {
-		if st.StationID != nil || s.line == nil {
+		if st.StationID == nil && s.line != nil {
+			need = true
+			break
+		}
+	}
+	if !need {
+		return out, nil
+	}
+	first, err := s.line.Line(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var all []stations.Station
+	lines := map[string]*string{}
+	ids := projectIDs(states)
+	if len(ids) > 0 && s.projects != nil {
+		lines, err = s.projects.LineIDs(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+	}
+	needAll := false
+	for _, st := range states {
+		if st.StationID != nil {
 			continue
 		}
-		ids, err := s.line.Line(ctx)
-		if err != nil {
-			return "", err
+		if lineIDOf(st, lines) != nil {
+			needAll = true
+			break
 		}
-		if len(ids) == 0 {
-			return "", nil
-		}
-		return ids[0], nil
 	}
-	return "", nil
+	if needAll {
+		all, err = s.line.Stations(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+	for _, st := range states {
+		if st.StationID != nil {
+			continue
+		}
+		id, ok := stations.StartStation(all, first, lineIDOf(st, lines))
+		if ok {
+			out[st.ID] = id
+		}
+	}
+	return out, nil
+}
+
+func projectIDs(states []State) []string {
+	seen := map[string]struct{}{}
+	var ids []string
+	for _, st := range states {
+		if st.StationID != nil || st.ProjectID == nil || *st.ProjectID == "" {
+			continue
+		}
+		if _, ok := seen[*st.ProjectID]; ok {
+			continue
+		}
+		seen[*st.ProjectID] = struct{}{}
+		ids = append(ids, *st.ProjectID)
+	}
+	return ids
+}
+
+func lineIDOf(st State, lines map[string]*string) *string {
+	if st.ProjectLineID != nil {
+		return st.ProjectLineID
+	}
+	if st.ProjectID == nil {
+		return nil
+	}
+	return lines[*st.ProjectID]
 }
 
 func claimView(st State, first string) State {
