@@ -68,8 +68,10 @@ func (p *Projects) GetRules(ctx context.Context, id string) (projects.ProjectRul
 }
 
 // PutRules implements projects.Store. The project row is locked first so
-// two writes at the same revision cannot both succeed.
-func (p *Projects) PutRules(ctx context.Context, id, rules string, revision int) (projects.ProjectRules, error) {
+// two writes at the same revision cannot both succeed. A text change
+// records the new rules text in board_project_rules_revisions in the same
+// transaction.
+func (p *Projects) PutRules(ctx context.Context, id, rules string, revision int, savedBy *string) (projects.ProjectRules, error) {
 	var out projects.ProjectRules
 	err := retryDeadlock(func() error {
 		tx, err := p.db.BeginTx(ctx, nil)
@@ -110,6 +112,17 @@ func (p *Projects) PutRules(ctx context.Context, id, rules string, revision int)
 		if err != nil {
 			return err
 		}
+		var saved any
+		if savedBy != nil {
+			saved = *savedBy
+		}
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO board_project_rules_revisions (project_id, revision, rules, saved_by, saved_at)
+			VALUES (?, ?, ?, ?, ?)`,
+			id, next.Revision, next.Rules, saved, now)
+		if err != nil {
+			return err
+		}
 		if err := tx.Commit(); err != nil {
 			return err
 		}
@@ -117,4 +130,42 @@ func (p *Projects) PutRules(ctx context.Context, id, rules string, revision int)
 		return nil
 	})
 	return out, err
+}
+
+// ListRulesHistory implements projects.Store. The project must exist.
+// Entries are newest first and capped at 100. The rules text is not loaded.
+func (p *Projects) ListRulesHistory(ctx context.Context, id string) ([]projects.ProjectRulesRevision, error) {
+	var locked string
+	err := p.db.QueryRowContext(ctx, `SELECT id FROM board_projects WHERE id = ?`, id).Scan(&locked)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, projects.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	rows, err := p.db.QueryContext(ctx, `
+		SELECT revision, saved_by, saved_at
+		FROM board_project_rules_revisions
+		WHERE project_id = ?
+		ORDER BY revision DESC
+		LIMIT ?`, id, projects.MaxRulesHistory)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []projects.ProjectRulesRevision{}
+	for rows.Next() {
+		var rec projects.ProjectRulesRevision
+		var savedBy sql.NullString
+		if err := rows.Scan(&rec.Revision, &savedBy, &rec.SavedAt); err != nil {
+			return nil, err
+		}
+		if savedBy.Valid {
+			value := savedBy.String
+			rec.SavedBy = &value
+		}
+		rec.SavedAt = rec.SavedAt.UTC()
+		out = append(out, rec)
+	}
+	return out, rows.Err()
 }

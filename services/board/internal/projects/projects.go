@@ -94,8 +94,12 @@ type Store interface {
 	// PutRules replaces the project's rules when revision matches the
 	// current value. A missing project is ErrNotFound. A different
 	// revision is ErrStaleRevision. The same text at the current revision
-	// leaves the stored row unchanged.
-	PutRules(ctx context.Context, id, rules string, revision int) (ProjectRules, error)
+	// leaves the stored row unchanged. A text change also records a
+	// permanent history entry with savedBy.
+	PutRules(ctx context.Context, id, rules string, revision int, savedBy *string) (ProjectRules, error)
+	// ListRulesHistory returns saved rules revisions newest first, at most
+	// 100, without the rules text. A missing project is ErrNotFound.
+	ListRulesHistory(ctx context.Context, id string) ([]ProjectRulesRevision, error)
 }
 
 // Service creates, lists, and changes projects.

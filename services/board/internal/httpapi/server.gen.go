@@ -929,6 +929,23 @@ type ProjectRules struct {
 	Rules string `json:"rules"`
 }
 
+// ProjectRulesRevision defines model for ProjectRulesRevision.
+type ProjectRulesRevision struct {
+	// Revision Rules revision recorded by this save.
+	Revision int `json:"revision"`
+
+	// SavedAt When this rules text was saved. RFC3339 UTC timestamp.
+	SavedAt time.Time `json:"savedAt"`
+
+	// SavedBy Caller user id from X-User-Id, or null when omitted or blank.
+	SavedBy *string `json:"savedBy"`
+}
+
+// ProjectRulesRevisionList defines model for ProjectRulesRevisionList.
+type ProjectRulesRevisionList struct {
+	Revisions []ProjectRulesRevision `json:"revisions"`
+}
+
 // PutItemPropertiesRequest defines model for PutItemPropertiesRequest.
 type PutItemPropertiesRequest struct {
 	// Properties Keys to set or remove. A null value removes that key. A string,
@@ -1188,6 +1205,12 @@ type ListMessagesParams struct {
 	StationId *string `form:"stationId,omitempty" json:"stationId,omitempty"`
 }
 
+// PutProjectRulesParams defines parameters for PutProjectRules.
+type PutProjectRulesParams struct {
+	// XUserId User id of the caller. Omitted or blank stores null.
+	XUserId *string `json:"X-User-Id,omitempty"`
+}
+
 // ListWorkParams defines parameters for ListWork.
 type ListWorkParams struct {
 	// Role Required. builder or inspector.
@@ -1342,7 +1365,10 @@ type ServerInterface interface {
 	GetProjectRules(w http.ResponseWriter, r *http.Request, projectId string)
 	// PutProjectRules Replace a project's rules.
 	// (PUT /v1/projects/{projectId}/rules)
-	PutProjectRules(w http.ResponseWriter, r *http.Request, projectId string)
+	PutProjectRules(w http.ResponseWriter, r *http.Request, projectId string, params PutProjectRulesParams)
+	// GetProjectRulesHistory List a project's saved rules revisions.
+	// (GET /v1/projects/{projectId}/rules/history)
+	GetProjectRulesHistory(w http.ResponseWriter, r *http.Request, projectId string)
 	// ListWork List items waiting for a builder or one inspector.
 	// (GET /v1/work)
 	ListWork(w http.ResponseWriter, r *http.Request, params ListWorkParams)
@@ -1521,7 +1547,13 @@ func (_ Unimplemented) GetProjectRules(w http.ResponseWriter, r *http.Request, p
 
 // PutProjectRules Replace a project's rules.
 // (PUT /v1/projects/{projectId}/rules)
-func (_ Unimplemented) PutProjectRules(w http.ResponseWriter, r *http.Request, projectId string) {
+func (_ Unimplemented) PutProjectRules(w http.ResponseWriter, r *http.Request, projectId string, params PutProjectRulesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetProjectRulesHistory List a project's saved rules revisions.
+// (GET /v1/projects/{projectId}/rules/history)
+func (_ Unimplemented) GetProjectRulesHistory(w http.ResponseWriter, r *http.Request, projectId string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2472,8 +2504,58 @@ func (siw *ServerInterfaceWrapper) PutProjectRules(w http.ResponseWriter, r *htt
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PutProjectRulesParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-User-Id" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-User-Id")]; found {
+		var XUserId string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-User-Id", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-User-Id", valueList[0], &XUserId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-User-Id", Err: err})
+			return
+		}
+
+		params.XUserId = &XUserId
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.PutProjectRules(w, r, projectId)
+		siw.Handler.PutProjectRules(w, r, projectId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetProjectRulesHistory operation middleware
+func (siw *ServerInterfaceWrapper) GetProjectRulesHistory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectId" -------------
+	var projectId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectId", chi.URLParam(r, "projectId"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProjectRulesHistory(w, r, projectId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2842,6 +2924,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/v1/projects/{projectId}/rules", wrapper.PutProjectRules)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/projects/{projectId}/rules/history", wrapper.GetProjectRulesHistory)
 	})
 
 	return r

@@ -25,7 +25,7 @@ func (h *Server) GetProjectRules(w http.ResponseWriter, r *http.Request, project
 
 // PutProjectRules implements ServerInterface. Body checks run before the
 // project lookup so a malformed payload is 400 even for an unknown id.
-func (h *Server) PutProjectRules(w http.ResponseWriter, r *http.Request, projectID string) {
+func (h *Server) PutProjectRules(w http.ResponseWriter, r *http.Request, projectID string, params PutProjectRulesParams) {
 	if h.projects == nil {
 		h.log.Error("put project rules", "err", "projects are not configured")
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
@@ -51,12 +51,37 @@ func (h *Server) PutProjectRules(w http.ResponseWriter, r *http.Request, project
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
-	got, err := h.projects.PutRules(r.Context(), projectID, *body.Rules.value, *body.Revision.value)
+	got, err := h.projects.PutRules(r.Context(), projectID, *body.Rules.value, *body.Revision.value, params.XUserId)
 	if err != nil {
 		h.writeProjectRulesError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, ProjectRules{Rules: got.Rules, Revision: got.Revision})
+}
+
+// GetProjectRulesHistory implements ServerInterface.
+func (h *Server) GetProjectRulesHistory(w http.ResponseWriter, r *http.Request, projectID string) {
+	if h.projects == nil {
+		h.log.Error("get project rules history", "err", "projects are not configured")
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	list, err := h.projects.ListRulesHistory(r.Context(), projectID)
+	if err != nil {
+		h.writeProjectRulesError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ProjectRulesRevisionList{Revisions: toProjectRulesRevisions(list)})
+}
+
+func toProjectRulesRevisions(list []projects.ProjectRulesRevision) []ProjectRulesRevision {
+	out := make([]ProjectRulesRevision, 0, len(list))
+	for _, rev := range list {
+		out = append(out, ProjectRulesRevision{
+			Revision: rev.Revision, SavedBy: rev.SavedBy, SavedAt: rev.SavedAt,
+		})
+	}
+	return out
 }
 
 func (h *Server) writeProjectRulesError(w http.ResponseWriter, err error) {
