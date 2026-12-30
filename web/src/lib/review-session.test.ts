@@ -147,6 +147,9 @@ describe("review session helpers", () => {
     expect(
       stillWaiting({ status: "changes_requested", stationId: "spec" }, "spec"),
     ).toBe(false);
+    expect(
+      stillWaiting({ status: "awaiting_review", stationId: null }, ""),
+    ).toBe(true);
   });
 
   it("formats decision messages, results, and review positions", () => {
