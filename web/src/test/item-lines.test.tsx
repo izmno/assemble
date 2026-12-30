@@ -225,6 +225,18 @@ describe("items on their own line", () => {
           createdAt,
         },
       ],
+      "item-spec": [
+        {
+          version: 1,
+          stationId: "spec",
+          type: "text",
+          status: "current",
+          content: "Spec draft",
+          note: null,
+          createdBy: "Ada Lovelace",
+          createdAt,
+        },
+      ],
     };
     db.decisions = [
       {
@@ -272,6 +284,11 @@ describe("items on their own line", () => {
       await screen.findByRole("heading", { name: "Conversation - Build" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Looks good.")).toBeInTheDocument();
+    const artifact = await screen.findByRole("region", { name: "Artifact" });
+    expect(within(artifact).getByText("Build")).toBeInTheDocument();
+    expect(
+      within(artifact).getByRole("combobox", { name: "Version" }),
+    ).toBeInTheDocument();
 
     await openDetailsTab();
     const history = await screen.findByRole("region", { name: "History" });
@@ -289,6 +306,16 @@ describe("items on their own line", () => {
     expect(within(links).getByText("Ground build")).toBeInTheDocument();
     expect(within(links).getByText("Build · In progress")).toBeInTheDocument();
     expect(within(links).queryByText(/Unknown station/)).toBeNull();
+
+    const user = userEvent.setup();
+    await user.click(within(links).getByRole("link", { name: /Main spec/ }));
+    const specArtifact = await screen.findByRole("region", {
+      name: "Artifact",
+    });
+    expect(await within(specArtifact).findByText("Spec")).toBeInTheDocument();
+    expect(
+      within(specArtifact).getByRole("combobox", { name: "Version" }),
+    ).toBeInTheDocument();
   });
 
   it("WEB-ITM-05 qualifies station names on the Items list when several lines exist", async () => {

@@ -206,7 +206,7 @@ function ItemsPage() {
                         "No project"}
                     </td>
                   ) : null}
-                  <td className="px-3 py-2 break-words">
+                  <td className="px-3 py-2 break-words [overflow-wrap:anywhere]">
                     {stationName(item, stationRows, lineRows)}
                   </td>
                   <td className="px-3 py-2">

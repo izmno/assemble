@@ -165,7 +165,7 @@ export function AddItemDialog({
             <select
               id={startAtId}
               name="startAt"
-              className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm"
+              className="h-8 w-full max-w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 text-sm"
               value={startAt}
               onChange={(event) => setStartAt(event.target.value)}
             >

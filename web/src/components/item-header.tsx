@@ -204,7 +204,9 @@ export function ItemHeader({
       <header className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {!lineageShown && stationName ? (
-            <p className="text-sm text-muted-foreground">{stationName}</p>
+            <p className="min-w-0 text-sm break-words [overflow-wrap:anywhere] text-muted-foreground">
+              {stationName}
+            </p>
           ) : null}
           <HeaderProjectLabel item={item} />
           {lineageShown ? null : <StatusChip status={item.status} />}

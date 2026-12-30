@@ -279,7 +279,9 @@ export function ArtifactPane({
             data-slot="version-row"
             className="flex min-w-0 flex-wrap items-center gap-2"
           >
-            <p className="text-sm font-medium">{stationName}</p>
+            <p className="min-w-0 text-sm font-medium break-words [overflow-wrap:anywhere]">
+              {stationName}
+            </p>
             {backToStation}
           </div>
         ) : null}
@@ -303,11 +305,13 @@ export function ArtifactPane({
           data-slot="version-row"
           className="flex min-w-0 flex-wrap items-center gap-2"
         >
-          <p className="text-sm font-medium">{stationName}</p>
+          <p className="min-w-0 text-sm font-medium break-words [overflow-wrap:anywhere]">
+            {stationName}
+          </p>
           {backToStation}
         </div>
         <DocumentPane wide={wide}>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground break-words [overflow-wrap:anywhere]">
             {`No artifact at ${stationName}.`}
           </p>
         </DocumentPane>
@@ -373,7 +377,9 @@ export function ArtifactPane({
         data-slot="version-row"
         className="flex min-w-0 flex-wrap items-center gap-2"
       >
-        <p className="text-sm font-medium">{stationName}</p>
+        <p className="min-w-0 text-sm font-medium break-words [overflow-wrap:anywhere]">
+          {stationName}
+        </p>
         <div className="flex items-center gap-2 text-sm">
           <label htmlFor={versionId} className="sr-only">
             Version

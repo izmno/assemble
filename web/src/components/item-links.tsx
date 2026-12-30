@@ -69,7 +69,7 @@ export function ItemLinks({ item }: { item: Item }) {
               <ItemNumber number={row.number} />
               {row.title}
             </Link>
-            <span className="text-muted-foreground">
+            <span className="min-w-0 break-words [overflow-wrap:anywhere] text-muted-foreground">
               {place} · {statusLabel(row.status)}
             </span>
           </>

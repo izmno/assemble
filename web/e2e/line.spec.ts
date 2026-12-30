@@ -19,13 +19,47 @@ async function addStation(
   await expect(add).toBeHidden();
 }
 
-async function partBox(page: Page, station: string, label: string) {
-  const box = await page
-    .getByRole("article", { name: station })
-    .getByRole("heading", { name: label })
-    .boundingBox();
-  if (!box) throw new Error(`${label} is missing on ${station}`);
-  return box;
+async function settleLayout(page: Page) {
+  await page.evaluate("document.fonts.ready");
+  await page.waitForFunction(
+    "document.getAnimations().every((animation) => animation.playState === 'finished' || animation.playState === 'idle' || animation.playState === 'paused')",
+  );
+  await page.evaluate(
+    "new Promise((resolve) => { requestAnimationFrame(() => { requestAnimationFrame(() => resolve()); }); })",
+  );
+}
+
+async function readPartPositions(page: Page, station: string) {
+  const positions = (await page.evaluate(`(() => {
+    const stationName = ${JSON.stringify(station)};
+    const article = Array.from(document.querySelectorAll("article")).find((node) => {
+      const labelledBy = node.getAttribute("aria-labelledby");
+      const title = labelledBy
+        ? document.getElementById(labelledBy)?.textContent?.trim()
+        : node.getAttribute("aria-label");
+      return title === stationName;
+    });
+    if (!article) throw new Error("missing station " + stationName);
+    return ["TAKES", "WORKER", "MAKES", "REVIEWED BY"].map((label) => {
+      const heading = Array.from(article.querySelectorAll("h3")).find(
+        (node) => node.textContent?.trim() === label,
+      );
+      if (!heading) throw new Error(label + " is missing on " + stationName);
+      const rect = heading.getBoundingClientRect();
+      return {
+        x: rect.x + window.scrollX,
+        y: rect.y + window.scrollY,
+      };
+    });
+  })()`)) as { x: number; y: number }[];
+  const takes = positions[0];
+  const worker = positions[1];
+  const makes = positions[2];
+  const reviewed = positions[3];
+  if (!takes || !worker || !makes || !reviewed) {
+    throw new Error(`missing part positions on ${station}`);
+  }
+  return { takes, worker, makes, reviewed };
 }
 
 test("WEB-ROW-11 stacks the four parts on a phone and places them in columns on desktop", async ({
@@ -38,26 +72,32 @@ test("WEB-ROW-11 stacks the four parts on a phone and places them in columns on 
   await addStation(page, "Spec", "Spec document");
 
   await page.setViewportSize({ width: 1280, height: 800 });
-  const desktopTakes = await partBox(page, "Proposal", "TAKES");
-  const desktopWorker = await partBox(page, "Proposal", "WORKER");
-  const desktopMakes = await partBox(page, "Proposal", "MAKES");
-  const desktopReviewed = await partBox(page, "Proposal", "REVIEWED BY");
-  expect(Math.abs(desktopTakes.y - desktopWorker.y)).toBeLessThan(8);
-  expect(Math.abs(desktopWorker.y - desktopMakes.y)).toBeLessThan(8);
-  expect(Math.abs(desktopMakes.y - desktopReviewed.y)).toBeLessThan(8);
-  expect(desktopTakes.x).toBeLessThan(desktopWorker.x);
-  expect(desktopWorker.x).toBeLessThan(desktopMakes.x);
-  expect(desktopMakes.x).toBeLessThan(desktopReviewed.x);
+  await settleLayout(page);
+  await expect(async () => {
+    const { takes, worker, makes, reviewed } = await readPartPositions(
+      page,
+      "Proposal",
+    );
+    expect(Math.abs(takes.y - worker.y)).toBeLessThan(8);
+    expect(Math.abs(worker.y - makes.y)).toBeLessThan(8);
+    expect(Math.abs(makes.y - reviewed.y)).toBeLessThan(8);
+    expect(takes.x).toBeLessThan(worker.x);
+    expect(worker.x).toBeLessThan(makes.x);
+    expect(makes.x).toBeLessThan(reviewed.x);
+  }).toPass();
 
   await page.setViewportSize({ width: 375, height: 800 });
-  const phoneTakes = await partBox(page, "Proposal", "TAKES");
-  const phoneWorker = await partBox(page, "Proposal", "WORKER");
-  const phoneMakes = await partBox(page, "Proposal", "MAKES");
-  const phoneReviewed = await partBox(page, "Proposal", "REVIEWED BY");
-  expect(phoneWorker.y).toBeGreaterThan(phoneTakes.y);
-  expect(phoneMakes.y).toBeGreaterThan(phoneWorker.y);
-  expect(phoneReviewed.y).toBeGreaterThan(phoneMakes.y);
-  expect(Math.abs(phoneTakes.x - phoneWorker.x)).toBeLessThan(8);
+  await settleLayout(page);
+  await expect(async () => {
+    const { takes, worker, makes, reviewed } = await readPartPositions(
+      page,
+      "Proposal",
+    );
+    expect(worker.y).toBeGreaterThan(takes.y);
+    expect(makes.y).toBeGreaterThan(worker.y);
+    expect(reviewed.y).toBeGreaterThan(makes.y);
+    expect(Math.abs(takes.x - worker.x)).toBeLessThan(8);
+  }).toPass();
   const overflow = await page
     .getByRole("region", { name: "Assembly line" })
     .evaluate((element) => {

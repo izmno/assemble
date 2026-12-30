@@ -134,14 +134,14 @@ export function LineageStrip({
           const choosable = !documentsKnown || current || hasDocument;
           const label = current ? `${station.name}, ${words}` : station.name;
           return (
-            <li key={station.id} className="shrink-0">
+            <li key={station.id} className="min-w-0 max-w-full">
               <button
                 type="button"
                 aria-label={label}
                 aria-current={reading ? "true" : undefined}
                 disabled={!choosable}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-sm",
+                  "inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-sm",
                   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                   reading && "underline underline-offset-4",
                   !choosable && "cursor-not-allowed opacity-60",
@@ -164,7 +164,9 @@ export function LineageStrip({
                     className="size-2.5 rounded-full border border-muted-foreground"
                   />
                 )}
-                <span className="font-medium break-words">{station.name}</span>
+                <span className="min-w-0 font-medium break-words [overflow-wrap:anywhere]">
+                  {station.name}
+                </span>
                 {current ? <span>{words}</span> : null}
               </button>
             </li>
@@ -198,7 +200,9 @@ export function LineageStrip({
                 className="size-2.5 rounded-full bg-foreground"
               />
             )}
-            <span className="break-words">{shortName}</span>
+            <span className="break-words [overflow-wrap:anywhere]">
+              {shortName}
+            </span>
             {shortCount ? (
               <span className="font-normal text-muted-foreground">
                 {shortCount}

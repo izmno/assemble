@@ -130,7 +130,7 @@ export function ItemHistory({ item }: { item: Item }) {
               >
                 {formatLastSaved(entry.at)}
               </time>
-              <span className="min-w-0 max-w-full break-words">
+              <span className="min-w-0 max-w-full break-words [overflow-wrap:anywhere]">
                 {entry.text}
               </span>
             </li>

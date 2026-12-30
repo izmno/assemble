@@ -246,7 +246,7 @@ export function ConversationPane({
         <h2
           id="conversation-heading"
           tabIndex={-1}
-          className="min-w-0 text-lg font-medium tracking-tight break-words outline-none"
+          className="min-w-0 text-lg font-medium tracking-tight break-words [overflow-wrap:anywhere] outline-none"
         >
           {title}
         </h2>
