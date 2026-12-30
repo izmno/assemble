@@ -1,10 +1,11 @@
 // Package review records one decision on an item's current artifact version.
 //
-// Approve moves the item to the next station and sets it in progress, or
-// sets it done on the last station. Requesting changes keeps the station
-// and sets changes_requested. Sending back moves the item to an earlier
-// station, sets changes_requested, and outdates current artifacts on later
-// stations. The item can be reviewed only while it is awaiting review at a
+// Approve moves the item to the next station on its current station's line
+// and sets it in progress, or sets it done on the last station of that line.
+// Requesting changes keeps the station and sets changes_requested. Sending
+// back moves the item to an earlier station on the same line, sets
+// changes_requested, and outdates current artifacts on later stations of
+// that line. The item can be reviewed only while it is awaiting review at a
 // station that has a current artifact version. Approve also requires every
 // question at that station to be answered, and is rejected when the station
 // inspector blocks approval and the current version has a major finding.
@@ -130,11 +131,13 @@ type Store interface {
 	Decide(ctx context.Context, itemID string, build func(State) (Plan, error)) (ItemRecord, error)
 }
 
-// Line is the assembly line. Line returns station ids in position order.
-// SendBack returns the station's send-back rule. Inspector returns the
-// station's inspector settings. stations.ErrNotFound means that station
-// is not on the line.
+// Line is the assembly line. Stations returns the stations of every stored
+// line. Line returns the first line's station ids, which Inbox placement
+// still uses. SendBack returns the station's send-back rule. Inspector
+// returns the station's inspector settings. stations.ErrNotFound means that
+// station is not on the line.
 type Line interface {
+	Stations(ctx context.Context) ([]stations.Station, error)
 	Line(ctx context.Context) ([]string, error)
 	SendBack(ctx context.Context, stationID string) (string, error)
 	Inspector(ctx context.Context, stationID string) (stations.Inspector, error)
@@ -218,14 +221,14 @@ func lookupIDs(decider, creator string) []string {
 // stations.ErrNotFound is returned to the caller. ErrNotFound leaves the
 // inspector off, and for send-back drops the station from the snapshot so
 // the locked check treats it as off the line.
-func (s *Service) assembly(ctx context.Context, decision string, station *string) ([]string, string, stations.Inspector, error) {
+func (s *Service) assembly(ctx context.Context, decision string, station *string) ([]stations.Station, string, stations.Inspector, error) {
 	if decision != DecisionApprove && decision != DecisionSendBack {
 		return nil, "", stations.Inspector{}, nil
 	}
 	if s.line == nil {
 		return nil, "", stations.Inspector{}, errors.New("stations line is not configured")
 	}
-	line, err := s.line.Line(ctx)
+	all, err := s.line.Stations(ctx)
 	if err != nil {
 		return nil, "", stations.Inspector{}, err
 	}
@@ -234,19 +237,19 @@ func (s *Service) assembly(ctx context.Context, decision string, station *string
 		if err != nil {
 			return nil, "", stations.Inspector{}, err
 		}
-		return line, "", insp, nil
+		return all, "", insp, nil
 	}
-	if station == nil || stationIndex(line, *station) < 0 {
-		return line, "", stations.Inspector{}, nil
+	if station == nil || stationIndex(idsOf(lineOf(all, *station)), *station) < 0 {
+		return all, "", stations.Inspector{}, nil
 	}
 	rule, err := s.line.SendBack(ctx, *station)
 	if errors.Is(err, stations.ErrNotFound) {
-		return dropStation(line, *station), "", stations.Inspector{}, nil
+		return dropStation(all, *station), "", stations.Inspector{}, nil
 	}
 	if err != nil {
 		return nil, "", stations.Inspector{}, err
 	}
-	return line, rule, stations.Inspector{}, nil
+	return all, rule, stations.Inspector{}, nil
 }
 
 func (s *Service) inspectorOf(ctx context.Context, station *string) (stations.Inspector, error) {
@@ -317,7 +320,7 @@ func commentOf(raw *string) (*string, error) {
 	return &trimmed, nil
 }
 
-func (s *Service) plan(state State, norm normalized, line []string, prior *string, rule string, insp stations.Inspector) (Plan, error) {
+func (s *Service) plan(state State, norm normalized, all []stations.Station, prior *string, rule string, insp stations.Inspector) (Plan, error) {
 	if state.StationID == nil || state.Status != statusAwaitingReview || state.CurrentVersion < 1 {
 		return Plan{}, notReviewable("item is not awaiting review")
 	}
@@ -325,8 +328,9 @@ func (s *Service) plan(state State, norm normalized, line []string, prior *strin
 		return Plan{}, notReviewable("item is not awaiting review")
 	}
 	station := *state.StationID
+	line := idsOf(lineOf(all, station))
 	if norm.decision == DecisionSendBack {
-		return s.sendBackPlan(state, norm, line, station, rule)
+		return s.sendBackPlan(state, norm, all, line, station, rule)
 	}
 	nextStation, nextStatus := station, statusChangesRequested
 	stored := statusChangesRequested
@@ -351,14 +355,20 @@ func (s *Service) plan(state State, norm normalized, line []string, prior *strin
 	return s.finish(state, norm, station, stored, station, nextStation, nextStatus, nil, nil), nil
 }
 
-func (s *Service) sendBackPlan(state State, norm normalized, line []string, station, rule string) (Plan, error) {
+func (s *Service) sendBackPlan(state State, norm normalized, all []stations.Station, line []string, station, rule string) (Plan, error) {
 	idx := stationIndex(line, station)
 	if idx < 0 {
 		return Plan{}, notReviewable("item is not at a station on the line")
 	}
 	target := *norm.target
 	tidx := stationIndex(line, target)
-	if tidx < 0 || tidx >= idx {
+	if tidx < 0 {
+		if otherLine(all, station, target) {
+			return Plan{}, ErrSendBackNotAllowed
+		}
+		return Plan{}, &item.Invalid{Message: "target must be an earlier station on the line"}
+	}
+	if tidx >= idx {
 		return Plan{}, &item.Invalid{Message: "target must be an earlier station on the line"}
 	}
 	if !sendBackAllowed(rule, idx, tidx) {
@@ -397,14 +407,51 @@ func sameID(a, b *string) bool {
 	return *a == *b
 }
 
-func dropStation(line []string, id string) []string {
-	out := make([]string, 0, len(line))
-	for _, station := range line {
-		if station != id {
+func dropStation(all []stations.Station, id string) []stations.Station {
+	out := make([]stations.Station, 0, len(all))
+	for _, station := range all {
+		if station.ID != id {
 			out = append(out, station)
 		}
 	}
 	return out
+}
+
+func lineOf(all []stations.Station, stationID string) []stations.Station {
+	lineID, ok := lineIDOf(all, stationID)
+	if !ok {
+		return nil
+	}
+	out := make([]stations.Station, 0)
+	for _, station := range all {
+		if station.LineID == lineID {
+			out = append(out, station)
+		}
+	}
+	return out
+}
+
+func lineIDOf(all []stations.Station, stationID string) (string, bool) {
+	for _, station := range all {
+		if station.ID == stationID {
+			return station.LineID, true
+		}
+	}
+	return "", false
+}
+
+func idsOf(line []stations.Station) []string {
+	ids := make([]string, len(line))
+	for i, station := range line {
+		ids[i] = station.ID
+	}
+	return ids
+}
+
+func otherLine(all []stations.Station, current, target string) bool {
+	from, fromOK := lineIDOf(all, current)
+	to, toOK := lineIDOf(all, target)
+	return fromOK && toOK && from != to
 }
 
 func stationIndex(line []string, id string) int {

@@ -187,6 +187,14 @@ type staticLine struct {
 
 func (s staticLine) Line(context.Context) ([]string, error) { return s.ids, nil }
 
+func (s staticLine) Stations(context.Context) ([]stations.Station, error) {
+	out := make([]stations.Station, len(s.ids))
+	for i, id := range s.ids {
+		out[i] = stations.Station{ID: id, Position: i + 1}
+	}
+	return out, nil
+}
+
 func (s staticLine) Inspector(context.Context, string) (stations.Inspector, error) {
 	return s.insp, s.inspErr
 }

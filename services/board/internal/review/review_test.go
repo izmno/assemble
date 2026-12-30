@@ -240,6 +240,83 @@ func TestSendBack(t *testing.T) {
 	}
 }
 
+func TestApproveAndSendBackStayOnOwnLine(t *testing.T) {
+	const (
+		mainLine   = "main"
+		groundLine = "ground"
+		spec       = "station-spec"
+		proposal   = "station-proposal"
+		build      = "station-build"
+		release    = "station-release"
+	)
+	m := newMem()
+	m.names[userAda] = "Ada"
+	m.catalog = []stations.Station{
+		{ID: spec, LineID: mainLine, Position: 1},
+		{ID: proposal, LineID: mainLine, Position: 2},
+		{ID: build, LineID: groundLine, Position: 1},
+		{ID: release, LineID: groundLine, Position: 2},
+	}
+	svc := New(m, m, m)
+	note := "fix it"
+
+	m.add(State{ID: revItem, StationID: ptr(build), Status: statusAwaitingReview, CurrentVersion: 1})
+	got, err := svc.Decide(context.Background(), revItem, Input{UserID: userAda, Decision: DecisionApprove})
+	if err != nil || got.Status != statusInProgress || got.StationID == nil || *got.StationID != release {
+		t.Fatalf("approve build %v %+v", err, got)
+	}
+
+	m.add(State{ID: revItem, StationID: ptr(release), Status: statusAwaitingReview, CurrentVersion: 1})
+	got, err = svc.Decide(context.Background(), revItem, Input{UserID: userAda, Decision: DecisionApprove})
+	if err != nil || got.Status != statusDone || got.StationID == nil || *got.StationID != release {
+		t.Fatalf("approve release %v %+v", err, got)
+	}
+
+	m.rule = "any_earlier"
+	m.add(State{ID: revItem, StationID: ptr(release), Status: statusAwaitingReview, CurrentVersion: 1})
+	if _, err = svc.Decide(context.Background(), revItem, Input{UserID: userAda, Decision: DecisionSendBack, Comment: &note, TargetStationID: ptr(proposal)}); !errors.Is(err, ErrSendBackNotAllowed) {
+		t.Fatalf("other line %v", err)
+	}
+	got, err = svc.Decide(context.Background(), revItem, Input{UserID: userAda, Decision: DecisionSendBack, Comment: &note, TargetStationID: ptr(build)})
+	if err != nil || got.Status != statusChangesRequested || got.StationID == nil || *got.StationID != build {
+		t.Fatalf("same line %v %+v", err, got)
+	}
+	if p := last(m); strings.Join(p.Outdate, ",") != release {
+		t.Fatalf("outdate %+v", p)
+	}
+
+	m.add(State{ID: revItem, StationID: ptr(release), Status: statusAwaitingReview, CurrentVersion: 1})
+	if _, err = svc.Decide(context.Background(), revItem, Input{UserID: userAda, Decision: DecisionSendBack, Comment: &note, TargetStationID: ptr(release)}); invalidMessage(err) != "target must be an earlier station on the line" {
+		t.Fatalf("same station %v", err)
+	}
+
+	m.add(State{ID: revItem, StationID: ptr(spec), Status: statusAwaitingReview, CurrentVersion: 1})
+	got, err = svc.Decide(context.Background(), revItem, Input{UserID: userAda, Decision: DecisionApprove})
+	if err != nil || got.Status != statusInProgress || got.StationID == nil || *got.StationID != proposal {
+		t.Fatalf("first line %v %+v", err, got)
+	}
+}
+
+func TestApproveIgnoresProjectLine(t *testing.T) {
+	m := newMem()
+	m.names[userAda] = "Ada"
+	m.catalog = []stations.Station{
+		{ID: "station-spec", LineID: "main", Position: 1},
+		{ID: "station-build", LineID: "ground", Position: 1},
+		{ID: "station-release", LineID: "ground", Position: 2},
+	}
+	svc := New(m, m, m)
+	build := "station-build"
+	m.add(State{ID: revItem, StationID: &build, Status: statusAwaitingReview, CurrentVersion: 1})
+	m.rec.Project = nil
+	got, err := svc.Decide(context.Background(), revItem, Input{UserID: userAda, Decision: DecisionApprove})
+	if err != nil || got.StationID == nil || *got.StationID != "station-release" || got.Status != statusInProgress {
+		t.Fatalf("%v %+v", err, got)
+	}
+}
+
+func ptr(s string) *string { return &s }
+
 func TestInspectionGate(t *testing.T) {
 	note := "fix"
 	blocking := stations.Inspector{Enabled: true, BlocksApproval: true}
@@ -324,6 +401,7 @@ type mem struct {
 	sendErr              error
 	rule, sent           string
 	line                 []string
+	catalog              []stations.Station
 	gets, lookups, lines int
 	decides, sends       int
 	plans                []Plan
@@ -381,11 +459,30 @@ func (m *mem) DisplayNames(_ context.Context, ids []string) (map[string]string, 
 }
 
 func (m *mem) Line(context.Context) ([]string, error) {
+	list, err := m.Stations(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, len(list))
+	for i, station := range list {
+		ids[i] = station.ID
+	}
+	return ids, nil
+}
+
+func (m *mem) Stations(context.Context) ([]stations.Station, error) {
 	m.lines++
 	if m.lineErr != nil {
 		return nil, m.lineErr
 	}
-	return append([]string{}, m.line...), nil
+	if m.catalog != nil {
+		return append([]stations.Station{}, m.catalog...), nil
+	}
+	out := make([]stations.Station, len(m.line))
+	for i, id := range m.line {
+		out[i] = stations.Station{ID: id, Position: i + 1}
+	}
+	return out, nil
 }
 
 func (m *mem) Inspector(context.Context, string) (stations.Inspector, error) {

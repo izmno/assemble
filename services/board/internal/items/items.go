@@ -1,7 +1,7 @@
 // Package items stores board items and reads each creator's current name
 // from the accounts service. Each item has a current station, none while it
 // is in the Inbox, and a status. A new item starts in the Inbox, or at a
-// station on the line when the create request names one.
+// station of any stored line when the create request names one.
 package items
 
 import (
@@ -271,8 +271,8 @@ type Users interface {
 	DisplayNames(ctx context.Context, ids []string) (map[string]string, error)
 }
 
-// stations is the assembly line. Line returns station ids in position order.
-// A nil value means the line is unavailable. Do not store a typed nil.
+// stations is the assembly line. Line returns station ids of every stored
+// line. A nil value means the line is unavailable. Do not store a typed nil.
 type stations interface {
 	Line(ctx context.Context) ([]string, error)
 }
@@ -316,8 +316,8 @@ func (s *Service) SetStations(line stations) {
 // The optional stationID starts the item at that station. Omit it, or pass
 // nil, to leave the item in the Inbox. A station id is a canonical UUID;
 // letter case does not matter. Anything else is *item.Invalid and the line
-// is not consulted. A UUID that is not on the line is *item.Invalid and
-// nothing is stored. The stored id is the line's id. When the line is
+// is not consulted. A UUID that is not a stored station is *item.Invalid and
+// nothing is stored. The stored id is the station's id. When the line is
 // unavailable and a UUID is passed, Create returns an error and stores
 // nothing. Without a stationID the line is not consulted.
 func (s *Service) Create(ctx context.Context, userID string, in item.Input, stationID ...*string) (Item, error) {

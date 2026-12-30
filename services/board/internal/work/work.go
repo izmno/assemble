@@ -83,9 +83,12 @@ type Store interface {
 	RulesByProjectIDs(ctx context.Context, ids []string) (map[string]string, error)
 }
 
-// Stations reads the line, one station's configuration, and stored agents.
+// Stations reads every line's stations, the first line, one station's
+// configuration, and stored agents. Line is the first line, used to place
+// Inbox items. Stations returns stations of every stored line.
 type Stations interface {
 	Stations(ctx context.Context) ([]stations.Station, error)
+	Line(ctx context.Context) ([]string, error)
 	Config(ctx context.Context, id string) (stations.Config, error)
 	Agents(ctx context.Context) ([]stations.Agent, error)
 }
@@ -291,9 +294,13 @@ func (s *Service) pick(ctx context.Context, role, stationID, userID string, proj
 	for _, st := range line {
 		known[st.ID] = st
 	}
+	firstIDs, err := s.line.Line(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var first string
-	if len(line) > 0 {
-		first = line[0].ID
+	if len(firstIDs) > 0 {
+		first = firstIDs[0]
 	}
 	rows, inboxIDs, err := s.waiting(ctx, role, stationID, first, project)
 	if err != nil {

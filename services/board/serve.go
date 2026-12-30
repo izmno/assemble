@@ -156,7 +156,7 @@ func setup(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, co
 	arts.SetDocs(docs)
 	line := stationsClient(cfg, deps, log)
 	if line != nil {
-		svc.SetStations(line)
+		svc.SetStations(allStationIDs{line})
 		arts.SetStations(line)
 	}
 	revs := review.New(store.NewReviews(db), users, line)
@@ -199,6 +199,22 @@ func stationsClient(cfg config.Config, deps runtime.Deps, log *slog.Logger) revi
 	}
 	log.Info("stations client", "mode", "http")
 	return stations.New(cfg.Stations.BaseURL)
+}
+
+// allStationIDs lets item create accept a station of any stored line.
+// Inbox submit and claims still read the first line through Line.
+type allStationIDs struct{ src review.Line }
+
+func (a allStationIDs) Line(ctx context.Context) ([]string, error) {
+	list, err := a.src.Stations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, len(list))
+	for i, station := range list {
+		ids[i] = station.ID
+	}
+	return ids, nil
 }
 
 // newClaims keeps a missing stations client as an untyped nil.
