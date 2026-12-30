@@ -5,6 +5,7 @@ import {
   HtmlPageView,
   htmlDocument,
   isShortenedMarkdown,
+  pdfDocument,
   ShortenedDocumentNotice,
   storedDocument,
 } from "@/components/html-page-view";
@@ -14,6 +15,7 @@ import {
 } from "@/components/inspector-panel";
 import { versionState } from "@/components/lineage-strip";
 import { MarkdownView } from "@/components/markdown-view";
+import { PdfPageView } from "@/components/pdf-page-view";
 import {
   artifactSubmitReason,
   SubmitArtifactDialog,
@@ -356,7 +358,9 @@ export function ArtifactPane({
   const onCurrent = shown.version === current?.version;
   const outdated = shown.status === "outdated";
   const html = htmlDocument(shown);
+  const pdf = pdfDocument(shown);
   const stored = storedDocument(shown);
+  const framed = html ?? pdf;
 
   return (
     <section aria-label="Artifact" className={paneShell(wide)}>
@@ -418,7 +422,7 @@ export function ArtifactPane({
         key={`${stationId ?? "inbox"}-${shown.version}`}
         wide={wide}
       >
-        {panel && html && wide ? (
+        {panel && framed && wide ? (
           <section
             data-slot="html-inspector"
             aria-label="Inspector"
@@ -437,6 +441,12 @@ export function ArtifactPane({
         ) : artifact.data && html ? (
           <HtmlPageView
             document={html}
+            content={artifact.data.content}
+            wide={wide}
+          />
+        ) : artifact.data && pdf ? (
+          <PdfPageView
+            document={pdf}
             content={artifact.data.content}
             wide={wide}
           />

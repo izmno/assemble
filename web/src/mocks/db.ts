@@ -59,6 +59,7 @@ export type MockArtifact = {
   artifactVersion?: number | null;
   mediaType?: string | null;
   documentHtml?: string;
+  documentPdf?: string;
 };
 
 export type MockItemRevision = {

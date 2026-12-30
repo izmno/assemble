@@ -39,6 +39,18 @@ const maxArtifactBytes = 10_485_760;
 const builtinMarkdownTypeId = "00000000-0000-4000-8000-000000000001";
 const builtinHtmlTypeId = "00000000-0000-4000-8000-000000000002";
 const builtinPdfTypeId = "00000000-0000-4000-8000-000000000003";
+const mockPdfBytes = `%PDF-1.1
+1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj
+2 0 obj<< /Type /Pages /Kids [3 0 R] /Count 1 >>endobj
+3 0 obj<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources<< /Font<< /F1 5 0 R >> >> >>endobj
+4 0 obj<< /Length 44 >>stream
+BT /F1 24 Tf 72 720 Td (Pan the map) Tj ET
+endstream
+endobj
+5 0 obj<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>endobj
+trailer<< /Root 1 0 R >>
+%%EOF
+`;
 const maxProjectName = 64;
 const maxProjectDescription = 500;
 const maxProjectRules = 10_000;
@@ -1166,6 +1178,17 @@ export const handlers = [
       }
       const row = findStoredDocument(String(params.artifactId), version);
       if (!row) return error(404, "not_found", "artifact not found");
+      if (row.mediaType === "application/pdf") {
+        const headers: Record<string, string> = {
+          "content-type": "application/pdf",
+          "content-security-policy": "frame-ancestors 'self'",
+        };
+        if (download === "true") {
+          headers["content-disposition"] =
+            `attachment; filename="artifact-${params.artifactId}-v${version}.pdf"`;
+        }
+        return new HttpResponse(row.documentPdf ?? mockPdfBytes, { headers });
+      }
       const body =
         row.mediaType === "text/html"
           ? (row.documentHtml ?? row.content)
