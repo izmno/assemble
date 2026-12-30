@@ -252,7 +252,11 @@ export interface paths {
         /**
          * Add a line.
          * @description Cookie callers send `X-Requested-With: assemble`. API key callers do
-         *     not. name is required. A name that matches another line ignoring case
+         *     not. name is required. copyFrom is optional and is a string or null.
+         *     Omitted or null: the new line is empty. A stored line id copies that
+         *     line's stations onto the new line. The answer is the new line only.
+         *     A copyFrom that names no stored line is 400 invalid_request and no
+         *     line is added. A name that matches another line ignoring case
          *     is 409 name_taken. Unknown fields and invalid JSON are 400.
          */
         post: operations["createLine"];
@@ -1656,6 +1660,8 @@ export interface components {
         CreateLineRequest: {
             /** @description Line name. Trimmed, 1 to 64 characters, unique ignoring case. */
             name: string;
+            /** @description Line to copy. Omitted or null stores an empty line. A stored line id copies that line's stations. */
+            copyFrom?: string | null;
         };
         /** @description An empty object changes nothing. Null name is invalid. */
         UpdateLineRequest: {

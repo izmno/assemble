@@ -51,6 +51,13 @@ func TestClientLines(t *testing.T) {
 	if created.ID != "l3" || created.Name != "Goblinery line" || method != http.MethodPost || path != "/v1/lines" || rawBody != `{"name":"Goblinery line"}` {
 		t.Fatalf("create %s %s %q %+v", method, path, rawBody, created)
 	}
+	copied, err := c.CreateLine(context.Background(), []byte(`{"name":"Groundwork line","copyFrom":"l1"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if copied.ID != "l3" || method != http.MethodPost || path != "/v1/lines" || rawBody != `{"name":"Groundwork line","copyFrom":"l1"}` {
+		t.Fatalf("copy %s %s %q %+v", method, path, rawBody, copied)
+	}
 	updated, err := c.UpdateLine(context.Background(), "a/b c", []byte(`{"name":"Map line"}`))
 	if err != nil {
 		t.Fatal(err)

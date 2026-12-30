@@ -100,7 +100,6 @@ func TestLineWritesFollowStationsRules(t *testing.T) {
 		`{"name":"   "}`,
 		`{"name":"` + strings.Repeat("a", 65) + `"}`,
 		`{}`,
-		`{"name":"Copy","copyFrom":"` + created["id"].(string) + `"}`,
 	}
 	for _, body := range invalid {
 		resp := postLineRaw(t, srv, body, true, true)
@@ -128,6 +127,14 @@ func TestLineWritesFollowStationsRules(t *testing.T) {
 		assertErrorCode(t, patched, "invalid_request")
 		patched.Body.Close()
 	}
+
+	copyOnPatch := patchLineRaw(t, srv, id, `{"name":"Copy","copyFrom":"`+created["id"].(string)+`"}`, true, true)
+	if copyOnPatch.StatusCode != http.StatusBadRequest {
+		copyOnPatch.Body.Close()
+		t.Fatalf("patch copyFrom %d", copyOnPatch.StatusCode)
+	}
+	assertErrorCode(t, copyOnPatch, "invalid_request")
+	copyOnPatch.Body.Close()
 
 	unchanged := patchLine(t, srv, id, `{}`, http.StatusOK)
 	if unchanged["name"] != "Goblinery line" || unchanged["id"] != id {

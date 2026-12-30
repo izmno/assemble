@@ -39,7 +39,7 @@ func (h *Server) CreateLine(w http.ResponseWriter, r *http.Request, _ CreateLine
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-	if err != nil || !validLineBody(body) {
+	if err != nil || !validCreateLineBody(body) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
@@ -75,9 +75,19 @@ func (h *Server) UpdateLine(w http.ResponseWriter, r *http.Request, lineID strin
 	writeJSON(w, http.StatusOK, toLine(updated))
 }
 
+// validCreateLineBody reports whether body is a JSON object whose only keys
+// are name and copyFrom. The bytes are forwarded unchanged.
+func validCreateLineBody(body []byte) bool {
+	return validLineKeys(body, "name", "copyFrom")
+}
+
 // validLineBody reports whether body is a JSON object whose only key is
 // name. The bytes are forwarded unchanged.
 func validLineBody(body []byte) bool {
+	return validLineKeys(body, "name")
+}
+
+func validLineKeys(body []byte, allowed ...string) bool {
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
 		return false
@@ -87,8 +97,12 @@ func validLineBody(body []byte) bool {
 	if err := dec.Decode(&fields); err != nil || dec.More() || fields == nil {
 		return false
 	}
+	ok := make(map[string]struct{}, len(allowed))
+	for _, key := range allowed {
+		ok[key] = struct{}{}
+	}
 	for key := range fields {
-		if key != "name" {
+		if _, exists := ok[key]; !exists {
 			return false
 		}
 	}
