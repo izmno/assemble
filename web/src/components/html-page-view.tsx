@@ -39,6 +39,13 @@ export function htmlDocument(
   return stored?.mediaType === "text/html" ? stored : null;
 }
 
+export function pdfDocument(
+  row: ArtifactSummary | null | undefined,
+): StoredDocument | null {
+  const stored = storedDocument(row);
+  return stored?.mediaType === "application/pdf" ? stored : null;
+}
+
 export function isShortenedMarkdown(
   row: ArtifactSummary | null | undefined,
   content: string,
