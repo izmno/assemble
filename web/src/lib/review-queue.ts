@@ -210,6 +210,11 @@ export function reviewNavLabel(count: number | undefined): string {
   return `Review (${count})`;
 }
 
+export function reviewMenuCount(count: number | undefined): string | null {
+  if (count === undefined || count < 1) return null;
+  return `${count} waiting`;
+}
+
 export function statusesHideWaiting(statuses: readonly string[]): boolean {
   return statuses.length > 0 && !statuses.includes("awaiting_review");
 }

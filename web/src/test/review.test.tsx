@@ -172,6 +172,7 @@ describe("review page", () => {
     seedLine();
     setViewportWidth(390);
     renderApp("/line");
+    await user.click(await screen.findByRole("button", { name: "Menu" }));
     const phone = await primaryNav();
     expect(navLabels(phone)).toEqual([
       "Review",

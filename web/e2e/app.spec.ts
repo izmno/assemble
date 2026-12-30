@@ -61,25 +61,30 @@ test("places the version at the bottom of the sidebar on a wide screen", async (
   expect(labelBox.x).toBeLessThan(240);
 });
 
-test("places the version at the end of the top bar on a small screen", async ({
+test("places the version in the phone menu on a small screen", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto("/line");
   await page.getByRole("link", { name: "Sign in" }).click();
 
-  const settings = page.getByRole("link", { name: "Settings" });
-  const label = page.getByText("Assemble v0.1.5");
-  await expect(label).toBeVisible();
   await expect(page.getByRole("heading", { name: "Line" })).toBeVisible();
+  await expect(page.getByText("Assemble v0.1.5")).toHaveCount(0);
+  await page.getByRole("button", { name: "Menu" }).click();
+  const menu = page.getByRole("dialog", { name: "Menu" });
+  await expect(menu.getByRole("link", { name: "Settings" })).toBeVisible();
+  const label = menu.getByText("v0.1.5");
+  await expect(label).toBeVisible();
+  await expect(menu.getByText("Assemble v0.1.5")).toHaveCount(0);
 
-  const settingsBox = await settings.boundingBox();
+  const settingsBox = await menu
+    .getByRole("link", { name: "Settings" })
+    .boundingBox();
   const labelBox = await label.boundingBox();
   if (!settingsBox || !labelBox) {
     throw new Error(
       "expected the settings link and version label to be visible",
     );
   }
-  expect(labelBox.x).toBeGreaterThan(settingsBox.x);
-  expect(labelBox.y).toBeLessThan(160);
+  expect(labelBox.y).toBeGreaterThan(settingsBox.y);
 });
