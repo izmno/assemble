@@ -29,9 +29,9 @@ func TestProjectClient(t *testing.T) {
 	c := board.NewWithClient(inproc.BaseURL, inproc.Client(h))
 
 	status = http.StatusOK
-	reply = `{"projects":[{"id":"p1","name":"Assemble","description":null,"createdAt":"2026-12-08T12:00:00Z"},{"id":"p2","name":"Goblinery","description":"Maps","createdAt":"2026-12-09T12:00:00Z"}]}`
+	reply = `{"projects":[{"id":"p1","name":"Assemble","description":null,"lineId":null,"createdAt":"2026-12-08T12:00:00Z"},{"id":"p2","name":"Goblinery","description":"Maps","lineId":"5b7e0000-0000-4000-8000-000000000001","createdAt":"2026-12-09T12:00:00Z"}]}`
 	list, err := c.ListProjects(context.Background())
-	if err != nil || method != http.MethodGet || path != "/v1/projects" || len(list) != 2 || list[0].Name != "Assemble" || list[1].Name != "Goblinery" {
+	if err != nil || method != http.MethodGet || path != "/v1/projects" || len(list) != 2 || list[0].Name != "Assemble" || list[0].LineID != nil || list[1].Name != "Goblinery" || list[1].LineID == nil || *list[1].LineID != "5b7e0000-0000-4000-8000-000000000001" {
 		t.Fatalf("list method %s path %s list %+v err %v", method, path, list, err)
 	}
 
@@ -42,17 +42,37 @@ func TestProjectClient(t *testing.T) {
 	}
 
 	status = http.StatusCreated
-	reply = `{"id":"p2","name":"Goblinery","description":null,"createdAt":"2026-12-09T12:00:00Z"}`
+	reply = `{"id":"p2","name":"Goblinery","description":null,"lineId":null,"createdAt":"2026-12-09T12:00:00Z"}`
 	created, err := c.CreateProject(context.Background(), []byte(`{"name":"Goblinery","description":null}`))
-	if err != nil || method != http.MethodPost || path != "/v1/projects" || body != `{"name":"Goblinery","description":null}` || created.Name != "Goblinery" || created.Description != nil {
+	if err != nil || method != http.MethodPost || path != "/v1/projects" || body != `{"name":"Goblinery","description":null}` || created.Name != "Goblinery" || created.Description != nil || created.LineID != nil {
 		t.Fatalf("create method %s path %s body %s created %+v err %v", method, path, body, created, err)
 	}
 
+	status = http.StatusCreated
+	reply = `{"id":"p3","name":"Lined","description":null,"lineId":"5b7e0000-0000-4000-8000-000000000001","createdAt":"2026-12-09T12:00:00Z"}`
+	lined, err := c.CreateProject(context.Background(), []byte(`{"name":"Lined","lineId":"5b7e0000-0000-4000-8000-000000000001"}`))
+	if err != nil || body != `{"name":"Lined","lineId":"5b7e0000-0000-4000-8000-000000000001"}` || lined.LineID == nil || *lined.LineID != "5b7e0000-0000-4000-8000-000000000001" {
+		t.Fatalf("create line body %s created %+v err %v", body, lined, err)
+	}
+
 	status = http.StatusOK
-	reply = `{"id":"p2","name":"Goblinery","description":"Printable maps","createdAt":"2026-12-09T12:00:00Z"}`
+	reply = `{"id":"p2","name":"Goblinery","description":"Printable maps","lineId":null,"createdAt":"2026-12-09T12:00:00Z"}`
 	updated, err := c.UpdateProject(context.Background(), "p2", []byte(`{"description":"Printable maps"}`))
-	if err != nil || method != http.MethodPatch || path != "/v1/projects/p2" || body != `{"description":"Printable maps"}` || updated.Description == nil || *updated.Description != "Printable maps" {
+	if err != nil || method != http.MethodPatch || path != "/v1/projects/p2" || body != `{"description":"Printable maps"}` || updated.Description == nil || *updated.Description != "Printable maps" || updated.LineID != nil {
 		t.Fatalf("update method %s path %s body %s updated %+v err %v", method, path, body, updated, err)
+	}
+
+	reply = `{"id":"p2","name":"Goblinery","description":"Printable maps","lineId":"5b7e0000-0000-4000-8000-000000000001","createdAt":"2026-12-09T12:00:00Z"}`
+	updated, err = c.UpdateProject(context.Background(), "p2", []byte(`{"lineId":"5b7e0000-0000-4000-8000-000000000001"}`))
+	if err != nil || body != `{"lineId":"5b7e0000-0000-4000-8000-000000000001"}` || updated.LineID == nil || *updated.LineID != "5b7e0000-0000-4000-8000-000000000001" {
+		t.Fatalf("update line body %s updated %+v err %v", body, updated, err)
+	}
+
+	status = http.StatusBadRequest
+	reply = `{"error":{"code":"invalid_request","message":"invalid request"}}`
+	_, err = c.UpdateProject(context.Background(), "p2", []byte(`{"lineId":"9f9f0000-0000-4000-8000-000000000099"}`))
+	if !board.IsStatus(err, http.StatusBadRequest) {
+		t.Fatalf("unknown line err %v", err)
 	}
 
 	status = http.StatusConflict

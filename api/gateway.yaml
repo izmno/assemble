@@ -1245,7 +1245,8 @@ paths:
       summary: List projects by name, ignoring case.
       description: |
         Cookie session or API key. projects is sorted by name ascending
-        ignoring case, and [] when there are none.
+        ignoring case, and [] when there are none. Each project includes
+        lineId, which is null when the project uses the first line.
       responses:
         "200":
           description: The projects.
@@ -1261,8 +1262,11 @@ paths:
       description: |
         Cookie callers send `X-Requested-With: assemble`. API key callers do
         not. name is required. description is optional; omitted or null means
-        none. A name that matches another project ignoring case is 409
-        name_taken. Unknown fields and invalid JSON are 400.
+        none. lineId is optional; omitted or null stores null, which means
+        the first line. A lineId that names no stored line, or that is
+        neither a string nor null, is 400 invalid_request. A line with no
+        stations may be chosen. A name that matches another project ignoring
+        case is 409 name_taken. Unknown fields and invalid JSON are 400.
       parameters:
         - $ref: "#/components/parameters/SessionCSRF"
       requestBody:
@@ -1289,12 +1293,16 @@ paths:
   /api/projects/{projectId}:
     patch:
       operationId: updateProject
-      summary: Change a project's name or description.
+      summary: Change a project's name, description, or line.
       description: |
         Cookie callers send `X-Requested-With: assemble`. API key callers do
         not. Only sent fields change. An empty object changes nothing.
-        description null clears it. An unknown or malformed projectId is 404.
-        A name taken by another project is 409 name_taken.
+        description null clears it. lineId omitted keeps the current line;
+        null stores null, which means the first line. A lineId that names
+        no stored line, or that is neither a string nor null, is 400
+        invalid_request. A line with no stations may be chosen. An unknown
+        or malformed projectId is 404. A name taken by another project is
+        409 name_taken.
       parameters:
         - $ref: "#/components/parameters/ProjectId"
         - $ref: "#/components/parameters/SessionCSRF"
@@ -3041,6 +3049,7 @@ components:
         - id
         - name
         - description
+        - lineId
         - createdAt
       properties:
         id:
@@ -3051,6 +3060,13 @@ components:
           type:
             - string
             - "null"
+        lineId:
+          type:
+            - string
+            - "null"
+          description: |
+            Line this project uses. Null means the first line. Always
+            present.
         createdAt:
           type: string
           format: date-time
@@ -3076,6 +3092,13 @@ components:
           type:
             - string
             - "null"
+        lineId:
+          type:
+            - string
+            - "null"
+          description: |
+            Line this project uses. Omit it, or send null, to store null,
+            which means the first line. A string must name a stored line.
     UpdateProjectRequest:
       type: object
       additionalProperties: false
@@ -3086,6 +3109,14 @@ components:
           type:
             - string
             - "null"
+        lineId:
+          type:
+            - string
+            - "null"
+          description: |
+            Replaces the line. Null stores null, which means the first
+            line. Omit it to keep the current line. A string must name a
+            stored line.
     ProjectRules:
       type: object
       additionalProperties: false

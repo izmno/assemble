@@ -22,9 +22,10 @@ import (
 )
 
 func TestListProjectsReturnsBoardOrder(t *testing.T) {
+	line := "5b7e0000-0000-4000-8000-000000000001"
 	assemble := board.Project{ID: "p-assemble", Name: "Assemble", CreatedAt: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)}
 	desc := "Printable maps"
-	goblinery := board.Project{ID: "p-goblinery", Name: "Goblinery", Description: &desc, CreatedAt: time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)}
+	goblinery := board.Project{ID: "p-goblinery", Name: "Goblinery", Description: &desc, LineID: &line, CreatedAt: time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)}
 	projects := &fakeProjects{list: []board.Project{assemble, goblinery}}
 	srv := newProjectGateway(t, projects)
 
@@ -42,6 +43,9 @@ func TestListProjectsReturnsBoardOrder(t *testing.T) {
 	if rows[0]["description"] != nil || rows[1]["description"] != "Printable maps" {
 		t.Fatalf("description %#v", rows)
 	}
+	if rows[0]["lineId"] != nil || rows[1]["lineId"] != line {
+		t.Fatalf("lineId %#v", rows)
+	}
 	for _, row := range rows {
 		for _, key := range []string{"id", "name", "createdAt"} {
 			if row[key] == nil || row[key] == "" {
@@ -51,6 +55,9 @@ func TestListProjectsReturnsBoardOrder(t *testing.T) {
 		if _, ok := row["description"]; !ok {
 			t.Fatalf("description omitted %#v", row)
 		}
+		if _, ok := row["lineId"]; !ok {
+			t.Fatalf("lineId omitted %#v", row)
+		}
 	}
 }
 
@@ -58,8 +65,11 @@ func TestCreateProjectReturnsCreated(t *testing.T) {
 	projects := &fakeProjects{}
 	srv := newProjectGateway(t, projects)
 	created := postProject(t, srv, `{"name":"Goblinery","description":null}`, http.StatusCreated)
-	if created["name"] != "Goblinery" || created["description"] != nil {
+	if created["name"] != "Goblinery" || created["description"] != nil || created["lineId"] != nil {
 		t.Fatalf("created %#v", created)
+	}
+	if _, ok := created["lineId"]; !ok {
+		t.Fatalf("lineId omitted %#v", created)
 	}
 	if _, err := uuid.Parse(created["id"].(string)); err != nil {
 		t.Fatalf("id %v", created["id"])
@@ -80,23 +90,24 @@ func TestCreateProjectReturnsCreated(t *testing.T) {
 func TestUpdateProjectChangesDescription(t *testing.T) {
 	id := "7a31c0b4-6c2a-4f0a-9d1e-2b7a6c8d9e10"
 	desc := "Old maps"
+	line := "5b7e0000-0000-4000-8000-000000000001"
 	projects := &fakeProjects{byID: map[string]board.Project{
-		id: {ID: id, Name: "Goblinery", Description: &desc, CreatedAt: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)},
+		id: {ID: id, Name: "Goblinery", Description: &desc, LineID: &line, CreatedAt: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)},
 	}}
 	srv := newProjectGateway(t, projects)
 
 	updated := patchProject(t, srv, id, `{"description":"Printable maps"}`, http.StatusOK)
-	if updated["description"] != "Printable maps" || updated["name"] != "Goblinery" || updated["id"] != id {
+	if updated["description"] != "Printable maps" || updated["name"] != "Goblinery" || updated["id"] != id || updated["lineId"] != line {
 		t.Fatalf("updated %#v", updated)
 	}
 
 	cleared := patchProject(t, srv, id, `{"description":null}`, http.StatusOK)
-	if cleared["description"] != nil || cleared["name"] != "Goblinery" {
+	if cleared["description"] != nil || cleared["name"] != "Goblinery" || cleared["lineId"] != line {
 		t.Fatalf("cleared %#v", cleared)
 	}
 
 	same := patchProject(t, srv, id, `{}`, http.StatusOK)
-	if same["name"] != "Goblinery" || same["description"] != nil {
+	if same["name"] != "Goblinery" || same["description"] != nil || same["lineId"] != line {
 		t.Fatalf("empty %#v", same)
 	}
 }
@@ -408,6 +419,7 @@ type fakeProjects struct {
 	list        []board.Project
 	byID        map[string]board.Project
 	rules       map[string]board.ProjectRules
+	knownLines  map[string]bool
 	listErr     error
 	createErr   error
 	updateErr   error
@@ -457,6 +469,9 @@ func (f *fakeProjects) CreateProject(_ context.Context, body []byte) (board.Proj
 	}
 	_ = json.Unmarshal(body, &in)
 	p := board.Project{ID: uuid.NewString(), Name: in.Name, Description: in.Description, CreatedAt: time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)}
+	if err := f.applyLineID(&p, body, true); err != nil {
+		return board.Project{}, err
+	}
 	if f.byID == nil {
 		f.byID = map[string]board.Project{}
 	}
@@ -541,6 +556,31 @@ func (f *fakeProjects) UpdateProject(_ context.Context, id string, body []byte) 
 			p.Description = &desc
 		}
 	}
+	if err := f.applyLineID(&p, body, false); err != nil {
+		return board.Project{}, err
+	}
 	f.byID[id] = p
 	return p, nil
+}
+
+func (f *fakeProjects) applyLineID(p *board.Project, body []byte, creating bool) error {
+	var fields map[string]json.RawMessage
+	_ = json.Unmarshal(body, &fields)
+	raw, ok := fields["lineId"]
+	if !ok {
+		if creating {
+			p.LineID = nil
+		}
+		return nil
+	}
+	if string(raw) == "null" {
+		p.LineID = nil
+		return nil
+	}
+	var id string
+	if err := json.Unmarshal(raw, &id); err != nil || id == "" || (len(f.knownLines) > 0 && !f.knownLines[id]) {
+		return &board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "invalid request"}
+	}
+	p.LineID = &id
+	return nil
 }
