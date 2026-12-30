@@ -29,7 +29,7 @@ type createItemInput struct {
 	Title       string  `json:"title" jsonschema:"Title. Required after trimming, at most 200 characters."`
 	Description *string `json:"description,omitempty" jsonschema:"Item description. Omit it when the item has none."`
 	Source      *string `json:"source,omitempty" jsonschema:"Source link. Omit it when the item has none."`
-	StationID   *string `json:"stationId,omitempty" jsonschema:"Station the item starts at. Omit it to leave the item in the Inbox. The station must be on the line."`
+	StationID   *string `json:"stationId,omitempty" jsonschema:"Station of any line the item starts at. Omit it to leave the item in the Inbox."`
 	ProjectID   *string `json:"projectId,omitempty" jsonschema:"Optional project id from list_projects. Omit for no project."`
 }
 

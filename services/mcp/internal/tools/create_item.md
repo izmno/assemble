@@ -1,8 +1,8 @@
-Add an item to the Inbox, or start it at a station on the line.
+Add an item to the Inbox, or start it at a station of any line.
 
 The creator is the signed-in user. The input has no user field, and an extra user field is rejected. Signing in with OAuth or an API key works the same way.
 
-Title is required. It is trimmed, and it must be at most 200 characters. Description and source are optional. Omit stationId to leave the item in the Inbox. Pass a station id to start the item at that station. The station must be on the line.
+Title is required. It is trimmed, and it must be at most 200 characters. Description and source are optional. Omit stationId to leave the item in the Inbox. Pass a station id to start the item at that station. The station may be a station of any line.
 
 Call list_projects first to find the project id. Pass that id as projectId. Omit projectId rather than guess when no matching project is known.
 
@@ -10,4 +10,4 @@ A new item has status in_progress. The result is the stored item: id, title, sta
 
 This call is not idempotent. The same input again creates a second item.
 
-Errors are invalid_request when the title is missing or too long, when the station is not on the line, when projectId is empty, malformed, or unknown, or when the board rejects the body, and unavailable when the board is down.
+Errors are invalid_request when the title is missing or too long, when the station is not a station of any line, when projectId is empty, malformed, or unknown, or when the board rejects the body, and unavailable when the board is down.
