@@ -1,4 +1,5 @@
-import { useId, useState } from "react";
+import { cn } from "cn";
+import { useId, useRef, useState } from "react";
 import { MarkdownField } from "@/components/markdown-view";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,8 +12,32 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useSubmitArtifact } from "@/lib/api/artifacts";
+import {
+  createStoredArtifact,
+  htmlArtifactTypeId,
+  useSubmitArtifact,
+} from "@/lib/api/artifacts";
 import type { Item } from "@/lib/api/types";
+
+const markdownLimit = 100_000;
+const htmlNotice =
+  "Scripts do not run, and only styles and images inside the file are shown.";
+const rejectedFileMessage = "Choose an HTML or Markdown file.";
+
+type SubmitMode = "write" | "file";
+type FileKind = "html" | "markdown";
+
+type SelectedFile = {
+  name: string;
+  kind: FileKind;
+  size: number;
+  text: string;
+};
+
+type StoredUpload = {
+  artifactId: string;
+  artifactVersion: number;
+};
 
 export function artifactSubmitReason(
   item: Item,
@@ -28,6 +53,35 @@ export function artifactSubmitReason(
   if (item.status === "awaiting_review") return "This item is awaiting review.";
   if (item.status === "done") return "This item is done.";
   return null;
+}
+
+export function fileKindFromName(name: string): FileKind | null {
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".html") || lower.endsWith(".htm")) return "html";
+  if (lower.endsWith(".md")) return "markdown";
+  return null;
+}
+
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) {
+    const kb = bytes / 1024;
+    const rounded = kb >= 10 ? Math.round(kb) : Math.round(kb * 10) / 10;
+    return `${rounded} KB`;
+  }
+  const mb = bytes / (1024 * 1024);
+  const rounded = mb >= 10 ? Math.round(mb) : Math.round(mb * 10) / 10;
+  return `${rounded} MB`;
+}
+
+function characterCount(text: string): number {
+  return [...text].length;
+}
+
+function submitErrorMessage(error: unknown): string {
+  return error instanceof Error
+    ? error.message
+    : "Could not submit the artifact. Check your connection and try again.";
 }
 
 export function SubmitArtifactDialog({
@@ -50,21 +104,45 @@ export function SubmitArtifactDialog({
   const submit = useSubmitArtifact(item.id);
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const open = openProp ?? uncontrolledOpen;
+  const [mode, setMode] = useState<SubmitMode>("write");
   const [content, setContent] = useState("");
   const [note, setNote] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = useState<SelectedFile | null>(null);
+  const [storedUpload, setStoredUpload] = useState<StoredUpload | null>(null);
+  const [readingFile, setReadingFile] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const contentId = useId();
   const noteId = useId();
   const reasonId = useId();
+  const fileInputId = useId();
+  const writeTabId = useId();
+  const fileTabId = useId();
+  const writePanelId = useId();
+  const filePanelId = useId();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const reason = artifactSubmitReason(item, allowInbox);
   const title = hasVersion ? "Submit new version" : "Submit artifact";
   const label = buttonLabel ?? title;
   const contentMissing = content.trim() === "";
+  const markdownMissing =
+    selectedFile?.kind === "markdown" && selectedFile.text.trim() === "";
+  const fileMissing = selectedFile == null || markdownMissing;
+  const pending = submit.isPending || uploading || readingFile;
+  const submitDisabled =
+    pending || (mode === "write" ? contentMissing : fileMissing);
 
   function reset() {
+    setMode("write");
     setContent("");
     setNote("");
     setFormError(null);
+    setFileError(null);
+    setSelectedFile(null);
+    setStoredUpload(null);
+    setReadingFile(false);
+    setUploading(false);
     submit.reset();
   }
 
@@ -72,6 +150,83 @@ export function SubmitArtifactDialog({
     if (!next) reset();
     if (openProp === undefined) setUncontrolledOpen(next);
     onOpenChange?.(next);
+  }
+
+  function clearSelectedFile() {
+    setSelectedFile(null);
+    setStoredUpload(null);
+    setFileError(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
+
+  async function takeFile(file: File | undefined) {
+    if (!file) return;
+    const kind = fileKindFromName(file.name);
+    if (!kind) {
+      setFileError(rejectedFileMessage);
+      return;
+    }
+    setReadingFile(true);
+    setFileError(null);
+    try {
+      const text = await file.text();
+      if (kind === "markdown" && characterCount(text) > markdownLimit) {
+        setSelectedFile(null);
+        setStoredUpload(null);
+        setFileError(
+          "This Markdown file is longer than the 100,000-character limit.",
+        );
+        return;
+      }
+      setSelectedFile({
+        name: file.name,
+        kind,
+        size: file.size,
+        text,
+      });
+      setStoredUpload(null);
+      setFormError(null);
+    } catch {
+      setFileError("Could not read that file. Choose it again.");
+    } finally {
+      setReadingFile(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  async function submitSelectedFile() {
+    if (!selectedFile) return;
+    const trimmedNote = note.trim() === "" ? null : note;
+    if (selectedFile.kind === "markdown") {
+      await submit.mutateAsync({
+        content: selectedFile.text,
+        note: trimmedNote,
+      });
+      return;
+    }
+    let stored = storedUpload;
+    if (!stored) {
+      setUploading(true);
+      try {
+        const typeId = await htmlArtifactTypeId();
+        const created = await createStoredArtifact({
+          content: selectedFile.text,
+          typeId,
+        });
+        stored = {
+          artifactId: created.id,
+          artifactVersion: created.version,
+        };
+        setStoredUpload(stored);
+      } finally {
+        setUploading(false);
+      }
+    }
+    await submit.mutateAsync({
+      artifactId: stored.artifactId,
+      artifactVersion: stored.artifactVersion,
+      note: trimmedNote,
+    });
   }
 
   const opener = (
@@ -109,34 +264,123 @@ export function SubmitArtifactDialog({
             className="mt-4 flex flex-col gap-4"
             onSubmit={(event) => {
               event.preventDefault();
-              if (contentMissing || submit.isPending) return;
+              if (submitDisabled) return;
               setFormError(null);
-              submit.mutate(
-                {
-                  content,
-                  note: note.trim() === "" ? null : note,
-                },
-                {
-                  onSuccess: () => handleOpenChange(false),
-                  onError: (error) => {
-                    setFormError(
-                      error instanceof Error
-                        ? error.message
-                        : "Could not submit the artifact. Check your connection and try again.",
-                    );
-                  },
+              const work =
+                mode === "write"
+                  ? submit.mutateAsync({
+                      content,
+                      note: note.trim() === "" ? null : note,
+                    })
+                  : submitSelectedFile();
+              void work.then(
+                () => handleOpenChange(false),
+                (error: unknown) => {
+                  setFormError(submitErrorMessage(error));
                 },
               );
             }}
           >
-            <MarkdownField
-              id={contentId}
-              name="content"
-              label="Content"
-              required
-              value={content}
-              onChange={setContent}
-            />
+            <div role="tablist" aria-label="Submit mode" className="flex gap-1">
+              <ModeTab
+                id={writeTabId}
+                selected={mode === "write"}
+                controls={writePanelId}
+                onSelect={() => setMode("write")}
+              >
+                Write text
+              </ModeTab>
+              <ModeTab
+                id={fileTabId}
+                selected={mode === "file"}
+                controls={filePanelId}
+                onSelect={() => setMode("file")}
+              >
+                Choose a file
+              </ModeTab>
+            </div>
+            {mode === "write" ? (
+              <div
+                role="tabpanel"
+                id={writePanelId}
+                aria-labelledby={writeTabId}
+              >
+                <MarkdownField
+                  id={contentId}
+                  name="content"
+                  label="Content"
+                  required
+                  value={content}
+                  onChange={setContent}
+                />
+              </div>
+            ) : (
+              <div
+                role="tabpanel"
+                id={filePanelId}
+                aria-labelledby={fileTabId}
+                className="flex flex-col gap-3"
+              >
+                <input
+                  ref={fileInputRef}
+                  id={fileInputId}
+                  className="sr-only"
+                  type="file"
+                  onChange={(event) => {
+                    void takeFile(event.target.files?.[0]);
+                  }}
+                />
+                {selectedFile ? (
+                  <div className="flex flex-col gap-2 rounded-lg border border-input px-3 py-2">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate font-medium">
+                          {selectedFile.name}
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                          {selectedFile.kind === "html"
+                            ? "HTML page"
+                            : "Markdown"}
+                          {" · "}
+                          {formatFileSize(selectedFile.size)}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={clearSelectedFile}
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                    {selectedFile.kind === "html" ? (
+                      <p className="text-sm text-muted-foreground">
+                        {htmlNotice}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : (
+                  <label
+                    htmlFor={fileInputId}
+                    className="flex min-h-24 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-input px-3 py-4 text-center text-sm text-muted-foreground"
+                    onDragOver={(event) => {
+                      event.preventDefault();
+                    }}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      void takeFile(event.dataTransfer.files[0]);
+                    }}
+                  >
+                    Drop an HTML or Markdown file here, or choose a file
+                  </label>
+                )}
+                {fileError ? (
+                  <p role="alert" className="text-sm text-destructive">
+                    {fileError}
+                  </p>
+                ) : null}
+              </div>
+            )}
             <div className="flex flex-col gap-2">
               <Label htmlFor={noteId}>Note</Label>
               <Input
@@ -159,10 +403,7 @@ export function SubmitArtifactDialog({
               >
                 Cancel
               </Button>
-              <Button
-                type="submit"
-                disabled={contentMissing || submit.isPending}
-              >
+              <Button type="submit" disabled={submitDisabled}>
                 Submit
               </Button>
             </DialogFooter>
@@ -170,5 +411,36 @@ export function SubmitArtifactDialog({
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+function ModeTab({
+  id,
+  selected,
+  controls,
+  onSelect,
+  children,
+}: {
+  id: string;
+  selected: boolean;
+  controls: string;
+  onSelect: () => void;
+  children: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      id={id}
+      aria-selected={selected}
+      aria-controls={controls}
+      className={cn(
+        "rounded-md px-2 py-1 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+        selected ? "bg-muted font-medium" : "text-muted-foreground",
+      )}
+      onClick={onSelect}
+    >
+      {children}
+    </button>
   );
 }
