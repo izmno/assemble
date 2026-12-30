@@ -1774,7 +1774,8 @@ type Project struct {
 	Id          string    `json:"id"`
 
 	// LineId Line this project uses. Null means the first line. Always
-	// present.
+	// present in responses; a client should treat a missing value
+	// as null.
 	LineId *string `json:"lineId"`
 	Name   string  `json:"name"`
 }

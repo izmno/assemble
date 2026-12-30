@@ -1804,9 +1804,10 @@ export interface components {
             description: string | null;
             /**
              * @description Line this project uses. Null means the first line. Always
-             *     present.
+             *     present in responses; a client should treat a missing value
+             *     as null.
              */
-            lineId: string | null;
+            lineId?: string | null;
             /** Format: date-time */
             createdAt: string;
         };
