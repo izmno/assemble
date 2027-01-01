@@ -81,6 +81,9 @@ export function useCreateLine() {
       queryClient.setQueryData<LineList>(linesQueryKey, (current) =>
         rememberLine(current, line),
       );
+      void queryClient.invalidateQueries({
+        predicate: (query) => query.queryKey[0] === "stations",
+      });
     },
   });
 }

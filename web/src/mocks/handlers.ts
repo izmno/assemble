@@ -297,12 +297,18 @@ export const handlers = [
     if (lineNameTaken(lines, parsed.name)) {
       return error(409, "name_taken", "a line with this name already exists");
     }
+    if (parsed.copyFrom && !lines.some((line) => line.id === parsed.copyFrom)) {
+      return error(400, "invalid_request", "invalid request");
+    }
     const created: Line = {
       id: crypto.randomUUID(),
       name: parsed.name,
       createdAt: new Date().toISOString(),
     };
     db.lines = [...lines, created];
+    if (parsed.copyFrom) {
+      copyStationsFrom(parsed.copyFrom, created.id, created.createdAt);
+    }
     return HttpResponse.json(created, { status: 201 });
   }),
 
@@ -3117,7 +3123,7 @@ function lineNameTaken(lines: Line[], name: string, exceptId?: string) {
 async function readLineBody(
   request: Request,
   creating: boolean,
-): Promise<{ ok: true; name?: string } | { ok: false }> {
+): Promise<{ ok: true; name?: string; copyFrom?: string } | { ok: false }> {
   let body: unknown;
   try {
     body = await request.json();
@@ -3126,8 +3132,12 @@ async function readLineBody(
   }
   const record = objectField(body, creating ? ["name", "copyFrom"] : ["name"]);
   if (!record) return { ok: false };
+  let copyFrom: string | undefined;
   if (creating && record.copyFrom !== undefined && record.copyFrom !== null) {
-    return { ok: false };
+    if (typeof record.copyFrom !== "string" || record.copyFrom === "") {
+      return { ok: false };
+    }
+    copyFrom = record.copyFrom;
   }
   if (record.name === undefined) {
     return creating ? { ok: false } : { ok: true };
@@ -3137,7 +3147,46 @@ async function readLineBody(
   if (name.length === 0 || codePoints(name) > maxLineName) {
     return { ok: false };
   }
-  return { ok: true, name };
+  return { ok: true, name, copyFrom };
+}
+
+function copyStationsFrom(sourceId: string, destId: string, createdAt: string) {
+  const source = [...db.stations]
+    .map(withStationDefaults)
+    .filter((station) => station.lineId === sourceId)
+    .sort((a, b) => a.position - b.position);
+  const configs = { ...db.configs };
+  const history = { ...db.history };
+  const copied: Station[] = [];
+  for (const row of source) {
+    const id = crypto.randomUUID();
+    copied.push({
+      ...row,
+      id,
+      lineId: destId,
+      createdAt,
+      worker: row.worker ? { ...row.worker } : row.worker,
+      wipLimit: row.wipLimit ?? null,
+    });
+    const stored = configs[row.id] ?? defaultConfig();
+    const saved = {
+      ...stored,
+      revision: 1,
+      updatedAt: createdAt,
+    };
+    configs[id] = saved;
+    history[id] = [
+      {
+        savedBy: null,
+        savedAt: createdAt,
+        changed: [],
+        config: saved,
+      },
+    ];
+  }
+  db.stations = [...db.stations.map(withStationDefaults), ...copied];
+  db.configs = configs;
+  db.history = history;
 }
 
 function withStationDefaults(station: Station): Station {

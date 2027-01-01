@@ -1080,3 +1080,131 @@ test("WEB-LNE-02 wraps a long line name on a phone", async ({ page }) => {
   });
   expect(menuOverflow).toBe(false);
 });
+
+test("WEB-CPY-01 WEB-CPY-02 copies a line from the add dialog", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Line" }).click();
+  await addStation(page, "Proposal", "Change proposal", true);
+  await addStation(page, "Spec", "Spec document");
+  await addStation(page, "Build", "Build notes");
+
+  await page.getByRole("button", { name: "Line actions" }).click();
+  await page.getByRole("menuitem", { name: "Add a line" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a line" });
+  await expect(
+    dialog.getByRole("radio", { name: "No stations" }),
+  ).toBeChecked();
+  await expect(
+    dialog.getByRole("combobox", { name: "Line to copy" }),
+  ).toBeDisabled();
+  await dialog.getByRole("radio", { name: "A copy of" }).check();
+  await expect(
+    dialog.getByRole("combobox", { name: "Line to copy" }),
+  ).toBeEnabled();
+  await expect(
+    dialog.getByText(
+      "3 stations with their settings and agents. Items are not copied.",
+    ),
+  ).toBeVisible();
+  await dialog.getByLabel("Name").fill("Groundwork line");
+  await dialog.getByRole("button", { name: "Add line" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("button", { name: "Lines" })).toContainText(
+    "Groundwork line",
+  );
+  await expect(page.getByRole("article", { name: "Proposal" })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Spec" })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Build" })).toBeVisible();
+  await expect(
+    page.getByText(
+      "Proposal: 0 building, 0 changes requested, 0 awaiting review",
+    ),
+  ).toBeAttached();
+});
+
+test("WEB-CPY-03 keeps the add dialog open when a copy fails", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Line" }).click();
+  await addStation(page, "Proposal", "Change proposal", true);
+  await page.getByRole("button", { name: "Line actions" }).click();
+  await page.getByRole("menuitem", { name: "Add a line" }).click();
+  const first = page.getByRole("dialog", { name: "Add a line" });
+  await first.getByLabel("Name").fill("Groundwork line");
+  await first.getByRole("button", { name: "Add line" }).click();
+  await expect(first).toBeHidden();
+
+  await page.getByRole("button", { name: "Line actions" }).click();
+  await page.getByRole("menuitem", { name: "Add a line" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a line" });
+  await dialog.getByLabel("Name").fill("Groundwork line");
+  await dialog.getByRole("radio", { name: "A copy of" }).check();
+  await dialog
+    .getByRole("combobox", { name: "Line to copy" })
+    .selectOption({ label: "Main line" });
+  await dialog.getByRole("button", { name: "Add line" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "A line with this name already exists.",
+  );
+  await expect(dialog.getByLabel("Name")).toHaveValue("Groundwork line");
+  await expect(dialog.getByRole("radio", { name: "A copy of" })).toBeChecked();
+  await expect(
+    dialog.getByRole("combobox", { name: "Line to copy" }),
+  ).toHaveValue(/.+/);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("button", { name: "Lines" })).toContainText(
+    "Groundwork line",
+  );
+  await page.getByRole("button", { name: "Lines" }).click();
+  await expect(
+    page.getByRole("menuitemradio", { name: "Main line" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("menuitemradio", { name: "Groundwork line" }),
+  ).toBeVisible();
+  await expect(page.getByRole("menuitemradio")).toHaveCount(2);
+});
+
+test("WEB-CPY-01 wraps a long copy source name on a phone", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Line" }).click();
+  await page.getByRole("button", { name: "Line actions" }).click();
+  await page.getByRole("menuitem", { name: "Add a line" }).click();
+  const add = page.getByRole("dialog", { name: "Add a line" });
+  const longName = "n".repeat(64);
+  await add.getByLabel("Name").fill(longName);
+  await add.getByRole("button", { name: "Add line" }).click();
+  await expect(add).toBeHidden();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Line actions" }).click();
+  await page.getByRole("menuitem", { name: "Add a line" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a line" });
+  await dialog.getByRole("radio", { name: "A copy of" }).check();
+  await dialog
+    .getByRole("combobox", { name: "Line to copy" })
+    .selectOption({ label: longName });
+  await expect(
+    dialog.getByText(
+      "0 stations with their settings and agents. Items are not copied.",
+    ),
+  ).toBeVisible();
+  await settleLayout(page);
+  const overflow = await dialog.evaluate((node) => {
+    const root = node.ownerDocument.documentElement;
+    return (
+      node.scrollWidth > node.clientWidth || root.scrollWidth > root.clientWidth
+    );
+  });
+  expect(overflow).toBe(false);
+});
