@@ -30,6 +30,8 @@ import {
 } from "./links";
 
 const maxStations = 20;
+const maxLines = 20;
+const maxLineName = 64;
 const maxApiKeys = 10;
 const maxProjects = 100;
 const maxAgents = 100;
@@ -279,6 +281,48 @@ export const handlers = [
       return error(401, "unauthenticated", "Sign in required");
     }
     return HttpResponse.json({ lines: listedLines() });
+  }),
+
+  http.post("/api/lines", async ({ request }) => {
+    const denied = gate(request);
+    if (denied) return denied;
+    const parsed = await readLineBody(request, true);
+    if (!parsed.ok || parsed.name === undefined) {
+      return error(400, "invalid_request", "invalid request");
+    }
+    const lines = persistListedLines();
+    if (lines.length >= maxLines) {
+      return error(400, "invalid_request", "invalid request");
+    }
+    if (lineNameTaken(lines, parsed.name)) {
+      return error(409, "name_taken", "a line with this name already exists");
+    }
+    const created: Line = {
+      id: crypto.randomUUID(),
+      name: parsed.name,
+      createdAt: new Date().toISOString(),
+    };
+    db.lines = [...lines, created];
+    return HttpResponse.json(created, { status: 201 });
+  }),
+
+  http.patch("/api/lines/:lineId", async ({ params, request }) => {
+    const denied = gate(request);
+    if (denied) return denied;
+    const parsed = await readLineBody(request, false);
+    if (!parsed.ok) return error(400, "invalid_request", "invalid request");
+    const lines = persistListedLines();
+    const current = lines.find((row) => row.id === String(params.lineId));
+    if (!current) {
+      return error(404, "not_found", "line not found");
+    }
+    const name = parsed.name ?? current.name;
+    if (lineNameTaken(lines, name, current.id)) {
+      return error(409, "name_taken", "a line with this name already exists");
+    }
+    const updated: Line = { ...current, name };
+    db.lines = lines.map((row) => (row.id === current.id ? updated : row));
+    return HttpResponse.json(updated);
   }),
 
   http.get("/api/stations", ({ request }) => {
@@ -3033,6 +3077,45 @@ function listedLines(): Line[] {
       createdAt: firstLineCreatedAt,
     },
   ];
+}
+
+function persistListedLines(): Line[] {
+  const lines = listedLines();
+  if (db.lines.length === 0) db.lines = lines;
+  return db.lines;
+}
+
+function lineNameTaken(lines: Line[], name: string, exceptId?: string) {
+  const key = name.toLowerCase();
+  return lines.some(
+    (line) => line.id !== exceptId && line.name.toLowerCase() === key,
+  );
+}
+
+async function readLineBody(
+  request: Request,
+  creating: boolean,
+): Promise<{ ok: true; name?: string } | { ok: false }> {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return { ok: false };
+  }
+  const record = objectField(body, creating ? ["name", "copyFrom"] : ["name"]);
+  if (!record) return { ok: false };
+  if (creating && record.copyFrom !== undefined && record.copyFrom !== null) {
+    return { ok: false };
+  }
+  if (record.name === undefined) {
+    return creating ? { ok: false } : { ok: true };
+  }
+  if (typeof record.name !== "string") return { ok: false };
+  const name = record.name.trim();
+  if (name.length === 0 || codePoints(name) > maxLineName) {
+    return { ok: false };
+  }
+  return { ok: true, name };
 }
 
 function withStationDefaults(station: Station): Station {

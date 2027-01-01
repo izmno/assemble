@@ -2,8 +2,8 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AddStationDialog } from "@/components/add-station-dialog";
-import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
+import { LineActionsMenu } from "@/components/line-actions-menu";
 import {
   CountsAlert,
   type LineCountRow,
@@ -13,6 +13,7 @@ import {
   WorkerCounts,
   WorkOnTheLine,
 } from "@/components/line-counts";
+import { LineDialog } from "@/components/line-dialog";
 import { InboxRow } from "@/components/line-inbox";
 import { LineMenu, UnknownLineNotice } from "@/components/line-menu";
 import {
@@ -54,17 +55,22 @@ function LineHeading({
   lines,
   chosenId,
   onChoose,
+  onRename,
+  onAdd,
 }: {
   lines: Line[];
   chosenId: string;
   onChoose: (lineId: string) => void;
+  onRename: () => void;
+  onAdd: () => void;
 }) {
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2">
+    <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
       <h1 className="text-2xl font-medium tracking-tight">Line</h1>
       {lines.length > 1 ? (
         <LineMenu lines={lines} chosenId={chosenId} onChoose={onChoose} />
       ) : null}
+      <LineActionsMenu onRename={onRename} onAdd={onAdd} />
     </div>
   );
 }
@@ -94,6 +100,8 @@ function LinePage() {
   const navigate = useNavigate();
   const routeNavigate = Route.useNavigate();
   const [open, setOpen] = useState(false);
+  const [addingLine, setAddingLine] = useState(false);
+  const [renamingLine, setRenamingLine] = useState(false);
   const [position, setPosition] = useState(1);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [focusEmpty, setFocusEmpty] = useState(false);
@@ -131,6 +139,8 @@ function LinePage() {
     setOpen(false);
     setEditing(null);
     setRemoving(null);
+    setAddingLine(false);
+    setRenamingLine(false);
   }, [chosenId]);
 
   useEffect(() => {
@@ -253,9 +263,16 @@ function LinePage() {
   }
 
   const count = rows.length;
+  const chosenLine = lineRows.find((row) => row.id === chosenId);
   const heading =
     chosenId != null ? (
-      <LineHeading lines={lineRows} chosenId={chosenId} onChoose={chooseLine} />
+      <LineHeading
+        lines={lineRows}
+        chosenId={chosenId}
+        onChoose={chooseLine}
+        onRename={() => setRenamingLine(true)}
+        onAdd={() => setAddingLine(true)}
+      />
     ) : (
       <h1 className="text-2xl font-medium tracking-tight">Line</h1>
     );
@@ -263,49 +280,30 @@ function LinePage() {
   return (
     <>
       {count === 0 ? (
-        multiLine ? (
-          <div className="mx-auto flex w-full max-w-lg flex-col items-start gap-3 py-10">
-            <p className="font-mono text-xs tracking-[0.16em] text-muted-foreground uppercase">
-              Stations
-            </p>
-            {heading}
-            <p className="text-sm leading-6 text-muted-foreground">
-              No stations yet. The assembly line will appear here once a
-              pipeline is configured.
-            </p>
-            <InboxRow waiting={line.waiting} takes={null} />
-            <div className="self-end">
-              <Button
-                type="button"
-                id="add-first-station"
-                onClick={() => openAt(1)}
-              >
-                Add your first station
-              </Button>
-            </div>
+        <div className="mx-auto flex w-full min-w-0 max-w-lg flex-col items-start gap-3 py-10">
+          <p className="font-mono text-xs tracking-[0.16em] text-muted-foreground uppercase">
+            Stations
+          </p>
+          {heading}
+          <p className="text-sm leading-6 text-muted-foreground">
+            No stations yet. The assembly line will appear here once a pipeline
+            is configured.
+          </p>
+          <InboxRow waiting={line.waiting} takes={null} />
+          <div className="self-end">
+            <Button
+              type="button"
+              id="add-first-station"
+              onClick={() => openAt(1)}
+            >
+              Add your first station
+            </Button>
           </div>
-        ) : (
-          <EmptyState
-            kicker="Stations"
-            title="Line"
-            description="No stations yet. The assembly line will appear here once a pipeline is configured."
-          >
-            <InboxRow waiting={line.waiting} takes={null} />
-            <div className="self-end">
-              <Button
-                type="button"
-                id="add-first-station"
-                onClick={() => openAt(1)}
-              >
-                Add your first station
-              </Button>
-            </div>
-          </EmptyState>
-        )
+        </div>
       ) : (
         <div className="flex flex-col gap-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
+            <div className="min-w-0 max-w-full">
               <p className="font-mono text-xs tracking-[0.16em] text-muted-foreground uppercase">
                 Stations
               </p>
@@ -395,6 +393,24 @@ function LinePage() {
         }}
         onUpdated={(station) => setFocusId(station.id)}
         onRestoreFocus={restoreActions}
+      />
+      <LineDialog
+        open={addingLine}
+        lineCount={lineRows.length}
+        onOpenChange={setAddingLine}
+        onCreated={(created) => {
+          rememberLinePage(created.id);
+          void routeNavigate({
+            search: { line: created.id },
+            replace: true,
+          });
+        }}
+      />
+      <LineDialog
+        open={renamingLine}
+        line={chosenLine}
+        lineCount={lineRows.length}
+        onOpenChange={setRenamingLine}
       />
       <RemoveStationDialog
         station={removing}
