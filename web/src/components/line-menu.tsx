@@ -24,17 +24,28 @@ export function LineMenu({
         <Button
           type="button"
           variant="outline"
-          className="max-w-full min-w-0"
+          className="h-auto max-w-full min-w-0 shrink whitespace-normal"
           aria-label="Lines"
         >
-          <span className="truncate">{chosen?.name ?? "Line"}</span>
+          <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+            {chosen?.name ?? "Line"}
+          </span>
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-44">
+      <DropdownMenuContent
+        align="start"
+        className="min-w-44 max-w-[min(24rem,calc(100vw-2rem))]"
+      >
         <DropdownMenuRadioGroup value={chosenId} onValueChange={onChoose}>
           {lines.map((line) => (
-            <DropdownMenuRadioItem key={line.id} value={line.id}>
-              {line.name}
+            <DropdownMenuRadioItem
+              key={line.id}
+              value={line.id}
+              className="w-full min-w-0 items-start whitespace-normal"
+            >
+              <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
+                {line.name}
+              </span>
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

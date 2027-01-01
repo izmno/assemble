@@ -995,3 +995,88 @@ test("keeps send-back lists usable on a phone-width line", async ({ page }) => {
     }),
   ).toBeVisible();
 });
+
+test("WEB-LNE-01 WEB-LNE-02 WEB-LNE-03 adds a line from the actions menu", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Line" }).click();
+  await expect(
+    page.getByRole("button", { name: "Line actions" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Line actions" }).click();
+  await page.getByRole("menuitem", { name: "Add a line" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a line" });
+  await expect(
+    dialog.getByText("Choose this line for a project to send its items here."),
+  ).toBeVisible();
+  await dialog.getByLabel("Name").fill("Groundwork line");
+  await dialog.getByRole("button", { name: "Add line" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(/No stations yet/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Lines" })).toContainText(
+    "Groundwork line",
+  );
+});
+
+test("WEB-LNE-07 renames the chosen line", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Line" }).click();
+  await addStation(page, "Proposal", "Change proposal", true);
+  await page.getByRole("button", { name: "Line actions" }).click();
+  await page.getByRole("menuitem", { name: "Add a line" }).click();
+  const add = page.getByRole("dialog", { name: "Add a line" });
+  await add.getByLabel("Name").fill("Groundwork line");
+  await add.getByRole("button", { name: "Add line" }).click();
+  await expect(add).toBeHidden();
+  await page.getByRole("button", { name: "Lines" }).click();
+  await page.getByRole("menuitemradio", { name: "Main line" }).click();
+  await expect(page.getByRole("article", { name: "Proposal" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Line actions" }).click();
+  await page.getByRole("menuitem", { name: "Rename this line" }).click();
+  const rename = page.getByRole("dialog", { name: "Rename this line" });
+  await expect(rename.getByLabel("Name")).toHaveValue("Main line");
+  await rename.getByLabel("Name").fill("Software line");
+  await rename.getByRole("button", { name: "Save" }).click();
+  await expect(rename).toBeHidden();
+  await expect(page.getByRole("button", { name: "Lines" })).toContainText(
+    "Software line",
+  );
+  await expect(page.getByRole("article", { name: "Proposal" })).toBeVisible();
+});
+
+test("WEB-LNE-02 wraps a long line name on a phone", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Line" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Line actions" }).click();
+  await page.getByRole("menuitem", { name: "Add a line" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a line" });
+  const longName = "n".repeat(64);
+  await dialog.getByLabel("Name").fill(longName);
+  await dialog.getByRole("button", { name: "Add line" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("button", { name: "Lines" })).toContainText(
+    longName,
+  );
+  await page.getByRole("button", { name: "Lines" }).click();
+  await expect(
+    page.getByRole("menuitemradio", { name: longName }),
+  ).toBeVisible();
+  await settleLayout(page);
+  const overflow = await page.evaluate(
+    "document.documentElement.scrollWidth > document.documentElement.clientWidth",
+  );
+  expect(overflow).toBe(false);
+  const menuOverflow = await page.getByRole("menu").evaluate((menu) => {
+    const root = menu.ownerDocument.documentElement;
+    return (
+      menu.scrollWidth > menu.clientWidth || root.scrollWidth > root.clientWidth
+    );
+  });
+  expect(menuOverflow).toBe(false);
+});
