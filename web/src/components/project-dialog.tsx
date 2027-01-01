@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -62,6 +62,11 @@ export function ProjectDialog({
   const [description, setDescription] = useState("");
   const [chosenLineId, setChosenLineId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [focusAfterError, setFocusAfterError] = useState<
+    "name" | "error" | null
+  >(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const formErrorRef = useRef<HTMLParagraphElement>(null);
   const resetKey = `${open}:${project?.id ?? ""}`;
   const [seen, setSeen] = useState(resetKey);
 
@@ -71,7 +76,18 @@ export function ProjectDialog({
     setDescription(project?.description ?? "");
     setChosenLineId(null);
     setFormError(null);
+    setFocusAfterError(null);
   }
+
+  useEffect(() => {
+    if (!focusAfterError) return;
+    if (focusAfterError === "name") {
+      nameRef.current?.focus();
+    } else {
+      formErrorRef.current?.focus();
+    }
+    setFocusAfterError(null);
+  }, [focusAfterError]);
 
   const lineRows = linesQuery.data?.lines ?? [];
   const showLine = linesQuery.isSuccess && lineRows.length > 1;
@@ -110,13 +126,16 @@ export function ProjectDialog({
   function noteError(error: unknown) {
     if (error instanceof ApiError && error.code === "name_taken") {
       setFormError("A project with this name already exists.");
+      setFocusAfterError("name");
       return;
     }
     if (error instanceof ApiError && error.status === 400 && error.message) {
       setFormError(error.message);
+      setFocusAfterError("error");
       return;
     }
     setFormError("Could not save the project.");
+    setFocusAfterError("error");
   }
 
   return (
@@ -168,12 +187,27 @@ export function ProjectDialog({
               </span>
             </div>
             <Input
+              ref={nameRef}
               id={nameId}
               name="name"
               value={name}
               aria-required="true"
-              aria-invalid={nameOver ? true : undefined}
-              aria-describedby={nameOver ? nameErrorId : undefined}
+              aria-invalid={
+                nameOver ||
+                formError === "A project with this name already exists."
+                  ? true
+                  : undefined
+              }
+              aria-describedby={
+                [
+                  nameOver ? nameErrorId : null,
+                  formError === "A project with this name already exists."
+                    ? formErrorId
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
               autoComplete="off"
               onChange={(event) => setName(event.target.value)}
             />
@@ -268,8 +302,10 @@ export function ProjectDialog({
           ) : null}
           {formError ? (
             <p
+              ref={formErrorRef}
               id={formErrorId}
               role="alert"
+              tabIndex={-1}
               className="text-sm break-words text-destructive [overflow-wrap:anywhere]"
             >
               {formError}

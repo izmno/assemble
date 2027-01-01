@@ -15,7 +15,10 @@ test("WEB-PRJ-01 WEB-PRJ-02 chooses a project's line when more than one line exi
 
   await page.getByRole("link", { name: "Projects" }).click();
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
-  await page.getByRole("button", { name: "Add project" }).click();
+  await expect(
+    page.getByText("No projects yet. Add the first one."),
+  ).toBeVisible();
+  await page.locator("#add-project").click();
   const add = page.getByRole("dialog", { name: "Add project" });
   await expect(add.getByLabel("Line")).toHaveValue(/.+/);
   await expect(add.getByLabel("Line").locator("option").nth(0)).toHaveText(
@@ -60,6 +63,9 @@ test("WEB-PRJ-01 hides the line name and selector when only one line exists", as
   await page.goto("/");
   await page.getByRole("link", { name: "Sign in" }).click();
   await page.getByRole("link", { name: "Projects" }).click();
+  await expect(
+    page.getByText("No projects yet. Add the first one."),
+  ).toBeVisible();
   await page.locator("#add-project").click();
   const add = page.getByRole("dialog", { name: "Add project" });
   await expect(add.getByLabel("Line")).toHaveCount(0);

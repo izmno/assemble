@@ -321,6 +321,7 @@ describe("project lines", () => {
     expect(
       await within(dialog).findByText("That line cannot be used."),
     ).toBeVisible();
+    expect(within(dialog).getByRole("alert")).toHaveFocus();
     expect(
       screen.getByRole("dialog", { name: "Edit project" }),
     ).toBeInTheDocument();
