@@ -1049,6 +1049,43 @@ export const handlers = [
     if (!db.authenticated) {
       return error(401, "unauthenticated", "Sign in required");
     }
+    const mediaTypeHeader = request.headers.get("content-type") ?? "";
+    const mediaTypeName = mediaTypeHeader.split(";")[0]?.trim().toLowerCase();
+    if (mediaTypeName === "application/pdf") {
+      const bytes = new Uint8Array(await request.arrayBuffer());
+      if (bytes.byteLength > maxArtifactBytes) {
+        return error(413, "too_large", `limit ${maxArtifactBytes} bytes`);
+      }
+      const prefix = new TextDecoder().decode(bytes.subarray(0, 5));
+      if (prefix !== "%PDF-") {
+        return error(400, "invalid_request", "invalid request");
+      }
+      const stored: MockStoredDocument = {
+        id: crypto.randomUUID(),
+        version: 1,
+        typeId: builtinPdfTypeId,
+        mediaType: "application/pdf",
+        content: "Pan the map",
+        sizeBytes: bytes.byteLength,
+        createdBy: db.user.displayName,
+        createdAt: new Date().toISOString(),
+      };
+      db.documents = [...db.documents, stored];
+      return HttpResponse.json(
+        {
+          id: stored.id,
+          version: stored.version,
+          typeId: stored.typeId,
+          typeVersion: 1,
+          mediaType: stored.mediaType,
+          sizeBytes: stored.sizeBytes,
+          sha256: "0".repeat(64),
+          createdBy: stored.createdBy,
+          createdAt: stored.createdAt,
+        },
+        { status: 201 },
+      );
+    }
     let body: unknown;
     try {
       body = await request.json();

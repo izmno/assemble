@@ -109,14 +109,14 @@ describe("submit artifact files", () => {
       within(dialog).getByRole("tab", { name: "Choose a file" }),
     );
     const dropzone = within(dialog).getByText(
-      "Drop an HTML or Markdown file here, or choose a file",
+      "Drop an HTML, PDF or Markdown file here, or choose a file",
     );
     dropFile(
       dropzone,
-      new File(["pdf"], "report.pdf", { type: "application/pdf" }),
+      new File(["notes"], "notes.txt", { type: "text/plain" }),
     );
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "Choose an HTML or Markdown file.",
+      "Choose an HTML, PDF or Markdown file.",
     );
     expect(
       within(dialog).getByRole("button", { name: /^Submit$/ }),
