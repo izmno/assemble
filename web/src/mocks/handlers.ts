@@ -1865,7 +1865,7 @@ export const handlers = [
       id: crypto.randomUUID(),
       name: parsed.name,
       description: parsed.description ?? null,
-      lineId: null,
+      lineId: parsed.lineId === undefined ? null : parsed.lineId,
       createdAt: new Date().toISOString(),
     };
     db.projects = [...projects, created];
@@ -1893,6 +1893,7 @@ export const handlers = [
         parsed.description === undefined
           ? current.description
           : parsed.description,
+      lineId: parsed.lineId === undefined ? current.lineId : parsed.lineId,
     };
     db.projects = projects.map((row) =>
       row.id === current.id ? updated : row,
@@ -2053,6 +2054,7 @@ async function readProjectBody(
       ok: true;
       name: string | undefined;
       description: string | null | undefined;
+      lineId: string | null | undefined;
     }
   | { ok: false }
 > {
@@ -2065,9 +2067,15 @@ async function readProjectBody(
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return { ok: false };
   }
-  const record = body as { name?: unknown; description?: unknown };
+  const record = body as {
+    name?: unknown;
+    description?: unknown;
+    lineId?: unknown;
+  };
   for (const key of Object.keys(record)) {
-    if (key !== "name" && key !== "description") return { ok: false };
+    if (key !== "name" && key !== "description" && key !== "lineId") {
+      return { ok: false };
+    }
   }
   let name: string | undefined;
   if ("name" in record) {
@@ -2097,7 +2105,21 @@ async function readProjectBody(
   } else if (requireName) {
     description = null;
   }
-  return { ok: true, name, description };
+  let lineId: string | null | undefined;
+  if ("lineId" in record) {
+    if (record.lineId === null) {
+      lineId = null;
+    } else if (typeof record.lineId === "string" && record.lineId !== "") {
+      const lines = persistListedLines();
+      if (!lines.some((line) => line.id === record.lineId)) {
+        return { ok: false };
+      }
+      lineId = record.lineId;
+    } else {
+      return { ok: false };
+    }
+  }
+  return { ok: true, name, description, lineId };
 }
 
 function emptyCounts(): LineCounts {

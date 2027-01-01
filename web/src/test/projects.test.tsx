@@ -352,6 +352,7 @@ describe("projects page", () => {
       ),
     ).toBeVisible();
     expect(within(dialog).getByLabelText("Name")).toHaveValue("goblinery");
+    expect(within(dialog).getByLabelText("Name")).toHaveFocus();
     expect(
       screen.getByRole("dialog", { name: "Add project" }),
     ).toBeInTheDocument();
@@ -419,6 +420,7 @@ describe("projects page", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "Could not save the project.",
     );
+    expect(within(dialog).getByRole("alert")).toHaveFocus();
     expect(within(dialog).getByLabelText("Name")).toHaveValue("Groundwork");
     expect(within(dialog).getByLabelText("Description")).toHaveValue(
       "Foundations",
