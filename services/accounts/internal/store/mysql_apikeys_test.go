@@ -263,8 +263,9 @@ func TestMigrateApiKeysKeepsUsersAndSessions(t *testing.T) {
 	db := empty(t)
 	migrateTo(t, 3)
 	ctx := context.Background()
-	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-	expires := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	start := time.Now().UTC().Truncate(time.Second)
+	now := start.Add(-time.Hour)
+	expires := start.Add(24 * time.Hour)
 	users := []string{
 		"11111111-1111-4111-8111-111111111111",
 		"22222222-2222-4222-8222-222222222222",
