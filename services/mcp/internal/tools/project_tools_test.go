@@ -309,7 +309,7 @@ func TestMCP_PRJ_12(t *testing.T) {
 	for _, args := range []any{
 		map[string]any{"name": "Other"},
 		map[string]any{"projectId": 1, "name": "Other"},
-		map[string]any{"projectId": id, "name": "Other", "lineId": "x"},
+		map[string]any{"projectId": id, "name": "Other", "line": "x"},
 	} {
 		res = callToolOK(t, cs, "update_project", args)
 		if !res.IsError || !strings.HasPrefix(toolText(res), "invalid_request") || fake.projects[0].Name != "Groundwork" {

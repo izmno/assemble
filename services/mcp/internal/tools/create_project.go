@@ -23,12 +23,15 @@ type createProjectInput struct {
 	Name        string  `json:"name" jsonschema:"Project name. Required, trimmed, 1 to 64 characters, unique ignoring case."`
 	Description *string `json:"description,omitempty" jsonschema:"Project description. Omit it, send null, or send an empty string when the project has none. At most 500 characters, stored as sent."`
 	Rules       *string `json:"rules,omitempty" jsonschema:"Project rules. Omit it or send an empty string to store no rules. At most 10000 characters, stored as sent."`
+	LineID      *string `json:"lineId,omitempty" jsonschema:"Line id from list_lines. Omit it or send null to use the first line."`
 }
 
 type createProjectCall struct {
 	Name        string
 	Description *string
 	Rules       *string
+	LineID      *string
+	HasLineID   bool
 }
 
 func createProject(d Deps) Tool {
@@ -64,7 +67,7 @@ func createProject(d Deps) Tool {
 }
 
 func decodeCreateProject(raw json.RawMessage) (createProjectCall, error) {
-	obj, err := decodeProjectArgs(raw, map[string]bool{"name": true, "description": true, "rules": true})
+	obj, err := decodeProjectArgs(raw, map[string]bool{"name": true, "description": true, "rules": true, "lineId": true})
 	if err != nil {
 		return createProjectCall{}, err
 	}
@@ -91,12 +94,25 @@ func decodeCreateProject(raw json.RawMessage) (createProjectCall, error) {
 		}
 		in.Rules = &rules
 	}
+	if lineRaw, hasLine := obj["lineId"]; hasLine {
+		line, err := decodeLineID(lineRaw)
+		if err != nil {
+			return createProjectCall{}, err
+		}
+		in.LineID = line
+		in.HasLineID = true
+	}
 	return in, nil
 }
 
 func createProjectTypedHandler(d Deps) mcp.ToolHandlerFor[createProjectInput, projectRulesAnswer] {
 	return func(ctx context.Context, req *mcp.CallToolRequest, in createProjectInput) (*mcp.CallToolResult, projectRulesAnswer, error) {
-		return createProjectHandler(d)(ctx, req, createProjectCall(in))
+		call := createProjectCall{Name: in.Name, Description: in.Description, Rules: in.Rules}
+		if in.LineID != nil {
+			call.LineID = in.LineID
+			call.HasLineID = true
+		}
+		return createProjectHandler(d)(ctx, req, call)
 	}
 }
 
@@ -124,9 +140,11 @@ func createProjectHandler(d Deps) mcp.ToolHandlerFor[createProjectCall, projectR
 		created, err := d.Board.CreateProject(ctx, board.NewProject{
 			Name:        name,
 			Description: storedDescription(in.Description),
+			LineID:      in.LineID,
+			SetLineID:   in.HasLineID,
 		})
 		if err != nil {
-			return nil, projectRulesAnswer{}, createProjectFailure(ctx, d, err)
+			return nil, projectRulesAnswer{}, createProjectFailure(ctx, d, err, in)
 		}
 		rules, revision := "", 0
 		if in.Rules != nil && *in.Rules != "" {
@@ -140,11 +158,11 @@ func createProjectHandler(d Deps) mcp.ToolHandlerFor[createProjectCall, projectR
 			}
 			rules, revision = stored.Rules, stored.Revision
 		}
-		return nil, projectRulesAnswer{Project: ruledProjectView(created.ID, created.Name, created.Description, rules, revision)}, nil
+		return nil, projectRulesAnswer{Project: ruledProjectView(created.ID, created.Name, created.Description, rules, revision, created.LineID)}, nil
 	}
 }
 
-func createProjectFailure(ctx context.Context, d Deps, err error) error {
+func createProjectFailure(ctx context.Context, d Deps, err error, in createProjectCall) error {
 	var api *board.APIError
 	if errors.As(err, &api) && api.Status == http.StatusBadRequest {
 		projects, listErr := d.Board.ListProjects(ctx)
@@ -155,5 +173,5 @@ func createProjectFailure(ctx context.Context, d Deps, err error) error {
 			return errors.New("invalid_request: at most 100 projects")
 		}
 	}
-	return projectFailure(err)
+	return projectLineFailure(err, in.LineID, in.HasLineID)
 }
