@@ -18,6 +18,7 @@ import (
 	"github.com/Izmno/assemble/services/mcp/internal/board"       // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/mcp/internal/config"      // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/mcp/internal/connections" // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/mcp/internal/stations"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/mcp/internal/tools"       // pragma: allowlist secret
 )
 
@@ -43,6 +44,16 @@ func WithBoard(c *board.Client) Option {
 	return func(h *handler) {
 		if c != nil {
 			h.board = c
+		}
+	}
+}
+
+// WithStations supplies the stations client for list_lines.
+// A nil client leaves that tool unavailable.
+func WithStations(c *stations.Client) Option {
+	return func(h *handler) {
+		if c != nil {
+			h.stations = c
 		}
 	}
 }
@@ -78,7 +89,7 @@ func New(cfg config.Config, users *accounts.Client, ready func() bool, log *slog
 	for _, opt := range opts {
 		opt(h)
 	}
-	srv, err := tools.NewServer(tools.Deps{Board: h.board}, log)
+	srv, err := tools.NewServer(tools.Deps{Board: h.board, Stations: h.stations}, log)
 	if err != nil {
 		return nil, err
 	}
@@ -107,6 +118,7 @@ type handler struct {
 	users    *accounts.Client
 	conns    *connections.Service
 	board    tools.Board
+	stations tools.Stations
 	sdk      http.Handler
 }
 

@@ -45,6 +45,11 @@ type Config struct {
 	Board struct {
 		BaseURL string `env:"BASE_URL" desc:"Board base URL. Required for assemble mcp when sign-in is configured; ignored by assemble all"`
 	} `env:"BOARD"`
+	// Stations is optional. assemble all calls stations in-process and ignores BaseURL.
+	// An empty BaseURL leaves list_lines unavailable when no in-process handler is registered.
+	Stations struct {
+		BaseURL string `env:"BASE_URL" desc:"Stations base URL. Optional; assemble all calls stations in-process and ignores it"`
+	} `env:"STATIONS"`
 }
 
 // Load reads Config from the environment.
@@ -85,6 +90,11 @@ func (c Config) Validate() error {
 	if c.Board.BaseURL != "" {
 		if err := absoluteHTTPURL(c.Board.BaseURL); err != nil {
 			errs = append(errs, conf.FieldError("Board.BaseURL", err))
+		}
+	}
+	if c.Stations.BaseURL != "" {
+		if err := absoluteHTTPURL(c.Stations.BaseURL); err != nil {
+			errs = append(errs, conf.FieldError("Stations.BaseURL", err))
 		}
 	}
 	if c.DB.DSN != "" {

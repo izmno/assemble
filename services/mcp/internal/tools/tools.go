@@ -32,14 +32,17 @@ import (
 // create_item, list_items, list_projects, create_project, update_project,
 // get_artifact, claim_work, release_work, submit_artifact, submit_inspection,
 // post_message, and review_item then report that it is unavailable.
+// Stations may be nil when stations is not configured. list_lines then
+// reports that it is unavailable.
 type Deps struct {
-	Board Board
+	Board    Board
+	Stations Stations
 }
 
 // all lists every tool defined with def, in registration order.
 // whoami is registered after this list.
 func all(d Deps) []Tool {
-	return []Tool{listWork(d), getItem(d), createItem(d), listItems(d), listProjects(d), createProject(d), updateProject(d), getArtifact(d), claimWork(d), releaseWork(d), submitArtifact(d), submitInspection(d), postMessage(d), reviewItem(d)}
+	return []Tool{listWork(d), getItem(d), createItem(d), listItems(d), listLines(d), listProjects(d), createProject(d), updateProject(d), getArtifact(d), claimWork(d), releaseWork(d), submitArtifact(d), submitInspection(d), postMessage(d), reviewItem(d)}
 }
 
 // NewServer builds the MCP server with every tool registered.

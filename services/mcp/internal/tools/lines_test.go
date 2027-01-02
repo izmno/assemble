@@ -149,7 +149,7 @@ func TestMCPLineContractUnchanged(t *testing.T) {
 	tools := publishedTools(t)
 	wantNames := []string{
 		"claim_work", "create_item", "create_project", "get_artifact", "get_item", "list_items",
-		"list_projects", "list_work", "post_message", "release_work", "review_item",
+		"list_lines", "list_projects", "list_work", "post_message", "release_work", "review_item",
 		"submit_artifact", "submit_inspection", "update_project", "whoami",
 	}
 	if len(tools) != len(wantNames) {
@@ -201,6 +201,7 @@ func TestMCPLineContractUnchanged(t *testing.T) {
 				"stationId": {"string"},
 			},
 		},
+		"list_lines":    {},
 		"list_projects": {},
 		"list_work": {
 			required: []string{"role"},
