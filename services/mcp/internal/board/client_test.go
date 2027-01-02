@@ -1005,6 +1005,55 @@ func TestClientCreateAndUpdateProject(t *testing.T) {
 	}
 }
 
+func TestClientProjectRulesStateAndPut(t *testing.T) {
+	var method, path, raw, userHeader string
+	var status int
+	var reply string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, path = r.Method, r.URL.EscapedPath()
+		userHeader = r.Header.Get("X-User-Id")
+		raw = ""
+		if r.Body != nil {
+			buf, _ := io.ReadAll(r.Body)
+			raw = string(buf)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, reply)
+	}))
+	defer srv.Close()
+	c := New(srv.URL)
+
+	const project = "7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	status = http.StatusOK
+	reply = `{"rules":"Keep maps printable.","revision":3}`
+	got, err := c.GetProjectRulesState(context.Background(), project)
+	if err != nil || method != http.MethodGet || path != "/v1/projects/"+project+"/rules" || got.Rules != "Keep maps printable." || got.Revision != 3 {
+		t.Fatalf("%s %s %+v %v", method, path, got, err)
+	}
+
+	reply = `{"rules":"Keep maps printable on A4.","revision":4}`
+	got, err = c.PutProjectRules(context.Background(), project, ProjectRulesWrite{
+		UserID: "11111111-1111-4111-8111-111111111111", Rules: "Keep maps printable on A4.", Revision: 3,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodPut || path != "/v1/projects/"+project+"/rules" || userHeader != "11111111-1111-4111-8111-111111111111" {
+		t.Fatalf("%s %s user %q", method, path, userHeader)
+	}
+	if raw != `{"rules":"Keep maps printable on A4.","revision":3}` || got.Rules != "Keep maps printable on A4." || got.Revision != 4 {
+		t.Fatalf("body %s got %+v", raw, got)
+	}
+
+	status, reply = http.StatusConflict, `{"error":{"code":"stale_revision","message":"rules revision is stale"}}`
+	_, err = c.PutProjectRules(context.Background(), project, ProjectRulesWrite{UserID: "u", Rules: "Other", Revision: 3})
+	var api *APIError
+	if !errors.As(err, &api) || api.Status != http.StatusConflict || api.Code != "stale_revision" {
+		t.Fatalf("%v", err)
+	}
+}
+
 func TestClientGetItemEditAndPatchItemProject(t *testing.T) {
 	var method, path, raw string
 	var status int

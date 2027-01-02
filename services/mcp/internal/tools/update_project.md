@@ -1,15 +1,15 @@
-Change a project's name, description, or both.
+Change a project's name, description, rules, or a combination of those.
 
-Pass projectId from list_projects. At least one of name or description is required. Omitted fields stay as they are.
+Pass projectId from list_projects. At least one of name, description, or rules is required. Omitted fields stay as they are.
 
-Name is trimmed and 1 to 64 characters. Changing only the letter case of this project's own name stores the new spelling. A name another project has, ignoring case, is name_taken.
+Name is trimmed, 1 to 64 characters. A name another project has, ignoring case, is name_taken.
 
-Description replaces the current description. An empty string or null removes it. Omit description to keep the current value. A description is at most 500 characters and is stored as sent.
+Description replaces the current description. "" or null removes it. Omit it to keep the current value. At most 500 characters.
 
-The result is the stored project after the change: id, name, and description. description is null when the project has none.
+rules replaces the whole text, at most 10,000 characters. New rules replace the whole text, so read the current rules with get_project first and keep what should stay. Rules are changed only when the user asks. Send rulesRevision from get_project with rules. "" removes the rules. Omit rules to keep them.
 
-Repeating the same values stores the same project.
+The result is id, name, description, rules, and rulesRevision after the change.
 
-Any signed-in caller can change a project. Signing in with OAuth or an API key works the same way.
+Any signed-in caller can change a project.
 
-Errors are invalid_request when neither name nor description is sent, when a field is outside its limit, or when the arguments are not valid; not_found when projectId is unknown or malformed; name_taken when another project already has that name; and unavailable when the board is down.
+Errors: invalid_request, not_found, name_taken, stale_revision, unavailable.

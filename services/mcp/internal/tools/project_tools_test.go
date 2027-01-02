@@ -294,7 +294,7 @@ func TestMCP_PRJ_11(t *testing.T) {
 func TestMCP_PRJ_12(t *testing.T) {
 	fake := &fakeBoard{}
 	cs := connectBoard(t, fake, projectUser())
-	res := callToolOK(t, cs, "create_project", map[string]any{"name": "Groundwork", "rules": "Go only."})
+	res := callToolOK(t, cs, "create_project", map[string]any{"name": "Groundwork", "rule": "Go only."})
 	if !res.IsError || !strings.HasPrefix(toolText(res), "invalid_request") || len(fake.projects) != 0 {
 		t.Fatalf("%q %+v", toolText(res), fake.projects)
 	}

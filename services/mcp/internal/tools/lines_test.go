@@ -148,7 +148,7 @@ func TestCreateItemStationAnyLine(t *testing.T) {
 func TestMCPLineContractUnchanged(t *testing.T) {
 	tools := publishedTools(t)
 	wantNames := []string{
-		"claim_work", "create_item", "create_project", "get_artifact", "get_item", "list_items",
+		"claim_work", "create_item", "create_project", "get_artifact", "get_item", "get_project", "list_items",
 		"list_lines", "list_projects", "list_work", "post_message", "release_work", "review_item",
 		"set_item_project", "submit_artifact", "submit_inspection", "update_project", "whoami",
 	}
@@ -194,6 +194,10 @@ func TestMCPLineContractUnchanged(t *testing.T) {
 		"get_item": {
 			required: []string{"itemId"},
 			props:    map[string][]string{"itemId": {"string"}},
+		},
+		"get_project": {
+			required: []string{"projectId"},
+			props:    map[string][]string{"projectId": {"string"}},
 		},
 		"list_items": {
 			props: map[string][]string{

@@ -29,10 +29,10 @@ import (
 // Deps holds what tool handlers need to reach the services that own the
 // data. Handlers call those services' APIs, never their stores.
 // Board may be nil when the board is not configured. list_work, get_item,
-// create_item, set_item_project, list_items, list_projects, create_project,
-// update_project, get_artifact, claim_work, release_work, submit_artifact,
-// submit_inspection, post_message, and review_item then report that it is
-// unavailable.
+// create_item, set_item_project, list_items, list_projects, get_project,
+// create_project, update_project, get_artifact, claim_work, release_work,
+// submit_artifact, submit_inspection, post_message, and review_item then
+// report that it is unavailable.
 // Stations may be nil when stations is not configured. list_lines then
 // reports that it is unavailable.
 type Deps struct {
@@ -43,7 +43,7 @@ type Deps struct {
 // all lists every tool defined with def, in registration order.
 // whoami is registered after this list.
 func all(d Deps) []Tool {
-	return []Tool{listWork(d), getItem(d), createItem(d), setItemProject(d), listItems(d), listLines(d), listProjects(d), createProject(d), updateProject(d), getArtifact(d), claimWork(d), releaseWork(d), submitArtifact(d), submitInspection(d), postMessage(d), reviewItem(d)}
+	return []Tool{listWork(d), getItem(d), createItem(d), setItemProject(d), listItems(d), listLines(d), listProjects(d), getProject(d), createProject(d), updateProject(d), getArtifact(d), claimWork(d), releaseWork(d), submitArtifact(d), submitInspection(d), postMessage(d), reviewItem(d)}
 }
 
 // NewServer builds the MCP server with every tool registered.
