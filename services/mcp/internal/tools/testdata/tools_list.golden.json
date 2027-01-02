@@ -264,7 +264,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Add a project with a name and an optional description and rules.\n\nCall list_projects first. Add a project only when the user asks for one.\n\nName is required, trimmed, 1 to 64 characters, unique ignoring case. At most 100 projects can be stored.\n\nDescription is optional. Omit it, send null, or send \"\" when the project has none. At most 500 characters, stored as sent.\n\nrules is optional, at most 10,000 characters. New rules replace the whole text, so read the current rules with get_project first and keep what should stay. Rules are changed only when the user asks. Omit rules or send \"\" to store no rules.\n\nThe result is id, name, description, rules, and rulesRevision. description is null when the project has none. rules is \"\" and rulesRevision is 0 when no rules were stored.\n\nThis call is not idempotent. The same name again is name_taken.\n\nAny signed-in caller can add a project.\n\nErrors: invalid_request, name_taken, unavailable.\n\n## Examples\n\nAdd a project with a description:\n\n```json\n{\"name\":\"Groundwork\",\"description\":\"Go building blocks\"}\n```\n\nAdd a project with rules:\n\n```json\n{\"name\":\"Groundwork\",\"rules\":\"Go only.\"}\n```\n\nAdd a project only when the user asks for one.",
+      "description": "Add a project with a name and an optional description and rules.\n\nCall list_projects first. Add a project only when the user asks for one.\n\nName is required, trimmed, 1 to 64 characters, unique ignoring case. At most 100 projects can be stored.\n\nDescription is optional. Omit it, send null, or send \"\" when the project has none. At most 500 characters, stored as sent.\n\nrules is optional, at most 10,000 characters. New rules replace the whole text, so read the current rules with get_project first and keep what should stay. Rules are changed only when the user asks. Omit rules or send \"\" to store no rules.\n\nlineId comes from list_lines. Omit it or send null to use the first line. null means the first line.\n\nThe result is id, name, description, rules, rulesRevision, and lineId. description is null when the project has none. rules is \"\" and rulesRevision is 0 when no rules were stored. lineId is null when the project uses the first line.\n\nThis call is not idempotent. The same name again is name_taken.\n\nAny signed-in caller can add a project.\n\nErrors: invalid_request, name_taken, unavailable.\n\n## Examples\n\nAdd a project with a description:\n\n```json\n{\"name\":\"Groundwork\",\"description\":\"Go building blocks\"}\n```\n\nAdd a project with rules:\n\n```json\n{\"name\":\"Groundwork\",\"rules\":\"Go only.\"}\n```\n\nAdd a project only when the user asks for one.",
       "inputSchema": {
         "additionalProperties": false,
         "examples": [
@@ -280,6 +280,13 @@
         "properties": {
           "description": {
             "description": "Project description. Omit it, send null, or send an empty string when the project has none. At most 500 characters, stored as sent.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lineId": {
+            "description": "Line id from list_lines. Omit it or send null to use the first line.",
             "type": [
               "null",
               "string"
@@ -308,7 +315,7 @@
         "properties": {
           "project": {
             "additionalProperties": false,
-            "description": "The stored project with its rules. description is null when the project has none. rules is empty and rulesRevision is 0 when the rules were never saved.",
+            "description": "The stored project with its rules. description is null when the project has none. rules is empty and rulesRevision is 0 when the rules were never saved. lineId is null when the project uses the first line.",
             "properties": {
               "description": {
                 "description": "Project description. Null when the project has none.",
@@ -320,6 +327,13 @@
               "id": {
                 "description": "Project id.",
                 "type": "string"
+              },
+              "lineId": {
+                "description": "Line this project uses. Null means the first line.",
+                "type": [
+                  "null",
+                  "string"
+                ]
               },
               "name": {
                 "description": "Project name.",
@@ -339,7 +353,8 @@
               "name",
               "description",
               "rules",
-              "rulesRevision"
+              "rulesRevision",
+              "lineId"
             ],
             "type": "object"
           }
@@ -894,7 +909,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Read one project with its rules and the rulesRevision needed to change them.\n\nPass projectId from list_projects. The result is id, name, description, rules, and rulesRevision. description is null when the project has none. rules is \"\" and rulesRevision is 0 when the rules were never saved.\n\nAny signed-in caller can read a project.\n\nErrors: invalid_request, not_found, unavailable.\n\n## Examples\n\nRead a project with its rules:\n\n```json\n{\"projectId\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n```\n\nrulesRevision is needed to change the rules with update_project.",
+      "description": "Read one project with its rules and the rulesRevision needed to change them.\n\nPass projectId from list_projects. The result is id, name, description, rules, rulesRevision, and lineId. description is null when the project has none. rules is \"\" and rulesRevision is 0 when the rules were never saved. lineId is null for the first line and list_lines gives the names.\n\nAny signed-in caller can read a project.\n\nErrors: invalid_request, not_found, unavailable.\n\n## Examples\n\nRead a project with its rules:\n\n```json\n{\"projectId\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n```\n\nrulesRevision is needed to change the rules with update_project.",
       "inputSchema": {
         "additionalProperties": false,
         "examples": [
@@ -919,7 +934,7 @@
         "properties": {
           "project": {
             "additionalProperties": false,
-            "description": "The stored project with its rules. description is null when the project has none. rules is empty and rulesRevision is 0 when the rules were never saved.",
+            "description": "The stored project with its rules. description is null when the project has none. rules is empty and rulesRevision is 0 when the rules were never saved. lineId is null when the project uses the first line.",
             "properties": {
               "description": {
                 "description": "Project description. Null when the project has none.",
@@ -931,6 +946,13 @@
               "id": {
                 "description": "Project id.",
                 "type": "string"
+              },
+              "lineId": {
+                "description": "Line this project uses. Null means the first line.",
+                "type": [
+                  "null",
+                  "string"
+                ]
               },
               "name": {
                 "description": "Project name.",
@@ -950,7 +972,8 @@
               "name",
               "description",
               "rules",
-              "rulesRevision"
+              "rulesRevision",
+              "lineId"
             ],
             "type": "object"
           }
@@ -2868,7 +2891,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Change a project's name, description, rules, or a combination of those.\n\nPass projectId from list_projects. At least one of name, description, or rules is required. Omitted fields stay as they are.\n\nName is trimmed, 1 to 64 characters. A name another project has, ignoring case, is name_taken.\n\nDescription replaces the current description. \"\" or null removes it. Omit it to keep the current value. At most 500 characters.\n\nrules replaces the whole text, at most 10,000 characters. New rules replace the whole text, so read the current rules with get_project first and keep what should stay. Rules are changed only when the user asks. Send rulesRevision from get_project with rules. \"\" removes the rules. Omit rules to keep them.\n\nThe result is id, name, description, rules, and rulesRevision after the change.\n\nAny signed-in caller can change a project.\n\nErrors: invalid_request, not_found, name_taken, stale_revision, unavailable.\n\n## Examples\n\nChange a project's description:\n\n```json\n{\"projectId\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"description\":\"Go libraries\"}\n```\n\nReplace a project's rules:\n\n```json\n{\"projectId\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"rules\":\"Keep maps printable on A4.\",\"rulesRevision\":3}\n```\n\nrulesRevision comes from get_project. Change rules only when the user asks.",
+      "description": "Change a project's name, description, rules, or a combination of those.\n\nPass projectId from list_projects. At least one of name, description, rules, or lineId is required. Omitted fields stay as they are.\n\nName is trimmed, 1 to 64 characters. A name another project has, ignoring case, is name_taken.\n\nDescription replaces the current description. \"\" or null removes it. Omit it to keep the current value. At most 500 characters.\n\nrules replaces the whole text, at most 10,000 characters. New rules replace the whole text, so read the current rules with get_project first and keep what should stay. Rules are changed only when the user asks. Send rulesRevision from get_project with rules. \"\" removes the rules. Omit rules to keep them.\n\nlineId comes from list_lines. null means the first line. Omit lineId to keep the current line. Work in progress finishes on the line where it started. New items and items in the Inbox use the new line. Items wait in the Inbox while the new line has no stations.\n\nThe result is id, name, description, rules, rulesRevision, and lineId after the change.\n\nAny signed-in caller can change a project.\n\nErrors: invalid_request, not_found, name_taken, stale_revision, unavailable.\n\n## Examples\n\nChange a project's description:\n\n```json\n{\"projectId\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"description\":\"Go libraries\"}\n```\n\nReplace a project's rules:\n\n```json\n{\"projectId\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"rules\":\"Keep maps printable on A4.\",\"rulesRevision\":3}\n```\n\nrulesRevision comes from get_project. Change rules only when the user asks.",
       "inputSchema": {
         "additionalProperties": false,
         "examples": [
@@ -2885,6 +2908,13 @@
         "properties": {
           "description": {
             "description": "Replacement description. Omit it to keep the current description. Null or an empty string removes it. At most 500 characters, stored as sent.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lineId": {
+            "description": "Replacement line id from list_lines. Omit it to keep the current line. Null puts the project back on the first line.",
             "type": [
               "null",
               "string"
@@ -2924,7 +2954,7 @@
         "properties": {
           "project": {
             "additionalProperties": false,
-            "description": "The stored project with its rules. description is null when the project has none. rules is empty and rulesRevision is 0 when the rules were never saved.",
+            "description": "The stored project with its rules. description is null when the project has none. rules is empty and rulesRevision is 0 when the rules were never saved. lineId is null when the project uses the first line.",
             "properties": {
               "description": {
                 "description": "Project description. Null when the project has none.",
@@ -2936,6 +2966,13 @@
               "id": {
                 "description": "Project id.",
                 "type": "string"
+              },
+              "lineId": {
+                "description": "Line this project uses. Null means the first line.",
+                "type": [
+                  "null",
+                  "string"
+                ]
               },
               "name": {
                 "description": "Project name.",
@@ -2955,7 +2992,8 @@
               "name",
               "description",
               "rules",
-              "rulesRevision"
+              "rulesRevision",
+              "lineId"
             ],
             "type": "object"
           }

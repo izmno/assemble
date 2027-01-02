@@ -85,10 +85,12 @@ type ProjectRules struct {
 }
 
 // Project is one stored project. Description is null when the project has none.
+// LineID is null when the project uses the first line.
 type Project struct {
 	ID          string  `json:"id"`
 	Name        string  `json:"name"`
 	Description *string `json:"description"`
+	LineID      *string `json:"lineId"`
 }
 
 // WorkerRef is the agent assigned to a station.
@@ -243,18 +245,26 @@ type NewItem struct {
 // NewProject is a project to store.
 // A nil Description is omitted. The board stores no description when it is
 // omitted, null, or empty.
+// LineID is omitted unless SetLineID is true. A nil LineID with SetLineID
+// is sent as null, which stores the first line.
 type NewProject struct {
 	Name        string
 	Description *string
+	LineID      *string
+	SetLineID   bool
 }
 
 // ProjectPatch is a partial project update.
 // A nil Name leaves the name. SetDescription false leaves the description.
 // A nil Description with SetDescription clears it.
+// SetLineID false leaves the line. A nil LineID with SetLineID stores null,
+// which means the first line.
 type ProjectPatch struct {
 	Name           *string
 	Description    *string
 	SetDescription bool
+	LineID         *string
+	SetLineID      bool
 }
 
 // ReviewDecision is a decision on an item that is awaiting review.
@@ -489,11 +499,21 @@ func (c *Client) CreateItem(ctx context.Context, in NewItem) (ProjectedItem, err
 
 // CreateProject stores in and returns the project the board stored.
 // A nil Description is omitted from the board body.
+// LineID is omitted unless SetLineID is true. A nil LineID with SetLineID
+// is sent as null.
 func (c *Client) CreateProject(ctx context.Context, in NewProject) (Project, error) {
 	body := struct {
-		Name        string  `json:"name"`
-		Description *string `json:"description,omitempty"`
+		Name        string          `json:"name"`
+		Description *string         `json:"description,omitempty"`
+		LineID      json.RawMessage `json:"lineId,omitempty"`
 	}{Name: in.Name, Description: in.Description}
+	if in.SetLineID {
+		raw, err := jsonLineID(in.LineID)
+		if err != nil {
+			return Project{}, err
+		}
+		body.LineID = raw
+	}
 	var out Project
 	if err := c.do(ctx, http.MethodPost, "/v1/projects", body, http.StatusCreated, &out); err != nil {
 		return Project{}, err
@@ -504,7 +524,8 @@ func (c *Client) CreateProject(ctx context.Context, in NewProject) (Project, err
 // UpdateProject changes the supplied fields of projectID and returns the
 // project after the change. A nil Name is omitted. Description is omitted
 // unless SetDescription is true. A nil Description with SetDescription is
-// sent as null.
+// sent as null. LineID is omitted unless SetLineID is true. A nil LineID
+// with SetLineID is sent as null.
 func (c *Client) UpdateProject(ctx context.Context, projectID string, in ProjectPatch) (Project, error) {
 	body := map[string]any{}
 	if in.Name != nil {
@@ -517,12 +538,30 @@ func (c *Client) UpdateProject(ctx context.Context, projectID string, in Project
 			body["description"] = *in.Description
 		}
 	}
+	if in.SetLineID {
+		if in.LineID == nil {
+			body["lineId"] = nil
+		} else {
+			body["lineId"] = *in.LineID
+		}
+	}
 	var out Project
 	path := "/v1/projects/" + url.PathEscape(projectID)
 	if err := c.do(ctx, http.MethodPatch, path, body, http.StatusOK, &out); err != nil {
 		return Project{}, err
 	}
 	return out, nil
+}
+
+func jsonLineID(lineID *string) (json.RawMessage, error) {
+	if lineID == nil {
+		return json.RawMessage("null"), nil
+	}
+	raw, err := json.Marshal(*lineID)
+	if err != nil {
+		return nil, err
+	}
+	return raw, nil
 }
 
 // ListProjects returns stored projects in the order the board sent them.

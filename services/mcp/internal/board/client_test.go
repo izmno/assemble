@@ -890,7 +890,7 @@ func TestClientCreateItemProjectAndListProjects(t *testing.T) {
 	}
 
 	status = http.StatusOK
-	reply = `{"projects":[{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Assemble","description":null,"createdAt":"2026-12-13T12:00:00Z"},{"id":"` + project + `","name":"Goblinery","description":"Printable maps","createdAt":"2026-12-13T12:00:00Z"}]}`
+	reply = `{"projects":[{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Assemble","description":null,"lineId":null,"createdAt":"2026-12-13T12:00:00Z"},{"id":"` + project + `","name":"Goblinery","description":"Printable maps","lineId":"90aaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","createdAt":"2026-12-13T12:00:00Z"}]}`
 	projects, err := c.ListProjects(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -898,7 +898,7 @@ func TestClientCreateItemProjectAndListProjects(t *testing.T) {
 	if method != http.MethodGet || path != "/v1/projects" || rawQuery != "" || raw != "" {
 		t.Fatalf("%s %s %q body %q", method, path, rawQuery, raw)
 	}
-	if len(projects) != 2 || projects[0].Name != "Assemble" || projects[0].Description != nil || projects[1].Name != "Goblinery" || projects[1].Description == nil || *projects[1].Description != "Printable maps" {
+	if len(projects) != 2 || projects[0].Name != "Assemble" || projects[0].Description != nil || projects[0].LineID != nil || projects[1].Name != "Goblinery" || projects[1].Description == nil || *projects[1].Description != "Printable maps" || projects[1].LineID == nil || *projects[1].LineID != "90aaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" {
 		t.Fatalf("%+v", projects)
 	}
 	for _, body := range []string{`{"projects":null}`, `{}`, ``} {
@@ -953,15 +953,28 @@ func TestClientCreateAndUpdateProject(t *testing.T) {
 	if method != http.MethodPost || path != "/v1/projects" || raw != `{"name":"Groundwork","description":"Go building blocks"}` {
 		t.Fatalf("%s %s body %s", method, path, raw)
 	}
-	if got.ID != project || got.Name != "Groundwork" || got.Description == nil || *got.Description != desc {
+	if got.ID != project || got.Name != "Groundwork" || got.Description == nil || *got.Description != desc || got.LineID != nil {
 		t.Fatalf("%+v", got)
 	}
 
 	status = http.StatusCreated
 	reply = `{"id":"` + project + `","name":"G","description":null,"lineId":null,"createdAt":"2026-12-13T12:00:00Z"}`
 	got, err = c.CreateProject(context.Background(), NewProject{Name: "G"})
-	if err != nil || method != http.MethodPost || raw != `{"name":"G"}` || got.Description != nil {
+	if err != nil || method != http.MethodPost || raw != `{"name":"G"}` || got.Description != nil || got.LineID != nil {
 		t.Fatalf("%v %s %+v", err, raw, got)
+	}
+
+	line := "90aaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	reply = `{"id":"` + project + `","name":"Lined","description":null,"lineId":"` + line + `","createdAt":"2026-12-13T12:00:00Z"}`
+	got, err = c.CreateProject(context.Background(), NewProject{Name: "Lined", LineID: &line, SetLineID: true})
+	if err != nil || raw != `{"name":"Lined","lineId":"`+line+`"}` || got.LineID == nil || *got.LineID != line {
+		t.Fatalf("line %v %s %+v", err, raw, got)
+	}
+
+	reply = `{"id":"` + project + `","name":"NullLine","description":null,"lineId":null,"createdAt":"2026-12-13T12:00:00Z"}`
+	got, err = c.CreateProject(context.Background(), NewProject{Name: "NullLine", SetLineID: true})
+	if err != nil || raw != `{"name":"NullLine","lineId":null}` || got.LineID != nil {
+		t.Fatalf("null line %v %s %+v", err, raw, got)
 	}
 
 	status = http.StatusOK
@@ -989,6 +1002,19 @@ func TestClientCreateAndUpdateProject(t *testing.T) {
 	got, err = c.UpdateProject(context.Background(), project, ProjectPatch{Name: &name})
 	if err != nil || raw != `{"name":"Other"}` || got.Name != "Other" {
 		t.Fatalf("%v %s %+v", err, raw, got)
+	}
+
+	line = "90aaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	reply = `{"id":"` + project + `","name":"Other","description":null,"lineId":"` + line + `","createdAt":"2026-12-13T12:00:00Z"}`
+	got, err = c.UpdateProject(context.Background(), project, ProjectPatch{LineID: &line, SetLineID: true})
+	if err != nil || raw != `{"lineId":"`+line+`"}` || got.LineID == nil || *got.LineID != line {
+		t.Fatalf("update line %v %s %+v", err, raw, got)
+	}
+
+	reply = `{"id":"` + project + `","name":"Other","description":null,"lineId":null,"createdAt":"2026-12-13T12:00:00Z"}`
+	got, err = c.UpdateProject(context.Background(), project, ProjectPatch{SetLineID: true})
+	if err != nil || raw != `{"lineId":null}` || got.LineID != nil {
+		t.Fatalf("clear line %v %s %+v", err, raw, got)
 	}
 
 	status, reply = http.StatusConflict, `{"error":{"code":"name_taken","message":"name taken"}}`

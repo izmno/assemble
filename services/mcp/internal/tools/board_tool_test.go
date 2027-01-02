@@ -1783,6 +1783,8 @@ type fakeBoard struct {
 	projectGets      int
 	projectCreates   []projectCreateCall
 	projectUpdates   []projectUpdateCall
+	lines            []string
+	stationsDown     bool
 	workRules        map[string]string
 	nextProject      int
 	itemRevisions    map[string]int
@@ -1915,6 +1917,10 @@ func (f *fakeBoard) CreateProject(_ context.Context, in board.NewProject) (board
 	if f.err != nil && (f.errOn == "" || f.errOn == "projectCreate") {
 		return board.Project{}, f.err
 	}
+	line, err := f.resolveLine(in.LineID, in.SetLineID)
+	if err != nil {
+		return board.Project{}, err
+	}
 	if len(f.projects) >= 100 {
 		return board.Project{}, &board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "invalid request"}
 	}
@@ -1928,6 +1934,7 @@ func (f *fakeBoard) CreateProject(_ context.Context, in board.NewProject) (board
 		ID:          fmt.Sprintf("b2c4aaaa-aaaa-4aaa-8aaa-%012d", f.nextProject),
 		Name:        in.Name,
 		Description: in.Description,
+		LineID:      line,
 	}
 	if created.Description != nil && *created.Description == "" {
 		created.Description = nil
@@ -1953,7 +1960,14 @@ func (f *fakeBoard) UpdateProject(_ context.Context, projectID string, in board.
 	if idx < 0 {
 		return board.Project{}, &board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "project not found"}
 	}
+	line, err := f.resolveLine(in.LineID, in.SetLineID)
+	if err != nil {
+		return board.Project{}, err
+	}
 	updated := f.projects[idx]
+	if in.SetLineID {
+		updated.LineID = line
+	}
 	if in.Name != nil {
 		for i, project := range f.projects {
 			if i != idx && strings.EqualFold(project.Name, *in.Name) {
@@ -1977,6 +1991,25 @@ func (f *fakeBoard) UpdateProject(_ context.Context, projectID string, in board.
 		}
 	}
 	return updated, nil
+}
+
+func (f *fakeBoard) resolveLine(lineID *string, supplied bool) (*string, error) {
+	if !supplied || lineID == nil {
+		return nil, nil
+	}
+	if f.stationsDown {
+		return nil, &board.APIError{Status: http.StatusInternalServerError, Code: "internal", Message: "internal error"}
+	}
+	if *lineID == "" {
+		return nil, &board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "invalid request"}
+	}
+	for _, id := range f.lines {
+		if strings.EqualFold(id, *lineID) {
+			found := id
+			return &found, nil
+		}
+	}
+	return nil, &board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "invalid request"}
 }
 
 func (f *fakeBoard) GetItem(_ context.Context, itemID string) (board.ProjectedItem, error) {

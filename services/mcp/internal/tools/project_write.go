@@ -25,14 +25,25 @@ type ruledProject struct {
 	Description   *string `json:"description" jsonschema:"Project description. Null when the project has none."`
 	Rules         string  `json:"rules" jsonschema:"Project rules. Empty when the rules were never saved or were removed."`
 	RulesRevision int     `json:"rulesRevision" jsonschema:"Rules revision. 0 when the rules were never saved. Pass this value with rules on update_project."`
+	LineID        *string `json:"lineId" jsonschema:"Line this project uses. Null means the first line."`
 }
 
 type projectRulesAnswer struct {
-	Project ruledProject `json:"project" jsonschema:"The stored project with its rules. description is null when the project has none. rules is empty and rulesRevision is 0 when the rules were never saved."`
+	Project ruledProject `json:"project" jsonschema:"The stored project with its rules. description is null when the project has none. rules is empty and rulesRevision is 0 when the rules were never saved. lineId is null when the project uses the first line."`
 }
 
-func ruledProjectView(id, name string, description *string, rules string, revision int) ruledProject {
-	return ruledProject{ID: id, Name: name, Description: description, Rules: rules, RulesRevision: revision}
+func ruledProjectView(id, name string, description *string, rules string, revision int, lineID *string) ruledProject {
+	return ruledProject{ID: id, Name: name, Description: description, Rules: rules, RulesRevision: revision, LineID: lineID}
+}
+
+var errUnknownLine = errors.New("invalid_request: check the line with list_lines")
+
+func decodeLineID(raw json.RawMessage) (*string, error) {
+	line, ok := jsonStringOrNull(raw)
+	if !ok {
+		return nil, errUnknownLine
+	}
+	return line, nil
 }
 
 func decodeProjectArgs(raw json.RawMessage, allowed map[string]bool) (map[string]json.RawMessage, error) {

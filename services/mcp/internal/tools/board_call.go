@@ -53,10 +53,13 @@ type Board interface {
 	// ListProjects returns stored projects, name ascending ignoring case.
 	ListProjects(ctx context.Context) ([]board.Project, error)
 	// CreateProject stores in and returns the project the board stored.
-	// A nil Description is omitted.
+	// A nil Description is omitted. LineID is omitted unless SetLineID.
+	// A nil LineID with SetLineID stores the first line.
 	CreateProject(ctx context.Context, in board.NewProject) (board.Project, error)
 	// UpdateProject changes the supplied fields of projectID.
 	// A nil Name is omitted. Description is omitted unless SetDescription.
+	// LineID is omitted unless SetLineID. A nil LineID with SetLineID
+	// stores the first line.
 	UpdateProject(ctx context.Context, projectID string, in board.ProjectPatch) (board.Project, error)
 	// ListArtifacts returns every version of itemID, newest first, without content.
 	ListArtifacts(ctx context.Context, itemID string) ([]board.ArtifactSummary, error)
@@ -273,6 +276,16 @@ func projectFailure(err error) error {
 		return fmt.Errorf("not_found: %s", textOr(api.Message, "project not found"))
 	}
 	return boardFailure(err)
+}
+
+// projectLineFailure maps a project write that supplied a non-null lineId.
+// A 400 is an unknown line. Every other failure uses projectFailure.
+func projectLineFailure(err error, lineID *string, supplied bool) error {
+	var api *board.APIError
+	if supplied && lineID != nil && errors.As(err, &api) && api.Status == http.StatusBadRequest {
+		return errUnknownLine
+	}
+	return projectFailure(err)
 }
 
 // moveReadFailure maps a GET of the item before a project change.

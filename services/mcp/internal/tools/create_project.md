@@ -8,7 +8,9 @@ Description is optional. Omit it, send null, or send "" when the project has non
 
 rules is optional, at most 10,000 characters. New rules replace the whole text, so read the current rules with get_project first and keep what should stay. Rules are changed only when the user asks. Omit rules or send "" to store no rules.
 
-The result is id, name, description, rules, and rulesRevision. description is null when the project has none. rules is "" and rulesRevision is 0 when no rules were stored.
+lineId comes from list_lines. Omit it or send null to use the first line. null means the first line.
+
+The result is id, name, description, rules, rulesRevision, and lineId. description is null when the project has none. rules is "" and rulesRevision is 0 when no rules were stored. lineId is null when the project uses the first line.
 
 This call is not idempotent. The same name again is name_taken.
 

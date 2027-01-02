@@ -93,6 +93,6 @@ func getProjectHandler(d Deps) mcp.ToolHandlerFor[getProjectInput, projectRulesA
 		if err != nil {
 			return nil, projectRulesAnswer{}, projectRulesReadFailure(err)
 		}
-		return nil, projectRulesAnswer{Project: ruledProjectView(project.ID, project.Name, project.Description, rules.Rules, rules.Revision)}, nil
+		return nil, projectRulesAnswer{Project: ruledProjectView(project.ID, project.Name, project.Description, rules.Rules, rules.Revision, project.LineID)}, nil
 	}
 }
