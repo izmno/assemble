@@ -97,7 +97,7 @@ func decodeSetItemProject(raw json.RawMessage) (setItemProjectCall, error) {
 
 func setItemProjectTypedHandler(d Deps) mcp.ToolHandlerFor[setItemProjectInput, setItemProjectOutput] {
 	return func(ctx context.Context, req *mcp.CallToolRequest, in setItemProjectInput) (*mcp.CallToolResult, setItemProjectOutput, error) {
-		return setItemProjectHandler(d)(ctx, req, setItemProjectCall{ItemID: in.ItemID, ProjectID: in.ProjectID})
+		return setItemProjectHandler(d)(ctx, req, setItemProjectCall(in))
 	}
 }
 
