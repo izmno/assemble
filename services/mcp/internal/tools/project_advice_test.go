@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	projectAdvice      = "A new item should belong to a project. Without one, agents that pick it up get no project rules, and the item is missing when the board shows one project. Before you create an item, call list_projects and pass the id of the project that the work is for as projectId. If none fits, or more than one could, ask the user. Omit projectId only when the user wants no project, or when there are no projects. No tool can set it later."
+	projectAdvice      = "A new item should belong to a project. Without one, agents that pick it up get no project rules, and the item is missing when the board shows one project. Before you create an item, call list_projects and pass the id of the project that the work is for as projectId. If none fits, or more than one could, ask the user. Omit projectId only when the user wants no project, or when there are no projects. Use `set_item_project` to correct it later."
 	listProjectsAdvice = "Before create_item, call this to find the project id and pass it as projectId, asking the user if no project fits or more than one could, and omitting projectId only when the user wants no project or there are no projects."
 	oldProjectAdvice   = "Omit projectId rather than guess"
 	leftOutNote        = "This example leaves projectId out on purpose."
@@ -69,10 +69,13 @@ func TestMCP_PROJADV_01(t *testing.T) {
 	if strings.Contains(desc, "Call list_projects first to find the project id. Pass that id as projectId.") {
 		t.Fatalf("baseline project paragraph remains: %q", desc)
 	}
-	if strings.Count(desc, "No tool can set it later.") != 1 {
-		t.Fatalf("closing sentence count %d", strings.Count(desc, "No tool can set it later."))
+	if strings.Count(desc, "Use `set_item_project` to correct it later.") != 1 {
+		t.Fatalf("closing sentence count %d", strings.Count(desc, "Use `set_item_project` to correct it later."))
 	}
-	if !strings.HasSuffix(projectAdvice, "No tool can set it later.") {
+	if strings.Contains(desc, "No tool can set it later.") {
+		t.Fatalf("old closing sentence remains: %q", desc)
+	}
+	if !strings.HasSuffix(projectAdvice, "Use `set_item_project` to correct it later.") {
 		t.Fatal(projectAdvice)
 	}
 }
@@ -181,8 +184,8 @@ func fixtureWithPublishedLength(t *testing.T, name string, n int) Tool {
 // TestMCP_PROJADV_06 covers the documentation length check.
 func TestMCP_PROJADV_06(t *testing.T) {
 	desc := publishedTool(t, "create_item").Description
-	if n := utf8.RuneCountInString(desc); n != 2183 {
-		t.Fatalf("create_item description is %d characters, want 2183", n)
+	if n := utf8.RuneCountInString(desc); n != 2201 {
+		t.Fatalf("create_item description is %d characters, want 2201", n)
 	}
 	if err := conformance(all(Deps{}), os.DirFS(".")); err != nil {
 		t.Fatal(err)

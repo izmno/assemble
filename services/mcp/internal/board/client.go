@@ -62,6 +62,22 @@ type ProjectedItem struct {
 	Project *ProjectRef `json:"project" jsonschema:"Project the item belongs to. Null when the item has none."`
 }
 
+// ItemEdit is an item read for a project change.
+// Revision is the value PATCH /v1/items/{itemId} requires.
+type ItemEdit struct {
+	ProjectedItem
+	Revision int `json:"revision"`
+}
+
+// ItemProjectPatch sets or clears an item's project.
+// UserID is the signed-in editor. Revision is the item's current revision.
+// A nil ProjectID is sent as null and stores no project.
+type ItemProjectPatch struct {
+	UserID    string
+	Revision  int
+	ProjectID *string
+}
+
 // ProjectRules is a project's current rules text and revision.
 type ProjectRules struct {
 	Rules    string `json:"rules"`
@@ -338,6 +354,33 @@ func (c *Client) GetItem(ctx context.Context, itemID string) (ProjectedItem, err
 	var out ProjectedItem
 	path := "/v1/items/" + url.PathEscape(itemID)
 	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return ProjectedItem{}, err
+	}
+	return out, nil
+}
+
+// GetItemEdit returns one item, its project, and the revision PATCH requires.
+func (c *Client) GetItemEdit(ctx context.Context, itemID string) (ItemEdit, error) {
+	var out ItemEdit
+	path := "/v1/items/" + url.PathEscape(itemID)
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return ItemEdit{}, err
+	}
+	return out, nil
+}
+
+// PatchItemProject stores in.ProjectID on itemID and returns the item after
+// the change. A nil ProjectID is sent as null. Title, description, and
+// source are omitted so the board leaves them as they are.
+func (c *Client) PatchItemProject(ctx context.Context, itemID string, in ItemProjectPatch) (ProjectedItem, error) {
+	body := struct {
+		UserID    string  `json:"userId"`
+		Revision  int     `json:"revision"`
+		ProjectID *string `json:"projectId"`
+	}{UserID: in.UserID, Revision: in.Revision, ProjectID: in.ProjectID}
+	var out ProjectedItem
+	path := "/v1/items/" + url.PathEscape(itemID)
+	if err := c.do(ctx, http.MethodPatch, path, body, http.StatusOK, &out); err != nil {
 		return ProjectedItem{}, err
 	}
 	return out, nil

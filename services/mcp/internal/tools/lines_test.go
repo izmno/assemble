@@ -150,7 +150,7 @@ func TestMCPLineContractUnchanged(t *testing.T) {
 	wantNames := []string{
 		"claim_work", "create_item", "create_project", "get_artifact", "get_item", "list_items",
 		"list_lines", "list_projects", "list_work", "post_message", "release_work", "review_item",
-		"submit_artifact", "submit_inspection", "update_project", "whoami",
+		"set_item_project", "submit_artifact", "submit_inspection", "update_project", "whoami",
 	}
 	if len(tools) != len(wantNames) {
 		t.Fatalf("tool count %d, want %d", len(tools), len(wantNames))
@@ -225,6 +225,13 @@ func TestMCPLineContractUnchanged(t *testing.T) {
 		"release_work": {
 			required: []string{"itemId"},
 			props:    map[string][]string{"itemId": {"string"}},
+		},
+		"set_item_project": {
+			required: []string{"itemId", "projectId"},
+			props: map[string][]string{
+				"itemId":    {"string"},
+				"projectId": {"null", "string"},
+			},
 		},
 		"review_item": {
 			required: []string{"itemId", "decision"},
