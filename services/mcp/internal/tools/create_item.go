@@ -30,7 +30,7 @@ type createItemInput struct {
 	Description *string `json:"description,omitempty" jsonschema:"Item description. Omit it when the item has none."`
 	Source      *string `json:"source,omitempty" jsonschema:"Source link. Omit it when the item has none."`
 	StationID   *string `json:"stationId,omitempty" jsonschema:"Station of any line the item starts at. Omit it to leave the item in the Inbox."`
-	ProjectID   *string `json:"projectId,omitempty" jsonschema:"Optional project id from list_projects. Omit for no project."`
+	ProjectID   *string `json:"projectId,omitempty" jsonschema:"Project id from list_projects. Set it unless the user wants no project."`
 }
 
 type itemProject struct {

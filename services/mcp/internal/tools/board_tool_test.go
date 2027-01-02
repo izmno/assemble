@@ -1566,7 +1566,7 @@ func TestListProjects(t *testing.T) {
 	if found == nil || found.Annotations == nil || !found.Annotations.ReadOnlyHint || found.Annotations.DestructiveHint == nil || *found.Annotations.DestructiveHint || !found.Annotations.IdempotentHint || found.Annotations.OpenWorldHint == nil || *found.Annotations.OpenWorldHint {
 		t.Fatalf("annotations %+v", found)
 	}
-	if create == nil || !strings.Contains(create.Description, "list_projects") || !strings.Contains(create.Description, "Omit projectId rather than guess") {
+	if create == nil || !strings.Contains(create.Description, "list_projects") || !strings.Contains(create.Description, "A new item should belong to a project.") {
 		t.Fatalf("create_item description %q", create.Description)
 	}
 }
