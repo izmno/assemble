@@ -41,6 +41,12 @@ type Board interface {
 	ListItems(ctx context.Context, stationID, projectID string) ([]board.ProjectedItem, error)
 	// ListProjects returns stored projects, name ascending ignoring case.
 	ListProjects(ctx context.Context) ([]board.Project, error)
+	// CreateProject stores in and returns the project the board stored.
+	// A nil Description is omitted.
+	CreateProject(ctx context.Context, in board.NewProject) (board.Project, error)
+	// UpdateProject changes the supplied fields of projectID.
+	// A nil Name is omitted. Description is omitted unless SetDescription.
+	UpdateProject(ctx context.Context, projectID string, in board.ProjectPatch) (board.Project, error)
 	// ListArtifacts returns every version of itemID, newest first, without content.
 	ListArtifacts(ctx context.Context, itemID string) ([]board.ArtifactSummary, error)
 	// GetArtifact returns one version of itemID at stationID, including its content and inspections.
@@ -203,6 +209,20 @@ func reviewFailure(err error) error {
 		case "send_back_not_allowed":
 			return fmt.Errorf("send_back_not_allowed: %s", textOr(api.Message, "target station is not allowed"))
 		}
+	}
+	return boardFailure(err)
+}
+
+// projectFailure maps create_project and update_project errors.
+// A 409 name_taken uses that code. Every other failure uses the same
+// mapping as list_work and get_item.
+func projectFailure(err error) error {
+	var api *board.APIError
+	if errors.As(err, &api) && api.Status == http.StatusConflict && api.Code == "name_taken" {
+		return fmt.Errorf("name_taken: %s", textOr(api.Message, "a project with this name already exists"))
+	}
+	if errors.As(err, &api) && api.Status == http.StatusNotFound {
+		return fmt.Errorf("not_found: %s", textOr(api.Message, "project not found"))
 	}
 	return boardFailure(err)
 }

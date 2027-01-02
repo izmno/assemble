@@ -260,6 +260,81 @@
     {
       "annotations": {
         "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Add a project with a name and an optional description.\n\nCall list_projects first. Add a project only when the user asks for one.\n\nName is required. It is trimmed, and it must be 1 to 64 characters. Names are unique ignoring case. At most 100 projects can be stored.\n\nDescription is optional. Omit it, send null, or send an empty string when the project has none. A description is at most 500 characters and is stored as sent.\n\nThe result is the stored project: id, name, and description. description is null when the project has none.\n\nThis call is not idempotent. The same name again is name_taken.\n\nAny signed-in caller can add a project. Signing in with OAuth or an API key works the same way.\n\nErrors are invalid_request when the name or description is missing or outside its limit, when 100 projects are already stored, or when the arguments are not valid; name_taken when another project already has that name; and unavailable when the board is down.\n\n## Examples\n\nAdd a project with a description:\n\n```json\n{\"name\":\"Groundwork\",\"description\":\"Go building blocks\"}\n```\n\nAdd a project with no description:\n\n```json\n{\"name\":\"Groundwork\"}\n```\n\nCall list_projects first. Add a project only when the user asks for one. Omit description, send null, or send an empty string when the project has none.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "description": "Go building blocks",
+            "name": "Groundwork"
+          },
+          {
+            "name": "Groundwork"
+          }
+        ],
+        "properties": {
+          "description": {
+            "description": "Project description. Omit it, send null, or send an empty string when the project has none. At most 500 characters, stored as sent.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "description": "Project name. Required, trimmed, 1 to 64 characters, unique ignoring case.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "create_project",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "additionalProperties": false,
+            "description": "The stored project. description is null when the project has none.",
+            "properties": {
+              "description": {
+                "description": "Project description. Null when the project has none.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "id": {
+                "description": "Project id.",
+                "type": "string"
+              },
+              "name": {
+                "description": "Project name.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "description"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
@@ -2521,6 +2596,90 @@
         },
         "required": [
           "artifact"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Change a project's name, description, or both.\n\nPass projectId from list_projects. At least one of name or description is required. Omitted fields stay as they are.\n\nName is trimmed and 1 to 64 characters. Changing only the letter case of this project's own name stores the new spelling. A name another project has, ignoring case, is name_taken.\n\nDescription replaces the current description. An empty string or null removes it. Omit description to keep the current value. A description is at most 500 characters and is stored as sent.\n\nThe result is the stored project after the change: id, name, and description. description is null when the project has none.\n\nRepeating the same values stores the same project.\n\nAny signed-in caller can change a project. Signing in with OAuth or an API key works the same way.\n\nErrors are invalid_request when neither name nor description is sent, when a field is outside its limit, or when the arguments are not valid; not_found when projectId is unknown or malformed; name_taken when another project already has that name; and unavailable when the board is down.\n\n## Examples\n\nChange a project's description:\n\n```json\n{\"projectId\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"description\":\"Go libraries\"}\n```\n\nOmit name to keep the current name.\n\nRename a project:\n\n```json\n{\"projectId\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"name\":\"Groundwork 2\"}\n```\n\nRemove a project's description:\n\n```json\n{\"projectId\":\"7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"description\":\"\"}\n```\n\nAn empty string or null removes the description. Omit description to keep the current value.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "description": "Go libraries",
+            "projectId": "7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+          },
+          {
+            "name": "Groundwork 2",
+            "projectId": "7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+          },
+          {
+            "description": "",
+            "projectId": "7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+          }
+        ],
+        "properties": {
+          "description": {
+            "description": "Replacement description. Omit it to keep the current description. Null or an empty string removes it. At most 500 characters, stored as sent.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "description": "Replacement name. Omit it to keep the current name. Trimmed, 1 to 64 characters, unique ignoring case.",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Project id from list_projects.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "type": "object"
+      },
+      "name": "update_project",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "additionalProperties": false,
+            "description": "The stored project. description is null when the project has none.",
+            "properties": {
+              "description": {
+                "description": "Project description. Null when the project has none.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "id": {
+                "description": "Project id.",
+                "type": "string"
+              },
+              "name": {
+                "description": "Project name.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "description"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "project"
         ],
         "type": "object"
       }

@@ -924,6 +924,87 @@ func TestClientCreateItemProjectAndListProjects(t *testing.T) {
 	}
 }
 
+func TestClientCreateAndUpdateProject(t *testing.T) {
+	var method, path, raw string
+	var status int
+	var reply string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, path = r.Method, r.URL.EscapedPath()
+		raw = ""
+		if r.Body != nil {
+			buf, _ := io.ReadAll(r.Body)
+			raw = string(buf)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, reply)
+	}))
+	defer srv.Close()
+	c := New(srv.URL)
+
+	const project = "b2c4aaaa-aaaa-4aaa-8aaa-000000000001"
+	status = http.StatusCreated
+	reply = `{"id":"` + project + `","name":"Groundwork","description":"Go building blocks","lineId":null,"createdAt":"2026-12-13T12:00:00Z"}`
+	desc := "Go building blocks"
+	got, err := c.CreateProject(context.Background(), NewProject{Name: "Groundwork", Description: &desc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodPost || path != "/v1/projects" || raw != `{"name":"Groundwork","description":"Go building blocks"}` {
+		t.Fatalf("%s %s body %s", method, path, raw)
+	}
+	if got.ID != project || got.Name != "Groundwork" || got.Description == nil || *got.Description != desc {
+		t.Fatalf("%+v", got)
+	}
+
+	status = http.StatusCreated
+	reply = `{"id":"` + project + `","name":"G","description":null,"lineId":null,"createdAt":"2026-12-13T12:00:00Z"}`
+	got, err = c.CreateProject(context.Background(), NewProject{Name: "G"})
+	if err != nil || method != http.MethodPost || raw != `{"name":"G"}` || got.Description != nil {
+		t.Fatalf("%v %s %+v", err, raw, got)
+	}
+
+	status = http.StatusOK
+	reply = `{"id":"` + project + `","name":"Groundwork","description":"Go libraries","lineId":null,"createdAt":"2026-12-13T12:00:00Z"}`
+	next := "Go libraries"
+	got, err = c.UpdateProject(context.Background(), project, ProjectPatch{Description: &next, SetDescription: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodPatch || path != "/v1/projects/"+project || raw != `{"description":"Go libraries"}` {
+		t.Fatalf("%s %s body %s", method, path, raw)
+	}
+	if got.Description == nil || *got.Description != next {
+		t.Fatalf("%+v", got)
+	}
+
+	reply = `{"id":"` + project + `","name":"Groundwork","description":null,"lineId":null,"createdAt":"2026-12-13T12:00:00Z"}`
+	got, err = c.UpdateProject(context.Background(), project, ProjectPatch{SetDescription: true})
+	if err != nil || raw != `{"description":null}` || got.Description != nil {
+		t.Fatalf("%v %s %+v", err, raw, got)
+	}
+
+	name := "Other"
+	reply = `{"id":"` + project + `","name":"Other","description":null,"lineId":null,"createdAt":"2026-12-13T12:00:00Z"}`
+	got, err = c.UpdateProject(context.Background(), project, ProjectPatch{Name: &name})
+	if err != nil || raw != `{"name":"Other"}` || got.Name != "Other" {
+		t.Fatalf("%v %s %+v", err, raw, got)
+	}
+
+	status, reply = http.StatusConflict, `{"error":{"code":"name_taken","message":"name taken"}}`
+	_, err = c.CreateProject(context.Background(), NewProject{Name: "Groundwork"})
+	var api *APIError
+	if !errors.As(err, &api) || api.Status != http.StatusConflict || api.Code != "name_taken" {
+		t.Fatalf("%v", err)
+	}
+
+	status, reply = http.StatusNotFound, `{"error":{"code":"not_found","message":"project not found"}}`
+	_, err = c.UpdateProject(context.Background(), "abc", ProjectPatch{Name: &name})
+	if !errors.As(err, &api) || api.Status != http.StatusNotFound {
+		t.Fatalf("%v", err)
+	}
+}
+
 func work(c *Client) error {
 	_, err := c.ListWork(context.Background(), "builder", "", "11111111-1111-4111-8111-111111111111", "", nil)
 	return err

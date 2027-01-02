@@ -1,0 +1,11 @@
+[
+  {
+    "title": "Add a project with a description",
+    "input": {"name": "Groundwork", "description": "Go building blocks"}
+  },
+  {
+    "title": "Add a project with no description",
+    "input": {"name": "Groundwork"},
+    "note": "Call list_projects first. Add a project only when the user asks for one. Omit description, send null, or send an empty string when the project has none."
+  }
+]
