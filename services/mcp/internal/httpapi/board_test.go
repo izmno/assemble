@@ -433,6 +433,21 @@ func TestCreateProjectRequiresSignIn(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("set_item_project %d %s", rec.Code, rec.Body.String())
 	}
+	body = rpcBody("tools/call", 1, map[string]any{
+		"name":      "get_project",
+		"arguments": map[string]any{"projectId": "b2c4aaaa-aaaa-4aaa-8aaa-000000000001"},
+		"_meta":     protocolMeta("", ""),
+	})
+	rec = call(rg.h, http.MethodPost, "/mcp", map[string]string{
+		"Content-Type":         "application/json",
+		"Accept":               "application/json, text/event-stream",
+		"MCP-Protocol-Version": "2026-07-28",
+		"Mcp-Method":           "tools/call",
+		"Mcp-Name":             "get_project",
+	}, body)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("get_project %d %s", rec.Code, rec.Body.String())
+	}
 }
 
 func TestNilBoardIsUnavailable(t *testing.T) {

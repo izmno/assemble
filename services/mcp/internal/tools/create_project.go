@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -21,15 +22,22 @@ var createProjectExamples []byte
 type createProjectInput struct {
 	Name        string  `json:"name" jsonschema:"Project name. Required, trimmed, 1 to 64 characters, unique ignoring case."`
 	Description *string `json:"description,omitempty" jsonschema:"Project description. Omit it, send null, or send an empty string when the project has none. At most 500 characters, stored as sent."`
+	Rules       *string `json:"rules,omitempty" jsonschema:"Project rules. Omit it or send an empty string to store no rules. At most 10000 characters, stored as sent."`
+}
+
+type createProjectCall struct {
+	Name        string
+	Description *string
+	Rules       *string
 }
 
 func createProject(d Deps) Tool {
-	t := def[createProjectInput, projectAnswer]{
+	t := def[createProjectInput, projectRulesAnswer]{
 		name:        "create_project",
 		description: createProjectDoc,
 		examples:    createProjectExamples,
 		hints:       hints{readOnly: no, destructive: no, idempotent: no, openWorld: no},
-		handler:     createProjectHandler(d),
+		handler:     createProjectTypedHandler(d),
 	}.tool()
 	// The published schema rejects unknown fields. The SDK would apply that
 	// before this handler, so a bad name would not come back as
@@ -49,60 +57,90 @@ func createProject(d Deps) Tool {
 			if err != nil {
 				return toolError(err), nil
 			}
-			return projectResult(res, out)
+			return projectRulesResult(res, out)
 		})
 	}
 	return t
 }
 
-func decodeCreateProject(raw json.RawMessage) (createProjectInput, error) {
-	obj, err := decodeProjectArgs(raw, map[string]bool{"name": true, "description": true})
+func decodeCreateProject(raw json.RawMessage) (createProjectCall, error) {
+	obj, err := decodeProjectArgs(raw, map[string]bool{"name": true, "description": true, "rules": true})
 	if err != nil {
-		return createProjectInput{}, err
+		return createProjectCall{}, err
 	}
 	nameRaw, hasName := obj["name"]
 	if !hasName {
-		return createProjectInput{}, errors.New("invalid_request: name must be 1 to 64 characters")
+		return createProjectCall{}, errors.New("invalid_request: name must be 1 to 64 characters")
 	}
 	name, ok := jsonString(nameRaw)
 	if !ok {
-		return createProjectInput{}, errors.New("invalid_request: name must be 1 to 64 characters")
+		return createProjectCall{}, errors.New("invalid_request: name must be 1 to 64 characters")
 	}
-	in := createProjectInput{Name: name}
+	in := createProjectCall{Name: name}
 	if descRaw, hasDesc := obj["description"]; hasDesc {
 		desc, ok := jsonStringOrNull(descRaw)
 		if !ok {
-			return createProjectInput{}, errors.New("invalid_request: description must be at most 500 characters")
+			return createProjectCall{}, errors.New("invalid_request: description must be at most 500 characters")
 		}
 		in.Description = desc
+	}
+	if rulesRaw, hasRules := obj["rules"]; hasRules {
+		rules, ok := jsonString(rulesRaw)
+		if !ok {
+			return createProjectCall{}, errors.New("invalid_request: rules must be at most 10000 characters")
+		}
+		in.Rules = &rules
 	}
 	return in, nil
 }
 
-func createProjectHandler(d Deps) mcp.ToolHandlerFor[createProjectInput, projectAnswer] {
-	return func(ctx context.Context, _ *mcp.CallToolRequest, in createProjectInput) (*mcp.CallToolResult, projectAnswer, error) {
+func createProjectTypedHandler(d Deps) mcp.ToolHandlerFor[createProjectInput, projectRulesAnswer] {
+	return func(ctx context.Context, req *mcp.CallToolRequest, in createProjectInput) (*mcp.CallToolResult, projectRulesAnswer, error) {
+		return createProjectHandler(d)(ctx, req, createProjectCall{Name: in.Name, Description: in.Description, Rules: in.Rules})
+	}
+}
+
+func createProjectHandler(d Deps) mcp.ToolHandlerFor[createProjectCall, projectRulesAnswer] {
+	return func(ctx context.Context, _ *mcp.CallToolRequest, in createProjectCall) (*mcp.CallToolResult, projectRulesAnswer, error) {
 		name, err := projectName(in.Name)
 		if err != nil {
-			return nil, projectAnswer{}, err
+			return nil, projectRulesAnswer{}, err
 		}
 		if err := checkProjectDescription(in.Description); err != nil {
-			return nil, projectAnswer{}, err
+			return nil, projectRulesAnswer{}, err
+		}
+		if in.Rules != nil {
+			if err := checkProjectRules(*in.Rules); err != nil {
+				return nil, projectRulesAnswer{}, err
+			}
 		}
 		user, ok := currentUser(ctx)
 		if !ok || user.ID == "" {
-			return nil, projectAnswer{}, errors.New("unavailable: no signed-in user")
+			return nil, projectRulesAnswer{}, errors.New("unavailable: no signed-in user")
 		}
 		if d.Board == nil {
-			return nil, projectAnswer{}, errBoardUnconfigured
+			return nil, projectRulesAnswer{}, errBoardUnconfigured
 		}
 		created, err := d.Board.CreateProject(ctx, board.NewProject{
 			Name:        name,
 			Description: storedDescription(in.Description),
 		})
 		if err != nil {
-			return nil, projectAnswer{}, createProjectFailure(ctx, d, err)
+			return nil, projectRulesAnswer{}, createProjectFailure(ctx, d, err)
 		}
-		return nil, projectAnswer{Project: projectView(created.ID, created.Name, created.Description)}, nil
+		rules, revision := "", 0
+		if in.Rules != nil && *in.Rules != "" {
+			stored, err := d.Board.PutProjectRules(ctx, created.ID, board.ProjectRulesWrite{
+				UserID:   user.ID,
+				Rules:    *in.Rules,
+				Revision: 0,
+			})
+			if err != nil {
+				return nil, projectRulesAnswer{}, fmt.Errorf("unavailable: the project was created and its rules were not saved; project id %s", created.ID)
+			}
+			rules, revision = stored.Rules, stored.Revision
+		}
+		return nil, projectRulesAnswer{Project: ruledProjectView(created.ID, created.Name, created.Description, rules, revision)}, nil
 	}
 }
 

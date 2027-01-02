@@ -248,7 +248,7 @@ func TestMCP_LINES_09(t *testing.T) {
 func TestMCP_LINES_10(t *testing.T) {
 	tools := publishedTools(t)
 	want := []string{
-		"claim_work", "create_item", "create_project", "get_artifact", "get_item",
+		"claim_work", "create_item", "create_project", "get_artifact", "get_item", "get_project",
 		"list_items", "list_lines", "list_projects", "list_work", "post_message",
 		"release_work", "review_item", "set_item_project", "submit_artifact", "submit_inspection",
 		"update_project", "whoami",

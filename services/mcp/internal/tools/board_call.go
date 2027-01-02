@@ -34,6 +34,12 @@ type Board interface {
 	// GetProjectRules returns the project's current rules text.
 	// A project with no saved rules returns "".
 	GetProjectRules(ctx context.Context, projectID string) (string, error)
+	// GetProjectRulesState returns the project's current rules text and revision.
+	// A project whose rules were never saved returns rules "" and revision 0.
+	GetProjectRulesState(ctx context.Context, projectID string) (board.ProjectRules, error)
+	// PutProjectRules replaces the project's rules.
+	// UserID is the signed-in saver. Revision must equal the current rules revision.
+	PutProjectRules(ctx context.Context, projectID string, in board.ProjectRulesWrite) (board.ProjectRules, error)
 	// CreateItem stores an item for in.UserID.
 	// A nil StationID leaves the item in the Inbox.
 	// A nil ProjectID stores no project.
@@ -216,6 +222,43 @@ func reviewFailure(err error) error {
 		}
 	}
 	return boardFailure(err)
+}
+
+// projectRulesReadFailure maps a rules read for get_project and the
+// project write tools. An unknown or malformed project is not_found.
+// Every other failure is unavailable.
+func projectRulesReadFailure(err error) error {
+	var api *board.APIError
+	if errors.As(err, &api) && api.Status == http.StatusNotFound {
+		return fmt.Errorf("not_found: %s", textOr(api.Message, "project not found"))
+	}
+	return rulesFailure(err)
+}
+
+// projectRulesWriteFailure maps a rules write. A 409 stale_revision uses
+// that code. A 404 is not_found. Every other failure is unavailable.
+func projectRulesWriteFailure(err error) error {
+	var api *board.APIError
+	if errors.As(err, &api) && api.Status == http.StatusConflict && api.Code == "stale_revision" {
+		return errors.New("stale_revision: read the project again with get_project and add the change")
+	}
+	if errors.As(err, &api) && api.Status == http.StatusNotFound {
+		return fmt.Errorf("not_found: %s", textOr(api.Message, "project not found"))
+	}
+	return boardFailure(err)
+}
+
+func rulesErrorCode(err error) string {
+	text := err.Error()
+	code, _, _ := strings.Cut(text, ":")
+	if code == "" {
+		return "unavailable"
+	}
+	return code
+}
+
+func partialRulesFailure(err error) error {
+	return fmt.Errorf("%s: the name or description was saved and the rules were not", rulesErrorCode(projectRulesWriteFailure(err)))
 }
 
 // projectFailure maps create_project and update_project errors.

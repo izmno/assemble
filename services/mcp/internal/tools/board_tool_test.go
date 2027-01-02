@@ -38,6 +38,7 @@ func TestToolOrder(t *testing.T) {
 		"create_project":    {readOnly: false, destructive: false, idempotent: false},
 		"get_artifact":      {readOnly: true, destructive: false, idempotent: true},
 		"get_item":          {readOnly: true, destructive: false, idempotent: true},
+		"get_project":       {readOnly: true, destructive: false, idempotent: true},
 		"list_items":        {readOnly: true, destructive: false, idempotent: true},
 		"list_lines":        {readOnly: true, destructive: false, idempotent: true},
 		"list_projects":     {readOnly: true, destructive: false, idempotent: true},
@@ -67,7 +68,7 @@ func TestToolOrder(t *testing.T) {
 		}
 	}
 	// The SDK lists tools by name. whoami is registered after all.
-	if strings.Join(names, ",") != "claim_work,create_item,create_project,get_artifact,get_item,list_items,list_lines,list_projects,list_work,post_message,release_work,review_item,set_item_project,submit_artifact,submit_inspection,update_project,whoami" {
+	if strings.Join(names, ",") != "claim_work,create_item,create_project,get_artifact,get_item,get_project,list_items,list_lines,list_projects,list_work,post_message,release_work,review_item,set_item_project,submit_artifact,submit_inspection,update_project,whoami" {
 		t.Fatal(names)
 	}
 }
@@ -1743,44 +1744,51 @@ type itemPatchCall struct {
 	in     board.ItemProjectPatch
 }
 
+type rulesPutCall struct {
+	projectID string
+	in        board.ProjectRulesWrite
+}
+
 type fakeBoard struct {
-	mu             sync.Mutex
-	entries        map[string][]board.WorkEntry
-	items          map[string]board.Item
-	itemProjects   map[string]*board.ProjectRef
-	projectRules   map[string]string
-	rulesGets      []string
-	artifacts      map[string][]board.ArtifactSummary
-	messages       map[string][]board.Message
-	err            error
-	errOn          string
-	work           []workCall
-	order          []string
-	claims         []claimCall
-	releases       []releaseCall
-	submits        []submitCall
-	inspections    []inspectCall
-	posts          []messageCall
-	reviews        []reviewCall
-	reviewed       board.Item
-	reply          board.Artifact
-	versions       map[string][]board.Artifact
-	reads          []artifactCall
-	creates        []createCall
-	lists          []listCall
-	created        board.ProjectedItem
-	listed         []board.ProjectedItem
-	listedBy       map[string][]board.ProjectedItem
-	projects       []board.Project
-	projectGets    int
-	projectCreates []projectCreateCall
-	projectUpdates []projectUpdateCall
-	workRules      map[string]string
-	nextProject    int
-	itemRevisions  map[string]int
-	itemPatches    []itemPatchCall
-	itemEditGets   int
-	beforePatch    func()
+	mu               sync.Mutex
+	entries          map[string][]board.WorkEntry
+	items            map[string]board.Item
+	itemProjects     map[string]*board.ProjectRef
+	projectRules     map[string]string
+	projectRevisions map[string]int
+	rulesGets        []string
+	rulesPuts        []rulesPutCall
+	artifacts        map[string][]board.ArtifactSummary
+	messages         map[string][]board.Message
+	err              error
+	errOn            string
+	work             []workCall
+	order            []string
+	claims           []claimCall
+	releases         []releaseCall
+	submits          []submitCall
+	inspections      []inspectCall
+	posts            []messageCall
+	reviews          []reviewCall
+	reviewed         board.Item
+	reply            board.Artifact
+	versions         map[string][]board.Artifact
+	reads            []artifactCall
+	creates          []createCall
+	lists            []listCall
+	created          board.ProjectedItem
+	listed           []board.ProjectedItem
+	listedBy         map[string][]board.ProjectedItem
+	projects         []board.Project
+	projectGets      int
+	projectCreates   []projectCreateCall
+	projectUpdates   []projectUpdateCall
+	workRules        map[string]string
+	nextProject      int
+	itemRevisions    map[string]int
+	itemPatches      []itemPatchCall
+	itemEditGets     int
+	beforePatch      func()
 }
 
 func (f *fakeBoard) ListWork(_ context.Context, role, stationID, userID, projectID string, agent *string) (board.ListedWork, error) {
@@ -2061,6 +2069,71 @@ func (f *fakeBoard) GetProjectRules(_ context.Context, projectID string) (string
 		return "", nil
 	}
 	return f.projectRules[projectID], nil
+}
+
+func (f *fakeBoard) GetProjectRulesState(_ context.Context, projectID string) (board.ProjectRules, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.order = append(f.order, "rules")
+	f.rulesGets = append(f.rulesGets, projectID)
+	if f.err != nil && (f.errOn == "" || f.errOn == "rules") {
+		return board.ProjectRules{}, f.err
+	}
+	if !f.hasProject(projectID) {
+		return board.ProjectRules{}, &board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "project not found"}
+	}
+	return f.rulesState(projectID), nil
+}
+
+func (f *fakeBoard) PutProjectRules(_ context.Context, projectID string, in board.ProjectRulesWrite) (board.ProjectRules, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.rulesPuts = append(f.rulesPuts, rulesPutCall{projectID: projectID, in: in})
+	if f.err != nil && (f.errOn == "" || f.errOn == "rulesPut") {
+		return board.ProjectRules{}, f.err
+	}
+	if !f.hasProject(projectID) {
+		return board.ProjectRules{}, &board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "project not found"}
+	}
+	current := f.rulesState(projectID)
+	if in.Revision != current.Revision {
+		return board.ProjectRules{}, &board.APIError{Status: http.StatusConflict, Code: "stale_revision", Message: "rules revision is stale"}
+	}
+	if in.Rules == current.Rules {
+		return current, nil
+	}
+	if f.projectRules == nil {
+		f.projectRules = map[string]string{}
+	}
+	if f.projectRevisions == nil {
+		f.projectRevisions = map[string]int{}
+	}
+	f.projectRules[projectID] = in.Rules
+	f.projectRevisions[projectID] = current.Revision + 1
+	return board.ProjectRules{Rules: in.Rules, Revision: current.Revision + 1}, nil
+}
+
+func (f *fakeBoard) hasProject(projectID string) bool {
+	for _, project := range f.projects {
+		if project.ID == projectID {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *fakeBoard) rulesState(projectID string) board.ProjectRules {
+	rules := ""
+	if f.projectRules != nil {
+		rules = f.projectRules[projectID]
+	}
+	revision := 0
+	if f.projectRevisions != nil {
+		revision = f.projectRevisions[projectID]
+	} else if rules != "" {
+		revision = 1
+	}
+	return board.ProjectRules{Rules: rules, Revision: revision}
 }
 
 func (f *fakeBoard) GetArtifact(_ context.Context, itemID string, version int, stationID string) (board.Artifact, error) {

@@ -8,11 +8,14 @@ import (
 	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/Izmno/assemble/services/mcp/internal/board" // pragma: allowlist secret
 )
 
 const (
 	maxProjectName        = 64
 	maxProjectDescription = 500
+	maxProjectRules       = 10000
 	maxProjects           = 100
 )
 
@@ -20,8 +23,24 @@ type projectAnswer struct {
 	Project listedProject `json:"project" jsonschema:"The stored project. description is null when the project has none."`
 }
 
+type ruledProject struct {
+	ID            string  `json:"id" jsonschema:"Project id."`
+	Name          string  `json:"name" jsonschema:"Project name."`
+	Description   *string `json:"description" jsonschema:"Project description. Null when the project has none."`
+	Rules         string  `json:"rules" jsonschema:"Project rules. Empty when the rules were never saved or were removed."`
+	RulesRevision int     `json:"rulesRevision" jsonschema:"Rules revision. 0 when the rules were never saved. Pass this value with rules on update_project."`
+}
+
+type projectRulesAnswer struct {
+	Project ruledProject `json:"project" jsonschema:"The stored project with its rules. description is null when the project has none. rules is empty and rulesRevision is 0 when the rules were never saved."`
+}
+
 func projectView(id, name string, description *string) listedProject {
 	return listedProject{ID: id, Name: name, Description: description}
+}
+
+func ruledProjectView(id, name string, description *string, rules string, revision int) ruledProject {
+	return ruledProject{ID: id, Name: name, Description: description, Rules: rules, RulesRevision: revision}
 }
 
 func decodeProjectArgs(raw json.RawMessage, allowed map[string]bool) (map[string]json.RawMessage, error) {
@@ -86,6 +105,40 @@ func checkProjectDescription(description *string) error {
 	return nil
 }
 
+func checkProjectRules(rules string) error {
+	if utf8.RuneCountInString(rules) > maxProjectRules {
+		return errors.New("invalid_request: rules must be at most 10000 characters")
+	}
+	return nil
+}
+
+func jsonInt(raw json.RawMessage) (int, bool) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || raw[0] < '0' || raw[0] > '9' {
+		return 0, false
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var n json.Number
+	if err := dec.Decode(&n); err != nil {
+		return 0, false
+	}
+	i, err := n.Int64()
+	if err != nil || i < 0 || i > int64(^uint(0)>>1) {
+		return 0, false
+	}
+	return int(i), true
+}
+
+func findListedProject(projects []board.Project, id string) (board.Project, bool) {
+	for _, project := range projects {
+		if project.ID == id {
+			return project, true
+		}
+	}
+	return board.Project{}, false
+}
+
 func storedDescription(description *string) *string {
 	if description == nil || *description == "" {
 		return nil
@@ -94,6 +147,14 @@ func storedDescription(description *string) *string {
 }
 
 func projectResult(res *mcp.CallToolResult, out projectAnswer) (*mcp.CallToolResult, error) {
+	return marshalToolResult(res, out)
+}
+
+func projectRulesResult(res *mcp.CallToolResult, out projectRulesAnswer) (*mcp.CallToolResult, error) {
+	return marshalToolResult(res, out)
+}
+
+func marshalToolResult(res *mcp.CallToolResult, out any) (*mcp.CallToolResult, error) {
 	if res == nil {
 		res = &mcp.CallToolResult{}
 	}

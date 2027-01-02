@@ -389,12 +389,49 @@ func (c *Client) PatchItemProject(ctx context.Context, itemID string, in ItemPro
 // GetProjectRules returns projectID's current rules text.
 // A project with no saved rules returns "".
 func (c *Client) GetProjectRules(ctx context.Context, projectID string) (string, error) {
-	var out ProjectRules
-	path := "/v1/projects/" + url.PathEscape(projectID) + "/rules"
-	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+	out, err := c.GetProjectRulesState(ctx, projectID)
+	if err != nil {
 		return "", err
 	}
 	return out.Rules, nil
+}
+
+// GetProjectRulesState returns projectID's current rules text and revision.
+// A project whose rules were never saved returns rules "" and revision 0.
+func (c *Client) GetProjectRulesState(ctx context.Context, projectID string) (ProjectRules, error) {
+	var out ProjectRules
+	path := "/v1/projects/" + url.PathEscape(projectID) + "/rules"
+	if err := c.do(ctx, http.MethodGet, path, nil, http.StatusOK, &out); err != nil {
+		return ProjectRules{}, err
+	}
+	return out, nil
+}
+
+// ProjectRulesWrite replaces a project's rules.
+// UserID is sent as X-User-Id. Revision must equal the current rules revision.
+type ProjectRulesWrite struct {
+	UserID   string
+	Rules    string
+	Revision int
+}
+
+// PutProjectRules replaces projectID's rules and returns the stored text and revision.
+// UserID is sent as X-User-Id so the board records the saver.
+func (c *Client) PutProjectRules(ctx context.Context, projectID string, in ProjectRulesWrite) (ProjectRules, error) {
+	body := struct {
+		Rules    string `json:"rules"`
+		Revision int    `json:"revision"`
+	}{Rules: in.Rules, Revision: in.Revision}
+	var out ProjectRules
+	path := "/v1/projects/" + url.PathEscape(projectID) + "/rules"
+	headers := map[string]string{}
+	if in.UserID != "" {
+		headers["X-User-Id"] = in.UserID
+	}
+	if err := c.doHeader(ctx, http.MethodPut, path, body, http.StatusOK, &out, headers); err != nil {
+		return ProjectRules{}, err
+	}
+	return out, nil
 }
 
 // ListItems returns the board's items, newest first.
@@ -679,6 +716,11 @@ func normalizeArtifact(art *Artifact) {
 // do performs one board call. A non-nil body is sent as JSON. want is the
 // success status. A non-empty success body is decoded into dst.
 func (c *Client) do(ctx context.Context, method, path string, body any, want int, dst any) error {
+	return c.doHeader(ctx, method, path, body, want, dst, nil)
+}
+
+// doHeader is do with extra request headers.
+func (c *Client) doHeader(ctx context.Context, method, path string, body any, want int, dst any, headers map[string]string) error {
 	var r io.Reader
 	if body != nil {
 		buf, err := json.Marshal(body)
@@ -693,6 +735,9 @@ func (c *Client) do(ctx context.Context, method, path string, body any, want int
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	for key, value := range headers {
+		req.Header.Set(key, value)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
