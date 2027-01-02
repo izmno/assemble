@@ -224,6 +224,23 @@ type NewItem struct {
 	ProjectID   *string
 }
 
+// NewProject is a project to store.
+// A nil Description is omitted. The board stores no description when it is
+// omitted, null, or empty.
+type NewProject struct {
+	Name        string
+	Description *string
+}
+
+// ProjectPatch is a partial project update.
+// A nil Name leaves the name. SetDescription false leaves the description.
+// A nil Description with SetDescription clears it.
+type ProjectPatch struct {
+	Name           *string
+	Description    *string
+	SetDescription bool
+}
+
 // ReviewDecision is a decision on an item that is awaiting review.
 // UserID is the signed-in user. Nil Comment and TargetStationID are omitted from the board body.
 type ReviewDecision struct {
@@ -386,6 +403,44 @@ func (c *Client) CreateItem(ctx context.Context, in NewItem) (ProjectedItem, err
 	var out ProjectedItem
 	if err := c.do(ctx, http.MethodPost, "/v1/items", body, http.StatusCreated, &out); err != nil {
 		return ProjectedItem{}, err
+	}
+	return out, nil
+}
+
+// CreateProject stores in and returns the project the board stored.
+// A nil Description is omitted from the board body.
+func (c *Client) CreateProject(ctx context.Context, in NewProject) (Project, error) {
+	body := struct {
+		Name        string  `json:"name"`
+		Description *string `json:"description,omitempty"`
+	}{Name: in.Name, Description: in.Description}
+	var out Project
+	if err := c.do(ctx, http.MethodPost, "/v1/projects", body, http.StatusCreated, &out); err != nil {
+		return Project{}, err
+	}
+	return out, nil
+}
+
+// UpdateProject changes the supplied fields of projectID and returns the
+// project after the change. A nil Name is omitted. Description is omitted
+// unless SetDescription is true. A nil Description with SetDescription is
+// sent as null.
+func (c *Client) UpdateProject(ctx context.Context, projectID string, in ProjectPatch) (Project, error) {
+	body := map[string]any{}
+	if in.Name != nil {
+		body["name"] = *in.Name
+	}
+	if in.SetDescription {
+		if in.Description == nil {
+			body["description"] = nil
+		} else {
+			body["description"] = *in.Description
+		}
+	}
+	var out Project
+	path := "/v1/projects/" + url.PathEscape(projectID)
+	if err := c.do(ctx, http.MethodPatch, path, body, http.StatusOK, &out); err != nil {
+		return Project{}, err
 	}
 	return out, nil
 }

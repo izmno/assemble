@@ -1,0 +1,16 @@
+[
+  {
+    "title": "Change a project's description",
+    "input": {"projectId": "7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "description": "Go libraries"},
+    "note": "Omit name to keep the current name."
+  },
+  {
+    "title": "Rename a project",
+    "input": {"projectId": "7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "name": "Groundwork 2"}
+  },
+  {
+    "title": "Remove a project's description",
+    "input": {"projectId": "7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "description": ""},
+    "note": "An empty string or null removes the description. Omit description to keep the current value."
+  }
+]

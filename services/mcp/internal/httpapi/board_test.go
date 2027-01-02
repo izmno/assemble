@@ -386,6 +386,40 @@ func TestListProjectsSameForTokenAndKey(t *testing.T) {
 	}
 }
 
+func TestCreateProjectRequiresSignIn(t *testing.T) {
+	rg := newRig(t, nil)
+	body := rpcBody("tools/call", 1, map[string]any{
+		"name":      "create_project",
+		"arguments": map[string]any{"name": "Groundwork"},
+		"_meta":     protocolMeta("", ""),
+	})
+	rec := call(rg.h, http.MethodPost, "/mcp", map[string]string{
+		"Content-Type":         "application/json",
+		"Accept":               "application/json, text/event-stream",
+		"MCP-Protocol-Version": "2026-07-28",
+		"Mcp-Method":           "tools/call",
+		"Mcp-Name":             "create_project",
+	}, body)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	body = rpcBody("tools/call", 1, map[string]any{
+		"name":      "update_project",
+		"arguments": map[string]any{"projectId": "b2c4aaaa-aaaa-4aaa-8aaa-000000000001", "name": "Other"},
+		"_meta":     protocolMeta("", ""),
+	})
+	rec = call(rg.h, http.MethodPost, "/mcp", map[string]string{
+		"Content-Type":         "application/json",
+		"Accept":               "application/json, text/event-stream",
+		"MCP-Protocol-Version": "2026-07-28",
+		"Mcp-Method":           "tools/call",
+		"Mcp-Name":             "update_project",
+	}, body)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("update %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestNilBoardIsUnavailable(t *testing.T) {
 	rg := newRig(t, nil)
 	hdr := authHdr(rg.token(t))

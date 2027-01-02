@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -33,6 +35,7 @@ func TestToolOrder(t *testing.T) {
 	}
 	want := map[string]struct{ readOnly, destructive, idempotent bool }{
 		"create_item":       {readOnly: false, destructive: false, idempotent: false},
+		"create_project":    {readOnly: false, destructive: false, idempotent: false},
 		"get_artifact":      {readOnly: true, destructive: false, idempotent: true},
 		"get_item":          {readOnly: true, destructive: false, idempotent: true},
 		"list_items":        {readOnly: true, destructive: false, idempotent: true},
@@ -44,6 +47,7 @@ func TestToolOrder(t *testing.T) {
 		"submit_inspection": {readOnly: false, destructive: false, idempotent: false},
 		"post_message":      {readOnly: false, destructive: false, idempotent: false},
 		"review_item":       {readOnly: false, destructive: false, idempotent: false},
+		"update_project":    {readOnly: false, destructive: true, idempotent: true},
 	}
 	var names []string
 	for _, tool := range res.Tools {
@@ -61,7 +65,7 @@ func TestToolOrder(t *testing.T) {
 		}
 	}
 	// The SDK lists tools by name. whoami is registered after all.
-	if strings.Join(names, ",") != "claim_work,create_item,get_artifact,get_item,list_items,list_projects,list_work,post_message,release_work,review_item,submit_artifact,submit_inspection,whoami" {
+	if strings.Join(names, ",") != "claim_work,create_item,create_project,get_artifact,get_item,list_items,list_projects,list_work,post_message,release_work,review_item,submit_artifact,submit_inspection,update_project,whoami" {
 		t.Fatal(names)
 	}
 }
@@ -1723,36 +1727,49 @@ type listCall struct {
 	projectID string
 }
 
+type projectCreateCall struct {
+	in board.NewProject
+}
+
+type projectUpdateCall struct {
+	projectID string
+	in        board.ProjectPatch
+}
+
 type fakeBoard struct {
-	entries      map[string][]board.WorkEntry
-	items        map[string]board.Item
-	itemProjects map[string]*board.ProjectRef
-	projectRules map[string]string
-	rulesGets    []string
-	artifacts    map[string][]board.ArtifactSummary
-	messages     map[string][]board.Message
-	err          error
-	errOn        string
-	work         []workCall
-	order        []string
-	claims       []claimCall
-	releases     []releaseCall
-	submits      []submitCall
-	inspections  []inspectCall
-	posts        []messageCall
-	reviews      []reviewCall
-	reviewed     board.Item
-	reply        board.Artifact
-	versions     map[string][]board.Artifact
-	reads        []artifactCall
-	creates      []createCall
-	lists        []listCall
-	created      board.ProjectedItem
-	listed       []board.ProjectedItem
-	listedBy     map[string][]board.ProjectedItem
-	projects     []board.Project
-	projectGets  int
-	workRules    map[string]string
+	mu             sync.Mutex
+	entries        map[string][]board.WorkEntry
+	items          map[string]board.Item
+	itemProjects   map[string]*board.ProjectRef
+	projectRules   map[string]string
+	rulesGets      []string
+	artifacts      map[string][]board.ArtifactSummary
+	messages       map[string][]board.Message
+	err            error
+	errOn          string
+	work           []workCall
+	order          []string
+	claims         []claimCall
+	releases       []releaseCall
+	submits        []submitCall
+	inspections    []inspectCall
+	posts          []messageCall
+	reviews        []reviewCall
+	reviewed       board.Item
+	reply          board.Artifact
+	versions       map[string][]board.Artifact
+	reads          []artifactCall
+	creates        []createCall
+	lists          []listCall
+	created        board.ProjectedItem
+	listed         []board.ProjectedItem
+	listedBy       map[string][]board.ProjectedItem
+	projects       []board.Project
+	projectGets    int
+	projectCreates []projectCreateCall
+	projectUpdates []projectUpdateCall
+	workRules      map[string]string
+	nextProject    int
 }
 
 func (f *fakeBoard) ListWork(_ context.Context, role, stationID, userID, projectID string, agent *string) (board.ListedWork, error) {
@@ -1861,11 +1878,86 @@ func (f *fakeBoard) ListItems(_ context.Context, stationID, projectID string) ([
 }
 
 func (f *fakeBoard) ListProjects(_ context.Context) ([]board.Project, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.projectGets++
 	if f.err != nil && (f.errOn == "" || f.errOn == "projects") {
 		return nil, f.err
 	}
-	return f.projects, nil
+	out := make([]board.Project, len(f.projects))
+	copy(out, f.projects)
+	return out, nil
+}
+
+func (f *fakeBoard) CreateProject(_ context.Context, in board.NewProject) (board.Project, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.projectCreates = append(f.projectCreates, projectCreateCall{in: in})
+	if f.err != nil && (f.errOn == "" || f.errOn == "projectCreate") {
+		return board.Project{}, f.err
+	}
+	if len(f.projects) >= 100 {
+		return board.Project{}, &board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "invalid request"}
+	}
+	for _, project := range f.projects {
+		if strings.EqualFold(project.Name, in.Name) {
+			return board.Project{}, &board.APIError{Status: http.StatusConflict, Code: "name_taken", Message: "name taken"}
+		}
+	}
+	f.nextProject++
+	created := board.Project{
+		ID:          fmt.Sprintf("b2c4aaaa-aaaa-4aaa-8aaa-%012d", f.nextProject),
+		Name:        in.Name,
+		Description: in.Description,
+	}
+	if created.Description != nil && *created.Description == "" {
+		created.Description = nil
+	}
+	f.projects = append(f.projects, created)
+	return created, nil
+}
+
+func (f *fakeBoard) UpdateProject(_ context.Context, projectID string, in board.ProjectPatch) (board.Project, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.projectUpdates = append(f.projectUpdates, projectUpdateCall{projectID: projectID, in: in})
+	if f.err != nil && (f.errOn == "" || f.errOn == "projectUpdate") {
+		return board.Project{}, f.err
+	}
+	idx := -1
+	for i, project := range f.projects {
+		if project.ID == projectID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return board.Project{}, &board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "project not found"}
+	}
+	updated := f.projects[idx]
+	if in.Name != nil {
+		for i, project := range f.projects {
+			if i != idx && strings.EqualFold(project.Name, *in.Name) {
+				return board.Project{}, &board.APIError{Status: http.StatusConflict, Code: "name_taken", Message: "name taken"}
+			}
+		}
+		updated.Name = *in.Name
+	}
+	if in.SetDescription {
+		updated.Description = in.Description
+		if updated.Description != nil && *updated.Description == "" {
+			updated.Description = nil
+		}
+	}
+	f.projects[idx] = updated
+	if f.itemProjects != nil {
+		for itemID, ref := range f.itemProjects {
+			if ref != nil && ref.ID == projectID {
+				f.itemProjects[itemID] = &board.ProjectRef{ID: ref.ID, Name: updated.Name}
+			}
+		}
+	}
+	return updated, nil
 }
 
 func (f *fakeBoard) GetItem(_ context.Context, itemID string) (board.ProjectedItem, error) {
