@@ -55,6 +55,12 @@ assert assemble.get("ARTIFACTS_DB_DSN")
 assert assemble.get("ARTIFACTS_LOG_LEVEL") == "info"
 assert "BOARD_ARTIFACTS_BASE_URL" not in assemble
 
+def dep_mcps_04_one_process_compose():
+    # DEP-MCPS-04: one-process compose.yaml does not set MCP_STATIONS_BASE_URL.
+    assert "MCP_STATIONS_BASE_URL" not in assemble, assemble.get("MCP_STATIONS_BASE_URL")
+
+dep_mcps_04_one_process_compose()
+
 split = compose_config(["-f", "compose.services.yaml"])
 assert "s3" in split["services"]
 assert "s3-init" in split["services"]
@@ -93,6 +99,44 @@ for service in split["services"]:
     env = env_of(split, service)
     bad = [name for name in env if name.startswith("ARTIFACTS_")]
     assert bad == [], (service, bad)
+
+def dep_mcps_01_split_compose_stations_address():
+    # DEP-MCPS-01: split Compose sets MCP_STATIONS_BASE_URL on mcp.
+    mcp = env_of(split, "mcp")
+    assert mcp.get("MCP_STATIONS_BASE_URL") == "http://stations:8080", mcp.get("MCP_STATIONS_BASE_URL")
+
+def dep_mcps_06_compose_other_settings():
+    # DEP-MCPS-06: other services, ports, and stations exposure stay as they were.
+    for service in split["services"]:
+        if service == "mcp":
+            continue
+        env = env_of(split, service)
+        assert "MCP_STATIONS_BASE_URL" not in env, (service, env.get("MCP_STATIONS_BASE_URL"))
+    mcp = env_of(split, "mcp")
+    assert mcp.get("MCP_HTTP_ADDR") == ":8080"
+    assert mcp.get("MCP_LOG_LEVEL") == "info"
+    assert mcp.get("MCP_PUBLIC_URL") == "http://localhost:8084"
+    assert "MCP_ACCOUNTS_BASE_URL" not in mcp
+    assert "MCP_BOARD_BASE_URL" not in mcp
+    stations_ports = split["services"]["stations"].get("ports") or []
+    published = []
+    for item in stations_ports:
+        if isinstance(item, dict):
+            published.append(str(item.get("published") or item.get("target") or ""))
+        else:
+            published.append(str(item))
+    assert any("8082" in p for p in published), stations_ports
+    mcp_ports = split["services"]["mcp"].get("ports") or []
+    mcp_published = []
+    for item in mcp_ports:
+        if isinstance(item, dict):
+            mcp_published.append(str(item.get("published") or ""))
+        else:
+            mcp_published.append(str(item))
+    assert any("8084" in p for p in mcp_published), mcp_ports
+
+dep_mcps_01_split_compose_stations_address()
+dep_mcps_06_compose_other_settings()
 
 print("compose config checks passed")
 PY

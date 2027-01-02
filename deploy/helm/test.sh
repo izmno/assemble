@@ -70,6 +70,9 @@ YAML
 render split-artifacts-file -f "$out/values/split-artifacts.yaml"
 render split-artifacts-port --set mode=split --set services.artifacts.service.port=9090
 render split-board-artifacts-override --set mode=split --set-string services.board.env.BOARD_ARTIFACTS_BASE_URL=http://artifacts.example.com:9000
+render split-stations-port --set mode=split --set services.stations.service.port=9090
+render split-stations-name --set mode=split --set fullnameOverride=lines
+render split-mcp-stations-override --set mode=split --set-string services.mcp.env.MCP_STATIONS_BASE_URL=http://lines.example.com:8080
 cat > "$out/values/split-no-artifacts.yaml" <<'YAML'
 mode: split
 services:
@@ -204,6 +207,7 @@ assert all_env["MCP_OIDC_ISSUER"] == "https://auth.example.com"
 assert all_env["MCP_LOG_LEVEL"] == "info"
 assert "MCP_ACCOUNTS_BASE_URL" not in all_env
 assert "MCP_BOARD_BASE_URL" not in all_env
+assert "MCP_STATIONS_BASE_URL" not in all_env
 assert all_env["MCP_DB_DSN"]["valueFrom"]["secretKeyRef"]["key"] == "MCP_DB_DSN"
 cports = {p["name"]: p["containerPort"] for p in container["ports"]}
 assert cports == {"http": 8080, "mcp": 8084}
@@ -259,6 +263,7 @@ assert "accounts" in mcp_env["MCP_ACCOUNTS_BASE_URL"]
 assert mcp_env["MCP_BOARD_BASE_URL"].startswith("http://")
 assert mcp_env["MCP_BOARD_BASE_URL"].endswith(":8080")
 assert "board" in mcp_env["MCP_BOARD_BASE_URL"]
+assert mcp_env["MCP_STATIONS_BASE_URL"] == gw_env["GATEWAY_STATIONS_BASE_URL"]
 assert mcp_env["MCP_DB_DSN"]["valueFrom"]["secretKeyRef"]["key"] == "MCP_DB_DSN"
 assert mcp_c["ports"][0]["name"] == "http"
 assert mcp_c["ports"][0]["containerPort"] == 8084
@@ -524,6 +529,66 @@ for key in ["GATEWAY_OIDC_CLIENT_SECRET", "GATEWAY_SESSION_SECRET", "ACCOUNTS_DB
 for container_env in (all_env, endpoint_env, ex_env):
     dumped = str(container_env)
     assert "assemble-dev-secret" not in dumped
+
+def dep_mcps_02_split_helm_stations_address():
+    # DEP-MCPS-02: split Helm sets MCP_STATIONS_BASE_URL from the stations Service name and port.
+    split_docs = docs("split.yaml")
+    mcp_split = env_map(deployment(split_docs, "-mcp")["spec"]["template"]["spec"]["containers"][0])
+    gw_split = env_map(deployment(split_docs, "-gateway")["spec"]["template"]["spec"]["containers"][0])
+    assert mcp_split["MCP_STATIONS_BASE_URL"] == gw_split["GATEWAY_STATIONS_BASE_URL"]
+    assert mcp_split["MCP_STATIONS_BASE_URL"].startswith("http://")
+    assert mcp_split["MCP_STATIONS_BASE_URL"].endswith(":8080")
+    assert "stations" in mcp_split["MCP_STATIONS_BASE_URL"]
+    port_docs = docs("split-stations-port.yaml")
+    mcp_port = env_map(deployment(port_docs, "-mcp")["spec"]["template"]["spec"]["containers"][0])
+    gw_port = env_map(deployment(port_docs, "-gateway")["spec"]["template"]["spec"]["containers"][0])
+    assert mcp_port["MCP_STATIONS_BASE_URL"] == gw_port["GATEWAY_STATIONS_BASE_URL"]
+    assert mcp_port["MCP_STATIONS_BASE_URL"].endswith(":9090")
+    named_docs = docs("split-stations-name.yaml")
+    mcp_named = env_map(deployment(named_docs, "-mcp")["spec"]["template"]["spec"]["containers"][0])
+    gw_named = env_map(deployment(named_docs, "-gateway")["spec"]["template"]["spec"]["containers"][0])
+    stations_svc = next(d for d in named_docs if d["kind"] == "Service" and d["metadata"]["name"].endswith("-stations"))
+    assert mcp_named["MCP_STATIONS_BASE_URL"] == gw_named["GATEWAY_STATIONS_BASE_URL"]
+    assert mcp_named["MCP_STATIONS_BASE_URL"] == "http://%s:8080" % stations_svc["metadata"]["name"]
+    assert stations_svc["metadata"]["name"] == "lines-stations"
+
+def dep_mcps_03_own_stations_address():
+    # DEP-MCPS-03: an operator-set MCP_STATIONS_BASE_URL is rendered once.
+    override_dep = deployment(docs("split-mcp-stations-override.yaml"), "-mcp")
+    override_env = env_map(override_dep["spec"]["template"]["spec"]["containers"][0])
+    names = [e["name"] for e in override_dep["spec"]["template"]["spec"]["containers"][0]["env"]]
+    assert override_env["MCP_STATIONS_BASE_URL"] == "http://lines.example.com:8080"
+    assert names.count("MCP_STATIONS_BASE_URL") == 1
+
+def dep_mcps_04_mode_all_unchanged():
+    # DEP-MCPS-04: Helm mode all does not set MCP_STATIONS_BASE_URL.
+    mode_all = env_map(next(d for d in docs("all.yaml") if d["kind"] == "Deployment")["spec"]["template"]["spec"]["containers"][0])
+    assert "MCP_STATIONS_BASE_URL" not in mode_all
+
+def dep_mcps_06_helm_other_settings():
+    # DEP-MCPS-06: other workloads, ports, and stations exposure stay as they were.
+    split_docs = docs("split.yaml")
+    for d in split_docs:
+        if d["kind"] != "Deployment":
+            continue
+        env = env_map(d["spec"]["template"]["spec"]["containers"][0])
+        if d["metadata"]["name"].endswith("-mcp"):
+            continue
+        assert "MCP_STATIONS_BASE_URL" not in env, d["metadata"]["name"]
+    stations_svc = next(d for d in split_docs if d["kind"] == "Service" and d["metadata"]["name"].endswith("-stations"))
+    assert stations_svc["spec"].get("type", "ClusterIP") == "ClusterIP"
+    assert stations_svc["spec"]["ports"][0]["port"] == 8080
+    disabled_split = docs("disabled-split.yaml")
+    assert not any(d["kind"] == "Deployment" and d["metadata"]["name"].endswith("-mcp") for d in disabled_split)
+    mcp_split = env_map(deployment(split_docs, "-mcp")["spec"]["template"]["spec"]["containers"][0])
+    assert mcp_split["MCP_ACCOUNTS_BASE_URL"].startswith("http://")
+    assert mcp_split["MCP_BOARD_BASE_URL"].startswith("http://")
+    assert mcp_split["MCP_HTTP_ADDR"] == ":8084"
+
+dep_mcps_02_split_helm_stations_address()
+dep_mcps_03_own_stations_address()
+dep_mcps_04_mode_all_unchanged()
+dep_mcps_06_helm_other_settings()
 
 def backup_jobs(items):
     jobs = []
