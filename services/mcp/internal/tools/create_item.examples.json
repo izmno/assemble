@@ -1,16 +1,17 @@
 [
   {
     "title": "Add an item to the Inbox",
-    "input": {"title": "Add search", "description": "Search items by title.", "source": "https://example.com/notes/search"}
+    "input": {"title": "Add search", "description": "Search items by title.", "source": "https://example.com/notes/search"},
+    "note": "This example leaves projectId out on purpose."
   },
   {
     "title": "Start an item at a station",
     "input": {"title": "Spec for search", "stationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"},
-    "note": "Omit stationId to leave the item in the Inbox. A station that is not a station of any line is invalid_request. Calling this again creates another item."
+    "note": "This example leaves projectId out on purpose. Omit stationId to leave the item in the Inbox. A station that is not a station of any line is invalid_request. Calling this again creates another item."
   },
   {
     "title": "Add an item to a project",
     "input": {"title": "Pan the map", "projectId": "7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"},
-    "note": "Call list_projects first to find the project id. Omit projectId rather than guess."
+    "note": "Call list_projects first to find the project id."
   }
 ]

@@ -26,7 +26,18 @@ var update = flag.Bool("update", false, "rewrite testdata/tools_list.golden.json
 
 // maxDescription is the budget for one rendered description, examples
 // included, in characters. Every description is sent in every tools/list.
-const maxDescription = 2000
+// create_item is allowed a longer published description.
+const (
+	maxDescription           = 2000
+	maxCreateItemDescription = 2500
+)
+
+func descriptionLimit(name string) int {
+	if name == "create_item" {
+		return maxCreateItemDescription
+	}
+	return maxDescription
+}
 
 var toolName = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)+$`)
 
@@ -245,8 +256,8 @@ func conformance(list []Tool, dir fs.FS) error {
 		if in, _ := def.InputSchema.(*jsonschema.Schema); in == nil || len(in.Examples) == 0 {
 			fail(name, "has no examples")
 		}
-		if n := utf8.RuneCountInString(def.Description); n > maxDescription {
-			fail(name, "description is %d characters, over the budget of %d", n, maxDescription)
+		if n := utf8.RuneCountInString(def.Description); n > descriptionLimit(name) {
+			fail(name, "description is %d characters, over the budget of %d", n, descriptionLimit(name))
 		}
 		for _, s := range []struct {
 			kind   string

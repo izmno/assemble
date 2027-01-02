@@ -4,7 +4,7 @@ The creator is the signed-in user. The input has no user field, and an extra use
 
 Title is required. It is trimmed, and it must be at most 200 characters. Description and source are optional. Omit stationId to leave the item in the Inbox. Pass a station id to start the item at that station. The station may be a station of any line.
 
-Call list_projects first to find the project id. Pass that id as projectId. Omit projectId rather than guess when no matching project is known.
+A new item should belong to a project. Without one, agents that pick it up get no project rules, and the item is missing when the board shows one project. Before you create an item, call list_projects and pass the id of the project that the work is for as projectId. If none fits, or more than one could, ask the user. Omit projectId only when the user wants no project, or when there are no projects. No tool can set it later.
 
 A new item has status in_progress. The result is the stored item: id, title, stationId, status, createdAt, and project. stationId is null for an Inbox item. This result has no station name; list_work has station names. project is {"id","name"} or null when the item has none.
 
