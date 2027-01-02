@@ -177,7 +177,8 @@ func updateProjectHandler(d Deps) mcp.ToolHandlerFor[updateProjectCall, projectR
 			savedMeta = true
 		}
 
-		rules, revision := "", 0
+		var rules string
+		var revision int
 		if in.Rules != nil {
 			stored, err := d.Board.PutProjectRules(ctx, in.ProjectID, board.ProjectRulesWrite{
 				UserID:   user.ID,

@@ -96,7 +96,7 @@ func decodeCreateProject(raw json.RawMessage) (createProjectCall, error) {
 
 func createProjectTypedHandler(d Deps) mcp.ToolHandlerFor[createProjectInput, projectRulesAnswer] {
 	return func(ctx context.Context, req *mcp.CallToolRequest, in createProjectInput) (*mcp.CallToolResult, projectRulesAnswer, error) {
-		return createProjectHandler(d)(ctx, req, createProjectCall{Name: in.Name, Description: in.Description, Rules: in.Rules})
+		return createProjectHandler(d)(ctx, req, createProjectCall(in))
 	}
 }
 

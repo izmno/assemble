@@ -19,10 +19,6 @@ const (
 	maxProjects           = 100
 )
 
-type projectAnswer struct {
-	Project listedProject `json:"project" jsonschema:"The stored project. description is null when the project has none."`
-}
-
 type ruledProject struct {
 	ID            string  `json:"id" jsonschema:"Project id."`
 	Name          string  `json:"name" jsonschema:"Project name."`
@@ -33,10 +29,6 @@ type ruledProject struct {
 
 type projectRulesAnswer struct {
 	Project ruledProject `json:"project" jsonschema:"The stored project with its rules. description is null when the project has none. rules is empty and rulesRevision is 0 when the rules were never saved."`
-}
-
-func projectView(id, name string, description *string) listedProject {
-	return listedProject{ID: id, Name: name, Description: description}
 }
 
 func ruledProjectView(id, name string, description *string, rules string, revision int) ruledProject {
@@ -144,10 +136,6 @@ func storedDescription(description *string) *string {
 		return nil
 	}
 	return description
-}
-
-func projectResult(res *mcp.CallToolResult, out projectAnswer) (*mcp.CallToolResult, error) {
-	return marshalToolResult(res, out)
 }
 
 func projectRulesResult(res *mcp.CallToolResult, out projectRulesAnswer) (*mcp.CallToolResult, error) {
