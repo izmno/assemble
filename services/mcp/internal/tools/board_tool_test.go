@@ -48,6 +48,7 @@ func TestToolOrder(t *testing.T) {
 		"submit_inspection": {readOnly: false, destructive: false, idempotent: false},
 		"post_message":      {readOnly: false, destructive: false, idempotent: false},
 		"review_item":       {readOnly: false, destructive: false, idempotent: false},
+		"set_item_project":  {readOnly: false, destructive: true, idempotent: true},
 		"update_project":    {readOnly: false, destructive: true, idempotent: true},
 	}
 	var names []string
@@ -66,7 +67,7 @@ func TestToolOrder(t *testing.T) {
 		}
 	}
 	// The SDK lists tools by name. whoami is registered after all.
-	if strings.Join(names, ",") != "claim_work,create_item,create_project,get_artifact,get_item,list_items,list_lines,list_projects,list_work,post_message,release_work,review_item,submit_artifact,submit_inspection,update_project,whoami" {
+	if strings.Join(names, ",") != "claim_work,create_item,create_project,get_artifact,get_item,list_items,list_lines,list_projects,list_work,post_message,release_work,review_item,set_item_project,submit_artifact,submit_inspection,update_project,whoami" {
 		t.Fatal(names)
 	}
 }
@@ -1737,6 +1738,11 @@ type projectUpdateCall struct {
 	in        board.ProjectPatch
 }
 
+type itemPatchCall struct {
+	itemID string
+	in     board.ItemProjectPatch
+}
+
 type fakeBoard struct {
 	mu             sync.Mutex
 	entries        map[string][]board.WorkEntry
@@ -1771,6 +1777,10 @@ type fakeBoard struct {
 	projectUpdates []projectUpdateCall
 	workRules      map[string]string
 	nextProject    int
+	itemRevisions  map[string]int
+	itemPatches    []itemPatchCall
+	itemEditGets   int
+	beforePatch    func()
 }
 
 func (f *fakeBoard) ListWork(_ context.Context, role, stationID, userID, projectID string, agent *string) (board.ListedWork, error) {
@@ -1971,6 +1981,74 @@ func (f *fakeBoard) GetItem(_ context.Context, itemID string) (board.ProjectedIt
 		return board.ProjectedItem{}, &board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "item not found"}
 	}
 	return board.ProjectedItem{Item: item, Project: f.itemProjects[itemID]}, nil
+}
+
+func (f *fakeBoard) GetItemEdit(_ context.Context, itemID string) (board.ItemEdit, error) {
+	f.itemEditGets++
+	if f.err != nil && (f.errOn == "" || f.errOn == "itemEdit") {
+		return board.ItemEdit{}, f.err
+	}
+	item, ok := f.items[itemID]
+	if !ok {
+		return board.ItemEdit{}, &board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "item not found"}
+	}
+	revision := 1
+	if f.itemRevisions != nil {
+		if n, ok := f.itemRevisions[itemID]; ok {
+			revision = n
+		}
+	}
+	return board.ItemEdit{ProjectedItem: board.ProjectedItem{Item: item, Project: cloneProject(f.itemProjects[itemID])}, Revision: revision}, nil
+}
+
+func (f *fakeBoard) PatchItemProject(_ context.Context, itemID string, in board.ItemProjectPatch) (board.ProjectedItem, error) {
+	f.itemPatches = append(f.itemPatches, itemPatchCall{itemID: itemID, in: in})
+	if f.beforePatch != nil {
+		f.beforePatch()
+	}
+	if f.err != nil && (f.errOn == "" || f.errOn == "itemPatch") {
+		return board.ProjectedItem{}, f.err
+	}
+	item, ok := f.items[itemID]
+	if !ok {
+		return board.ProjectedItem{}, &board.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "item not found"}
+	}
+	revision := 1
+	if f.itemRevisions != nil {
+		if n, ok := f.itemRevisions[itemID]; ok {
+			revision = n
+		}
+	}
+	if in.Revision != revision {
+		return board.ProjectedItem{}, &board.APIError{Status: http.StatusConflict, Code: "stale_revision", Message: "item was changed by someone else"}
+	}
+	if in.ProjectID != nil {
+		found := false
+		for _, project := range f.projects {
+			if project.ID == *in.ProjectID {
+				if f.itemProjects == nil {
+					f.itemProjects = map[string]*board.ProjectRef{}
+				}
+				f.itemProjects[itemID] = &board.ProjectRef{ID: project.ID, Name: project.Name}
+				found = true
+				break
+			}
+		}
+		if !found {
+			return board.ProjectedItem{}, &board.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "projectId must name a stored project"}
+		}
+	} else if f.itemProjects != nil {
+		f.itemProjects[itemID] = nil
+	}
+	return board.ProjectedItem{Item: item, Project: cloneProject(f.itemProjects[itemID])}, nil
+}
+
+func cloneProject(project *board.ProjectRef) *board.ProjectRef {
+	if project == nil {
+		return nil
+	}
+	copied := *project
+	return &copied
 }
 
 func (f *fakeBoard) GetProjectRules(_ context.Context, projectID string) (string, error) {

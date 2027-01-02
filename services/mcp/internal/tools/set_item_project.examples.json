@@ -1,0 +1,12 @@
+[
+  {
+    "title": "Move an item to a project",
+    "input": {"itemId": "c1d2aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "projectId": "7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"},
+    "note": "Call list_projects first to find the project id. Check claim in get_item first."
+  },
+  {
+    "title": "Take an item out of its project",
+    "input": {"itemId": "c1d2aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "projectId": null},
+    "note": "projectId is required. Null means no project."
+  }
+]

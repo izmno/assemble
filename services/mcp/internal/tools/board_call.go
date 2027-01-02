@@ -26,6 +26,11 @@ type Board interface {
 	// GetItem returns one item and the project it belongs to.
 	// Project is null when the item has none.
 	GetItem(ctx context.Context, itemID string) (board.ProjectedItem, error)
+	// GetItemEdit returns one item, its project, and the revision a project change requires.
+	GetItemEdit(ctx context.Context, itemID string) (board.ItemEdit, error)
+	// PatchItemProject stores in.ProjectID on itemID.
+	// A nil ProjectID stores no project. Title, description, and source stay as they are.
+	PatchItemProject(ctx context.Context, itemID string, in board.ItemProjectPatch) (board.ProjectedItem, error)
 	// GetProjectRules returns the project's current rules text.
 	// A project with no saved rules returns "".
 	GetProjectRules(ctx context.Context, projectID string) (string, error)
@@ -225,6 +230,36 @@ func projectFailure(err error) error {
 		return fmt.Errorf("not_found: %s", textOr(api.Message, "project not found"))
 	}
 	return boardFailure(err)
+}
+
+// moveReadFailure maps a GET of the item before a project change.
+// An unknown or malformed item is not_found. Every other failure uses the
+// same mapping as list_work and get_item.
+func moveReadFailure(err error) error {
+	var api *board.APIError
+	if errors.As(err, &api) && (api.Status == http.StatusNotFound || api.Status == http.StatusBadRequest) {
+		return fmt.Errorf("not_found: %s", textOr(api.Message, "item not found"))
+	}
+	return boardFailure(err)
+}
+
+// moveWriteFailure maps PATCH of an item's project.
+// A 409 stale_revision uses that code. Every other failure uses the same
+// mapping as list_work and get_item.
+func moveWriteFailure(err error) error {
+	var api *board.APIError
+	if errors.As(err, &api) && api.Status == http.StatusConflict && api.Code == "stale_revision" {
+		return fmt.Errorf("stale_revision: %s", textOr(api.Message, "item was changed by someone else"))
+	}
+	if errors.As(err, &api) && api.Status == http.StatusNotFound {
+		return fmt.Errorf("not_found: %s", textOr(api.Message, "item not found"))
+	}
+	return boardFailure(err)
+}
+
+func isStaleRevision(err error) bool {
+	var api *board.APIError
+	return errors.As(err, &api) && api.Status == http.StatusConflict && api.Code == "stale_revision"
 }
 
 func textOr(message, fallback string) string {

@@ -1005,6 +1005,57 @@ func TestClientCreateAndUpdateProject(t *testing.T) {
 	}
 }
 
+func TestClientGetItemEditAndPatchItemProject(t *testing.T) {
+	var method, path, raw string
+	var status int
+	var reply string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, path = r.Method, r.URL.EscapedPath()
+		raw = ""
+		if r.Body != nil {
+			buf, _ := io.ReadAll(r.Body)
+			raw = string(buf)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, reply)
+	}))
+	defer srv.Close()
+	c := New(srv.URL)
+
+	const itemID = "c1d2aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	const project = "7a31aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	status = http.StatusOK
+	reply = `{"id":"` + itemID + `","title":"Pan the map","description":"D","source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00.123456Z","stationId":null,"status":"in_progress","statusChangedAt":"2026-12-13T12:00:00Z","claim":null,"project":null,"revision":3}`
+	got, err := c.GetItemEdit(context.Background(), itemID)
+	if err != nil || method != http.MethodGet || path != "/v1/items/"+itemID || got.Revision != 3 || got.Title != "Pan the map" || got.Project != nil {
+		t.Fatalf("%s %s %+v %v", method, path, got, err)
+	}
+
+	projectID := project
+	reply = `{"id":"` + itemID + `","title":"Pan the map","description":"D","source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00.123456Z","stationId":null,"status":"in_progress","statusChangedAt":"2026-12-13T12:00:00Z","claim":null,"project":{"id":"` + project + `","name":"Goblinery"},"revision":3}`
+	updated, err := c.PatchItemProject(context.Background(), itemID, ItemProjectPatch{UserID: "user/ada", Revision: 3, ProjectID: &projectID})
+	if err != nil || method != http.MethodPatch || path != "/v1/items/"+itemID || raw != `{"userId":"user/ada","revision":3,"projectId":"`+project+`"}` {
+		t.Fatalf("%s %s body %s %v", method, path, raw, err)
+	}
+	if updated.Project == nil || updated.Project.ID != project || updated.Title != "Pan the map" {
+		t.Fatalf("%+v", updated)
+	}
+
+	reply = `{"id":"` + itemID + `","title":"Pan the map","description":"D","source":null,"createdBy":"Ada","createdAt":"2026-12-13T12:00:00.123456Z","stationId":null,"status":"in_progress","statusChangedAt":"2026-12-13T12:00:00Z","claim":null,"project":null,"revision":3}`
+	updated, err = c.PatchItemProject(context.Background(), "a/b", ItemProjectPatch{UserID: "user/ada", Revision: 3})
+	if err != nil || path != "/v1/items/a%2Fb" || raw != `{"userId":"user/ada","revision":3,"projectId":null}` || updated.Project != nil {
+		t.Fatalf("%s body %s %+v %v", path, raw, updated, err)
+	}
+
+	status, reply = http.StatusConflict, `{"error":{"code":"stale_revision","message":"item was changed by someone else"}}`
+	_, err = c.PatchItemProject(context.Background(), itemID, ItemProjectPatch{UserID: "user/ada", Revision: 1, ProjectID: &projectID})
+	var api *APIError
+	if !errors.As(err, &api) || api.Status != http.StatusConflict || api.Code != "stale_revision" {
+		t.Fatalf("%v", err)
+	}
+}
+
 func work(c *Client) error {
 	_, err := c.ListWork(context.Background(), "builder", "", "11111111-1111-4111-8111-111111111111", "", nil)
 	return err
