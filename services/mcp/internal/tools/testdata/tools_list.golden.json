@@ -1035,6 +1035,60 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
+      "description": "This tool lists every line with its id and name.\n\nThe first line comes first, then the other lines in the order they were added. isFirst marks the line used by items without a project and by projects for which nobody chose a line. The first line stays first even when its name changes.\n\nThe id is used to choose the line of a project.\n\nAny signed-in caller can list lines. Signing in with OAuth or an API key works the same way.\n\nErrors are invalid_request when the arguments are not an empty object, and unavailable when the stations service cannot be reached.\n\n## Examples\n\nList every line:\n\n```json\n{}\n```",
+      "inputSchema": {
+        "additionalProperties": false,
+        "examples": [
+          {}
+        ],
+        "properties": {},
+        "type": "object"
+      },
+      "name": "list_lines",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "description": "Every line, first line first, then the other lines in the order they were added. Empty when there are none.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "description": "Line id.",
+                  "type": "string"
+                },
+                "isFirst": {
+                  "description": "True for the first line, which items without a project and projects with no chosen line use. False for every other line.",
+                  "type": "boolean"
+                },
+                "name": {
+                  "description": "Line name.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "isFirst"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
       "description": "List stored projects, sorted by name ignoring case.\n\nEach project has id, name, and description. description is null when the project has none. The list is empty when there are no projects.\n\nCall this before create_item when the item should belong to a project. Pass the project's id as projectId. Omit projectId rather than guess when no matching project is known.\n\nAny signed-in caller can list projects. Signing in with OAuth or an API key works the same way.\n\n## Examples\n\nList every project:\n\n```json\n{}\n```",
       "inputSchema": {
         "additionalProperties": false,

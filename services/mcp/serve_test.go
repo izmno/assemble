@@ -274,15 +274,130 @@ func setMCPEnv(t *testing.T, issuer, boardURL string) {
 	t.Setenv("MCP_OIDC_AUDIENCES", "")
 	t.Setenv("MCP_ACCOUNTS_BASE_URL", "http://accounts.example")
 	t.Setenv("MCP_BOARD_BASE_URL", boardURL)
+	t.Setenv("MCP_STATIONS_BASE_URL", "")
 	t.Setenv("MCP_HTTP_ADDR", "127.0.0.1:0")
 	t.Setenv("MCP_DB_DSN", "")
 }
 
+func TestMCP_LINES_05(t *testing.T) {
+	idp, err := oidctest.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(idp.Close)
+	accounts := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/users" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"11111111-1111-4111-8111-111111111111","email":"ada@example.com","displayName":"Ada"}`)
+	})
+	var got string
+	stationsHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Method + " " + r.URL.EscapedPath()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"lines":[{"id":"1b7eaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Main line","createdAt":"2026-12-13T12:00:00Z"},{"id":"90aaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Research","createdAt":"2026-12-14T12:00:00Z"}]}`)
+	})
+	remote := httptest.NewServer(stationsHandler)
+	t.Cleanup(remote.Close)
+
+	start := func(t *testing.T, stationsURL string, handlers map[string]http.Handler) {
+		t.Helper()
+		got = ""
+		setMCPEnv(t, idp.URL, "http://board.example")
+		t.Setenv("MCP_STATIONS_BASE_URL", stationsURL)
+		a := app.New(app.WithoutSignals(), app.WithStopTimeout(2*time.Second))
+		if _, err := mcp.Mount(context.Background(), a, runtime.Deps{Handlers: handlers}); err != nil {
+			t.Fatal(err)
+		}
+		stop := apptest.Start(t, a)
+		t.Cleanup(stop)
+		status, raw := postNamedTool(t, listenerAddr(t, a), idp.Token("user-1", "https://assemble.example.com/mcp"), "list_lines", `{}`)
+		if status != http.StatusOK || strings.Contains(raw, `"isError":true`) || !strings.Contains(raw, `"name":"Main line"`) || !strings.Contains(raw, `"isFirst":true`) || !strings.Contains(raw, `"name":"Research"`) {
+			t.Fatalf("%d %s", status, raw)
+		}
+		if got != "GET /v1/lines" {
+			t.Fatalf("stations request %s", got)
+		}
+	}
+	t.Run("in-process", func(t *testing.T) {
+		start(t, "", map[string]http.Handler{
+			runtime.Accounts: accounts,
+			runtime.Stations: stationsHandler,
+		})
+	})
+	t.Run("url", func(t *testing.T) {
+		start(t, remote.URL, map[string]http.Handler{runtime.Accounts: accounts})
+	})
+}
+
+func TestMCP_LINES_07_start(t *testing.T) {
+	idp, err := oidctest.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(idp.Close)
+	accounts := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/users" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"11111111-1111-4111-8111-111111111111","email":"ada@example.com","displayName":"Ada"}`)
+	})
+	boardHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/projects" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"projects":[]}`)
+	})
+	setMCPEnv(t, idp.URL, "http://127.0.0.1:1")
+	a := app.New(app.WithoutSignals(), app.WithStopTimeout(2*time.Second))
+	if _, err := mcp.Mount(context.Background(), a, runtime.Deps{Handlers: map[string]http.Handler{
+		runtime.Accounts: accounts,
+		runtime.Board:    boardHandler,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	stop := apptest.Start(t, a)
+	t.Cleanup(stop)
+	addr := listenerAddr(t, a)
+	token := idp.Token("user-1", "https://assemble.example.com/mcp")
+	status, raw := postNamedTool(t, addr, token, "list_lines", `{}`)
+	if status != http.StatusOK || !strings.Contains(raw, `"isError":true`) || !strings.Contains(raw, "unavailable") {
+		t.Fatalf("list_lines %d %s", status, raw)
+	}
+	status, raw = postNamedTool(t, addr, token, "list_projects", `{}`)
+	if status != http.StatusOK || strings.Contains(raw, `"isError":true`) || !strings.Contains(raw, `"projects":[]`) {
+		t.Fatalf("list_projects %d %s", status, raw)
+	}
+}
+
+func TestMCP_LINES_08_start(t *testing.T) {
+	setMCPEnv(t, "https://idp.example", "http://board.example")
+	t.Setenv("MCP_STATIONS_BASE_URL", "stations:8080")
+	if err := mcp.Run(); err == nil || !strings.Contains(err.Error(), "MCP_STATIONS_BASE_URL") {
+		t.Fatal(err)
+	}
+	a := app.New(app.WithoutSignals(), app.WithStopTimeout(2*time.Second))
+	if _, err := mcp.Mount(context.Background(), a, runtime.Deps{}); err == nil || !strings.Contains(err.Error(), "MCP_STATIONS_BASE_URL") {
+		t.Fatal(err)
+	}
+}
+
 func postTool(t *testing.T, addr, token string) (int, string) {
+	t.Helper()
+	return postNamedTool(t, addr, token, "list_work", `{"role":"inspector"}`)
+}
+
+func postNamedTool(t *testing.T, addr, token, name, args string) (int, string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	body := `{"jsonrpc":"2.0","id":"1","method":"tools/call","params":{"name":"list_work","arguments":{"role":"inspector"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}`
+	body := `{"jsonrpc":"2.0","id":"1","method":"tools/call","params":{"name":"` + name + `","arguments":` + args + `,"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}`
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+"/mcp", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
@@ -291,7 +406,7 @@ func postTool(t *testing.T, addr, token string) (int, string) {
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("MCP-Protocol-Version", "2026-07-28")
 	req.Header.Set("Mcp-Method", "tools/call")
-	req.Header.Set("Mcp-Name", "list_work")
+	req.Header.Set("Mcp-Name", name)
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -309,6 +424,7 @@ func mount(t *testing.T, publicURL string, accounts http.Handler) *app.App {
 	t.Setenv("MCP_HTTP_ADDR", "127.0.0.1:0")
 	t.Setenv("MCP_OIDC_AUDIENCES", "")
 	t.Setenv("MCP_DB_DSN", "")
+	t.Setenv("MCP_STATIONS_BASE_URL", "")
 	if publicURL == "" {
 		t.Setenv("MCP_OIDC_ISSUER", "")
 		t.Setenv("MCP_ACCOUNTS_BASE_URL", "")

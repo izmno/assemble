@@ -14,7 +14,7 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.HTTP.Addr != ":8084" || cfg.Log.Level.String() != "INFO" || cfg.PublicURL != "" || len(cfg.AllowedOrigins) != 0 || cfg.DB.DSN != "" || cfg.Board.BaseURL != "" {
+	if cfg.HTTP.Addr != ":8084" || cfg.Log.Level.String() != "INFO" || cfg.PublicURL != "" || len(cfg.AllowedOrigins) != 0 || cfg.DB.DSN != "" || cfg.Board.BaseURL != "" || cfg.Stations.BaseURL != "" {
 		t.Fatalf("%+v", cfg)
 	}
 	if cfg.OIDC.Issuer != "" || cfg.Accounts.BaseURL != "" || len(cfg.OIDC.Audiences) != 0 {
@@ -150,6 +150,28 @@ func TestLoadBoardURL(t *testing.T) {
 			"MCP_BOARD_BASE_URL": raw,
 		}))
 		if err == nil || !strings.Contains(err.Error(), "MCP_BOARD_BASE_URL") {
+			t.Fatalf("%q: %v", raw, err)
+		}
+	}
+}
+
+// TestMCP_LINES_08 covers the optional stations URL and a value that is not an absolute http or https URL.
+func TestMCP_LINES_08(t *testing.T) {
+	cfg, err := conf.Load[config.Config](conf.Prefix("MCP"), conf.Strict(), conf.FromMap(map[string]string{
+		"MCP_STATIONS_BASE_URL": "https://stations.example/stations",
+	}))
+	if err != nil || cfg.Stations.BaseURL != "https://stations.example/stations" {
+		t.Fatalf("%v %+v", err, cfg.Stations)
+	}
+	cfg, err = conf.Load[config.Config](conf.Prefix("MCP"), conf.Strict(), conf.FromMap(map[string]string{}))
+	if err != nil || cfg.Stations.BaseURL != "" {
+		t.Fatalf("empty url %v %+v", err, cfg.Stations)
+	}
+	for _, raw := range []string{"stations:8080", "ftp://stations.example", "/v1"} {
+		_, err = conf.Load[config.Config](conf.Prefix("MCP"), conf.Strict(), conf.FromMap(map[string]string{
+			"MCP_STATIONS_BASE_URL": raw,
+		}))
+		if err == nil || !strings.Contains(err.Error(), "MCP_STATIONS_BASE_URL") {
 			t.Fatalf("%q: %v", raw, err)
 		}
 	}

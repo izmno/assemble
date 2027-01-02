@@ -173,7 +173,7 @@ func TestClaimAgentToolDescriptions(t *testing.T) {
 	if agentSchema == nil {
 		t.Fatalf("claim_work schema missing agent: %s", mustJSON(claimIn))
 	}
-	if strings.Join(names, ",") != "claim_work,create_item,create_project,get_artifact,get_item,list_items,list_projects,list_work,post_message,release_work,review_item,submit_artifact,submit_inspection,update_project,whoami" {
+	if strings.Join(names, ",") != "claim_work,create_item,create_project,get_artifact,get_item,list_items,list_lines,list_projects,list_work,post_message,release_work,review_item,submit_artifact,submit_inspection,update_project,whoami" {
 		t.Fatal(names)
 	}
 

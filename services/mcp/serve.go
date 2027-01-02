@@ -34,6 +34,11 @@
 // when the listener and sign-in are both configured and neither source is
 // available. With sign-in off, an unset URL leaves those tools unavailable
 // and the process still starts.
+//
+// MCP_STATIONS_BASE_URL is the optional stations base URL for list_lines.
+// Run and Mount use an in-process stations handler when one is registered
+// and otherwise this URL. An unset URL or a stations service that is down
+// leaves list_lines unavailable and does not stop start-up.
 package mcp
 
 import (
@@ -53,6 +58,7 @@ import (
 	"github.com/Izmno/assemble/services/mcp/internal/config"      // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/mcp/internal/connections" // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/mcp/internal/httpapi"     // pragma: allowlist secret
+	"github.com/Izmno/assemble/services/mcp/internal/stations"    // pragma: allowlist secret
 	"github.com/Izmno/assemble/services/mcp/internal/store"       // pragma: allowlist secret
 )
 
@@ -80,6 +86,7 @@ func Run() error {
 	if err != nil {
 		return err
 	}
+	stationsAPI := stationsClient(cfg, runtime.Deps{})
 	logger := runtime.ProcessLogger()
 	slog.SetDefault(logger)
 	app.Main(func(ctx context.Context, a *app.App) error {
@@ -87,7 +94,7 @@ func Run() error {
 		if err != nil {
 			return err
 		}
-		h, err := handler(a, cfg, users, conns, boardAPI)
+		h, err := handler(a, cfg, users, conns, boardAPI, stationsAPI)
 		if err != nil {
 			return err
 		}
@@ -103,7 +110,9 @@ func Run() error {
 // Otherwise that URL is required. The board is the in-process handler
 // when one is registered, and MCP_BOARD_BASE_URL otherwise. That URL is
 // required only when sign-in is configured and no in-process board is
-// registered. When MCP_DB_DSN is set, the returned handler lists and ends
+// registered. Stations is the in-process handler when one is registered,
+// and MCP_STATIONS_BASE_URL otherwise. An unset stations URL does not
+// stop Mount. When MCP_DB_DSN is set, the returned handler lists and ends
 // connection records for in-process callers. It is nil when records are off.
 func Mount(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, error) {
 	cfg, err := config.Load()
@@ -121,12 +130,13 @@ func Mount(ctx context.Context, a *app.App, deps runtime.Deps) (http.Handler, er
 	if err != nil {
 		return nil, err
 	}
+	stationsAPI := stationsClient(cfg, deps)
 	log := runtime.Logger(name, cfg.Log.Level)
 	conns, err := openStore(ctx, a, cfg, log)
 	if err != nil {
 		return nil, err
 	}
-	h, err := handler(a, cfg, users, conns, boardAPI)
+	h, err := handler(a, cfg, users, conns, boardAPI, stationsAPI)
 	if err != nil {
 		return nil, err
 	}
@@ -186,6 +196,19 @@ func boardClient(cfg config.Config, deps runtime.Deps) (*board.Client, error) {
 	return nil, nil
 }
 
+// stationsClient prefers the in-process stations handler. A nil client
+// means list_lines reports stations as unavailable. The URL is never
+// required at start-up.
+func stationsClient(cfg config.Config, deps runtime.Deps) *stations.Client {
+	if h := deps.Handler(runtime.Stations); h != nil {
+		return stations.NewWithClient(inproc.BaseURL, inproc.Client(h))
+	}
+	if cfg.Stations.BaseURL != "" {
+		return stations.New(cfg.Stations.BaseURL)
+	}
+	return nil
+}
+
 func openStore(ctx context.Context, a *app.App, cfg config.Config, log *slog.Logger) (*connections.Service, error) {
 	if cfg.DB.DSN == "" {
 		log.Warn("connection records are off")
@@ -208,13 +231,16 @@ func openStore(ctx context.Context, a *app.App, cfg config.Config, log *slog.Log
 	return connections.New(store.NewMySQL(db), nil), nil
 }
 
-func handler(a *app.App, cfg config.Config, users *accounts.Client, conns *connections.Service, boardAPI *board.Client) (http.Handler, error) {
+func handler(a *app.App, cfg config.Config, users *accounts.Client, conns *connections.Service, boardAPI *board.Client, stationsAPI *stations.Client) (http.Handler, error) {
 	var opts []httpapi.Option
 	if conns != nil {
 		opts = append(opts, httpapi.WithConnections(conns))
 	}
 	if boardAPI != nil {
 		opts = append(opts, httpapi.WithBoard(boardAPI))
+	}
+	if stationsAPI != nil {
+		opts = append(opts, httpapi.WithStations(stationsAPI))
 	}
 	return httpapi.New(cfg, users, func() bool {
 		return a.State() == app.StateRunning
